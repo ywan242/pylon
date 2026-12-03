@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- The app icon: a faceted crystal in one color on a dark tile; thin cuts in the tile's color
-       mark its faces. Drawn on the macOS icon grid: an 824 px tile inside 1024, with room for the shadow. -->
+  <!-- The app icon: a faceted crystal on a dark tile, its four faces in shades of one blue.
+       Drawn on the macOS icon grid: an 824 px tile inside 1024, with room for the shadow. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2B2E36"/>
@@ -12,6 +12,9 @@
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)" filter="url(#shadow)"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="3"/>
-  <path d="M512 262 L662 482 L512 762 L362 482 Z" fill="#5DB8F0" stroke="#5DB8F0" stroke-width="16" stroke-linejoin="round"/>
-  <path d="M512 262 L512 762 M362 482 L512 524 L662 482" fill="none" stroke="#1C1E24" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Lit from the top left; the faces meet a little below the widest line, so it reads as solid. -->
+  <path d="M512 262 L362 482 L512 524 Z" fill="#A9E4FF"/>
+  <path d="M512 262 L662 482 L512 524 Z" fill="#62BDF2"/>
+  <path d="M362 482 L512 762 L512 524 Z" fill="#3D8FDF"/>
+  <path d="M662 482 L512 762 L512 524 Z" fill="#2563B8"/>
 </svg>
