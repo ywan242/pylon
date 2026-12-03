@@ -1,0 +1,112 @@
+/* Pylon's own pages: home, a connection, a task, a terminal, settings. */
+:root {
+  --bg: #09090B; --panel: #131316; --raise: #1A1A1E; --deep: #0E0E11; --chip: #26262B;
+  --line: rgba(255,255,255,0.09); --line2: rgba(255,255,255,0.15); --line3: rgba(255,255,255,0.26);
+  --hover: rgba(255,255,255,0.045); --soft: rgba(255,255,255,0.08);
+  --text: #F2F2F0; --strong: #FFFFFF; --dim: #A3A3AD; --faint: #72727D;
+  --ember: #FF6B3D; --ember-soft: rgba(255,107,61,0.14); --ok: #7BD88F; --bad: #FF9A8A;
+  --on-ember: #0B0B0D; --on-text: #09090B;
+  --barc: #18181B;
+  --fs: 13px;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #FFFFFF; --panel: #FAFAF8; --raise: #F3F3F0; --deep: #F7F7F5; --chip: #DEDED8;
+    --line: #EDEDEA; --line2: #E2E2DE; --line3: rgba(0,0,0,0.26);
+    --hover: rgba(0,0,0,0.035); --soft: rgba(0,0,0,0.055);
+    --text: #16171A; --strong: #08090B; --dim: #5D6067; --faint: #8A8C92;
+    --ember: #E8572B; --ember-soft: rgba(232,87,43,0.12); --ok: #2F8F4E; --bad: #C2410C;
+    --on-ember: #FFFFFF; --on-text: #FFFFFF;
+    --barc: #F7F7F5;
+    color-scheme: light;
+  }
+}
+
+body.small { --fs: 12px; } body.large { --fs: 14.5px; }
+
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: var(--fs)/1.45 "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: default; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+.grow { flex: 1; min-width: 0; }
+:focus-visible { outline: 2px solid var(--line3); outline-offset: 2px; }
+::selection { background: var(--ember-soft); }
+code, .mono { font-family: var(--mono); font-size: calc(var(--fs) - 1px); }
+kbd { font: calc(var(--fs) - 1px) -apple-system, system-ui; color: var(--dim); border: 1px solid var(--line2); border-radius: 6px; padding: 0 6px; }
+
+/* The ember mark, as in the pill */
+.mark { display: inline-block; width: 7px; height: 16px; border-radius: 1px; background: var(--ember); flex: none; }
+
+/* Letter chips for sites */
+.chip { width: 18px; height: 18px; border-radius: 5px; flex: none; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--chip); overflow: hidden; }
+.chip img { width: 16px; height: 16px; object-fit: contain; }
+.chip.fav { background: #FFFFFF; box-shadow: none; }
+.chip.fav img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Buttons */
+.btn { height: 28px; padding: 0 11px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line2); color: var(--text); font-weight: 500; font-size: var(--fs); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover:not(:disabled) { background: var(--deep); }
+.btn.primary { background: var(--text); color: var(--on-text); box-shadow: none; }
+.btn .kbd { font-size: calc(var(--fs) - 2px); opacity: 0.6; font-weight: 400; }
+.btn.primary:hover:not(:disabled) { background: var(--strong); }
+.btn.ember { background: var(--ember); color: var(--on-ember); box-shadow: none; }
+.btn.danger { color: var(--bad); }
+.btn.quiet { background: none; box-shadow: none; color: var(--dim); padding: 0 8px; }
+.btn.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.btn.small { height: 26px; padding: 0 10px; }
+.btn:disabled { opacity: 0.45; }
+
+/* Segmented choice, as in the site panel’s “Go ahead | Ask me” */
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--soft); gap: 2px; flex: none; }
+.seg button { height: 26px; padding: 0 11px; border-radius: 7px; color: var(--dim); font-weight: 500; font-size: calc(var(--fs) - 0.5px); white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--bg); color: var(--strong); font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+@media (prefers-color-scheme: dark) { .seg button.on { background: var(--chip); } }
+
+/* Switch */
+.switch { width: 38px; height: 22px; border-radius: 11px; background: var(--line2); position: relative; flex: none; transition: background 0.15s; }
+.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--strong); transition: transform 0.15s; }
+.switch.on { background: var(--text); }
+.switch.on::after { transform: translateX(16px); background: var(--on-text); }
+
+/* Fields */
+.field { height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--deep); outline: none; min-width: 0; }
+.field:focus { border-color: var(--line3); }
+textarea.field { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+select.field { padding-right: 6px; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Shared by Pylon's pages */
+.kind { font: 500 10px var(--mono); color: var(--faint); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; line-height: 15px; flex: none; text-transform: uppercase; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+.dot.ok { background: var(--ok); } .dot.needs { background: var(--ember); } .dot.off { background: transparent; box-shadow: inset 0 0 0 1px #B5B7BC; }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.label { font-size: calc(var(--fs) - 1px); color: var(--faint); font-weight: 500; }
+.term-block { font-family: var(--mono); font-size: calc(var(--fs) - 1px); background: #16181D; color: #E4E4E7; border-radius: 8px; padding: 12px 14px; line-height: 1.75; overflow-x: auto; white-space: pre; user-select: text; }
+.term-block .p { color: #8A8A94; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 9px 16px; border-radius: 18px; background: var(--text); color: var(--on-text); font-weight: 500; box-shadow: 0 10px 30px rgba(0,0,0,0.25); animation: rise 0.16s ease; z-index: 9; }
+
+/* Scroll bars: out of sight until you scroll, then a thin one that fades (common.js marks the
+   element being scrolled). Some Macs are set to always show scroll bars. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
+.scrolling::-webkit-scrollbar-thumb, .scrolling ::-webkit-scrollbar-thumb { background-color: rgba(127,127,127,0.42); }
+html.scrolling::-webkit-scrollbar-thumb { background-color: rgba(127,127,127,0.42); }
+
+/* Triggers, on a connection's or app's page */
+.trigs .trow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.trigs .trow + .trow { border-top: 1px solid var(--line); }
+.trigs .trow.off .tw { color: var(--faint); }
+.trigs .tw b { font-weight: 500; }
+.trigs .tl { font-size: calc(var(--fs) - 1px); margin-top: 1px; }
+.trigs .bad { color: var(--bad); }

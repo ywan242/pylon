@@ -1,0 +1,210 @@
+'use strict';
+// Calendar, Pylon's second app: calendars (Personal, Work, School, Agents, and any you add), and
+// your entries in them, kept as files in ~/Pylon/Calendar (calendars.json, entries.json). The
+// Agents calendar holds what runs on a schedule: those entries are triggers (triggers.js) owned by
+// Calendar, plus the scheduled triggers of every other connection, shown here by main.js.
+// Times are local: "2026-12-07T08:00", or "2026-12-07" for a whole day.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { EventEmitter } = require('events');
+
+const DEFAULT_CALS = [
+  { id: 'personal', name: 'Personal', color: '#3F7D5A' },
+  { id: 'work', name: 'Work', color: '#2C6E91' },
+  { id: 'school', name: 'School', color: '#8A5BB5' },
+  { id: 'agents', name: 'Agents', color: '#E8572B', agents: true },
+];
+const COLORS = ['#3F7D5A', '#2C6E91', '#8A5BB5', '#B07A1E', '#B0475F', '#4F6B7A', '#5B7A2E'];
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const pad = (n) => String(n).padStart(2, '0');
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const stamp = (d) => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const parseLocal = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
+
+class Calendar extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.dir = dir;
+    fs.mkdirSync(dir, { recursive: true });
+    this.calFile = path.join(dir, 'calendars.json');
+    this.entFile = path.join(dir, 'entries.json');
+    try { this.cals = JSON.parse(fs.readFileSync(this.calFile, 'utf8')); } catch (e) { this.cals = DEFAULT_CALS.map((c) => Object.assign({}, c)); this.saveCals(); }
+    if (!this.cals.some((c) => c.agents)) { this.cals.push(Object.assign({}, DEFAULT_CALS[3])); this.saveCals(); }
+    try { this.entries = JSON.parse(fs.readFileSync(this.entFile, 'utf8')); } catch (e) { this.entries = []; this.saveEntries(); }
+  }
+  saveCals() { fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2)); this.emit('change'); }
+  saveEntries() { fs.writeFileSync(this.entFile, JSON.stringify(this.entries, null, 2)); this.emit('change'); }
+  cal(id) { return this.cals.find((c) => c.id === id) || null; }
+  calFor(name) { const q = String(name || '').trim().toLowerCase(); return this.cals.find((c) => c.id === q || c.name.toLowerCase() === q) || null; }
+  addCal(name) {
+    const n = String(name || '').trim().slice(0, 40);
+    if (!n) throw new Error('Give the calendar a name.');
+    if (this.calFor(n)) return this.calFor(n);
+    let id = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
+    for (let i = 2; this.cal(id); i++) id = id.replace(/-\d+$/, '') + '-' + i;
+    const c = { id, name: n, color: COLORS[this.cals.length % COLORS.length] };
+    this.cals.push(c);
+    this.saveCals();
+    return c;
+  }
+  setCal(id, patch) {
+    const c = this.cal(id);
+    if (!c) return null;
+    if (patch.hidden !== undefined) c.hidden = !!patch.hidden;
+    if (patch.name) c.name = String(patch.name).slice(0, 40);
+    if (patch.color && /^#[0-9a-f]{6}$/i.test(patch.color)) c.color = patch.color;
+    this.saveCals();
+    return c;
+  }
+  // An entry of yours: { title, cal, start, end?, allDay?, repeat?, remind? (minutes before), notes? }
+  add(e) {
+    const x = this.clean(e);
+    x.id = 'ev_' + crypto.randomBytes(4).toString('hex');
+    x.created = Date.now();
+    this.entries.push(x);
+    this.saveEntries();
+    return x;
+  }
+  change(id, patch) {
+    const i = this.entries.findIndex((e) => e.id === id);
+    if (i < 0) return null;
+    const x = Object.assign(this.clean(Object.assign({}, this.entries[i], patch)), { id, created: this.entries[i].created });
+    this.entries[i] = x;
+    this.saveEntries();
+    return x;
+  }
+  remove(id) { const n = this.entries.length; this.entries = this.entries.filter((e) => e.id !== id); if (this.entries.length !== n) { this.saveEntries(); return true; } return false; }
+  get(id) { return this.entries.find((e) => e.id === id) || null; }
+  clean(e) {
+    const title = String(e.title || '').trim().slice(0, 200);
+    if (!title) throw new Error('Give the entry a title.');
+    const cal = this.cal(e.cal) && !this.cal(e.cal).agents ? e.cal : (this.cals.find((c) => !c.agents) || {}).id;
+    const allDay = !!e.allDay || /^\d{4}-\d{2}-\d{2}$/.test(String(e.start || ''));
+    const start = parseLocal(e.start);
+    if (!start) throw new Error('When is it? Give a date (and a time).');
+    let end = parseLocal(e.end);
+    if (!allDay && (!end || end <= start)) end = new Date(start.getTime() + 60 * 60000);
+    // A whole-day entry may span days: its end is its last day (Thanksgiving break, Nov 23 to 27).
+    const lastDay = allDay && end && dayKey(end) > dayKey(start) ? dayKey(end) : '';
+    const repeat = REPEATS.includes(e.repeat) ? e.repeat : '';
+    return { title, cal, start: allDay ? dayKey(start) : stamp(start), end: allDay ? lastDay : stamp(end), allDay, repeat,
+      remind: Math.max(0, Math.min(10080, Number(e.remind) || 0)), notes: String(e.notes || '').slice(0, 4000) };
+  }
+  // Each time an entry happens between two moments: { entry, start: Date, end: Date }.
+  occurrences(from, to) {
+    const out = [];
+    for (const e of this.entries) {
+      const s0 = parseLocal(e.start); if (!s0) continue;
+      const len = e.allDay ? (e.end && parseLocal(e.end) ? Math.round((parseLocal(e.end) - s0) / 86400000) + 1 : 1) * 86400000 - 1 : Math.max(0, (parseLocal(e.end) || s0) - s0);
+      let s = new Date(s0), guard = 0;
+      // Jump close to the range for long repeats.
+      while (e.repeat && s.getTime() + len < from.getTime() && guard++ < 5000) s = step(s, e.repeat, s0);
+      for (let n = 0; n < 400 && s < to; n++) {
+        if (s.getTime() + Math.max(len, 1) > from.getTime()) out.push({ entry: e, start: new Date(s), end: new Date(s.getTime() + len) });
+        if (!e.repeat) break;
+        s = step(s, e.repeat, s0);
+      }
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+}
+const REPEATS = ['day', 'weekday', 'week', 'month', 'year'];
+function step(d, rep, first) {
+  const n = new Date(d);
+  if (rep === 'day') n.setDate(n.getDate() + 1);
+  else if (rep === 'weekday') { do n.setDate(n.getDate() + 1); while (n.getDay() === 0 || n.getDay() === 6); }
+  else if (rep === 'week') n.setDate(n.getDate() + 7);
+  else if (rep === 'month') { n.setDate(1); n.setMonth(n.getMonth() + 1); n.setDate(Math.min(first.getDate(), new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); }
+  else if (rep === 'year') n.setFullYear(n.getFullYear() + 1);
+  return n;
+}
+
+/* Reading what you type: "Dentist Thursday 3pm", "team sync tomorrow 10-10:45", "flight to Bologna
+   Dec 14 19:40", "every monday morning, prepare a summary of my todos this week". The time part is
+   taken out, the rest is the title; something to do ("prepare…", "export…") goes to Agents. */
+const PARTS = { morning: '8:00', noon: '12:00', afternoon: '14:00', evening: '18:00', night: '20:00', tonight: '20:00' };
+const AGENT_VERBS = /^(prepare|summari[sz]e|write|draft|export|check|collect|gather|create|compile|update|clean up|tidy|back ?up|send me|fetch|download|find|look up|research|analy[sz]e|monitor|track|generate)\b/i;
+function readTime(s) {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/i.exec(String(s).trim());
+  if (!m) return null;
+  let h = +m[1]; const mi = +(m[2] || 0); const ap = (m[3] || '').toLowerCase().replace(/\./g, '');
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  if (h > 23 || mi > 59) return null;
+  return [h, mi];
+}
+function parseText(text, now) {
+  now = now || new Date();
+  let s = ' ' + String(text || '').replace(/\s+/g, ' ').trim() + ' ';
+  const took = (re, fn) => { const m = re.exec(s); if (!m) return null; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return fn ? fn(m) : m; };
+  let repeat = '', date = null, t1 = null, t2 = null, onDay = -1, allDay = false;
+  // Repeats
+  took(/\b(?:every|each)\s+(weekday|working day|work day)s?\b/i, () => { repeat = 'weekday'; });
+  took(/\b(?:every|each)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)s?\b/i, (m) => { repeat = 'week'; onDay = dayIndex(m[1]); });
+  took(/\b(?:every ?day|daily|every morning|every evening)\b/i, (m) => { repeat = 'day'; if (/morning/i.test(m[0])) t1 = [8, 0]; if (/evening/i.test(m[0])) t1 = [18, 0]; });
+  took(/\b(?:every week|weekly)\b/i, () => { repeat = 'week'; });
+  took(/\b(?:every month|monthly)\b/i, () => { repeat = 'month'; });
+  took(/\b(?:every year|yearly|annually)\b/i, () => { repeat = 'year'; });
+  // A range of days: "Nov 23 - Nov 27", "Dec 21 to Jan 1", "Apr 12-16"
+  let last = null;
+  const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+  took(new RegExp(`\\b(?:from\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|until|through|thru)\\s*(?:${MON}\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`, 'i'), (m) => {
+    date = mkDate(now, monthIndex(m[1]), +m[2], m[5]);
+    last = new Date(m[5] ? +m[5] : date.getFullYear(), m[3] ? monthIndex(m[3]) : date.getMonth(), +m[4]);
+    if (last < date) last.setFullYear(last.getFullYear() + 1);
+    allDay = true;
+  });
+  took(/\b(\d{4})-(\d{2})-(\d{2})\s*(?:-|–|to|until|through)\s*(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); last = new Date(+m[4], +m[5] - 1, +m[6]); allDay = true; });
+  // Dates
+  if (!date) took(/\b(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); });
+  if (!date) took(/\b(?:on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i, (m) => { date = mkDate(now, monthIndex(m[1]), +m[2], m[3]); });
+  if (!date) took(/\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+(\d{4}))?\b/i, (m) => { date = mkDate(now, monthIndex(m[2]), +m[1], m[3]); });
+  if (!date) took(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mkDate(now, +m[1] - 1, +m[2], m[3]); });
+  if (!date) took(/\b(today|tonight)\b/i, (m) => { date = new Date(now); if (/tonight/i.test(m[1])) t1 = t1 || [20, 0]; });
+  if (!date) took(/\btomorrow\b/i, () => { date = new Date(now); date.setDate(date.getDate() + 1); });
+  if (!date && onDay < 0) took(/\b(?:on\s+|next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/i, (m) => { onDay = dayIndex(m[1]); });
+  // Times: a range, one time, or a part of the day
+  took(/\b(?:from\s+)?(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*(?:-|–|to|until)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\b/i, (m) => {
+    const b = readTime(m[2]); let a = readTime(m[1]);
+    if (a && b) { if (!/am|pm/i.test(m[1]) && /pm/i.test(m[2]) && a[0] < 12 && a[0] + 12 <= b[0]) a = [a[0] + 12, a[1]]; t1 = a; t2 = b; }
+  });
+  if (!t1) took(/\b(?:at\s+)?(\d{1,2}[:.]\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i, (m) => { t1 = readTime(m[1]); });
+  if (!t1) took(/\b(?:in the\s+|at\s+)?(morning|noon|afternoon|evening|night|tonight)\b/i, (m) => { t1 = readTime(PARTS[m[1].toLowerCase()]); });
+  if (/\ball[ -]day\b/i.test(s)) { took(/\ball[ -]day\b/i); allDay = true; }
+  // The day
+  if (!date) {
+    date = new Date(now);
+    if (onDay >= 0) { const add = (onDay - date.getDay() + 7) % 7 || (repeat ? 0 : 7); date.setDate(date.getDate() + add); if (repeat && add === 0 && t1 && (t1[0] * 60 + t1[1]) <= now.getHours() * 60 + now.getMinutes()) date.setDate(date.getDate() + 7); }
+    else if (repeat === 'weekday') { while (date.getDay() === 0 || date.getDay() === 6) date.setDate(date.getDate() + 1); }
+  }
+  if (!t1 && !allDay) { if (repeat) t1 = [9, 0]; else allDay = true; }
+  // The title: what's left, tidied.
+  let title = s.replace(/\s+/g, ' ').replace(/^[\s,;:-]+|[\s,;:-]+$/g, '').replace(/^(at|on|in|from)\s+/i, '').replace(/\s+(at|on|in|from)$/i, '').trim();
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  const agent = AGENT_VERBS.test(title) || /\b(summary|report|digest)\b/i.test(title) && !!repeat;
+  const start = new Date(date);
+  if (!allDay) start.setHours(t1[0], t1[1], 0, 0);
+  let end = null;
+  if (!allDay) { end = new Date(start); if (t2) end.setHours(t2[0], t2[1], 0, 0); else end.setMinutes(end.getMinutes() + (agent ? 30 : 60)); if (end <= start) end = new Date(start.getTime() + 3600000); }
+  return { title, start: allDay ? dayKey(start) : stamp(start), end: allDay ? (last && last > start ? dayKey(last) : '') : end ? stamp(end) : '', allDay, repeat, agent };
+}
+function dayIndex(w) { const k = w.toLowerCase().slice(0, 3); return DAYS.findIndex((d) => d.startsWith(k)); }
+function monthIndex(w) { const k = w.toLowerCase().slice(0, 3); return MONTHS.findIndex((m) => m.startsWith(k)); }
+function mkDate(now, mi, d, y) {
+  const dt = new Date(y ? +y : now.getFullYear(), mi, d);
+  if (!y && dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) dt.setFullYear(dt.getFullYear() + 1);
+  return dt;
+}
+// An entry's repeat, said for a trigger: "every monday 8:00", "every weekday 9:00", "at 2026-12-15 10:00".
+function toWhen(start, repeat) {
+  const d = parseLocal(start);
+  const hm = `${d.getHours()}:${pad(d.getMinutes())}`;
+  if (repeat === 'day') return `every day ${hm}`;
+  if (repeat === 'weekday') return `every weekday ${hm}`;
+  if (repeat === 'week') return `every ${DAYS[d.getDay()]} ${hm}`;
+  return `at ${dayKey(d)} ${hm}`;
+}
+
+module.exports = { Calendar, parseText, parseLocal, toWhen, dayKey, stamp, REPEATS, DEFAULT_CALS };

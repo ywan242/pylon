@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Files</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="files.css">
+</head>
+<body class="fpage">
+<div class="fsplit" id="split">
+  <main class="fleft" id="left">
+    <header class="fhd">
+      <button class="tb back" id="back" aria-label="Back" hidden><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+      <h1 id="crumbs"></h1>
+      <span class="count" id="count"></span>
+      <button class="pin" id="pin" hidden></button>
+      <span class="grow"></span>
+      <form class="askbox" id="askform" role="search">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Ask your files, or search them" aria-label="Ask your files">
+      </form>
+      <button class="tb" id="hist" title="History" aria-label="History: every sort, with Undo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.6"/></svg></button>
+      <button class="addb" id="add">Add files</button>
+    </header>
+    <section class="fbody" id="body"></section>
+  </main>
+  <aside class="fside" id="side" aria-label="File">
+    <div class="sbar"><span class="sname" id="sname"></span><span class="grow"></span><button class="tb" id="sclose" aria-label="Close" title="Close"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+    <div class="pbody" id="pbody"></div>
+  </aside>
+</div>
+<div class="drop" id="drop" hidden>
+  <div class="dropin">
+    <span class="dico"><svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7"/><path d="M2.5 11v2.5h11V11"/></svg></span>
+    <div class="dt" id="dropt">Drop to add files</div>
+    <div class="ds" id="drops">Each is read, named and put in a folder.</div>
+    <div class="dh" id="droph">Or move over a folder to put them there.</div>
+  </div>
+</div>
+<aside class="card" id="card" hidden aria-live="polite"></aside>
+<div class="done" id="done" hidden role="status"></div>
+<script src="common.js"></script>
+<script src="files.js"></script>
+</body>
+</html>

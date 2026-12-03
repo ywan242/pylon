@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Pylon</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Left: where tabs come from. Choosing a row shows that source's tabs. Tasks belong to no
+     connection: they have a section of their own. -->
+<aside id="side">
+  <div class="lights" aria-hidden="true"></div>
+  <nav id="homeNav" class="list" aria-label="Home"></nav>
+  <div class="mid">
+    <div class="sechead gap"><span>Connections &amp; apps</span><button class="plus" id="addConn" aria-label="Add a connection" title="Add a connection (⇧⌘N)"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button></div>
+    <nav id="conns" class="list" aria-label="Connections"></nav>
+    <div class="sechead gap"><span>Tasks</span><button class="plus" id="newTaskSide" aria-label="New task" title="New task (⌘N)"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button></div>
+    <nav id="tasks" class="tlist" aria-label="Tasks"></nav>
+    <div id="elseHead" class="sechead gap" hidden><span>Elsewhere</span></div>
+    <nav id="loose" class="list" aria-label="Pages not connected"></nav>
+  </div>
+  <div class="foot"><nav id="setNav" class="list" aria-label="Settings"></nav></div>
+</aside>
+
+<!-- Right: the chosen source's tabs, over a card that holds the page -->
+<div id="card"></div>
+<div id="strip">
+  <nav id="tabs" aria-label="Tabs"></nav>
+  <button id="newTab" class="plus snew" aria-label="New tab" title="New tab (⌘T)"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button>
+</div>
+<header id="bar" hidden>
+  <div class="navs">
+    <button class="ico" id="back" aria-label="Back" title="Back (⌘[)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button>
+    <button class="ico" id="fwd" aria-label="Forward" title="Forward (⌘])"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></button>
+    <button class="ico" id="reload" aria-label="Reload" title="Reload (⌘R)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5v3h-3"/></svg></button>
+  </div>
+  <div id="addr">
+    <span id="addrChip" class="chip"></span>
+    <button id="addrShow" class="addr-show" aria-label="Address (⌘L)"><span id="addrHost"></span><span id="addrPath"></span></button>
+    <input id="addrInput" type="text" spellcheck="false" autocomplete="off" aria-label="Address" hidden>
+    <span class="grow"></span>
+    <span id="agentPill" class="pill-live" hidden><span class="caret"></span><span id="agentText"></span></span>
+    <button id="addrConn" class="addr-conn"></button>
+  </div>
+</header>
+
+<!-- Adding a connection, over the window -->
+<div id="modal" class="modal" hidden>
+  <form id="addForm" class="card add" autocomplete="off">
+    <div class="addhead"><span>Add a connection</span><button type="button" class="plus" id="addClose" aria-label="Close"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <div class="seg" id="kindSeg" role="radiogroup">
+      <button type="button" role="radio" data-kind="web">Website</button><button type="button" role="radio" data-kind="api">API</button><button type="button" role="radio" data-kind="ssh">SSH</button>
+    </div>
+    <div class="grid" id="addFields"></div>
+    <div class="hint" id="addHint"></div>
+    <div id="addError" class="err" hidden></div>
+    <div class="actions"><button type="button" class="btn" id="addCancel">Cancel</button><span class="grow"></span><button type="button" class="btn" id="addOnly">Just add it</button><button type="submit" class="btn primary" id="addOk">Add and set it up</button></div>
+  </form>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

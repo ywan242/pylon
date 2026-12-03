@@ -1,0 +1,226 @@
+'use strict';
+// Antigravity (Google's coding agent, its command-line `agy`) as a task's agent, like Claude Code
+// and Codex: `agy -p <prompt> --output-format stream-json`, in Pylon's workspace, with only
+// the pyl command allowed. Built to the stream-json events Antigravity documents (init, step_update
+// with step_type agent_response / tool, result with conversation_id and status).
+//
+// What differs from the others, and how it's handled:
+// - No flag for extra instructions: they go in GEMINI.md in the workspace, which agy reads by
+//   itself (Codex doesn't, so it isn't told twice).
+// - No per-run list of allowed commands: one rule in agy's own settings allows `pyl` (added once,
+//   leaving everything else there as it was); in print mode anything not allowed is refused.
+// - A known agy bug where print mode never says the turn is over: once the answer is complete
+//   and nothing more comes, the turn is ended here.
+const { spawn } = require('child_process');
+const EventEmitter = require('events');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { loginEnv, cleanEnv, sh, explain } = require('./claude');
+
+const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
+// The commands a task may run (main.js gives the list; these if it doesn't).
+let PYL_RULES = ['command(pyl)', 'command(node)', 'command(python3)', 'command(jq)', 'command(ls)', 'command(head)', 'command(wc)'];
+
+let found = null;
+async function findAgy(force) {
+  if (found && !force) return found;
+  const env = cleanEnv(await loginEnv());
+  const candidates = [process.env.AGY_PATH];
+  const w = await sh('/usr/bin/which', ['agy'], { env });
+  if (w.code === 0) candidates.push(w.stdout.trim());
+  candidates.push(path.join(os.homedir(), '.local/bin/agy'), '/opt/homebrew/bin/agy', '/usr/local/bin/agy');
+  for (const c of candidates) {
+    if (!c) continue;
+    try { fs.accessSync(c, fs.constants.X_OK); } catch (e) { continue; }
+    const v = await sh(c, ['--version'], { env, timeout: 15000 });
+    const ver = ((v.stdout + v.stderr).match(/\d+\.\d+\.\d+\S*/) || [''])[0];
+    found = { ok: true, path: c, version: ver || '?', env };
+    return found;
+  }
+  found = { ok: false, env };
+  return found;
+}
+
+// Signed in? agy has no status command; listing its models needs a signed-in session.
+async function agyAuth() {
+  const c = await findAgy();
+  if (!c.ok) return { signedIn: false };
+  const r = await sh(c.path, ['models'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
+  const out = (r.stdout + r.stderr).trim();
+  const signedIn = r.code === 0 && !/auth|sign in|log ?in/i.test(r.stderr || '');
+  return { signedIn, method: signedIn ? 'Google' : '', detail: out.split('\n').pop(), models: signedIn ? modelsFrom(r.stdout) : [] };
+}
+// agy models: one per line, "<slug><tab><name>" ("gemini-4-neon-high	Gemini 4 Neon (High)").
+function modelsFrom(text) {
+  const out = [];
+  for (const l of String(text || '').split('\n')) {
+    const m = l.trim().match(/^([a-z][a-z0-9.\-]+[a-z0-9])(?:\t+|\s{2,})(.+)$/) || l.trim().match(/^([a-z][a-z0-9.\-]+[a-z0-9])$/);
+    if (m && /\d|gemini|claude|gpt/.test(m[1]) && !out.some((x) => x.id === m[1])) out.push({ id: m[1], name: (m[2] || m[1]).trim() });
+  }
+  return out;
+}
+
+// agy's settings: the one rule that lets it run pyl, added if it isn't there.
+function allowPyl() {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); } catch (e) { if (fs.existsSync(SETTINGS)) return false; /* unreadable: leave it alone */ }
+  s.permissions = s.permissions || {};
+  const allow = Array.isArray(s.permissions.allow) ? s.permissions.allow : [];
+  const missing = PYL_RULES.filter((r) => !allow.includes(r));
+  if (!missing.length) return true;
+  s.permissions.allow = allow.concat(missing);
+  fs.mkdirSync(path.dirname(SETTINGS), { recursive: true });
+  fs.writeFileSync(SETTINGS, JSON.stringify(s, null, 2));
+  return true;
+}
+
+class AntigravityRunner extends EventEmitter {
+  constructor({ cwd, pyl }) {
+    super();
+    Object.assign(this, { cwd, pyl: pyl || null });
+    this.proc = null;
+    this.conversationId = null;
+  }
+
+  get busy() { return !!this.proc; }
+  reset() { if (!this.proc) this.conversationId = null; }
+
+  async run(prompt, opts) {
+    if (this.proc) return;
+    const o = opts || {};
+    const c = await findAgy();
+    if (!c.ok) {
+      this.emit('item', { kind: 'note', tone: 'error', text: 'Antigravity’s command line (agy) isn’t on this Mac (the Antigravity app doesn’t include it). Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.' });
+      this.emit('item', { kind: 'end' });
+      return;
+    }
+    fs.mkdirSync(this.cwd, { recursive: true });
+    // Pylon's instructions, where agy looks for them.
+    if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
+    if (this.pyl && this.pyl.cmds) PYL_RULES = this.pyl.cmds.map((c) => `command(${c})`);
+    allowPyl();
+    // accept-edits: allowed commands (pyl) run straight away. In agy's default mode for print runs
+    // ("auto") they're tried in its terminal sandbox first, where pyl can't run, so each first try
+    // failed. Anything not allowed is refused either way.
+    const args = ['-p', prompt, '--output-format', 'stream-json', '--print-timeout', '60m', '--disable-slash-commands', '--mode', 'accept-edits'];
+    if (o.model) args.push('--model', o.model);
+    if (o.effort) args.push('--effort', o.effort);
+    if (this.conversationId) args.push('--conversation', this.conversationId);
+    for (const d of (this.pyl && this.pyl.writable) || []) args.push('--add-dir', d);
+
+    const started = Date.now();
+    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    this.proc = proc;
+    this.stopped = false;
+    const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), finished: false, quiet: null };
+    this.S = S;
+    // agy can stay running after its answer is complete (its print mode doesn't notice the turn
+    // ended): when the answer is in and no tool is running, a few quiet seconds end the turn.
+    const settle = () => {
+      clearTimeout(S.quiet);
+      // Only right after a finished answer (not after a command: the agent may be thinking about
+      // its next step), and only after a long quiet.
+      if (!S.lastAnswer || S.tools.size || S.finished) return;
+      S.quiet = setTimeout(() => { if (this.proc === proc && !S.finished) { S.ended = true; proc.kill('SIGTERM'); setTimeout(() => { if (this.proc === proc) proc.kill('SIGKILL'); }, 3000); } }, S.quietMs || 90000);
+    };
+    proc.stdout.on('data', (d) => {
+      S.buf += d;
+      let i;
+      while ((i = S.buf.indexOf('\n')) >= 0) {
+        const line = S.buf.slice(0, i).trim();
+        S.buf = S.buf.slice(i + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch (e) { continue; }
+        S.lastAnswer = false;
+        this.onEvent(ev, started);
+        settle();
+      }
+    });
+    proc.stderr.on('data', (d) => { S.err += d; if (S.err.length > 20000) S.err = S.err.slice(-20000); });
+    proc.on('error', (e) => { S.err += e.message; });
+    proc.on('close', (code) => {
+      clearTimeout(S.quiet);
+      this.proc = null;
+      if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
+      else if (!S.answered && !S.failed) {
+        const tail = S.err.trim().split('\n').filter((l) => l.trim()).slice(-6).join('\n');
+        this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(tail) || `Antigravity stopped (exit ${code}) without an answer.` });
+      }
+      if (!S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
+      this.emit('item', { kind: 'end', ms: Date.now() - started });
+    });
+  }
+
+  onEvent(ev, started) {
+    const S = this.S;
+    const conv = (ev.init && ev.init.conversation_id) || ev.conversation_id || (ev.step_update && ev.step_update.conversation_id) || (ev.result && ev.result.conversation_id);
+    if (conv && conv !== this.conversationId) { this.conversationId = conv; this.emit('item', { kind: 'session', id: conv }); }
+    if (ev.event === 'step_update' && ev.step_update) {
+      const u = ev.step_update;
+      const key = `${u.conversation_id || ''}:${u.step_index}`;
+      if (u.step_type === 'agent_response') {
+        S.texts.set(key, (S.texts.get(key) || '') + String(u.text_delta || ''));
+        if (u.state === 'DONE') {
+          const text = S.texts.get(key).trim();
+          S.texts.delete(key);
+          if (text) { this.emit('item', { kind: 'text', text }); S.answered = true; S.lastAnswer = true; }
+        }
+      } else if (u.step_type === 'tool') {
+        // Shown: commands, and files it reads (a screenshot). Its own bookkeeping (update_steps,
+        // finish, wait…) isn't something the user did or needs to see.
+        const tname = String(u.tool_name || (u.tool_info || {}).name || '');
+        if (tname !== 'run_command' && tname !== 'view_file') return;
+        const info = u.tool_info || {};
+        const p = info.parameters || {};
+        const command = String(p.CommandLine || p.command || p.Command || '');
+        if (!S.tools.has(key)) {
+          S.tools.set(key, true);
+          const file = tname === 'view_file' ? String(Object.values(p).find((v) => typeof v === 'string' && v.startsWith('/')) || '') : '';
+          this.emit('item', tname === 'view_file'
+            ? { kind: 'tool', id: key, name: 'Read', input: { file_path: file } }
+            : { kind: 'tool', id: key, name: 'shell', input: p, command });
+        }
+        if (u.state === 'DONE') {
+          S.tools.delete(key);
+          // A command's output comes after a header: "Created At: … Command exited with code N.
+          // Command output:"; the exit code says whether it worked.
+          const raw = String(info.output || '');
+          const code = (raw.match(/Command exited with code (-?\d+)/) || [])[1];
+          const body = raw.includes('Command output:') ? raw.slice(raw.indexOf('Command output:') + 15).replace(/^\s*\n/, '').replace(/\r/g, '') : raw;
+          const err = info.error ? `${info.error.message || info.error.type || 'failed'}` : '';
+          this.emit('item', { kind: 'result', id: key, isError: !!err || (code !== undefined && code !== '0'), text: String(err || body).slice(0, 600) });
+        }
+      }
+    } else if (ev.event === 'result' && ev.result) {
+      const r = ev.result;
+      S.finished = true;
+      if (r.status === 'SUCCESS') {
+        if (!S.answered && String(r.response || '').trim()) { this.emit('item', { kind: 'text', text: String(r.response).trim() }); S.answered = true; }
+        this.emit('item', { kind: 'done', ms: Date.now() - started, usage: r.usage });
+      } else if (r.status !== 'CANCELED' && r.status !== 'INTERRUPTED') {
+        S.failed = true;
+        this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(r.error || `Antigravity ended with ${r.status}.`) });
+      }
+    }
+  }
+
+  stop() {
+    if (!this.proc) return;
+    this.stopped = true;
+    const p = this.proc;
+    p.kill('SIGINT');
+    setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
+  }
+}
+
+function explainAgy(s) {
+  s = String(s || '').trim();
+  if (/authentication required|not (signed|logged) in|unauthori[sz]ed|401/i.test(s)) return 'Antigravity isn’t signed in. Run agy once in Terminal to sign in with Google, then ask again here.';
+  if (/unknown model|model .*not (found|available|supported)/i.test(s)) return 'Antigravity says: ' + s + '\nPick another model in Settings › Agents.';
+  return explain(s);
+}
+
+module.exports = { AntigravityRunner, findAgy, agyAuth, modelsFrom, allowPyl, SETTINGS };

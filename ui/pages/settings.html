@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Settings</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='2.4' fill='none' stroke='%23999' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<nav id="nav" aria-label="Settings sections">
+  <div class="navhead">Settings</div>
+  <a href="#appearance" data-s="appearance">Appearance</a>
+  <a href="#agents" data-s="agents">Agents<span class="flag" id="flagAgents" hidden></span></a>
+  <a href="#approval" data-s="approval">Approval</a>
+  <a href="#memos" data-s="memos">Memos</a>
+  <a href="#cli" data-s="cli">Command line<span class="flag" id="flagCli" hidden></span></a>
+  <a href="#vault" data-s="vault">Vault</a>
+  <a href="#activity" data-s="activity">Activity</a>
+  <a href="#privacy" data-s="privacy">Privacy</a>
+  <a href="#about" data-s="about">About</a>
+</nav>
+<main id="main">
+  <section id="appearance"></section>
+  <section id="agents"></section>
+  <section id="approval"></section>
+  <section id="memos"></section>
+  <section id="cli"></section>
+  <section id="vault"></section>
+  <section id="activity"></section>
+  <section id="privacy"></section>
+  <section id="about"></section>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="settings.js"></script>
+</body>
+</html>

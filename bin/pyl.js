@@ -1,0 +1,121 @@
+'use strict';
+// pyl: send one command to the running Pylon and print its answer. Pylon holds the
+// sign-ins and asks the user when it needs to, so a command can wait (for an approval, or for the
+// user to sign in) before it answers. PYL_AGENT names the agent; PYL_TASK ties it to a task.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const http = require('http');
+
+const ROOT = path.join(__dirname, '..');
+const DATA = process.env.PYLON_DATA_DIR || (process.platform === 'darwin'
+  ? path.join(os.homedir(), 'Library', 'Application Support', 'Pylon')
+  : process.platform === 'win32' ? path.join(process.env.APPDATA || os.homedir(), 'Pylon')
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Pylon'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const conf = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'connect.json'), 'utf8')); } catch (e) { return null; } };
+
+// Who is asking: the agent says so, or we guess from the parent process.
+function agent() {
+  if (process.env.PYL_AGENT) return process.env.PYL_AGENT;
+  if (process.env.CLAUDECODE || process.env.CLAUDE_CODE_ENTRYPOINT) return 'Claude Code';
+  if (process.env.CODEX_SANDBOX || process.env.CODEX_HOME || process.env.CODEX_MANAGED_BY_NPM) return 'Codex';
+  if (process.env.CURSOR_TRACE_ID) return 'Cursor';
+  return 'Terminal';
+}
+
+// Plain http, not fetch: fetch gives up after 5 minutes without an answer, and a command can
+// wait much longer than that for the user.
+function post(body) {
+  const c = conf();
+  if (!c || !c.token) return Promise.reject(Object.assign(new Error('not set up'), { down: true }));
+  const data = JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: c.livePort || c.port, path: '/pyl', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token } }, (res) => {
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { raw += d; });
+      res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { resolve({ out: `Pylon answered HTTP ${res.statusCode}.`, code: 1 }); } });
+    });
+    req.on('error', (e) => { if (/ECONNREFUSED|ECONNRESET/.test(e.code || '')) e.down = true; reject(e); });
+    req.end(data);
+  });
+}
+
+async function launch() {
+  // Pylon.app when it's installed (npm run app): the same code, under its own name, so the
+  // Keychain knows it. Else this checkout's Electron.
+  const apps = [path.join(os.homedir(), 'Applications', 'Pylon.app'), '/Applications/Pylon.app'].filter((a) => fs.existsSync(a));
+  if (apps.length && !process.env.PYLON_DATA_DIR) {
+    process.stderr.write('pyl: Pylon isn’t open; starting it…\n');
+    spawn('/usr/bin/open', ['-g', apps[0]], { detached: true, stdio: 'ignore' }).unref();
+    for (let i = 0; i < 60; i++) { await sleep(500); try { await post({ argv: ['ping'] }); return true; } catch (e) { /* not yet */ } }
+    return false;
+  }
+  const dist = path.join(ROOT, 'node_modules', 'electron', 'dist');
+  const bin = [path.join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron'), path.join(dist, 'electron')].find((f) => fs.existsSync(f));
+  if (!bin) return false;
+  process.stderr.write('pyl: Pylon isn’t open; starting it…\n');
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  spawn(bin, [ROOT], { cwd: ROOT, env, detached: true, stdio: 'ignore' }).unref();
+  for (let i = 0; i < 60; i++) { await sleep(500); try { await post({ argv: ['ping'] }); return true; } catch (e) { /* not yet */ } }
+  return false;
+}
+
+// pyl run <conn>[,<conn>…] <script|command …> and pyl call <conn> <function> [args…]: Pylon
+// gives the run a key and PYL_URL (see pylon.js); the script runs here, as the caller's own
+// process (their folder, their sandbox), and Pylon hears when it ends.
+const RUNNERS = { '.py': 'python3', '.js': 'node', '.mjs': 'node', '.cjs': 'node', '.sh': 'bash', '.rb': 'ruby', '.ts': 'npx tsx' };
+function commandFor(args) {
+  const first = args[0] || '';
+  const ext = path.extname(first);
+  // A script file by its kind (python3 x.py), unless the caller named the program itself.
+  if (RUNNERS[ext] && fs.existsSync(first)) return [...RUNNERS[ext].split(' '), ...args];
+  return args;
+}
+async function runScript(argv, body) {
+  const call = argv[0] === 'call';
+  let cmd;
+  if (call) {
+    if (!argv[2]) return false; // pyl call <conn>: the list, from Pylon
+    body.argv = ['call-start', argv[1], argv[2]];
+  } else {
+    const rest = argv.slice(2)[0] === '--' ? argv.slice(3) : argv.slice(2);
+    if (!argv[1] || !rest.length) { process.stderr.write('pyl run <conn>[,<conn>…] <script.py|script.js|command …>\n'); process.exit(64); }
+    cmd = commandFor(rest);
+    body.argv = ['run-start', argv[1], ...rest];
+  }
+  const r = await post(body);
+  if (!r.run) { const out = String(r.out || 'Pylon didn’t start the run.'); process.stderr.write(out.endsWith('\n') ? out : out + '\n'); process.exit(r.code || 1); }
+  if (call) cmd = [...r.run.cmd, ...argv.slice(3)];
+  const child = spawn(cmd[0], cmd.slice(1), { stdio: 'inherit', env: Object.assign({}, process.env, r.run.env) });
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  const code = await new Promise((resolve) => {
+    child.on('error', (e) => { process.stderr.write(`pyl: couldn’t start ${cmd[0]}: ${e.message}\n`); resolve(127); });
+    child.on('exit', (c, sig) => resolve(typeof c === 'number' ? c : sig ? 128 + (os.constants.signals[sig] || 1) : 1));
+  });
+  try { await post(Object.assign({}, body, { argv: ['run-end', r.run.key, String(code)] })); } catch (e) { /* the key runs out by itself */ }
+  process.exit(code);
+}
+
+(async () => {
+  const argv = process.argv.slice(2);
+  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', cwd: process.cwd() };
+  if (argv[0] === 'run' || argv[0] === 'call') {
+    try { if ((await runScript(argv, body)) !== false) return; } catch (e) {
+      if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
+      if ((await runScript(argv, body)) !== false) return;
+    }
+  }
+  let r;
+  try { r = await post(body); } catch (e) {
+    if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
+    try { r = await post(body); } catch (e2) { process.stderr.write(`pyl: can’t reach Pylon (${e2.message}).\n`); process.exit(69); }
+  }
+  const out = String(r.out || '');
+  (r.code ? process.stderr : process.stdout).write(out.endsWith('\n') || !out ? out : out + '\n');
+  process.exit(typeof r.code === 'number' ? r.code : 0);
+})();

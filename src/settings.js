@@ -1,0 +1,183 @@
+'use strict';
+// The browser's settings, and the sites you visit most (for the start page). Plain JSON files in
+// the browser's data folder.
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = {
+  theme: 'light',         // system | light | dark
+  uiText: 'default',      // small | default | large
+  pageZoom: 100,          // default zoom for web pages, in percent
+  tabsAt: 'top',          // top (a tab strip) | left (the tab column)
+  tabs: 'names',          // names | icons: the tab column
+  sideHidden: false,      // the tab column hidden (⌘\ or the button) for more room
+  newTab: 'start',        // start | blank
+  search: 'google',
+  restoreTabs: true,
+  agent: 'claude',        // which agent answers your requests: claude | codex | antigravity
+  models: { claude: '', codex: '', antigravity: '' },
+  efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
+  allow: { act: 'allow', script: 'allow', vault: 'ask' }, // what agents may do without asking
+  // Pylon's approval rules: reading, changing, risky (delete, refund, pay, send), sudo, an
+  // agent's first use of a connection; and how long an agent waits for you (minutes, 0 = no limit).
+  gate: { read: 'allow', change: 'allow', danger: 'ask', sudo: 'ask', first: 'ask', wait: 30 },
+  vaultOffer: true,       // offer to save what you type into forms
+  sheetsAdded: false,     // Sheets was added once (it's how spreadsheets open)
+  vaultNever: [],         // sites never to offer on
+  memoryAgents: true,     // agents may add to memory
+  suggest: 'google',
+  searchSince1118: true,  // marks settings that already have Google as the default
+};
+
+// suggest: an OpenSearch suggestions address, answering ["query", ["suggestion", …]].
+const SEARCH = {
+  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s', suggest: 'https://duckduckgo.com/ac/?type=list&q=%s' },
+  google: { name: 'Google', url: 'https://www.google.com/search?q=%s', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&q=%s' },
+  bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s', suggest: 'https://api.bing.com/osjson.aspx?query=%s' },
+  brave: { name: 'Brave', url: 'https://search.brave.com/search?q=%s', suggest: 'https://search.brave.com/api/suggest?q=%s' },
+  kagi: { name: 'Kagi', url: 'https://kagi.com/search?q=%s', suggest: '' },
+};
+
+// What each setting may be set to, so a page can't write anything else.
+const ALLOWED = {
+  theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
+  newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
+};
+
+class Settings extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.file = path.join(dir, 'settings.json');
+    this.visitsFile = path.join(dir, 'visits.json');
+    this.pagesFile = path.join(dir, 'history.json');
+    let saved = {};
+    try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* first run */ }
+    this.v = Object.assign({}, DEFAULTS, saved);
+    this.v.models = Object.assign({}, DEFAULTS.models, saved.models || {});
+    this.v.efforts = Object.assign({}, DEFAULTS.efforts, saved.efforts || {});
+    this.v.allow = Object.assign({}, DEFAULTS.allow, saved.allow || {});
+    this.v.gate = Object.assign({}, DEFAULTS.gate, saved.gate || {});
+    // Google became the default search engine on 18 Nov; settings saved before then move to it.
+    if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
+    if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
+    try { this.visits = JSON.parse(fs.readFileSync(this.visitsFile, 'utf8')); } catch (e) { this.visits = []; }
+    // Pages, for suggestions as you type an address: one row per address, most recent kept.
+    try { this.pages = JSON.parse(fs.readFileSync(this.pagesFile, 'utf8')); } catch (e) { this.pages = []; }
+    this.visitTimer = null;
+  }
+
+  get all() { return JSON.parse(JSON.stringify(this.v)); }
+  get(k) { return this.v[k]; }
+
+  // One change at a time, by key; nested keys as "allow.act" or "models.codex".
+  set(key, value) {
+    const [a, b] = String(key).split('.');
+    if (!(a in DEFAULTS)) throw new Error('No setting ' + key);
+    if (b) {
+      if (typeof DEFAULTS[a] !== 'object' || Array.isArray(DEFAULTS[a])) throw new Error('No setting ' + key);
+      if ((a === 'allow' || (a === 'gate' && b !== 'wait')) && !['allow', 'ask'].includes(value)) throw new Error('Allow or ask');
+      if (a === 'gate' && b === 'wait') value = Math.max(0, Math.min(1440, Number(value) || 0));
+      if (a === 'models') value = String(value || '').trim().slice(0, 80);
+      if (a === 'efforts' && !['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value)) throw new Error('No effort ' + value);
+      this.v[a] = Object.assign({}, this.v[a], { [b]: value });
+    } else {
+      if (ALLOWED[a] && !ALLOWED[a].includes(value)) throw new Error(`${key} can't be ${value}`);
+      if (typeof DEFAULTS[a] === 'boolean') value = !!value;
+      if (a === 'pageZoom') value = Math.max(50, Math.min(200, Math.round(Number(value) || 100)));
+      if (a === 'vaultNever') value = Array.from(new Set((value || []).map(String))).slice(0, 500);
+      this.v[a] = value;
+    }
+    fs.writeFileSync(this.file, JSON.stringify(this.v, null, 2), { mode: 0o600 });
+    this.emit('change', a, this.v[a]);
+    return this.all;
+  }
+
+  searchUrl(q) { return (SEARCH[this.v.search] || SEARCH.duckduckgo).url.replace('%s', encodeURIComponent(q)); }
+
+  // A visit to a site: one row per host, with the last page seen there.
+  visit(url, title) {
+    let u;
+    try { u = new URL(url); } catch (e) { return; }
+    if (!/^https?:$/.test(u.protocol)) return;
+    const host = u.hostname.replace(/^www\./, '');
+    let row = this.visits.find((r) => r.host === host);
+    if (!row) { row = { host, url, title: '', count: 0, last: 0 }; this.visits.push(row); }
+    if (title === undefined) { row.count += 1; row.last = Date.now(); row.url = url; }
+    else if (title) row.title = String(title).slice(0, 200);
+    if (this.visits.length > 400) { this.visits.sort((x, y) => y.last - x.last); this.visits.length = 300; }
+    const key = url.replace(/#.*$/, '');
+    let page = this.pages.find((r) => r.url === key);
+    if (title === undefined) {
+      if (!page) { page = { url: key, title: '', count: 0, last: 0 }; this.pages.push(page); }
+      page.count += 1; page.last = Date.now();
+    } else if (page && title) page.title = String(title).slice(0, 200);
+    if (this.pages.length > 4000) { this.pages.sort((x, y) => y.last - x.last); this.pages.length = 3000; }
+    clearTimeout(this.visitTimer);
+    this.visitTimer = setTimeout(() => {
+      try {
+        fs.writeFileSync(this.visitsFile, JSON.stringify(this.visits), { mode: 0o600 });
+        fs.writeFileSync(this.pagesFile, JSON.stringify(this.pages), { mode: 0o600 });
+      } catch (e) { /* ignore */ }
+    }, 1000);
+  }
+
+  // A page's icon, kept with it (and its site) so suggestions can show it, as Chrome does.
+  favicon(url, fav) {
+    if (!/^https?:/.test(String(fav || '')) || String(fav).length > 2000) return;
+    const key = String(url || '').replace(/#.*$/, '');
+    const page = this.pages.find((r) => r.url === key);
+    if (page) page.favicon = fav;
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return; }
+    const row = this.visits.find((r) => r.host === host);
+    if (row) row.favicon = fav;
+  }
+  faviconFor(url) {
+    let host = '';
+    try { host = new URL(/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+    const row = this.visits.find((r) => r.host === host);
+    return (row && row.favicon) || '';
+  }
+
+  // Pages you've been to that match what's typed, best first, and the address to complete the
+  // field to, if the best one starts with what's typed.
+  matchPages(q, n) {
+    const low = String(q || '').trim().toLowerCase();
+    if (!low) return { pages: [], complete: '' };
+    const bare = (u) => u.replace(/^https?:\/\//, '').replace(/^www\./, '');
+    const now = Date.now();
+    const words = low.split(/\s+/).filter(Boolean);
+    const scored = [];
+    // Results pages of a search are left out: the search itself is suggested instead.
+    const isSearch = (u) => /^https?:\/\/(www\.)?(duckduckgo\.com\/\?|google\.[a-z.]+\/search|bing\.com\/search|search\.brave\.com\/search|kagi\.com\/search)/i.test(u);
+    for (const p of this.pages) {
+      if (isSearch(p.url)) continue;
+      const b = bare(p.url).toLowerCase();
+      const host = b.split('/')[0];
+      const title = (p.title || '').toLowerCase();
+      let score = 0;
+      if (host.startsWith(low)) score = 100;
+      else if (b.startsWith(low)) score = 90;
+      else if (host.split('.').some((part) => part.startsWith(low))) score = 70;
+      else if (words.every((w) => title.includes(w) || b.includes(w))) score = title.split(/[^a-z0-9]+/).some((t) => t.startsWith(words[0])) ? 45 : 25;
+      if (!score) continue;
+      score += Math.min(30, Math.log2(1 + p.count) * 6) + 20 / (1 + (now - p.last) / 864e5);
+      // The front page of a site over its deeper pages, when the site is what's typed.
+      if (score >= 100 && /^[^/]+\/?$/.test(b)) score += 15;
+      scored.push({ p, score, host, b });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const pages = scored.slice(0, n || 6).map((x) => ({ url: x.p.url, title: x.p.title, count: x.p.count, last: x.p.last, favicon: x.p.favicon || this.faviconFor(x.p.url) }));
+    let complete = '';
+    if (!/\s/.test(low)) {
+      // Complete to a site you've been to (its host), or to an address that starts with what's typed.
+      const site = scored.find((x) => x.host.startsWith(low));
+      if (site) complete = site.host;
+      else { const page = scored.find((x) => x.b.toLowerCase().startsWith(low)); if (page) complete = page.b.replace(/\/$/, ''); }
+    }
+    return { pages, complete };
+  }
+}
+
+module.exports = { Settings, DEFAULTS, SEARCH };

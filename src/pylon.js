@@ -1,0 +1,1974 @@
+'use strict';
+// Pylon behind the `pyl` command. Agents name a connection and an action; Pylon signs
+// in for them (cookies, tokens, SSH sessions it keeps), asks the user where the approval rules say
+// so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const HINT = require('./signin-hint');
+const AWS = require('./aws-sign');
+const { isEssential } = require('./connections');
+// The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
+const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} characters of ${s.length}; use --out to save it all)` : s);
+
+const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never need a password.
+
+  pyl list                                   the connections: name, kind, state
+  pyl memo <conn>                            read a connection's memo: read it before you start
+  pyl memo <conn> add before "<fact>"        add something to know first
+  pyl memo <conn> add map "<where>"          add where something is: a page, a menu, an endpoint
+  pyl memo <conn> add function <name> "<how>" [--tested|--untested]
+                                            add a way of doing something; say if you tried it
+  pyl memo <conn> add pitfall "<what>"       add something that went wrong, and how to avoid it
+      … add … --replaces "<words>"          the new line takes the place of an out-of-date one
+  pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
+                                            words from it, or a function's name)
+
+Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
+commands rather than writing the files; in a task, the note shows beside it:
+  pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
+  pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path)
+  pyl notes search "<words>"
+  pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]
+  pyl notes edit <note> --file <f.md>        replace it all, or only a part:
+      … --after "<heading>"                 add after that heading's section
+      … --section "<heading>"               replace that section (heading included)
+  pyl notes append <note> (--text "…" | --file <f.md>)
+  pyl notes open <note>                      show it (beside the task)
+  pyl notes shot <note>                      a screenshot: read the PNG it prints
+  pyl notes export <note> --as pdf|docx|md|html [--out <file>]
+  pyl notes delete <note>                    asks the user; it goes to the notes' trash
+
+Files (the user's files, in Pylon's Files app: real files in folders on this Mac, read and indexed;
+added files are named and sorted into folders by the agent):
+  pyl files [list [<folder>]]                what's in a folder, with what each file is
+  pyl files tree                             every folder, with what's in it
+  pyl files search "<words>"                 matching parts, with file and page/slide/sheet
+  pyl files ask "<question>"                 an answer from the files, with its sources
+  pyl files read <file> [--loc "page 3"]     the text read from a file (or one part of it)
+  pyl files path <file>                      where it is on disk (to open the file itself)
+  pyl files add <path…> [--into <folder>]    move files in (asks the user); waits until sorted
+  pyl files move <file> <folder> [--name <new name>]
+  pyl files pin|unpin <folder>               a pinned folder is left as it is
+  pyl files history                          recent sorts
+
+Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you
+edit; in a task the sheet shows beside it). <sheet> is a sheet's name in Sheets or a path to any
+.xlsx/.csv; <range> is like A1:D20, B:B, 3:5 or 'Q1 Sales'!A1:C9. Edit sheets with these commands
+rather than writing the file. Put totals and anything worked out in formulas, so the user's edits
+flow through; each change prints what its formulas now say and any formula errors: check them.
+  pyl sheet list                             sheets, newest first
+  pyl sheet new "<name>" [--file <rows>]     a new sheet (rows: .csv, .tsv, .json [[…]] or [{…}], .xlsx)
+  pyl sheet info <sheet>                     tabs, used ranges, each column's header and kind, errors
+  pyl sheet read <sheet> [<range>] [--formulas] [--csv|--json] [--tab <tab>]
+  pyl sheet set <sheet> A1=Item B2=1200 D2="=SUM(B2:C2)"     cells (a value starting = is a formula)
+  pyl sheet set <sheet> --at A2 (--file <rows> | --rows '[["Rent",2400],["Food",600]]')
+  pyl sheet append <sheet> (--file <rows> | --rows '<json>')  rows after the last one
+  pyl sheet fill <sheet> D2 D3:D40           copy down or right: formulas adjust, 1, 2, 3 continues
+  pyl sheet insert|delete <sheet> rows 5[:7] | cols C[:E]    formulas follow
+  pyl sheet sort <sheet> A1:F90 --by C[,A] [--desc] [--header]
+  pyl sheet format <sheet> <range> [--bold] [--fill #hex] [--color #hex] [--align right] [--wrap]
+                  [--num money|percent|date|number|integer|text|"<Excel format>"] [--width <px>] [--plain]
+  pyl sheet clear <sheet> <range> [--formats|--all]
+  pyl sheet tab <sheet> add|delete <tab> | rename <tab> <new> | freeze <tab> <rows> [<cols>]
+  pyl sheet find <sheet> "<text>"            cells whose value or formula has it
+  pyl sheet calc <sheet> "=AVERAGE(C2:C90)"  work a formula out without writing it
+  pyl sheet undo|redo <sheet>                the last change (yours or the user's)
+  pyl sheet open <sheet>                     show it (beside the task)
+
+Calendar (the user's calendar, in Pylon's Calendar app; their entries are in calendars like
+Personal, Work, School; Agents holds what agents do at a time, and adding there asks the user):
+  pyl calendar [list] [--from 2026-12-07] [--to 2026-12-14]   entries and agents' runs, with ids
+  pyl calendar add "<what and when>" [--cal <calendar>]       e.g. "Dentist Thursday 3pm", "Spring
+                                            break Apr 12-16", "every monday 8:00 prepare a summary of
+                                            my to-dos" (--cal agents); or --title, --at "YYYY-MM-DD
+                                            HH:MM", --end "HH:MM" (or --at and --end as dates: one
+                                            entry over several days), --repeat day|weekday|week|month|year
+  pyl calendar change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …]
+  pyl calendar remove <id> [<id> …]          several at once: one question to the user
+  pyl calendar calendars                     the calendars
+
+Public pages (no connection needed: a browser of Pylon's own, apart from the user's sign-ins;
+use it when your own web fetch is turned away, a 403, or a page needs a real browser):
+  pyl browse <url> [--out <file>]            the page's text, after it has loaded and settled
+  pyl browse <url> --links [--match pdf]     its links, to find a PDF, an .ics or a sub-page
+  pyl browse <url> --screenshot              a picture of it: read the PNG it prints
+  pyl browse download <url> [--from <page>] [--out <file>]
+                                            a file (PDF, .ics, CSV) into your folder; --from: the
+                                            page it was linked from, when the site checks
+
+Websites (each connection has its own tab, which the user can watch):
+  pyl web <conn> open [path|url]             open the connection's site, or a page on it
+  pyl web <conn> read [--interactive]        the page as an outline; things to act on have refs (ref_12)
+  pyl web <conn> text [--out <file>]         the page's visible text (--out: all of it, into a file)
+  pyl web <conn> find "<words>"              elements matching, with refs
+  pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
+  pyl web <conn> type <ref> "<text>" [--clear] [--submit]   --clear replaces what the field holds
+  pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
+  pyl web <conn> scroll [down|up]
+  pyl web <conn> screenshot [--full]         saves a PNG and prints its path: read that file to see it
+  pyl web <conn> wait <seconds|"text">
+  pyl web <conn> requests [--match <words>]  the API calls the page made (after you click "Load more", search…)
+  pyl web <conn> request <id> [--out <file>] one of them: address, method, body, its response
+  pyl web <conn> fetch <url|path> --like <id> [--method M] [--json '<body>'] [-H 'K: V'] [--out <file>]
+                                            the same kind of call, from the signed-in page: Pylon
+                                            adds the cookies and tokens. Page through with a script.
+  --out <file>: relative to your working folder (the task's own); a connection's folder (pyl memo prints it) keeps scripts.
+  pyl web <conn> back | forward | reload
+
+Scripts: code that uses a connection directly. Pylon signs every call; the script never
+sees a cookie, token or key:
+  pyl run <conn>[,<conn>…] <script.py|script.js|command …>
+                                            runs it with PYL_URL (and PYL_URL_<CONN> for each one):
+                                            {PYL_URL}/<path> is the site or API at that path, e.g.
+                                              requests.get(os.environ["PYL_URL"] + "/api/v1/items?page=2")
+                                            A website's calls go from its signed-in page, with its
+                                            cookies and the headers its own calls carry (CSRF tokens…);
+                                            an API's with its key. Any method and body; the answer
+                                            comes back as the site sent it. An SSH host:
+                                              POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
+                                            Reads go straight through; the first change asks the user
+                                            once for the whole run; deletes, payments and sends each time.
+                                            Calls are paced per connection (a website: one at a time,
+                                            about 40 a minute); a site's "slow down" (429) is waited
+                                            out and retried by Pylon. Don't add your own sleeps.
+  pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel n]]
+                                            see or set that pace; a faster one asks the user
+  pyl call <conn>                            the connection's functions kept as code
+  pyl call <conn> <function> [args…]         run one (like pyl run, from its functions/ folder)
+  A function that works is worth keeping as code: save it as <connection folder>/functions/<name>.py
+  (or .js, .sh; pyl memo prints the folder), first line a comment saying what it does and its
+  arguments, reading PYL_URL; then pyl memo <conn> add function <name> "pyl call <conn> <name> …" --tested.
+
+APIs (Pylon adds the sign-in):
+  pyl api <conn> <METHOD> <path> [--json '<body>'] [-H 'Name: value'] [--out <file>]
+
+SSH (over the session the user signed in to):
+  pyl ssh <conn> -- <command>
+
+Triggers ("when this happens, do that", on any connection or app; adding one asks the user; it
+shows on that connection's or app's page):
+  pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>"
+                                            <when>: "every weekday 9:00", "every monday 9:00",
+                                            "every day 18:30", "every hour", "every 30 minutes",
+                                            "at 2026-12-15 10:00", or one of its events (notes:
+                                            note.created, note.changed, note.deleted, --if folder=,
+                                            title~; a website: signed_out). The task gets what
+                                            happened. Bursts of events make one run.
+      … do call <function> [args…]          run one of the connection's functions (pyl call)
+      … do notify "<text>"                  tell the user
+  pyl triggers [<conn>]                      the triggers, and what <conn> can be triggered by
+  pyl triggers off|on|remove|run <id>
+
+Removing one (added by mistake, or a wrong address; the user approves; its memo is set aside):
+  pyl remove <conn>
+
+Adding connections (the user approves each one; an existing one is reported, not added twice;
+an address that doesn't answer isn't added):
+  pyl add web <address> [--name <name>] [--for "<what it's used for>"]
+  pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--for …]
+                                            the user adds the token or password on the connection's page.
+                                            AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
+                                            signs with an access key; --region/--service if the
+                                            address doesn't say. S3 paths: /<bucket>/<key>, ?list-type=2
+  pyl add ssh [user@]<host> [--port <n>] [--key <path to a private key>] [--production] [--name …] [--for …]
+                                            the key is kept in Pylon's vault (without --key: the
+                                            one ~/.ssh/config gives the address). Pylon then checks
+                                            it can sign in; exit 5: added, but it doesn't work yet.
+                                            --key vault:<id> uses a key already in the vault.
+                                            A host with a password: the user adds it on its page
+                                            (or pyl vault use <id> --for <conn>); Pylon types it.
+
+The vault (secrets Pylon keeps; you see names, ids and fingerprints, never values; every
+save and every use for a connection asks the user):
+  pyl vault list                             what's in it, and which connections use each item
+  pyl vault import <file> [--for <conn>] [--name <name>]
+                                            an SSH key file, or an AWS access key .csv
+  pyl vault use <id> --for <conn>            give a connection an item: an SSH key or password
+                                            (ssh), a token or access key (api)
+  pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]
+                                            click what downloads a file; Pylon catches it.
+                                            An SSH key or AWS access key .csv goes into the vault;
+                                            anything else is saved in your task folder, its path
+                                            printed; --for files puts it in the user's Files
+  pyl web <conn> keep <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
+                                            a secret the page shows (a new password, a token, an
+                                            AWS secret access key with --user <key id>): into the
+                                            vault, unseen; read and screenshot won't show it
+
+Some actions wait for the user's approval, and a connection that needs a sign-in waits for the
+user to sign in; the command then carries on by itself. Write what you learn into the
+connection's memo as you go, so the next task starts from it.`;
+
+// What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
+const DANGER_WORDS = /\b(delete|remove|refund|pay|purchase|buy|place order|order now|send|post|publish|transfer|withdraw|unsubscribe|cancel (my )?(subscription|account)|close account|confirm)\b/i;
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'find', 'df', 'du', 'ps', 'top', 'uptime', 'whoami', 'id', 'uname', 'free', 'hostname', 'date', 'journalctl', 'pwd', 'which', 'stat', 'wc', 'sort', 'uniq', 'echo', 'env', 'printenv', 'file', 'lsblk', 'ip', 'ss', 'netstat', 'w', 'last', 'tree']);
+const DANGER_CMDS = /(^|\s|;|&&|\|)(rm|rmdir|dd|mkfs\S*|shutdown|reboot|halt|kill|pkill|killall|truncate|shred)(\s|$)|systemctl\s+(stop|restart|disable|mask)|git\s+push|docker\s+(rm|rmi|stop|kill)|drop\s+(table|database)|delete\s+from/i;
+// Host names whose pages are sign-in steps, whatever the page shows.
+const SIGNIN_HOSTS = new Set(['signin', 'login', 'auth', 'sso', 'accounts', 'id', 'identity', 'passport', 'idp']);
+// An address that is part of signing in: a sign-in path (/login, /signin…), or a sign-in host
+// (us-east-2.signin.aws.amazon.com, login.microsoftonline.com, accounts.google.com), whose steps
+// without a password box (the account ID, a code, a passkey) still aren't signed in.
+function signInUrl(url) {
+  if (/\/(login|log-in|signin|sign-in|sign_in|auth|sso|session\/new|accounts\/login)([/?#]|$)/i.test(url)) return true;
+  try { return new URL(url).hostname.toLowerCase().split('.').slice(0, -2).some((l) => SIGNIN_HOSTS.has(l)); } catch (e) { return false; }
+}
+function classifySsh(cmd, production) {
+  if (/(^|\s|;|&&|\|)sudo(\s|$)/.test(cmd)) return 'sudo';
+  if (DANGER_CMDS.test(cmd)) return 'danger';
+  const parts = cmd.split(/\|\||&&|;|\|/).map((p) => p.trim().split(/\s+/)[0]).filter(Boolean);
+  const reads = parts.every((p) => READ_CMDS.has(p)) || /^(systemctl\s+status|docker\s+(ps|logs)|git\s+(status|log|diff))/.test(cmd.trim());
+  if (reads && !/>/.test(cmd)) return 'read';
+  return production ? 'danger' : 'change';
+}
+function classifyApi(method, p) {
+  const m = method.toUpperCase();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(m)) return 'read';
+  if (m === 'DELETE' || /refund|payment|charge|transfer|payout|send|messages?\b|email/i.test(p)) return 'danger';
+  return 'change';
+}
+
+function makePylon(o) {
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait } = o;
+  const activityFile = path.join(dataDir, 'activity.jsonl');
+  // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
+  // files worth keeping for the next task). pyl writes files (--out) only inside these.
+  // Outside Pylon's own data folder (~/Pylon: Tasks, Connections), so agents can be kept
+  // away from that one (its vault, cookies, settings).
+  const filesRoot = o.filesRoot || path.join(dataDir, 'files');
+  const taskDir = (id) => { const d = path.join(filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
+  const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
+  function outPath(file, ctx) {
+    const base = ctx.task ? taskDir(ctx.task) : ctx.cwd || path.join(dataDir, 'downloads');
+    const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : base, String(file).replace(/^~(?=$|\/)/, require('os').homedir()));
+    // Anywhere but Pylon's own data folder (its downloads folder aside).
+    const inData = (p === dataDir || p.startsWith(dataDir + path.sep)) && !p.startsWith(path.join(dataDir, 'downloads') + path.sep) && !p.startsWith(filesRoot + path.sep);
+    if (inData) throw new Error(`--out can't write into Pylon's own data folder. Give a file name (it goes in your working folder) or another path.`);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    return p;
+  }
+  const valueOf = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  // SSH session sockets. Unix sockets allow only ~100 characters of path, so they live in a short
+  // folder of the user's own under /tmp (only they can open it), named by a hash.
+  const hash = (x) => require('crypto').createHash('sha256').update(String(x)).digest('hex');
+  const sshDir = path.join('/tmp', `pyl-${process.getuid()}-${hash(dataDir).slice(0, 6)}`);
+  fs.mkdirSync(sshDir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(sshDir);
+  if (!st.isDirectory() || st.uid !== process.getuid()) throw new Error(`${sshDir} isn't Pylon's own folder.`);
+  fs.chmodSync(sshDir, 0o700);
+
+  const log = (entry) => {
+    const e = Object.assign({ at: Date.now() }, entry);
+    try { fs.appendFileSync(activityFile, JSON.stringify(e) + '\n', { mode: 0o600 }); } catch (err) { /* ignore */ }
+    if (onActivity) onActivity(e);
+  };
+  const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
+
+  // The approval rules, the connection's own over the global ones; and an agent's first use, which
+  // counts only once the user has allowed it (other commands meanwhile wait for the same answer).
+  const firstAsks = new Map();
+  async function firstUse(conn, who, rules, ctx) {
+    // The setup task of a connection the user just added doesn't ask to use it.
+    if ((conn.usedBy || []).includes(who) || rules.first !== 'ask' || (ctx.setup && ctx.setup === conn.id) || isEssential(conn)) { conns.markUsed(conn.id, who); return true; }
+    const key = conn.id + '\n' + who;
+    if (!firstAsks.has(key)) {
+      if (ctx.onWait) ctx.onWait('approval');
+      firstAsks.set(key, approveWhy({ kind: 'first', who, host: '', ask: `Use ${conn.name}?`, what: 'First time. You won’t be asked this again.', yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task })
+        .then((r) => { firstAsks.delete(key); const ok = said(ctx, r); if (ok) conns.markUsed(conn.id, who); return ok; }));
+    }
+    const ok = await firstAsks.get(key);
+    if (ctx.onResume) ctx.onResume();
+    return ok;
+  }
+  // card: { ask, what, mono, yes, no }: the approval card's words (see approve in main.js).
+  async function allowed(conn, cls, who, card, ctx) {
+    const rules = Object.assign({}, settings.get('gate'), conn.approval || {});
+    const asks = (rules[cls] || 'allow') === 'ask';
+    // A first use that also asks for the action: one card (the action), not two in a row.
+    const firstTime = !(conn.usedBy || []).includes(who) && rules.first === 'ask' && !(ctx.setup && ctx.setup === conn.id) && !isEssential(conn);
+    if (firstTime && asks) {
+      if (ctx.onWait) ctx.onWait('approval');
+      const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
+      if (ctx.onResume) ctx.onResume();
+      if (ok) conns.markUsed(conn.id, who);
+      return ok;
+    }
+    if (!(await firstUse(conn, who, rules, ctx))) return false;
+    if (!asks) return true;
+    if (ctx.onWait) ctx.onWait('approval');
+    const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
+    if (ctx.onResume) ctx.onResume();
+    return ok;
+  }
+
+  /* ---------- Websites ---------- */
+  // Signed in? A visible password box, or a sign-in address, says not.
+  async function signedIn(tab) {
+    if (tab.wc.isDestroyed()) return false;
+    if (tab.wc.isLoading()) await tab.waitLoad(8000);
+    if (signInUrl(tab.wc.getURL())) return false;
+    try {
+      return !(await tab.evalIsolated(`Array.from(document.querySelectorAll('input[type=password]')).some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })`, 'pylon-signin'));
+    } catch (e) { return true; }
+  }
+  // Wait for the user to sign in, with a card on the tab; carry on by itself once they have.
+  // One wait per connection: commands that arrive meanwhile (or an agent running the same command
+  // again after its own time limit) join it, rather than each opening a card of its own.
+  const signInWaits = new Map(); // connection id → promise of signed in or not
+  async function waitForSignIn(conn, tab, who, ctx, opened) {
+    if (ctx.onWait) ctx.onWait('sign-in');
+    let w = signInWaits.get(conn.id);
+    if (!w) {
+      w = (async () => {
+        conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
+        showTab(tab);
+        const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab });
+        const started = Date.now();
+        const seen = { pages: [], steps: [] }; // for the memo: the sign-in's pages and steps
+        const add = (list, x) => { if (x && !list.includes(x)) list.push(x); };
+        // On the page: what to do, and where. Drawn again on each check, since every step of a
+        // sign-in is a new page.
+        const pointOut = () => {
+          if (tab.wc.isDestroyed()) return;
+          add(seen.pages, bare(tab.wc.getURL()));
+          tab.evalIsolated(HINT.show({ site: conn.name, who: who || 'An agent' }), 'pylon-hint').then((say) => add(seen.steps, step(say))).catch(() => {});
+        };
+        pointOut();
+        const until = Date.now() + waitMs();
+        let ok = false, yes = 0;
+        while (Date.now() < until && !tab.wc.isDestroyed()) {
+          await sleep(2000);
+          if (!card.open()) break; // the user closed it: stop waiting
+          // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
+          yes = (await signedIn(tab)) ? yes + 1 : 0;
+          if (yes >= 2) { ok = true; break; }
+          if (!yes) pointOut();
+        }
+        if (!tab.wc.isDestroyed()) tab.evalIsolated(HINT.hide(), 'pylon-hint').catch(() => {});
+        card.close(ok);
+        conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
+        try {
+          rememberSignIn(conn, { opened, pages: seen.pages, steps: seen.steps, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
+        } catch (e) { /* the memo is a help, not a must */ }
+        return ok;
+      })().finally(() => signInWaits.delete(conn.id));
+      signInWaits.set(conn.id, w);
+    }
+    const ok = await w;
+    if (ctx.onResume) ctx.onResume();
+    return ok;
+  }
+
+  // What a sign-in took, in the connection's memo, so the next agent doesn't find it out again:
+  // which address leads to it, its steps, and where you land once in. Kept as one line the
+  // Pylon rewrites each time (and a pitfall when it asked for a passkey), not a new one each time.
+  function bare(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin + x.pathname.replace(/\/+$/, '') : ''; } catch (e) { return ''; } }
+  function step(say) {
+    const s = String(say || '').replace(/^Enter your /, '').replace(/^Press /, 'press ');
+    return /^Finish signing in/.test(s) ? '' : s;
+  }
+  function rememberSignIn(conn, s) {
+    const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const start = s.opened ? bare(s.opened) : '';
+    const signin = s.pages.find((p) => p !== start) || s.pages[0] || '';
+    if (s.ok) {
+      const bits = [
+        start && signin && signin !== start ? `opening ${start} goes to the sign-in page ${signin}` : signin ? `the sign-in page is ${signin}` : '',
+        s.steps.length ? `the user fills in: ${s.steps.join(', then ')}` : '',
+        s.passkey ? 'it asks for a passkey' : '',
+        s.landed ? `once signed in it lands on ${s.landed}: open that directly next time` : '',
+      ].filter(Boolean);
+      if (s.landed && /^https?:/.test(s.landed)) conns.update(conn.id, { home: s.landed }); // where its tab opens from now on
+      conns.addToMemo(conn.id, 'before', `Sign-in (noted by Pylon, ${when}): ${bits.join('; ')}. When pyl says the user needs to sign in, wait for it; the user does it on the page, and the session is kept.`, '', 'Sign-in (noted by Pylon');
+      // A sign-in that worked makes Pylon's note that it couldn't out of date.
+      try { conns.removeFromMemo(conn.id, 'Sign-in asks for a passkey (noted by Pylon'); } catch (e) { /* none */ }
+    }
+    if (s.passkey && !s.ok) {
+      conns.addToMemo(conn.id, 'pitfall', `Sign-in asks for a passkey (noted by Pylon, ${when})${signin ? ` at ${signin}` : ''}. Pylon couldn’t use a passkey here, so the sign-in didn’t finish: tell the user, and don’t try again or look for another way in.`, '', 'Sign-in asks for a passkey');
+    }
+  }
+
+  const WEB = {
+    open: { tool: 'navigate', cls: 'read' }, back: { tool: 'navigate', cls: 'read' }, forward: { tool: 'navigate', cls: 'read' }, reload: { tool: 'navigate', cls: 'read' },
+    read: { tool: 'read_page', cls: 'read' }, text: { tool: 'get_text', cls: 'read' }, find: { tool: 'find', cls: 'read' },
+    screenshot: { tool: 'screenshot', cls: 'read' }, scroll: { tool: 'scroll', cls: 'read' }, wait: { tool: 'wait', cls: 'read' },
+    click: { tool: 'click', cls: 'change' }, type: { tool: 'type', cls: 'change' }, key: { tool: 'key', cls: 'change' }, select: { tool: 'set_value', cls: 'change' },
+  };
+  const textOf = (r) => (r.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+
+  const out_text = (r) => textOf(r);
+  const out_body = (t) => t.replace(/^[^\n]*\n(Viewport [^\n]*\n)?\n?/, ''); // without the tab line on top
+
+  /* ---------- The page's own API ---------- */
+  // What the page asked its server for (the calls behind "Load more", a search, a list), one in
+  // detail, and the same kind of call made again from inside the signed-in page: with the site's
+  // cookies and the headers it set (a CSRF token…), kept by Pylon, never shown. An agent's
+  // script can page through a list this way and write it to a file.
+  const SECRET_HEADER = /^(cookie|authorization|proxy-authorization)$|csrf|xsrf|token|secret|session|api[-_]?key|auth/i;
+  const SKIP_HEADER = /^(cookie|host|content-length|connection|origin|referer|user-agent|accept-encoding|sec-|:)/i;
+  async function pageApi(conn, action, argv, who, ctx) {
+    const tab = await ensureWebTab(conn);
+    if (!(await allowed(conn, 'read', who, { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to reading ${conn.name}.`, code: 2 };
+    const reqs = Array.from(tab.reqs.values());
+    if (action === 'requests') {
+      const all = argv.includes('--all');
+      const match = valueOf(argv, '--match');
+      let list = reqs.filter((r) => all || /^(fetch|xhr)$/i.test(r.type || ''));
+      if (match) list = list.filter((r) => r.url.includes(match) || (r.post || '').includes(match));
+      const n = Number(valueOf(argv, '--limit')) || 30;
+      const total = list.length;
+      list = list.slice(-n);
+      if (!list.length) return { out: `No ${all ? '' : 'API (fetch/XHR) '}requests recorded on ${conn.name}'s page${match ? ` matching “${match}”` : ''} since it loaded. Do the thing on the page (click "Load more", search…), then run this again.`, code: 0 };
+      const kb = (b) => (b > 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+      return { out: `${total} request${total === 1 ? '' : 's'}${total > list.length ? `, the newest ${list.length}` : ''} (oldest first). See one with pyl web ${conn.id} request <id>:\n` + list.map((r) => `${r.id}  ${r.method} ${r.failed ? 'FAILED' : r.status || '…'}  ${r.type || '?'}  ${r.size ? kb(r.size) : ''}  ${r.url.length > 260 ? r.url.slice(0, 260) + '…' : r.url}`).join('\n'), code: 0 };
+    }
+    if (action === 'request') {
+      const id = argv.find((a) => !a.startsWith('--'));
+      const x = id && tab.reqs.get(id);
+      if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
+      const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
+      let body = '';
+      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); body = b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body; } catch (e) { body = ''; }
+      const out = valueOf(argv, '--out');
+      let tail;
+      if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, body); tail = `Response body (${body.length} chars) saved to ${p}`; }
+      else { let s = body; if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } } tail = s ? `Response body${s.length > 20000 ? ' (first 20000 chars; --out <file> for all of it)' : ''}:\n${s.slice(0, 20000)}` : '(no response body kept)'; }
+      return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${x.post}` : ''}\n\n${tail}`, code: 0 };
+    }
+    // fetch <url|path> [--like <id>] [--method M] [--data|--json '<body>'] [-H 'K: V'] [--out file]
+    const like = valueOf(argv, '--like');
+    const base = like ? tab.reqs.get(like) : null;
+    if (like && !base) return { out: `No request “${like}” on the page now. List them: pyl web ${conn.id} requests`, code: 1 };
+    const valuedNames = ['--like', '--method', '--data', '--json', '--out', '-H', '--header'];
+    const positional = argv.filter((a, i) => !a.startsWith('-') && !valuedNames.includes(argv[i - 1]));
+    const target = positional[0] || (base && base.url);
+    if (!target) return { out: `pyl web ${conn.id} fetch <url or path> [--like <request id>] [--method POST] [--json '<body>'] [--out <file>]`, code: 64 };
+    let url;
+    try { url = new URL(target, tab.url || conn.url).toString(); } catch (e) { return { out: `Not an address: ${target}`, code: 64 }; }
+    const method = String(valueOf(argv, '--method') || (base && !positional[0] ? base.method : base ? base.method : 'GET')).toUpperCase();
+    const headers = {};
+    if (base) for (const [k, v] of Object.entries(base.headers || {})) if (!SKIP_HEADER.test(k)) headers[k] = v;
+    argv.forEach((a, i) => { if ((a === '-H' || a === '--header') && argv[i + 1]) { const h = argv[i + 1]; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); } });
+    let body = valueOf(argv, '--json') || valueOf(argv, '--data');
+    if (valueOf(argv, '--json') !== undefined && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['content-type'] = 'application/json';
+    if (body === undefined && base && base.post && !positional[0]) body = base.post;
+    const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' ? 'danger' : 'change';
+    if (cls !== 'read' && !(await allowed(conn, cls, who, { ask: `Send to ${conn.name}?`, what: `${method} ${url}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: 'Send', no: 'Don’t send' }, ctx))) return { out: `The user said no to: ${method} ${url}`, code: 2 };
+    const code = `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include'${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => ({ status: r.status, type: r.headers.get('content-type') || '', body: await r.text() }), (e) => ({ status: 0, type: '', body: '', error: String(e && e.message || e) }))`;
+    let r;
+    try { r = await tab.evalIsolated(code, 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
+    if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'} (a page on another site can't call this one: open a page of ${conn.name} first).`, code: 1 };
+    // The values Pylon added are never echoed back.
+    let text = String(r.body || '');
+    if (base) for (const [k, v] of Object.entries(base.headers || {})) if (SECRET_HEADER.test(k) && v && String(v).length >= 6) text = text.split(String(v)).join('••••');
+    const out = valueOf(argv, '--out');
+    const head = `HTTP ${r.status} · ${text.length} chars${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
+    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, text); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
+    let s = text;
+    if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } }
+    return { out: `${head}\n\n${s.length > 20000 ? s.slice(0, 20000) + '\n… (first 20000 chars; --out <file> for all of it)' : s}`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
+  }
+
+  async function web(conn, argv, who, ctx) {
+    const action = argv[0] || 'open';
+    if (action === 'download') return download(conn, argv.slice(1), who, ctx);
+    if (action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
+    if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
+    const spec = WEB[action];
+    if (!spec) throw new Error(`No web action “${action}”. See: pyl help`);
+    // Options that take a value: --out <file>, --max-chars <n>.
+    const outFile = valueOf(argv, '--out'), maxChars = Number(valueOf(argv, '--max-chars')) || 0;
+    const valued = new Set([outFile, valueOf(argv, '--max-chars')].filter((x) => x !== undefined));
+    const flags = argv.filter((a) => a.startsWith('--'));
+    const rest = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(valued.has(a) && /^--(out|max-chars)$/.test(all[i - 1] || '')));
+    const tab = await ensureWebTab(conn);
+    const args = { tab_id: tab.id };
+    let cls = spec.cls, detail = '';
+    if (action === 'open') {
+      const to = rest[0] || '';
+      args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
+      detail = args.url;
+    } else if (['back', 'forward', 'reload'].includes(action)) args.url = action;
+    else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
+    // The whole page into a file (no length cap), or a longer answer.
+    if ((action === 'text' || action === 'read') && (outFile || maxChars)) args.max_chars = outFile ? 50e6 : Math.min(maxChars, 50e6);
+    else if (action === 'find') { args.query = rest.join(' '); if (!args.query) throw new Error('pyl web <conn> find "<words>"'); }
+    else if (action === 'screenshot') { if (flags.includes('--full')) args.full_page = true; }
+    else if (action === 'scroll') args.direction = rest[0] || 'down';
+    else if (action === 'wait') { if (/^\d+(\.\d+)?$/.test(rest[0] || '')) args.seconds = Number(rest[0]); else args.text = rest.join(' '); }
+    else if (action === 'key') { args.keys = rest.join(' '); detail = args.keys; }
+    else if (action === 'type') {
+      args.ref = rest[0]; args.text = rest.slice(1).join(' '); if (flags.includes('--submit')) args.submit = true;
+      if (flags.includes('--clear')) args.clear = true; // replace what's in the field, not add to it
+      if (!/^ref_\d+$/.test(args.ref || '')) throw new Error('pyl web <conn> type <ref> "<text>": get refs with read or find.');
+      detail = `Type “${args.text.slice(0, 60)}”`;
+    } else if (action === 'select') { args.ref = rest[0]; args.value = rest.slice(1).join(' '); }
+    else if (action === 'click') {
+      const target = rest.join(' ');
+      if (!target) throw new Error('pyl web <conn> click <ref|"text">');
+      if (/^ref_\d+$/.test(target)) args.ref = target;
+      else {
+        const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 1 }, { who, task: ctx.taskTitle }));
+        const m = found.match(/\[(ref_\d+)\]/);
+        if (!m) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
+        args.ref = m[1];
+      }
+      detail = target;
+      if (DANGER_WORDS.test(target)) cls = 'danger';
+    }
+    if (detail && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
+    const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
+    const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
+    const card = {
+      open: { ask: `Open a page on ${conn.name}?`, what: detail, yes: 'Open', no: 'Don’t open' },
+      click: { ask: `Click “${short(detail)}”?`, what: `On ${conn.name}`, yes: 'Click', no: 'Don’t click' },
+      type: { ask: `Type on ${conn.name}?`, what: args.text, mono: true, yes: 'Type it', no: 'Don’t type' },
+      key: { ask: `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
+      select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
+    }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
+    if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    let r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+    // A page that wants a sign-in: wait for the user, then try once more.
+    let waited = false;
+    if (!(await signedIn(tab))) {
+      waited = true;
+      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`, code: 3 };
+      if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+      else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
+    } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
+    let out = textOf(r);
+    // Say so, or the agent takes the site for one that needs no sign-in.
+    if (waited) out = `${conn.name} asked for a sign-in; the user signed in, and Pylon keeps the session.\n` + out;
+    let file = '';
+    if (outFile && (action === 'text' || action === 'read') && !r.isError) {
+      const p = outPath(outFile, ctx);
+      fs.writeFileSync(p, out_body(out_text(r)));
+      return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}`, code: 0, file: p };
+    }
+    if (action === 'screenshot') { const m = out.match(/saved to (\S+\.(png|jpe?g))/i); if (m) file = m[1]; out = file ? `Screenshot saved: ${file}\nRead that file to see it.` : out; }
+    return { out, code: r.isError ? 1 : 0, file };
+  }
+
+  /* ---------- APIs ---------- */
+  async function api(conn, argv, who, ctx) {
+    const method = String(argv[0] || '').toUpperCase();
+    const p = argv[1] || '';
+    if (!/^[A-Z]+$/.test(method) || !p) throw new Error('pyl api <conn> <METHOD> <path> [--json \'<body>\'] [-H \'Name: value\'] [--out <file>]');
+    let body, out = '';
+    const headers = {};
+    for (let i = 2; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--json' || a === '--data' || a === '-d') { body = argv[++i]; if (a === '--json') headers['Content-Type'] = 'application/json'; }
+      else if (a === '-H' || a === '--header') { const h = argv[++i] || ''; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); }
+      else if (a === '--out') out = argv[++i];
+    }
+    const url = /^https?:\/\//.test(p) ? p : conn.baseUrl + (p.startsWith('/') ? p : '/' + p);
+    if (!url.startsWith(conn.baseUrl)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
+    const cls = classifyApi(method, p);
+    const reads = cls === 'read';
+    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send' };
+    if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${method} ${p} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${method} ${p}`, code: 2 });
+    // No key yet: the user is asked for it (a card), and the call waits.
+    const auth0 = conn.auth || {};
+    if (auth0.type !== 'none' && !conn.secretId && keyWait) {
+      const k = await askKey(conn, who, ctx, false);
+      if (k) return k;
+      conn = conns.get(conn.id);
+    }
+    return send(conn, { method, url, headers, body, out, p }, who, ctx, true);
+  }
+  // The user's answer about a key: null once it's saved, else what to tell the agent.
+  async function askKey(conn, who, ctx, refused) {
+    if (ctx.onWait) ctx.onWait('key');
+    const r = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
+    if (ctx.onResume) ctx.onResume();
+    if (r === 'saved') return null;
+    if (r === 'create') {
+      // The user asked the agent to make a new key on the service's site, signed in as them.
+      const t = (conn.auth || {}).type;
+      const host = (() => { try { return new URL(conn.baseUrl).hostname; } catch (e) { return ''; } })();
+      const site = host.split('.').slice(-2).join('.');
+      const web = conns.list().find((c) => c.kind === 'web' && (c.hosts || []).some((h) => h === site || h.endsWith('.' + site)));
+      const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
+      const keep = t === 'aws'
+        ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, keep the secret with pyl web <conn> keep <ref> --as password --user <access key ID> --for ${conn.id}.`
+        : `When the site shows the new key, keep it with pyl web <conn> keep <ref of the field or text that holds it> --as token --for ${conn.id} (the user approves saving it).`;
+      return { out: `The user chose: create a new ${t === 'aws' ? 'AWS access key' : 'API key'} for ${conn.name} on their behalf. Do it ${on}: find the API keys page, create a key named "Pylon" with only the access the task needs (if the site asks for a scope and you aren't sure, read-only), and never copy, print or type the key yourself. ${keep} Then run your call again.`, code: 7 };
+    }
+    return r === 'none'
+      ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
+      : { out: `The user chose Not now for ${conn.name}'s key, so it can't be called yet. Say so; don't ask them to add it somewhere else.`, code: 3 };
+  }
+  // The sign-in for one call to an API, added to its headers here, never shown.
+  function signApi(conn, method, url, headers, body) {
+    const a = conn.auth || {};
+    let secret = null;
+    if (a.type !== 'none' && conn.secretId) { try { secret = vault.get(conn.secretId); } catch (e) { throw new Error(`${conn.name}'s token isn't in the vault any more. The user can set it on the connection's page.`); } }
+    if (a.type === 'bearer' && secret) headers.Authorization = 'Bearer ' + secret.fields.value;
+    else if (a.type === 'header' && secret) headers[a.header || 'X-API-Key'] = secret.fields.value;
+    else if (a.type === 'basic' && secret) headers.Authorization = 'Basic ' + Buffer.from(`${secret.fields.username}:${secret.fields.password}`).toString('base64');
+    else if (a.type === 'aws' && secret) {
+      // AWS signs each request with the access key (kept as a sign-in: key ID and secret key).
+      const s = AWS.sign({ method, url, headers, body: ['GET', 'HEAD'].includes(method) ? '' : body, key: secret.fields.username, secret: secret.fields.password, region: a.region, service: a.service });
+      for (const k of Object.keys(headers)) delete headers[k];
+      Object.assign(headers, s.headers);
+    }
+    return secret;
+  }
+  async function send(conn, req, who, ctx, again) {
+    const { method, url, body, out, p } = req;
+    const headers = Object.assign({}, req.headers);
+    const a = conn.auth || {};
+    const secret = signApi(conn, method, url, headers, body);
+    const t0 = Date.now();
+    let res, buf;
+    try {
+      res = await fetch(url, { method, headers, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
+      buf = Buffer.from(await res.arrayBuffer());
+    } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
+    const ms = Date.now() - t0;
+    if (res.status === 401 || res.status === 403) {
+      conns.setState(conn.id, { state: 'needs', note: `Token refused (${res.status})` });
+      // A key that's refused (wrong, revoked, expired): ask for a new one, then try once more.
+      // Only when the key itself is wrong: a 401, or AWS saying the key is unknown or doesn't sign
+      // (a 403 can mean only that this key may not do this one thing).
+      const wrongKey = res.status === 401 || (a.type === 'aws' && /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidClientTokenId|UnrecognizedClient/.test(buf.toString('utf8')));
+      if (again && secret && keyWait && wrongKey) {
+        const k = await askKey(conn, who, ctx, true);
+        if (!k) return send(conns.get(conn.id), req, who, ctx, false);
+      }
+    } else conns.setState(conn.id, { state: 'ok', note: 'Token works' });
+    const ct = res.headers.get('content-type') || '';
+    let text = buf.toString('utf8');
+    if (/json/.test(ct)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
+    // Never echo the secret back, even if the API does.
+    if (secret) for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4) text = text.split(String(v)).join('••••');
+    let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
+    if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
+    if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
+    return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
+  }
+
+  /* ---------- SSH ---------- */
+  const sockOf = (conn) => path.join(sshDir, hash(conn.id).slice(0, 12) + '.sock');
+  const target = (conn) => (conn.user ? `${conn.user}@${conn.host}` : conn.host);
+  const sshBase = (conn) => ['-S', sockOf(conn), '-p', String(conn.port || 22)];
+  const run = (args, ms) => new Promise((resolve) => execFile('/usr/bin/ssh', args, { timeout: ms || 120000, maxBuffer: 20e6 }, (err, stdout, stderr) =>
+    resolve({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: String(stdout || ''), stderr: String(stderr || ''), killed: err && err.killed })));
+  const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', target(conn)], 8000)).code === 0;
+
+  async function ssh(conn, argv, who, ctx) {
+    const at = argv.indexOf('--');
+    const cmd = (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
+    if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
+    // Signed in by Pylon itself when the key (or the vault's password) is enough; else the
+    // user signs in once, in its terminal tab (already showing what it asks), and agents use that.
+    if (!(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) {
+      conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
+      const card = openTerminal(conn, { who, task: ctx.taskTitle || '', taskId: ctx.task || '' });
+      if (ctx.onWait) ctx.onWait('sign-in');
+      const until = Date.now() + waitMs();
+      let ok = false;
+      while (Date.now() < until) { await sleep(2000); if (!card.open()) break; if (await sessionOpen(conn)) { ok = true; break; } }
+      card.close(ok);
+      if (ctx.onResume) ctx.onResume();
+      if (!ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
+    }
+    conns.setState(conn.id, { state: 'ok', note: 'Session open' });
+    const cls = classifySsh(cmd, conn.production);
+    const card = { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
+    if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
+    if (onAgentSsh) onAgentSsh(conn, who, cmd, null);
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', cmd]);
+    if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0);
+    const text = (r.stdout + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '')).trimEnd();
+    return { out: clip(text, 60000) + (r.killed ? '\n(stopped after 2 minutes)' : '') + (r.code ? `\n(exit ${r.code})` : ''), code: r.code ? 1 : 0 };
+  }
+
+  /* ---------- Memos and the list ---------- */
+  /* ---------- Scripts: pyl run and pyl call ---------- */
+  // pyl run starts a script (on the caller's side: bin/pyl.js) with PYL_URL, a local address that
+  // stands for a connection: {PYL_URL}/<path> is the website or API at that path. Pylon makes
+  // each call signed in (a website's from its signed-in page, with its cookies and the headers the
+  // page itself sends, a CSRF token…; an API's with its key) and hands back the answer, so the
+  // script never holds a secret. An SSH host: POST {PYL_URL}/exec {"command": "…"}.
+  // pyl call runs a function a connection keeps as code (<connection folder>/functions/<name>.py…).
+  const runs = new Map(); // key → the run: its connections, who, the task's context
+  const RUN_MS = 12 * 3600000;
+  const FN_EXT = { '.py': 'python3', '.js': 'node', '.mjs': 'node', '.cjs': 'node', '.sh': 'bash', '.rb': 'ruby' };
+  const fnDir = (id) => path.join(connDir(id), 'functions');
+  // What a function's file says it does: its first comment or docstring line.
+  function aboutOf(text) {
+    for (const raw of text.split('\n').slice(0, 30)) {
+      const l = raw.trim();
+      if (!l || l.startsWith('#!') || /^(['"]use strict['"];?|import |from |const |require\()/.test(l)) continue;
+      const m = l.match(/^(?:#+|\/\/+|\/\*+|\*+|"""|''')\s*(.*?)\s*(?:"""|'''|\*\/)?$/);
+      if (m && m[1]) return m[1];
+      if (!m) return '';
+    }
+    return '';
+  }
+  // A connection's functions kept as code: name, file, and what it says it does.
+  function fnList(conn) {
+    let names = [];
+    try { names = fs.readdirSync(fnDir(conn.id)); } catch (e) { return []; }
+    return names.filter((n) => FN_EXT[path.extname(n)] && !n.startsWith('.') && !n.startsWith('_')).sort().map((n) => {
+      let about = '';
+      try { about = aboutOf(fs.readFileSync(path.join(fnDir(conn.id), n), 'utf8').slice(0, 4000)); } catch (e) { /* unreadable */ }
+      return { name: path.basename(n, path.extname(n)), file: path.join(fnDir(conn.id), n), about };
+    });
+  }
+  const envName = (id) => 'PYL_URL_' + String(id).toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const proxyUrl = (key, id) => `${o.proxyBase()}/x/${key}/${encodeURIComponent(id)}`;
+  async function runStart(names, label, who, ctx) {
+    const cs = [];
+    for (const name of String(names || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const c = conns.find(name);
+      if (!c) return { out: `No connection “${name}”. These exist:\n${list().out}`, code: 64 };
+      if (!cs.includes(c)) cs.push(c);
+    }
+    if (!cs.length) return { out: 'pyl run <conn>[,<conn>…] <script.py|script.js|command …>', code: 64 };
+    for (const c of cs) {
+      if (!(await allowed(c, 'read', who, { ask: `Let a script use ${c.name}?`, what: label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to running ${label} with ${c.name}.`, code: 2 };
+    }
+    const key = require('crypto').randomBytes(16).toString('hex');
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set() });
+    const env = { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) };
+    for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
+    return { out: '', code: 0, run: { key, env } };
+  }
+  function runEnd(key, code) {
+    const r = runs.get(key);
+    if (!r) return { out: '', code: 0 };
+    runs.delete(key);
+    log({ who: r.who, task: r.ctx.task || '', conn: [...r.conns].join(','), cmd: `pyl run ${[...r.conns].join(',')} ${r.label}`.slice(0, 300), code: Number(code) || 0,
+      result: `${r.calls} call${r.calls === 1 ? '' : 's'}${r.failed ? `, ${r.failed} not OK` : ''}, ${Math.round((Date.now() - r.started) / 1000)} s${r.waited ? `, waited ${Math.round(r.waited / 1000)} s for the site` : ''}${r.reloads ? `, page reloaded ${r.reloads}×` : ''}` });
+    return { out: '', code: 0 };
+  }
+  async function callCmd(name, fn, who, ctx, start) {
+    const conn = conns.find(name);
+    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+    const fns = fnList(conn);
+    const listing = fns.length ? fns.map((f) => `  pyl call ${conn.id} ${f.name.padEnd(22)} ${f.about}`).join('\n') : `  (none yet: save one as ${fnDir(conn.id)}/<name>.py)`;
+    if (!fn) return { out: `${conn.name}'s functions, kept as code in ${fnDir(conn.id)}:\n${listing}`, code: 0 };
+    const f = fns.find((x) => x.name === fn);
+    if (!f) return { out: `${conn.name} has no function “${fn}”. It has:\n${listing}`, code: 64 };
+    if (!start) return { out: `pyl call ${conn.id} ${fn} runs ${f.file}`, code: 0 };
+    const r = await runStart(conn.id, `${fn} (${conn.id}'s function)`, who, ctx);
+    if (r.run) r.run.cmd = [FN_EXT[path.extname(f.file)], f.file];
+    return r;
+  }
+
+  // One call a script made: { method, path (with its query), headers, body (a Buffer) } in, the
+  // answer out: { status, headers, body }.
+  const ans = (status, obj) => ({ status, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify(obj)) });
+  async function proxy(key, id, rq) {
+    const run = runs.get(key);
+    if (!run || Date.now() - run.started > RUN_MS) return ans(401, { error: 'This run is over. Start the script with pyl run <conn> …' });
+    const conn = conns.find(id);
+    if (!conn || !run.conns.has(conn.id)) return ans(403, { error: `This run uses ${[...run.conns].join(', ')} only. Name every connection the script needs: pyl run a,b script.py` });
+    run.calls++;
+    let r;
+    try { r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
+    catch (e) { r = ans(502, { error: e.message }); }
+    if (!(r.status >= 200 && r.status < 400)) run.failed++;
+    return r;
+  }
+  // A call that changes something: the user is asked once for the rest of the run (when the
+  // rules say ask); one that deletes, pays or sends: each time.
+  async function runAllowed(conn, run, method, url, body) {
+    const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' || DANGER_WORDS.test(url) ? 'danger' : 'change';
+    const ctx = Object.assign({}, run.ctx);
+    if (cls === 'read') return allowed(conn, 'read', run.who, { ask: `Let a script read ${conn.name}?`, what: run.label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const k = conn.id + ' ' + cls;
+    if (cls === 'change' && run.ok.has(k)) return true;
+    if (cls === 'change' && run.asking.has(k)) return run.asking.get(k);
+    const what = `${run.label}\n${method} ${url}${body && body.length ? '\n' + clip(body.toString('utf8'), 300) : ''}`;
+    const card = cls === 'change'
+      ? { ask: `Let a script change things on ${conn.name}?`, what: what + '\n\nAllowing covers the rest of this run.', mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
+      : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
+    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); return ok; });
+    if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
+    return p;
+  }
+  const refused = (method, url) => ans(403, { error: `The user said no to: ${method} ${url}` });
+  const siteOf = (u) => hostOf(u).split('.').slice(-2).join('.');
+  const sameSite = (a, b) => !!siteOf(a) && siteOf(a) === siteOf(b);
+  // Headers the site's own page sends with its API calls: its CSRF token (and Authorization, for
+  // sites whose scripts add a bearer token), with the x-… headers that call carried. Kept per
+  // connection, from the latest call that had a token, so a script's own calls (which fill the
+  // page's request log) never push the token out.
+  const TOKEN_HEADER = /csrf|xsrf|^authorization$/i;
+  const learned = new Map(); // conn id → headers
+  function pageHeaders(conn, tab, url) {
+    const api = (r) => r.headers && /^(fetch|xhr)$/i.test(r.type || '') && sameSite(r.url, url);
+    const reqs = Array.from(tab.reqs.values()).reverse();
+    const pick = (r) => { const h = {}; for (const [k, v] of Object.entries(r.headers)) if (!SKIP_HEADER.test(k) && /csrf|xsrf|^x-|^authorization$/i.test(k)) h[k.toLowerCase()] = v; return h; };
+    const withToken = reqs.find((r) => api(r) && Object.keys(r.headers).some((k) => TOKEN_HEADER.test(k)));
+    if (withToken) learned.set(conn.id, pick(withToken));
+    if (learned.has(conn.id)) return Object.assign({}, learned.get(conn.id));
+    const any = reqs.find(api);
+    return any ? pick(any) : {};
+  }
+
+  /* Pace: how fast scripts may call a connection. One at a time and unhurried for a website (it's
+     the user's own account, and sites watch for bots), a few at once for an API. A site that says
+     "slow down" (429, LinkedIn's 999, 503 with Retry-After) is waited out and asked again, every
+     run's calls to it held meanwhile. */
+  const PACES = {
+    web: { careful: { perMin: 15, parallel: 1 }, normal: { perMin: 40, parallel: 1 }, fast: { perMin: 120, parallel: 2 } },
+    api: { careful: { perMin: 60, parallel: 1 }, normal: { perMin: 300, parallel: 4 }, fast: { perMin: 1200, parallel: 8 } },
+    ssh: { careful: { perMin: 10, parallel: 1 }, normal: { perMin: 30, parallel: 1 }, fast: { perMin: 120, parallel: 2 } },
+  };
+  // A connection's pace: a preset's name ('careful', 'normal', 'fast', 'off') or its own numbers.
+  function paceOf(c) {
+    const p = c.pace || 'normal';
+    if (p === 'off') return { name: 'off', off: true };
+    if (typeof p === 'string') return Object.assign({ name: p }, PACES[c.kind][p] || PACES[c.kind].normal);
+    return { name: 'custom', perMin: Math.max(1, Number(p.perMin) || 40), parallel: Math.max(1, Number(p.parallel) || 1) };
+  }
+  const paceWords = (p) => (p.off ? 'no limit' : `${p.parallel === 1 ? 'one call at a time' : `up to ${p.parallel} calls at once`}, at most ${p.perMin} a minute`);
+  const pacers = new Map(); // conn id → { active, q, next, until }
+  async function paced(conn, fn) {
+    const lim = paceOf(conn);
+    let p = pacers.get(conn.id);
+    if (!p) pacers.set(conn.id, (p = { active: 0, q: [], next: 0, until: 0 }));
+    while (p.until > Date.now()) await sleep(p.until - Date.now());
+    if (lim.off) return fn();
+    while (p.active >= lim.parallel) await new Promise((r) => p.q.push(r));
+    p.active++;
+    try {
+      const now = Date.now();
+      const at = Math.max(now, p.next, p.until);
+      // A website's calls a little irregular, as a person's would be.
+      p.next = at + (60000 / lim.perMin) * (conn.kind === 'web' ? 0.7 + Math.random() * 0.6 : 1);
+      if (at > now) await sleep(at - now);
+      return await fn();
+    } finally { p.active--; const w = p.q.shift(); if (w) w(); }
+  }
+  const slowDown = (r) => r.status === 429 || r.status === 999 || (r.status === 503 && r.retryAfter);
+  // Paced, and a "slow down" waited out: Retry-After when the site gives it, else 5 s, 10 s, 20 s…
+  async function politely(conn, run, send) {
+    for (let i = 0; ; i++) {
+      const r = await paced(conn, send);
+      if (!slowDown(r)) { if (i) conns.setState(conn.id, { state: 'ok', note: conn.kind === 'web' ? 'Signed in' : 'Token works' }); return r; }
+      if (i >= 4) {
+        conns.setState(conn.id, { state: conn.state || 'ok', note: `Rate-limited by the site (HTTP ${r.status})` });
+        return r;
+      }
+      const ra = Number(r.retryAfter);
+      const wait = ra > 0 ? Math.min(ra * 1000, 300000) : Math.min(5000 * 2 ** i, 120000);
+      const p = pacers.get(conn.id);
+      p.until = Math.max(p.until, Date.now() + wait);
+      run.waited = (run.waited || 0) + wait;
+      await sleep(wait);
+    }
+  }
+  // pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel <n>]]: a faster pace asks the user.
+  async function limitCmd(conn, argv, who, ctx) {
+    const cur = paceOf(conn);
+    if (!argv.length) return { out: `${conn.name}: ${cur.name} — ${paceWords(cur)}.\nPresets: ${Object.entries(PACES[conn.kind]).map(([k, v]) => `${k} (${paceWords(v)})`).join('; ')}; off.\nSet: pyl limit ${conn.id} careful|normal|fast|off, or pyl limit ${conn.id} <n>/min [--parallel <n>]`, code: 0 };
+    let next;
+    const m = /^(\d+)\/min$/.exec(argv[0]);
+    if (m) next = { perMin: Number(m[1]), parallel: Number(valueOf(argv, '--parallel')) || 1 };
+    else if (['careful', 'normal', 'fast', 'off'].includes(argv[0])) next = argv[0];
+    else return { out: `pyl limit ${conn.id} careful|normal|fast|off, or <n>/min [--parallel <n>]`, code: 64 };
+    const nx = paceOf(Object.assign({}, conn, { pace: next }));
+    const faster = nx.off || (!cur.off && (nx.perMin > cur.perMin || nx.parallel > cur.parallel));
+    if (faster) {
+      if (ctx.onWait) ctx.onWait('approval');
+      const ok = said(ctx, await approveWhy({ kind: 'change', who, host: '', ask: `Let scripts call ${conn.name} faster?`, what: `From ${paceWords(cur)}\nto ${paceWords(nx)}`, yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task, conn: conn.id }));
+      if (ctx.onResume) ctx.onResume();
+      if (!ok) return { out: `The user kept ${conn.name}'s pace as it is (${paceWords(cur)}).`, code: 2 };
+    }
+    conns.update(conn.id, { pace: next });
+    return { out: `${conn.name}: ${nx.name} — ${paceWords(nx)}.`, code: 0 };
+  }
+
+  const HOP = /^(host|connection|content-length|transfer-encoding|keep-alive|accept-encoding|cookie|origin|referer|user-agent|proxy-.*|te|trailer|upgrade)$/i;
+  async function proxyWeb(conn, run, rq) {
+    const tab = await ensureWebTab(conn);
+    const p = rq.path || '/';
+    let url;
+    try { url = /^\/https?:\/\//.test(p) ? new URL(p.slice(1)).toString() : new URL(p, new URL(conn.url).origin).toString(); } catch (e) { return ans(400, { error: `Not an address: ${p}` }); }
+    if (!sameSite(url, conn.url)) return ans(403, { error: `${url} isn't on ${conn.name}'s site.` });
+    // Once a run: the tab on the site (calls go out from its page), and signed in.
+    if (!run.ready.has(conn.id)) {
+      if (tab.wc.isLoading()) await tab.waitLoad(10000);
+      if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(conn.home || conn.url); await tab.waitLoad(15000); }
+      if (!(await signedIn(tab)) && !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), ''))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
+      run.ready.add(conn.id);
+    }
+    const method = String(rq.method || 'GET').toUpperCase();
+    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url);
+    const b64 = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body.toString('base64') : null;
+    let added = {};
+    const send = async () => {
+      added = pageHeaders(conn, tab, url);
+      const headers = Object.assign({}, added);
+      for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k)) headers[k.toLowerCase()] = String(v);
+      const code = `(async () => {
+        const b = ${JSON.stringify(b64)};
+        try {
+          const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include', body: b === null ? undefined : Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) });
+          const u = new Uint8Array(await r.arrayBuffer());
+          let s = '';
+          for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+          return { status: r.status, type: r.headers.get('content-type') || '', retryAfter: r.headers.get('retry-after') || '', b64: btoa(s) };
+        } catch (e) { return { status: 0, error: String(e && e.message || e) }; }
+      })()`;
+      try { return (await tab.evalIsolated(code, 'pyl-run')) || { status: 0, error: 'no answer' }; } catch (e) { return { status: 0, error: e.message }; }
+    };
+    let r = await politely(conn, run, send);
+    // A token the site no longer takes (it rotated, or the page never had one): load the page
+    // again, so it makes its own calls with a fresh one, and try once more.
+    if (r.status === 403 && /csrf|xsrf|token/i.test(Buffer.from(r.b64 || '', 'base64').toString('utf8').slice(0, 2000))) {
+      learned.delete(conn.id);
+      tab.wc.reload();
+      await tab.waitLoad(15000);
+      await sleep(2500);
+      run.reloads = (run.reloads || 0) + 1;
+      r = await politely(conn, run, send);
+    }
+    if (r.error) return ans(502, { error: `${method} ${url} failed in ${conn.name}'s page: ${r.error}` });
+    let body = Buffer.from(r.b64 || '', 'base64');
+    // The values Pylon added are never handed back, even when a site echoes them.
+    if (/json|text|xml|html|javascript/.test(r.type)) {
+      let t = body.toString('utf8'), hit = false;
+      for (const v of Object.values(added)) if (v && String(v).length >= 6 && t.includes(String(v))) { t = t.split(String(v)).join('••••'); hit = true; }
+      if (hit) body = Buffer.from(t);
+    }
+    const out = { 'content-type': r.type || 'application/octet-stream' };
+    if (r.retryAfter) out['retry-after'] = r.retryAfter;
+    return { status: r.status, headers: out, body };
+  }
+  async function proxyApi(conn, run, rq) {
+    const p = rq.path || '/';
+    const base = conn.baseUrl.replace(/\/$/, '');
+    const url = /^\/https?:\/\//.test(p) ? p.slice(1) : base + (p.startsWith('/') ? p : '/' + p);
+    if (!url.startsWith(base)) return ans(403, { error: `${url} isn't under ${conn.name}'s base URL (${conn.baseUrl}).` });
+    const method = String(rq.method || 'GET').toUpperCase();
+    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url);
+    if ((conn.auth || {}).type !== 'none' && !conn.secretId && keyWait) {
+      const k = await askKey(conn, run.who, Object.assign({}, run.ctx), false);
+      if (k) return ans(401, { error: k.out });
+      conn = conns.get(conn.id);
+    }
+    const body = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body : undefined;
+    let secret = null;
+    const send = async () => {
+      const headers = {};
+      for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
+      secret = signApi(conn, method, url, headers, body ? body.toString('utf8') : '');
+      try {
+        const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
+        return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
+      } catch (e) { return { status: 0, error: (e.cause && e.cause.message) || e.message }; }
+    };
+    const r = await politely(conn, run, send);
+    if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
+    let buf = r.buf;
+    if (r.status === 401) conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` });
+    const ct = r.res.headers.get('content-type') || '';
+    if (secret && /json|text|xml|html/.test(ct)) {
+      let t = buf.toString('utf8'), hit = false;
+      for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4 && t.includes(String(v))) { t = t.split(String(v)).join('••••'); hit = true; }
+      if (hit) buf = Buffer.from(t);
+    }
+    const out = { 'content-type': ct || 'application/octet-stream' };
+    for (const h of ['link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'etag', 'location']) if (r.res.headers.get(h)) out[h] = r.res.headers.get(h);
+    return { status: r.status, headers: out, body: buf };
+  }
+  // An SSH host: POST /exec with {"command": "…"} (or the command as the body).
+  async function proxySsh(conn, run, rq) {
+    if ((rq.path || '').split('?')[0].replace(/\/$/, '') !== '/exec' || String(rq.method).toUpperCase() !== 'POST') return ans(404, { error: 'For an SSH host: POST {PYL_URL}/exec with {"command": "…"}' });
+    let cmd = (rq.body || Buffer.alloc(0)).toString('utf8');
+    try { const j = JSON.parse(cmd); if (j && typeof j.command === 'string') cmd = j.command; } catch (e) { /* the body is the command */ }
+    if (!cmd.trim()) return ans(400, { error: 'No command.' });
+    const r = await paced(conn, () => ssh(conn, ['--', cmd], run.who, Object.assign({}, run.ctx)));
+    return ans(200, { code: r.code, output: String(r.out || '') });
+  }
+
+  /* ---------- Notes: pyl notes ---------- */
+  // The user's notes (the Notes app): Markdown files Pylon keeps. In a task, the note an agent
+  // writes shows beside it.
+  const NOTES_USAGE = 'pyl notes list | read <note> | search "<words>" | new "<title>" [--folder <f>] [--text "…" | --file <f.md>] | edit <note> (--text "…" | --file <f.md>) [--after "<heading>" | --section "<heading>"] | append <note> (--text | --file) | open <note> | shot <note> | export <note> --as pdf|docx|md|html [--out <file>] | delete <note>';
+  const notesApp = () => conns.list().find((c) => c.kind === 'app' && c.app === 'notes') || null;
+  // A heading's section: from its line to the next heading of the same level or higher.
+  function sectionOf(lines, heading) {
+    const want = String(heading).replace(/^#+\s*/, '').trim().toLowerCase();
+    const at = lines.findIndex((l) => { const m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l); return m && m[2].toLowerCase() === want; });
+    if (at < 0) return null;
+    const level = /^(#{1,6})/.exec(lines[at])[1].length;
+    let end = at + 1;
+    while (end < lines.length && !(/^(#{1,6})\s/.test(lines[end]) && /^(#{1,6})/.exec(lines[end])[1].length <= level)) end++;
+    return { at, end };
+  }
+  async function notesCmd(argv, who, ctx) {
+    const store = o.notes && o.notes();
+    const conn = notesApp();
+    if (!store || !conn) return { out: 'Notes isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
+    const body = () => {
+      const t = valueOf(rest, '--text'), f = valueOf(rest, '--file');
+      if (f !== undefined) {
+        const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), f.replace(/^~(?=$|\/)/, require('os').homedir()));
+        return fs.readFileSync(p, 'utf8');
+      }
+      return t === undefined ? undefined : String(t).replace(/\\n/g, '\n');
+    };
+    const find = () => {
+      const rel = store.resolve(pos[0]);
+      if (!rel) throw Object.assign(new Error(`No note “${pos[0] || ''}”. pyl notes list shows them.`), { code: 64 });
+      return rel;
+    };
+    const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
+    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} read your notes?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your notes?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const no = { out: 'The user said no.', code: 2 };
+    const shown = (rel) => { if (ctx.task && o.notesUi) o.notesUi.open(rel, ctx); };
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        if (!(await read())) return no;
+        const folder = valueOf(rest, '--folder');
+        const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).toLowerCase());
+        if (!all.length) return { out: `No notes yet${folder ? ` in ${folder}` : ''}. Folder: ${store.dir}`, code: 0 };
+        return { out: `${all.length} note${all.length === 1 ? '' : 's'}, newest first (in ${store.dir}):\n` + all.map((n) => `${n.title}${n.folder ? `  [${n.folder}]` : ''}  · ${n.by}, ${ago(n.at)} · ${n.words} words\n    ${n.rel}`).join('\n'), code: 0 };
+      }
+      if (sub === 'read' || sub === 'cat') {
+        const rel = find();
+        if (!(await read())) return no;
+        const out = valueOf(rest, '--out');
+        if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.read(rel)); return { out: `Saved ${rel} to ${p}`, code: 0 }; }
+        return { out: `${rel}\n\n${store.read(rel)}`, code: 0 };
+      }
+      if (sub === 'search' || sub === 'find') {
+        if (!(await read())) return no;
+        const hits = store.search(pos.join(' '));
+        return { out: hits.length ? hits.map((n) => `${n.title}  (${n.rel})\n    …${n.hit}…`).join('\n') : `No note has “${pos.join(' ')}”.`, code: 0 };
+      }
+      if (sub === 'new' || sub === 'add') {
+        if (!pos[0]) return { out: 'pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]', code: 64 };
+        const text = body() || '';
+        if (!(await change(`New note: ${pos[0]}\n${text}`))) return no;
+        const rel = store.create(pos[0], valueOf(rest, '--folder') || '', text, who, { task: ctx.task, trigger: ctx.trigger });
+        shown(rel);
+        return { out: `Added ${rel}.`, code: 0 };
+      }
+      if (sub === 'edit' || sub === 'append') {
+        const rel = find();
+        const text = body();
+        if (text === undefined) return { out: `pyl notes ${sub} <note> (--text "…" | --file <f.md>)${sub === 'edit' ? ' [--after "<heading>" | --section "<heading>"]' : ''}`, code: 64 };
+        const old = store.read(rel);
+        let next;
+        const after = valueOf(rest, '--after'), section = valueOf(rest, '--section');
+        if (sub === 'append') next = old.replace(/\s*$/, '') + '\n\n' + text.trim() + '\n';
+        else if (after !== undefined || section !== undefined) {
+          const lines = old.split('\n');
+          const s = sectionOf(lines, after !== undefined ? after : section);
+          if (!s) return { out: `“${rel}” has no heading “${after !== undefined ? after : section}”. Its headings: ${lines.filter((l) => /^#{1,6}\s/.test(l)).map((l) => l.replace(/^#+\s*/, '')).join(' · ') || 'none'}`, code: 64 };
+          const piece = text.trim().split('\n');
+          if (after !== undefined) lines.splice(s.end, 0, ...(lines[s.end - 1] && lines[s.end - 1].trim() ? [''] : []), ...piece, '');
+          else lines.splice(s.at, s.end - s.at, ...piece, '');
+          next = lines.join('\n').replace(/\n{3,}/g, '\n\n');
+        } else next = text;
+        if (!(await change(`${rel}\n${text}`))) return no;
+        store.write(rel, next, who, { task: ctx.task, trigger: ctx.trigger });
+        shown(rel);
+        return { out: `Saved ${rel}.`, code: 0 };
+      }
+      if (sub === 'open' || sub === 'show') {
+        const rel = find();
+        if (!(await read())) return no;
+        if (o.notesUi) o.notesUi.open(rel, ctx);
+        return { out: ctx.task ? `${rel} is open beside the task.` : `${rel} is open in Pylon.`, code: 0 };
+      }
+      if (sub === 'shot' || sub === 'screenshot') {
+        const rel = find();
+        if (!(await read())) return no;
+        const f = await o.notesUi.shot(rel);
+        return { out: `Screenshot of ${rel}: ${f} (read that file to see it)`, code: 0, file: f };
+      }
+      if (sub === 'export') {
+        const rel = find();
+        const as = String(valueOf(rest, '--as') || 'pdf').toLowerCase().replace(/^word$/, 'docx').replace(/^markdown$/, 'md');
+        if (!['pdf', 'docx', 'md', 'html'].includes(as)) return { out: 'pyl notes export <note> --as pdf|docx|md|html [--out <file>]', code: 64 };
+        if (!(await read())) return no;
+        const title = store.get(rel).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Note';
+        const p = outPath(valueOf(rest, '--out') || `${title}.${as}`, ctx);
+        await o.notesUi.exportTo(rel, as, p);
+        return { out: `Exported ${rel} to ${p}`, code: 0, file: p };
+      }
+      if (sub === 'delete' || sub === 'rm') {
+        const rel = find();
+        if (!(await allowed(conn, 'danger', who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${who} wants to delete ${rel}. It goes to the notes' trash folder.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        store.remove(rel, who, { task: ctx.task, trigger: ctx.trigger });
+        return { out: `Deleted ${rel} (kept in ${path.join(store.dir, '.pylon', 'trash')}).`, code: 0 };
+      }
+      return { out: NOTES_USAGE, code: 64 };
+    } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : 1 }; }
+  }
+
+  /* ---------- Triggers: pyl on, pyl triggers ---------- */
+  // "When this happens, do that", for any connection or app (see triggers.js). Adding one always
+  // asks the user; turning one off or removing it never does.
+  const TRIG = require('./triggers');
+  // What each kind of owner can be triggered by, besides time, and what --if can look at.
+  function eventsOf(c) {
+    if (c.kind === 'app' && c.app === 'notes') return { events: ['note.created', 'note.changed', 'note.deleted'], keys: 'folder, title, by' };
+    if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
+    if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
+    if (c.kind === 'web') return { events: ['signed_out'], keys: '' };
+    return { events: [], keys: '' };
+  }
+  const ON_USAGE = 'pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>" | do call <function> [args…] | do notify "<text>"';
+  function trigLine(t) {
+    const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}: ${t.last.ok ? 'ok' : 'failed'}${t.last.result ? ' (' + t.last.result.slice(0, 80) + ')' : ''}` : '';
+    return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
+  }
+  async function onCmd(argv, who, ctx) {
+    const store = o.triggers && o.triggers();
+    if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
+    const conn = conns.find(argv[0]);
+    if (!conn) return { out: `No connection or app “${argv[0] || ''}”. ${ON_USAGE}`, code: 64 };
+    const at = argv.indexOf('do');
+    if (at < 2) return { out: ON_USAGE, code: 64 };
+    const head = argv.slice(1, at), tail = argv.slice(at + 1);
+    const flag = (n) => valueOf(head, n);
+    const whenText = head.filter((a, i) => !a.startsWith('--') && !(head[i - 1] || '').startsWith('--')).join(' ');
+    const ev = eventsOf(conn);
+    let when, cond, act;
+    try {
+      when = TRIG.parseWhen(whenText, ev.events);
+      cond = TRIG.parseIf(flag('--if'));
+    } catch (e) { return { out: `${e.message}${ev.events.length ? `\n${conn.name}'s events: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}`, code: 64 }; }
+    const kind = tail[0];
+    if (kind === 'task') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'task', prompt: tail.slice(1).join(' ') }; }
+    else if (kind === 'call') {
+      const f = tail[1] && fnList(conn).find((x) => x.name === tail[1]);
+      if (!f) return { out: `${conn.name} has no function “${tail[1] || ''}” (pyl call ${conn.id} lists them).`, code: 64 };
+      act = { kind: 'call', fn: f.name, args: tail.slice(2) };
+    } else if (kind === 'notify') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'notify', text: tail.slice(1).join(' ') }; }
+    else return { out: ON_USAGE, code: 64 };
+    const words = `${TRIG.whenWords(when)}${cond ? ' if ' + cond.map((c) => c.key + c.op + c.value).join(', ') : ''}`;
+    if (ctx.onWait) ctx.onWait('approval');
+    const ok = said(ctx, await approveWhy({ kind: 'trigger', who, host: '', ask: `Add a trigger to ${conn.name}?`, what: `When: ${words}\nThen: ${TRIG.doWords(act)}`, yes: 'Add trigger', no: 'Don’t add', ms: waitMs(), task: ctx.task, conn: conn.id }));
+    if (ctx.onResume) ctx.onResume();
+    if (!ok) return ctx.noAnswer ? { out: 'No answer from the user about the trigger (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 } : { out: 'The user said no to the trigger.', code: 2 };
+    const t = store.add({ owner: conn.id, when, cond, act, name: flag('--name'), by: who });
+    return { out: `Added ${t.id} to ${conn.name}: ${words} → ${TRIG.doWords(act)}.${t.next ? ` First run: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It shows on ${conn.name}'s page; pyl triggers off ${t.id} turns it off.`, code: 0 };
+  }
+  async function triggersCmd(argv, who, ctx) {
+    const store = o.triggers && o.triggers();
+    if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
+    const sub = argv[0];
+    if (['on', 'off', 'remove', 'rm', 'run'].includes(sub)) {
+      const t = store.get(argv[1]);
+      if (!t) return { out: `No trigger “${argv[1] || ''}”. pyl triggers lists them.`, code: 64 };
+      if (sub === 'off') { store.set(t.id, { on: false }); return { out: `Turned off ${t.id}.`, code: 0 }; }
+      if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id}.`, code: 0 }; }
+      if (sub === 'on') { store.set(t.id, { on: true }); return { out: `Turned on ${t.id}.`, code: 0 }; }
+      const r = await store.fire(t, [], `run by ${who}`);
+      return { out: `${t.id}: ${r.ok ? 'ran' : 'didn’t run'}${r.result ? ': ' + r.result : ''}`, code: r.ok ? 0 : 1 };
+    }
+    const conn = sub ? conns.find(sub) : null;
+    if (sub && !conn) return { out: `No connection or app “${sub}”.`, code: 64 };
+    const list = store.list(conn ? conn.id : '');
+    const ev = conn ? eventsOf(conn) : null;
+    const tail = conn ? `\n\n${conn.name} can be triggered by time${ev.events.length ? ` or by: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}.\nAdd one: ${ON_USAGE}` : `\n\nAdd one: ${ON_USAGE}`;
+    return { out: (list.length ? list.map(trigLine).join('\n') : `No triggers${conn ? ` on ${conn.name}` : ''} yet.`) + tail, code: 0 };
+  }
+
+  /* ---------- Files: pyl files ---------- */
+  // The user's files (the Files app): real files in ~/Pylon/Files, in folders, read and indexed.
+  /* ---------- Sheets ---------- */
+  const SHEET_USAGE = 'pyl sheet list | new "<name>" [--file <rows>] | info <sheet> | read <sheet> [<range>] [--formulas] [--csv|--json] | set <sheet> <cell>=<value>… | set <sheet> --at <cell> (--file <rows> | --rows \'<json>\') | append <sheet> (--file <rows> | --rows \'<json>\') | clear <sheet> <range> [--formats|--all] | insert|delete <sheet> rows <5|5:7> | cols <C|C:E> | fill <sheet> <from> <to> | sort <sheet> <range> --by <col> [--desc] [--header] | format <sheet> <range> [--bold] [--italic] [--color #hex] [--fill #hex] [--align left|center|right] [--wrap] [--num money|percent|date|number|integer|text|"<format>"] [--width <px>] [--plain] | tab <sheet> add|rename|delete|freeze … | find <sheet> "<text>" | calc <sheet> "<formula>" | undo|redo <sheet> | open <sheet>';
+  const NUMS = { money: '$#,##0.00', dollars: '$#,##0', percent: '0.0%', pct: '0.0%', date: 'yyyy-mm-dd', datetime: 'yyyy-mm-dd hh:mm', time: 'hh:mm', number: '#,##0.00', integer: '#,##0', int: '#,##0', text: '@', general: '' };
+  async function sheetCmd(argv, who, ctx) {
+    const S = require('./sheets');
+    const api = o.sheets && o.sheets();
+    if (!api) return { out: 'Sheets isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
+    const store = api.store, conn = api.conn;
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const FLAGS_WITH_VALUE = ['--file', '--rows', '--at', '--tab', '--by', '--color', '--fill', '--align', '--num', '--width', '--limit'];
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !FLAGS_WITH_VALUE.includes(rest[i - 1]));
+    const flag = (n) => valueOf(rest, n);
+    const has = (n) => rest.includes(n);
+    const no = { out: 'The user said no.', code: 2 };
+    const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
+    const fileOf = (q) => {
+      const p = store.resolve(q, base);
+      if (!p) throw Object.assign(new Error(`No sheet “${q || ''}”. pyl sheet list shows them; a path to an .xlsx or .csv works too.`), { code: 64 });
+      return p;
+    };
+    const nameOf = (p) => path.basename(p);
+    const readOk = (p) => allowed(conn, 'read', who, { ask: `Let ${who} read ${p ? '“' + nameOf(p) + '”' : 'your sheets'}?`, what: p || '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const changeOk = (p, what) => allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} change “${nameOf(p)}”?`, what: what || '', yes: 'Allow', no: 'Don’t' }, ctx);
+    // Rows from a file (CSV, TSV, JSON [[…]] or [{…}]) or --rows '<json>'.
+    const rowsIn = () => {
+      let text, kind = 'json';
+      if (flag('--rows') !== undefined) text = flag('--rows');
+      else if (flag('--file') !== undefined) {
+        const f = path.resolve(base, flag('--file').replace(/^~(?=$|\/)/, require('os').homedir()));
+        text = fs.readFileSync(f, 'utf8');
+        kind = /\.json$/i.test(f) ? 'json' : /\.tsv$/i.test(f) ? 'tsv' : /\.(csv|txt)$/i.test(f) ? 'csv' : 'json';
+      } else return null;
+      if (kind === 'json') {
+        const j = JSON.parse(text);
+        if (!Array.isArray(j)) throw Object.assign(new Error('Rows as JSON are a list: [["a", 1], ["b", 2]], or [{"name": "a"}, …].'), { code: 64 });
+        if (j.length && j[0] && typeof j[0] === 'object' && !Array.isArray(j[0])) {
+          const keys = [...new Set(j.flatMap((x) => Object.keys(x)))];
+          return [keys].concat(j.map((x) => keys.map((k) => (x[k] === undefined ? null : x[k]))));
+        }
+        return j.map((r) => (Array.isArray(r) ? r : [r]));
+      }
+      return S.parseDelimited(text.replace(/^\uFEFF/, ''), kind === 'tsv' || text.split('\n')[0].includes('\t') ? '\t' : ',').filter((r) => r.length > 1 || r[0] !== '');
+    };
+    const range = (b, s, tab) => {
+      const g = S.parseRange(s);
+      if (!g) throw Object.assign(new Error(`“${s}” isn’t a range: A1, A1:D20, B:B, 3:5, or 'Tab name'!A1:C9.`), { code: 64 });
+      if (!g.sheet && tab) g.sheet = tab;
+      b.sheetOr(g.sheet || undefined);
+      return g;
+    };
+    // After a change: what formulas now say (those it changed), and every formula error in the book.
+    const report = (b, r, head) => {
+      const lines = [head];
+      const vals = [];
+      for (const sh of b.sheets) for (const k of (r.changed && r.changed[sh.name]) || []) {
+        const cell = sh.cells.get(k);
+        if (!cell || !cell.f) continue;
+        vals.push(`${b.sheets.length > 1 ? S.quoteSheet(sh.name) + '!' : ''}${S.addr(S.rOf(k), S.cOf(k))} = ${S.plain(b.value(sh, S.rOf(k), S.cOf(k)), cell.s && cell.s.z)}`);
+      }
+      if (vals.length) lines.push(`Formulas now: ${vals.slice(0, 25).join(', ')}${vals.length > 25 ? ` … and ${vals.length - 25} more` : ''}`);
+      const errs = [];
+      for (const sh of b.sheets) for (const [k, cell] of sh.cells) { const v = sh.val.get(k); if (cell.f && S.isErr(v)) errs.push(`${b.sheets.length > 1 ? S.quoteSheet(sh.name) + '!' : ''}${S.addr(S.rOf(k), S.cOf(k))} ${v.e} (=${cell.f})`); }
+      if (errs.length) lines.push(`Formula errors: ${errs.slice(0, 12).join('; ')}${errs.length > 12 ? ` … and ${errs.length - 12} more` : ''}`);
+      if (api.shown) api.shown(b.file, ctx);
+      return { out: lines.join('\n'), code: 0 };
+    };
+    const tabOf = (b) => b.sheetOr(flag('--tab') || undefined);
+    const fail = (e) => ({ out: e.message, code: e.code || 1 });
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        if (!(await readOk())) return no;
+        const l = store.list();
+        return { out: l.length ? l.map((x) => `${x.here ? x.name : x.file}  (.${x.ext}, ${new Date(x.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}${x.by ? ', last by ' + x.by : ''})`).join('\n') : 'No sheets yet. pyl sheet new "<name>" makes one.', code: 0 };
+      }
+      if (sub === 'new') {
+        const name = pos[0];
+        if (!name) return { out: 'pyl sheet new "<name>" [--file <rows.csv|.json|.xlsx>] [--in <folder>]', code: 64 };
+        const from = flag('--file') && /\.(xlsx|xlsm|xls|ods|numbers)$/i.test(flag('--file')) ? path.resolve(base, flag('--file')) : '';
+        const rows = !from ? rowsIn() : null;
+        const dir = /[/]/.test(name) ? path.resolve(base, path.dirname(name)) : '';
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} make a sheet “${path.basename(name)}”?`, what: dir || store.dir, yes: 'Allow', no: 'Don’t' }, ctx))) return no;
+        const b = await store.create(path.basename(name), { by: who, rows, from, dir });
+        if (api.made) api.made(b.file, ctx);
+        if (api.shown) api.shown(b.file, ctx);
+        return { out: `Made “${path.basename(b.file)}” (${b.file}).\n${S.describe(b)}`, code: 0 };
+      }
+      if (!pos[0]) return { out: SHEET_USAGE, code: 64 };
+      const p = fileOf(pos[0]);
+      if (['info', 'read', 'find', 'calc', 'path'].includes(sub)) {
+        if (!(await readOk(p))) return no;
+        const b = await store.get(p);
+        if (api.seen) api.seen(p, ctx);
+        if (sub === 'path') return { out: p, code: 0 };
+        if (sub === 'info') return { out: `${p}${b.readOnly ? `\n(read-only: ${b.readOnly})` : ''}\n${S.describe(b)}`, code: 0 };
+        if (sub === 'read') {
+          const sh = tabOf(b);
+          const g = pos[1] ? range(b, pos[1], flag('--tab')) : (() => { const ex = b.extent(sh); return { sheet: sh.name, r1: 0, c1: 0, r2: Math.max(0, ex.r2), c2: Math.max(0, ex.c2) }; })();
+          const t = S.readRange(b, g, { formulas: has('--formulas'), csv: has('--csv'), json: has('--json'), max: Number(flag('--limit')) || 400 });
+          return { out: has('--csv') || has('--json') ? t : `${S.quoteSheet(g.sheet || sh.name)}!${S.rangeName(g)}${b.sheets.length > 1 ? `  (tabs: ${b.sheets.map((x) => x.name).join(', ')})` : ''}\n${t}`, code: 0 };
+        }
+        if (sub === 'find') {
+          if (!pos[1]) return { out: 'pyl sheet find <sheet> "<text>"', code: 64 };
+          const hits = S.findIn(b, pos.slice(1).join(' '), { limit: Number(flag('--limit')) || 50 });
+          return { out: hits.length ? hits.map((h) => `${S.quoteSheet(h.sheet)}!${h.cell}\t${h.value}${h.f ? `\t(=${h.f})` : ''}`).join('\n') : 'Nothing matched.', code: 0 };
+        }
+        if (sub === 'calc') {
+          if (!pos[1]) return { out: 'pyl sheet calc <sheet> "<formula>"', code: 64 };
+          const v = b.calc(flag('--tab') || undefined, pos.slice(1).join(' '));
+          return { out: Array.isArray(v) ? v.map((r) => r.map((x) => S.plain(x)).join('\t')).join('\n') : S.plain(v), code: S.isErr(v) ? 1 : 0 };
+        }
+      }
+      if (sub === 'open' || sub === 'show') {
+        if (!(await readOk(p))) return no;
+        await store.get(p);
+        if (api.open) api.open(p, ctx);
+        return { out: `Showing “${nameOf(p)}”${ctx.task ? ' beside the task' : ''}.`, code: 0 };
+      }
+      if (sub === 'undo' || sub === 'redo') {
+        if (!(await changeOk(p, sub === 'undo' ? 'Undo the last change' : 'Redo'))) return no;
+        const label = await store.undo(p, who, sub === 'redo');
+        return { out: label ? `${sub === 'undo' ? 'Undid' : 'Redid'}: ${label}.` : `Nothing to ${sub}.`, code: 0 };
+      }
+      // The rest change it.
+      const what = ['pyl sheet', ...argv].join(' ').slice(0, 400);
+      if (!(await changeOk(p, what))) return no;
+      if (sub === 'set') {
+        const at = flag('--at');
+        if (at) {
+          const rows = rowsIn();
+          if (!rows) return { out: 'pyl sheet set <sheet> --at <cell> (--file <rows.csv|.tsv|.json> | --rows \'[["a",1],["b",2]]\')', code: 64 };
+          let g;
+          const r = await store.change(p, who, `Set ${rows.length} rows at ${at}`, (b) => { g = range(b, at, flag('--tab')); const n = S.setRows(b, b.sheetOr(g.sheet || undefined), g.r1, g.c1, rows); g.n = n; });
+          const w = rows.reduce((m, x) => Math.max(m, x.length), 0);
+          return report(r.book, r, `Set ${S.rangeName({ r1: g.r1, c1: g.c1, r2: g.r1 + rows.length - 1, c2: g.c1 + Math.max(0, w - 1) })} (${rows.length} row${rows.length === 1 ? '' : 's'}) in “${nameOf(p)}”.`);
+        }
+        const pairs = pos.slice(1).map((x) => { const i = x.indexOf('='); return i > 0 ? [x.slice(0, i), x.slice(i + 1)] : null; });
+        if (!pairs.length || pairs.some((x) => !x)) return { out: 'pyl sheet set <sheet> A1=Item B2=1200 D2="=SUM(B2:C2)"  (or --at <cell> --file <rows>)', code: 64 };
+        const done = [];
+        const r = await store.change(p, who, `Set ${pairs.map((x) => x[0]).join(', ')}`.slice(0, 80), (b) => {
+          for (const [a, v] of pairs) {
+            const g = range(b, a, flag('--tab'));
+            const sh = b.sheetOr(g.sheet || undefined);
+            for (let rr = g.r1; rr <= g.r2; rr++) for (let cc = g.c1; cc <= g.c2; cc++) S.setCell(sh, rr, cc, v);
+            done.push(a);
+          }
+        });
+        return report(r.book, r, `Set ${done.join(', ')} in “${nameOf(p)}”.`);
+      }
+      if (sub === 'append') {
+        const rows = rowsIn();
+        if (!rows) return { out: 'pyl sheet append <sheet> (--file <rows> | --rows \'[["a",1]]\') [--tab <tab>]', code: 64 };
+        let first;
+        const r = await store.change(p, who, `Add ${rows.length} rows`, (b) => { const sh = tabOf(b); first = b.extent(sh).r2 + 1; S.setRows(b, sh, first, 0, rows); });
+        return report(r.book, r, `Added ${rows.length} row${rows.length === 1 ? '' : 's'} (${first + 1}–${first + rows.length}) to “${nameOf(p)}”.`);
+      }
+      if (sub === 'clear') {
+        if (!pos[1]) return { out: 'pyl sheet clear <sheet> <range> [--formats|--all]', code: 64 };
+        let n = 0;
+        const r = await store.change(p, who, `Clear ${pos[1]}`, (b) => { n = S.clearRange(b, range(b, pos[1], flag('--tab')), has('--formats') ? 'formats' : has('--all') ? 'all' : 'values'); });
+        return report(r.book, r, `Cleared ${pos[1]} (${n} cell${n === 1 ? '' : 's'}).`);
+      }
+      if (sub === 'insert' || sub === 'delete') {
+        const kind = pos[1], spec = pos[2];
+        if (!/^(rows?|cols?|columns?)$/.test(kind || '') || !spec) return { out: `pyl sheet ${sub} <sheet> rows 5[:7] | cols C[:E] [--tab <tab>]  (${sub === 'insert' ? 'new ones go before it' : 'gone, formulas follow'})`, code: 64 };
+        const isRow = /^rows?$/.test(kind);
+        const [a, z] = spec.split(':');
+        const idx = (x) => (isRow ? Number(x) - 1 : S.colIndex(x));
+        const at = idx(a), last = z ? idx(z) : at;
+        if (!(at >= 0) || !(last >= at)) return { out: `“${spec}” isn’t ${isRow ? 'a row number like 5 or 5:7' : 'a column like C or C:E'}.`, code: 64 };
+        const n = last - at + 1;
+        const r = await store.change(p, who, `${sub === 'insert' ? 'Insert' : 'Delete'} ${kind} ${spec}`, (b) => { S.shift(b, tabOf(b), isRow ? 'r' : 'c', at, sub === 'insert' ? n : -n); return { full: true }; });
+        return report(r.book, r, `${sub === 'insert' ? 'Inserted' : 'Deleted'} ${n} ${isRow ? 'row' : 'column'}${n === 1 ? '' : 's'} at ${spec}.`);
+      }
+      if (sub === 'fill') {
+        if (!pos[1] || !pos[2]) return { out: 'pyl sheet fill <sheet> <from> <to>   e.g. fill D2 D3:D40 (formulas adjust; 1, 2, 3 continues)', code: 64 };
+        let n = 0;
+        const r = await store.change(p, who, `Fill ${pos[2]}`, (b) => {
+          const a = range(b, pos[1], flag('--tab')), t = range(b, pos[2], flag('--tab'));
+          // The target as a whole block from the source on.
+          const whole = { sheet: a.sheet, r1: Math.min(a.r1, t.r1), c1: Math.min(a.c1, t.c1), r2: Math.max(a.r2, t.r2), c2: Math.max(a.c2, t.c2) };
+          if (whole.c1 !== a.c1 || whole.c2 !== a.c2) { if (whole.r1 !== a.r1 || whole.r2 !== a.r2) throw Object.assign(new Error('Fill goes down (same columns) or right (same rows).'), { code: 64 }); }
+          n = S.fillRange(b, a, whole);
+        });
+        return report(r.book, r, `Filled ${n} cell${n === 1 ? '' : 's'} (${pos[2]}).`);
+      }
+      if (sub === 'sort') {
+        const by = flag('--by');
+        if (!pos[1] || !by) return { out: 'pyl sheet sort <sheet> <range> --by <col>[,<col>…] [--desc] [--header]', code: 64 };
+        let n = 0;
+        const r = await store.change(p, who, `Sort ${pos[1]} by ${by}`, (b) => {
+          const g = range(b, pos[1], flag('--tab'));
+          const keys = by.split(',').map((x) => ({ c: /^\d+$/.test(x) ? g.c1 + Number(x) - 1 : S.colIndex(x.trim().replace(/^-/, '')), desc: has('--desc') || x.trim().startsWith('-') }));
+          n = S.sortRange(b, g, keys, has('--header'));
+          return { full: true };
+        });
+        return report(r.book, r, `Sorted ${n} rows of ${pos[1]} by ${by}${has('--desc') ? ' (descending)' : ''}.`);
+      }
+      if (sub === 'format') {
+        if (!pos[1]) return { out: 'pyl sheet format <sheet> <range> [--bold] [--italic] [--underline] [--color #hex] [--fill #hex] [--align left|center|right] [--wrap] [--num money|percent|date|number|integer|text|"<format>"] [--width <px>] [--plain]', code: 64 };
+        const d = {};
+        if (has('--plain')) Object.assign(d, { b: null, i: null, u: null, x: null, color: null, fill: null, align: null, wrap: null });
+        if (has('--bold')) d.b = true;
+        if (has('--italic')) d.i = true;
+        if (has('--underline')) d.u = true;
+        if (has('--no-bold')) d.b = null;
+        const hex = (x) => { if (x === undefined) return undefined; if (/^(none|clear|-)$/.test(x)) return null; const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(x); if (!m) throw Object.assign(new Error(`“${x}” isn’t a color like #1E8E5A.`), { code: 64 }); const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1]; return '#' + h.toUpperCase(); };
+        if (flag('--color') !== undefined) d.color = hex(flag('--color'));
+        if (flag('--fill') !== undefined) d.fill = hex(flag('--fill'));
+        if (flag('--align') !== undefined) { const a = flag('--align'); if (!['left', 'center', 'right', 'none'].includes(a)) return { out: '--align left|center|right', code: 64 }; d.align = a === 'none' ? null : a; }
+        if (has('--wrap')) d.wrap = true;
+        if (flag('--num') !== undefined) { const z = flag('--num'); d.z = z in NUMS ? NUMS[z] || null : z; }
+        const width = Number(flag('--width'));
+        if (!Object.keys(d).length && !width) return { out: 'Say what to change: --bold, --fill #hex, --num money, --width 140…', code: 64 };
+        const r = await store.change(p, who, `Format ${pos[1]}`, (b) => {
+          const g = range(b, pos[1], flag('--tab'));
+          if (Object.keys(d).length) S.formatRange(b, g, d);
+          if (width) { const sh = b.sheetOr(g.sheet || undefined); for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 200); c++) sh.colW[c] = Math.max(24, Math.min(800, Math.round(width))); }
+          return { full: true };
+        });
+        return report(r.book, r, `Formatted ${pos[1]}.`);
+      }
+      if (sub === 'tab' || sub === 'tabs') {
+        const act = pos[1], name = pos[2];
+        if (!['add', 'rename', 'delete', 'freeze'].includes(act || '') || !name) return { out: 'pyl sheet tab <sheet> add <name> | rename <name> <new name> | delete <name> | freeze <name> <rows> [<cols>]', code: 64 };
+        const r = await store.change(p, who, `${act[0].toUpperCase() + act.slice(1)} tab ${name}`, (b) => {
+          if (act === 'add') { if (b.sheet(name)) throw Object.assign(new Error(`There’s already a tab “${name}”.`), { code: 64 }); b.sheets.push(S.Book.newSheet(name.slice(0, 31))); }
+          if (act === 'rename') {
+            const sh = b.sheetOr(name), to = String(pos[3] || '').slice(0, 31);
+            if (!to) throw Object.assign(new Error('pyl sheet tab <sheet> rename <name> <new name>'), { code: 64 });
+            for (const other of b.sheets) for (const [k, cell] of other.cells) if (cell.f) { const f = S.renameInFormula(cell.f, sh.name, to); if (f !== cell.f) other.cells.set(k, Object.assign({}, cell, { f })); }
+            sh.name = to;
+          }
+          if (act === 'delete') { const sh = b.sheetOr(name); if (b.sheets.length === 1) throw Object.assign(new Error('A sheet keeps at least one tab.'), { code: 64 }); b.sheets.splice(b.sheets.indexOf(sh), 1); }
+          if (act === 'freeze') { const sh = b.sheetOr(name); sh.freeze = { r: Math.max(0, Number(pos[3]) || 0), c: Math.max(0, Number(pos[4]) || 0) }; }
+          return { full: true };
+        });
+        return report(r.book, r, `Tabs: ${r.book.sheets.map((x) => x.name).join(', ')}.`);
+      }
+    } catch (e) { return fail(e); }
+    return { out: SHEET_USAGE, code: 64 };
+  }
+
+  const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | pin|unpin <folder> | history';
+  async function filesCmd(argv, who, ctx) {
+    const api = o.files && o.files();
+    if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
+    const store = api.store, conn = api.conn;
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
+    const flag = (n) => valueOf(rest, n);
+    const no = { out: 'The user said no.', code: 2 };
+    const readOk = () => allowed(conn, 'read', who, { ask: `Let ${who} read your files?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const file = (q) => { const rel = store.resolve(q); if (!rel) throw Object.assign(new Error(`No file “${q || ''}” in Files. pyl files search finds one.`), { code: 64 }); return rel; };
+    const fail = (e) => ({ out: e.message, code: e.code || 1 });
+    try {
+      if (['list', 'ls', 'tree', 'search', 'ask', 'read', 'path', 'history'].includes(sub) && !(await readOk())) return no;
+      if (sub === 'list' || sub === 'ls') {
+        const d = store.list(pos[0] || '');
+        if (!d) return { out: `No folder “${pos[0]}”. pyl files tree shows them.`, code: 64 };
+        const lines = d.folders.map((f) => `${f.rel}/  (${f.count} file${f.count === 1 ? '' : 's'}${f.pinned ? ', pinned' : ''})${f.about ? ' — ' + f.about : ''}`)
+          .concat(d.files.map((f) => `${f.rel}${f.summary ? ' — ' + f.summary : ''}`));
+        return { out: lines.length ? lines.join('\n') : 'Nothing here yet.', code: 0 };
+      }
+      if (sub === 'tree') { const t = store.tree(); return { out: t.length ? t.map((f) => `${f.rel}/ (${f.count})${f.pinned ? ' pinned' : ''}${f.about ? ' — ' + f.about : ''}`).join('\n') : 'No folders yet.', code: 0 }; }
+      if (sub === 'search') {
+        if (!pos.length) return { out: 'pyl files search "<words>"', code: 64 };
+        const hits = store.search(pos.join(' '), Number(flag('--limit')) || 20);
+        return { out: hits.length ? hits.map((h) => `${h.rel}${h.loc ? ` [${h.loc}]` : ''}\n  ${h.snippet}`).join('\n') : 'Nothing matched. Try other words.', code: 0 };
+      }
+      if (sub === 'ask') {
+        if (!pos.length) return { out: 'pyl files ask "<question>"', code: 64 };
+        const r = await store.ask(pos.join(' '));
+        return { out: `${r.answer}${r.sources.length ? '\n\nSources:\n' + r.sources.map((s) => `[${s.n}] ${s.rel}${s.loc ? ` (${s.loc})` : ''}`).join('\n') : ''}`, code: 0 };
+      }
+      if (sub === 'read') { const rel = file(pos[0]); const t = store.read(rel, flag('--loc') || (flag('--page') ? `page ${flag('--page')}` : '')); return { out: t || '(no text was found in it)', code: 0 }; }
+      if (sub === 'path') return { out: store.abs(file(pos[0])), code: 0 };
+      if (sub === 'history') return { out: store.batches().slice(0, 15).map((b) => `${new Date(b.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} by ${b.by}${b.undone ? ' (undone)' : ''}\n${b.items.map((it) => `  ${it.was} → ${it.to || it.state}`).join('\n')}`).join('\n') || 'Nothing sorted yet.', code: 0 };
+      if (sub === 'add') {
+        if (!pos.length) return { out: 'pyl files add <path…> [--into <folder>]', code: 64 };
+        const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
+        const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
+        const into = flag('--into') || '';
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nThey’re moved, not copied (Undo puts them back).`, yes: 'Move them', no: 'Don’t' }, ctx))) return no;
+        const b = store.add(paths, { into, by: who });
+        // Wait for it to be sorted (a few minutes at most), so the agent can say where they went.
+        const end = Date.now() + 5 * 60000;
+        while (Date.now() < end && store.batches().find((x) => x.id === b.id).state === 'working') await new Promise((r) => setTimeout(r, 500));
+        const v = store.batches().find((x) => x.id === b.id);
+        return { out: v.items.map((it) => `${it.was} → ${it.to || it.state}`).join('\n') + (v.error ? `\n(${v.error})` : ''), code: 0 };
+      }
+      if (sub === 'move') {
+        if (pos.length < 2) return { out: 'pyl files move <file> <folder> [--name <new name>]', code: 64 };
+        const rel = file(pos[0]);
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: 'Move a file in Files?', what: `${rel}\n→ ${pos[1]}/${flag('--name') || rel.split('/').pop()}`, yes: 'Move', no: 'Don’t' }, ctx))) return no;
+        return { out: `Moved to ${store.moveTo(rel, pos[1], flag('--name'))}.`, code: 0 };
+      }
+      if (sub === 'pin' || sub === 'unpin') {
+        if (!pos[0]) return { out: `pyl files ${sub} <folder>`, code: 64 };
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `${sub === 'pin' ? 'Pin' : 'Unpin'} a folder in Files?`, what: pos[0], yes: sub === 'pin' ? 'Pin' : 'Unpin', no: 'Don’t' }, ctx))) return no;
+        store.pin(pos[0], sub === 'pin');
+        return { out: `${sub === 'pin' ? 'Pinned' : 'Unpinned'} ${pos[0]}.`, code: 0 };
+      }
+    } catch (e) { return fail(e); }
+    return { out: FILES_USAGE, code: 64 };
+  }
+
+  /* ---------- Calendar: pyl calendar ---------- */
+  // The user's calendar (the Calendar app). Entries in their calendars (Personal, Work…) are theirs;
+  // one in Agents is something an agent does at its time (a trigger owned by Calendar), and adding
+  // one always asks the user.
+  const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
+  async function calendarCmd(argv, who, ctx) {
+    const api = o.calendar && o.calendar();
+    if (!api) return { out: 'Calendar isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
+    const flag = (n) => valueOf(rest, n);
+    const conn = conns.list().find((c) => c.kind === 'app' && c.app === 'calendar');
+    const day = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? null : d; };
+    const fmt = (s) => s.replace('T', ' ');
+    if (sub === 'calendars') return { out: api.store.cals.map((c) => `${c.id.padEnd(12)} ${c.name}${c.agents ? '  (what agents do on a schedule)' : ''}${c.hidden ? '  (hidden)' : ''}`).join('\n'), code: 0 };
+    if (sub === 'list' || sub === 'ls') {
+      if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };
+      const from = flag('--from') ? day(flag('--from')) : new Date(new Date().setHours(0, 0, 0, 0));
+      const to = flag('--to') ? day(flag('--to')) : new Date(from.getTime() + 14 * 86400000);
+      if (!from || !to) return { out: 'Dates like 2026-12-07.', code: 64 };
+      const s = api.state(from, to);
+      const items = s.items.sort((a, b) => a.start.localeCompare(b.start));
+      if (!items.length) return { out: `Nothing between ${from.toDateString()} and ${to.toDateString()}.`, code: 0 };
+      return { out: items.map((it) => `${fmt(it.start)}${it.allDay ? (it.end && it.end.slice(0, 10) > it.start.slice(0, 10) ? ` to ${it.end.slice(0, 10)} (all day)` : ' (all day)') : it.end && it.kind === 'mine' ? '–' + it.end.slice(11) : ''}  [${(api.store.cal(it.cal) || {}).name || it.cal}]  ${it.title}${it.repeat ? `  (every ${it.repeat})` : ''}${it.kind === 'agent' ? `  (agent${it.ownerLook ? ', ' + it.ownerName : ''}${it.done ? ', ' + (it.done.ok ? 'done' : 'failed') : ''})` : ''}  id ${it.id}`).join('\n'), code: 0 };
+    }
+    if (sub === 'add') {
+      const text = pos.join(' ');
+      let f = text ? api.parse(text) : { title: '', start: '', end: '', allDay: false, repeat: '', agent: false };
+      if (flag('--title')) f.title = flag('--title');
+      if (flag('--at')) { const d = day(flag('--at')); if (!d) return { out: '--at "YYYY-MM-DD HH:MM"', code: 64 }; f.allDay = !/\d:\d/.test(flag('--at')); f.start = f.allDay ? flag('--at').slice(0, 10) : flag('--at').replace(' ', 'T').slice(0, 16); }
+      if (flag('--end')) f.end = /^\d{4}-\d{2}-\d{2}$/.test(flag('--end')) ? flag('--end') : `${f.start.slice(0, 10)}T${flag('--end')}`;
+      if (flag('--repeat') !== undefined) f.repeat = flag('--repeat');
+      const c = flag('--cal') ? api.store.calFor(flag('--cal')) : f.agent ? api.store.cals.find((x) => x.agents) : api.store.cals.find((x) => x.id === 'personal') || api.store.cals.find((x) => !x.agents);
+      if (!c) return { out: `No calendar “${flag('--cal')}”. pyl calendar calendars lists them.`, code: 64 };
+      if (!f.title) return { out: CALENDAR_USAGE, code: 64 };
+      const what = `${f.title}\n${fmt(f.start)}${f.repeat ? ` · every ${f.repeat}` : ''} · ${c.name}`;
+      const card = c.agents ? { kind: 'trigger', ask: `Add to your calendar for an agent?`, what: `${what}\nAt its time a task starts: “${f.title}”`, yes: 'Add', no: 'Don’t add' }
+        : { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' };
+      let ok;
+      if (c.agents) { if (ctx.onWait) ctx.onWait('approval'); ok = said(ctx, await approveWhy(Object.assign({ who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card))); if (ctx.onResume) ctx.onResume(); }
+      else ok = await allowed(conn, 'change', who, card, ctx);
+      if (!ok) return { out: 'The user said no.', code: 2 };
+      const r = api.add(Object.assign({}, f, { cal: c.id, prompt: f.title }), who);
+      return { out: `Added to ${c.name}: ${f.title}, ${fmt(f.start)}${f.repeat ? `, every ${f.repeat}` : ''} (id ${r.entry || r.trigger}).`, code: 0 };
+    }
+    if (sub === 'change') {
+      const e = api.store.get(pos[0]);
+      if (!e) return { out: `No entry “${pos[0] || ''}” of yours (an agent's entry is a trigger: pyl triggers).`, code: 64 };
+      const patch = {};
+      if (flag('--title')) patch.title = flag('--title');
+      if (flag('--at')) { patch.allDay = !/\d:\d/.test(flag('--at')); patch.start = patch.allDay ? flag('--at').slice(0, 10) : flag('--at').replace(' ', 'T').slice(0, 16); }
+      if (flag('--end')) patch.end = /^\d{4}-\d{2}-\d{2}$/.test(flag('--end')) ? flag('--end') : `${(patch.start || e.start).slice(0, 10)}T${flag('--end')}`;
+      if (flag('--repeat') !== undefined) patch.repeat = flag('--repeat');
+      if (flag('--cal')) { const c = api.store.calFor(flag('--cal')); if (!c || c.agents) return { out: `No calendar “${flag('--cal')}” for your own entries.`, code: 64 }; patch.cal = c.id; }
+      if (!(await allowed(conn, 'change', who, { ask: 'Change an entry in your calendar?', what: `${e.title}\n${JSON.stringify(patch)}`, yes: 'Change', no: 'Don’t change' }, ctx))) return { out: 'The user said no.', code: 2 };
+      api.store.change(e.id, patch);
+      return { out: `Changed ${e.id}.`, code: 0 };
+    }
+    // Several at once, one question: pyl calendar remove ev_1 ev_2 …
+    if (sub === 'remove' || sub === 'rm') {
+      if (!pos.length) return { out: 'pyl calendar remove <id> [<id> …]', code: 64 };
+      const found = pos.map((id) => api.store.get(id) || api.store.get('ev_' + id));
+      const missing = pos.filter((id, i) => !found[i]);
+      if (missing.length) return { out: `No entr${missing.length === 1 ? 'y' : 'ies'} of yours: ${missing.join(', ')} (an agent's entry: pyl triggers remove <id>). Nothing was removed.`, code: 64 };
+      const list = found.map((e) => `${fmt(e.start)}${e.end && e.allDay ? ' to ' + e.end : ''}  ${e.title}${e.repeat ? ` (every ${e.repeat})` : ''}`);
+      const ask = found.length === 1 ? `Remove “${found[0].title}” from your calendar?` : `Remove ${found.length} entries from your calendar?`;
+      const what = list.slice(0, 12).join('\n') + (list.length > 12 ? `\n… and ${list.length - 12} more` : '');
+      if (!(await allowed(conn, 'danger', who, { ask, what, mono: true, yes: 'Remove', no: 'Don’t remove' }, ctx))) return { out: 'The user said no.', code: 2 };
+      for (const e of found) api.store.remove(e.id);
+      return { out: `Removed ${found.length} entr${found.length === 1 ? 'y' : 'ies'}.`, code: 0 };
+    }
+    return { out: CALENDAR_USAGE, code: 64 };
+  }
+
+  /* ---------- pyl browse: public pages ---------- */
+  // Reading a public page (or getting a file from one) through a browser of Pylon's own, when an
+  // agent's own fetch is turned away. Never this Mac's own network or anything signed in.
+  const BROWSE_USAGE = 'pyl browse <url> [--out <file>] [--max-chars <n>] | pyl browse <url> --links [--match <words>] | pyl browse <url> --screenshot | pyl browse download <url> [--from <page url>] [--out <file>]';
+  function publicUrl(u) {
+    let x;
+    try { x = new URL(u); } catch (e) { return null; }
+    if (!/^https?:$/.test(x.protocol)) return null;
+    const h = x.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '[::1]' || /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || /^\[?(fc|fd|fe80)/i.test(h)) return null;
+    return x.toString();
+  }
+  async function browseCmd(argv, who, ctx) {
+    const b = o.browser;
+    if (!b) return { out: 'The browser isn’t ready.', code: 1 };
+    const dl = argv[0] === 'download';
+    const rest = dl ? argv.slice(1) : argv;
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !['--out', '--max-chars', '--match', '--from'].includes(rest[i - 1]));
+    const url = publicUrl(pos[0] || '');
+    if (!url) return { out: pos[0] ? `${pos[0]} isn’t a public web address (http or https, not this Mac's own network).` : BROWSE_USAGE, code: 64 };
+    const out = valueOf(rest, '--out');
+    if (dl) {
+      const from = valueOf(rest, '--from') ? publicUrl(valueOf(rest, '--from')) : null;
+      const r = await b.fetch(url, from);
+      if (!r.status) return { out: `Couldn’t get ${url}.`, code: 1 };
+      if (r.status >= 400) return { out: `HTTP ${r.status} for ${url}${from ? '' : '. If its site turns scripts away, give the page it was linked from: --from <page url>'}.`, code: 1 };
+      const name = out || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download') || 'download';
+      const p = outPath(name, ctx);
+      fs.writeFileSync(p, r.buf);
+      return { out: `Saved ${r.buf.length.toLocaleString()} bytes (${r.type.split(';')[0] || 'unknown type'}) to ${p}${/pdf/.test(r.type) ? '. Read it like any file (your Read tool reads PDFs).' : ''}`, code: 0, file: p };
+    }
+    if (rest.includes('--screenshot')) {
+      const s = await b.shot(url);
+      return { out: `Screenshot of ${s.title || s.url}: ${s.file} (read that file to see it)`, code: 0, file: s.file };
+    }
+    const pg = await b.page(url);
+    if (!pg) return { out: `Couldn’t load ${url}.`, code: 1 };
+    if (rest.includes('--links')) {
+      const m = (valueOf(rest, '--match') || '').toLowerCase();
+      const links = pg.links.filter((l) => !m || (l.href + ' ' + l.text).toLowerCase().includes(m));
+      const seen = new Set();
+      const uniq = links.filter((l) => !seen.has(l.href) && seen.add(l.href));
+      return { out: `${pg.title || pg.url}\n${uniq.length} link${uniq.length === 1 ? '' : 's'}${m ? ` matching “${m}”` : ''}:\n` + uniq.map((l) => `${l.text || '(no text)'}  →  ${l.href}`).join('\n'), code: 0 };
+    }
+    const text = `${pg.title}\n${pg.url}\n\n${pg.text}`;
+    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, text); return { out: `Saved the page's text (${text.length.toLocaleString()} characters) to ${p}`, code: 0, file: p }; }
+    const max = Number(valueOf(rest, '--max-chars')) || 20000;
+    return { out: text.length > max ? text.slice(0, max) + `\n… (first ${max} characters of ${text.length}; --out <file> for all of it)` : text, code: 0 };
+  }
+
+  function memo(conn, argv, who) {
+    if (argv[0] === 'remove') {
+      if (!argv[1]) return { out: 'Say which line: pyl memo <conn> remove "<a few words from it, or a function’s name>"', code: 64 };
+      const gone = conns.removeFromMemo(conn.id, argv.slice(1).join(' '));
+      return { out: `Removed from ${conn.name}'s memo: ${gone}`, code: 0, memo: true };
+    }
+    if (argv[0] !== 'add') {
+      const fns = fnList(conn);
+      const code = fns.length ? `\n\nFunctions kept as code (run one: pyl call ${conn.id} <name> [args]):\n${fns.map((f) => `  ${f.name}${f.about ? ' — ' + f.about : ''}`).join('\n')}` : '';
+      return { out: conns.tidyMemo(conn.id) + code + `\n\n(Folder for ${conn.name}'s scripts and files, kept between tasks: ${connDir(conn.id)}. Functions kept as code go in its functions/ folder.)`, code: 0 };
+    }
+    // --tested / --untested on a function: whether it was tried, and when.
+    const tried = argv.includes('--tested') ? 'tested' : argv.includes('--untested') ? 'untested' : '';
+    // --replaces "<words>": the line this one makes out of date.
+    let replaces = '';
+    const a = argv.filter((x, i) => {
+      if (x === '--replaces') { replaces = argv[i + 1] || ''; return false; }
+      return x !== '--tested' && x !== '--untested' && argv[i - 1] !== '--replaces';
+    });
+    if (argv.includes('--replaces') && !replaces) return { out: 'Say which line it replaces: --replaces "<a few words from it>"', code: 64 };
+    const section = a[1];
+    const key = { before: 'before', map: 'map', function: 'functions', pitfall: 'pitfalls' }[section];
+    const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const how = a.slice(3).join(' ') + (tried === 'tested' ? ` (tested ${when})` : tried === 'untested' ? ' (not tested)' : '');
+    const line = section === 'function' ? conns.addToMemo(conn.id, 'function', how, a[2], '', replaces) : conns.addToMemo(conn.id, section, a.slice(2).join(' '), '', '', replaces);
+    // Lines close to the new one: ask the agent to remove what is now repeated or out of date.
+    const near = key ? conns.similarInMemo(conn.id, key, line) : [];
+    const also = near.length ? `\n\nThe memo already has ${near.length === 1 ? 'a line' : 'lines'} close to this:\n${near.join('\n')}\nIf ${near.length === 1 ? 'it repeats' : 'one repeats'} the new line or is now wrong, remove it: pyl memo ${conn.id} remove "<a few words from it>"` : '';
+    return { out: `${replaces ? 'Replaced in' : 'Added to'} ${conn.name}'s memo: ${line}${also}`, code: 0, memo: true };
+  }
+  function list() {
+    const rows = conns.list().map((c) => `${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${(c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked').padEnd(15)} ${c.name}${c.kind === 'app' ? ` · Pylon's app: pyl ${c.app}` : c.kind === 'web' ? ' · ' + c.url : c.kind === 'api' ? ' · ' + c.baseUrl : ' · ' + target(c)}`);
+    return { out: rows.length ? `${'connection'.padEnd(22)} kind ${'state'.padEnd(15)} name\n` + rows.join('\n') + '\n\nRead a connection\'s memo before you use it: pyl memo <connection>' : 'No connections yet. The user adds them with + in Pylon.', code: 0 };
+  }
+
+  /* ---------- Adding connections ---------- */
+  // An agent may add a connection (say, every server it found in a cloud console), but only with
+  // the user's approval, every time: no rule turns this off. It never carries a secret: an API's
+  // token is added by the user on the connection's page, and an SSH key is only a path.
+  const ADD_USAGE = 'pyl add web <address> | pyl add api <base-url> [--auth …] | pyl add ssh [user@]<host> [--port n] [--key path] [--production]  (all take --name and --for)';
+  const VALUED = new Set(['name', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service']);
+  function flags(argv) {
+    const pos = []; const f = {};
+    for (let i = 0; i < argv.length; i++) {
+      const m = argv[i].match(/^--([a-z]+)(?:=(.*))?$/);
+      if (!m) { pos.push(argv[i]); continue; }
+      if (!VALUED.has(m[1])) { f[m[1]] = true; continue; }
+      const v = m[2] !== undefined ? m[2] : argv[++i];
+      if (v === undefined) throw new Error(`--${m[1]} needs a value.\n${ADD_USAGE}`);
+      f[m[1]] = v;
+    }
+    return { pos, f };
+  }
+  const urlish = (u) => (/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u);
+  const sameUrl = (a, b) => { try { const x = new URL(urlish(a)); const y = new URL(urlish(b)); return x.host.replace(/^www\./, '') === y.host.replace(/^www\./, '') && x.pathname.replace(/\/+$/, '') === y.pathname.replace(/\/+$/, ''); } catch (e) { return false; } };
+
+  // Whether an address answers at all (any HTTP status will do: an API's base often says 404).
+  async function unreachable(u) {
+    let host = '';
+    try { host = new URL(u).hostname; } catch (e) { return `${u} isn't an address`; }
+    try { await require('dns').promises.lookup(host); } catch (e) { return `${host} doesn't exist (no such host)`; }
+    try { await fetch(u, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(8000) }); return ''; } catch (e) {
+      const c = (e.cause && e.cause.code) || e.name;
+      if (c === 'TimeoutError' || c === 'UND_ERR_CONNECT_TIMEOUT') return `${host} didn't answer within 8 s`;
+      if (c === 'ECONNREFUSED') return `${host} refused the connection`;
+      if (/CERT|SSL|TLS/i.test(String(c))) return '';
+      return `${host} couldn't be reached (${c})`;
+    }
+  }
+  async function add(argv, who, ctx) {
+    const kind = argv[0];
+    if (!['web', 'api', 'ssh'].includes(kind)) return { out: `Say what kind of connection: web, api or ssh.\n${ADD_USAGE}`, code: 64 };
+    let p;
+    try { p = flags(argv.slice(1)); } catch (e) { return { out: e.message, code: 64 }; }
+    const { pos, f } = p;
+    const where = pos[0];
+    if (!where || pos.length > 1) return { out: `Give one address.\n${ADD_USAGE}`, code: 64 };
+    const spec = { kind, usedFor: f.for || '' };
+    if (f.name) spec.name = String(f.name);
+    let existing = null; let detail = '';
+    if (kind === 'web') {
+      spec.url = where;
+      existing = conns.list().find((c) => c.kind === 'web' && sameUrl(c.url, where));
+      detail = urlish(where);
+    } else if (kind === 'api') {
+      if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
+      spec.baseUrl = where;
+      spec.authType = f.auth || (/\.amazonaws\.com(\.cn)?(\/|$)/i.test(where.replace(/^https?:\/\//i, '')) ? 'aws' : 'bearer');
+      if (!['none', 'bearer', 'header', 'basic', 'aws'].includes(spec.authType)) return { out: '--auth is none, bearer, header, basic or aws.', code: 64 };
+      if (f.header) spec.authHeader = f.header;
+      if (f.region) spec.region = String(f.region);
+      if (f.service) spec.service = String(f.service);
+      if (spec.authType === 'aws' && !(spec.region && spec.service)) {
+        let h = '';
+        try { h = new URL(urlish(where)).hostname; } catch (e) { /* checked below */ }
+        const sc = AWS.scopeOf(h);
+        if (!(spec.region || sc.region) || !(spec.service || sc.service)) return { out: `Can't tell the AWS region and service from ${where}: add --region <like us-east-2> --service <like s3>.`, code: 64 };
+      }
+      existing = conns.list().find((c) => c.kind === 'api' && sameUrl(c.baseUrl, where));
+      detail = `${where} · sign-in: ${spec.authType === 'aws' ? 'AWS access key' : spec.authType}${spec.authType !== 'none' ? ' (you add it on the connection’s page)' : ''}`;
+    } else {
+      const m = where.match(/^(?:([^@\s]+)@)?([^@\s:]+)(?::(\d+))?$/);
+      if (!m) return { out: 'Give the SSH host as host or user@host, like ubuntu@3.91.20.4.', code: 64 };
+      spec.user = f.user || m[1] || '';
+      spec.host = m[2];
+      spec.port = Number(f.port || m[3] || 22);
+      if (!(spec.port > 0 && spec.port < 65536)) return { out: '--port is a number from 1 to 65535.', code: 64 };
+      if (f.key) spec.keyPath = String(f.key);
+      // The key file is checked here, before the user is asked; addConn keeps it in the vault.
+      if (spec.keyPath && !/^vault:/.test(spec.keyPath)) {
+        const kp = spec.keyPath.replace(/^~(?=$|\/)/, require('os').homedir());
+        let text = '';
+        try { text = fs.readFileSync(kp, 'utf8'); } catch (e) { return { out: `There is no key file at ${spec.keyPath}. Find the right one (look in ~/.ssh), or ask the user where it is; don't add the host without it.`, code: 64 }; }
+        if (!/-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----/.test(text)) return { out: `${spec.keyPath} isn't a private key.`, code: 64 };
+      }
+      spec.production = !!f.production;
+      existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
+      detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
+    }
+    if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.`, code: 0 };
+    // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
+    if (kind !== 'ssh') {
+      const why = await unreachable(urlish(kind === 'api' ? spec.baseUrl : spec.url));
+      if (why) return { out: `Nothing added: ${why}. Check the address (the service's current docs give it), then try again.`, code: 1 };
+    }
+    const label = spec.name ? `${spec.name} (${detail})` : detail;
+    const ok = await (async () => {
+      if (ctx.onWait) ctx.onWait('approval');
+      const r = await approveWhy({ kind: 'add', who, host: '', ask: `Add ${spec.name || urlish(where).replace(/^https?:\/\//, '')}?`,
+        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
+      if (ctx.onResume) ctx.onResume();
+      return said(ctx, r);
+    })();
+    if (!ok) return (ctx.noAnswer ? { out: `No answer from the user about: adding ${label} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: adding ${label}`, code: 2 });
+    let c, keyNote = '';
+    try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
+    conns.markUsed(c.id, who); // the user just approved this agent's use of it
+    const notes = [];
+    let works = true;
+    if (kind === 'ssh') {
+      if (keyNote) notes.push(keyNote);
+      // Does it work? Signing in with the key, running nothing (true); a host that takes a password
+      // or code is for the user, in its terminal.
+      if (ctx.onWait) ctx.onWait('check');
+      const ck = checkSsh ? await checkSsh(c) : null;
+      if (ctx.onResume) ctx.onResume();
+      if (ck) {
+        notes.push(`Checked: ${ck.note}.`);
+        if (ck.result === 'interactive') notes.push(`It signs in with a password: if the user has it in the vault (pyl vault list), give it with pyl vault use <id> --for ${c.id}; else the user adds it on the connection's page, or types it when signing in.`);
+        if (['refused', 'unreachable', 'error'].includes(ck.result)) {
+          works = false;
+          notes.push(ck.result === 'refused'
+            ? `It does NOT work yet: ${c.host} wants a key Pylon doesn't have. Find the key file for this host (the cloud console names its key pair; look in ~/.ssh), then run pyl add ssh again with --key, or ask the user to choose it on the connection's page. Don't report this host as set up, and don't write a guess about its key into the memo.`
+            : `It does NOT work yet. Tell the user what the check said; don't report this host as set up.`);
+        }
+      }
+      if (works) notes.push(`On the first pyl ssh ${c.id} -- …, the user signs in once in its terminal tab (and accepts the host key); your command waits for that.`);
+    }
+    if (kind === 'api' && spec.authType !== 'none' && !c.secretId) {
+      // Its key, asked for now (a card), so the connection is ready when this returns.
+      const k = keyWait ? await askKey(c, who, ctx, false) : { out: 'no way to ask' };
+      if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : 'key'}; it's in the vault. Try a read to check it works.`);
+      else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
+    }
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nWrite what you know about it into its memo: pyl memo ${c.id} add before "…"`, code: works ? 0 : 5 };
+  }
+
+  // A connection that shouldn't be there (added by mistake, a wrong or retired address): removed
+  // once the user says yes on a card. Its memo is set aside, not deleted.
+  async function removeCmd(name, rest, who, ctx) {
+    if (!name) return { out: 'Say which: pyl remove <conn>', code: 64 };
+    const c = conns.find(name);
+    if (!c) return { out: `No connection “${name}”. These exist:\n${list().out}`, code: 64 };
+    if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
+    const where = c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`;
+    if (ctx.onWait) ctx.onWait('approval');
+    const r = await approveWhy({ kind: 'remove', who, host: '', conn: c.id, ask: `Remove ${c.name}?`, what: `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${where}`, yes: 'Remove', no: 'Keep it', ms: waitMs(), task: ctx.task });
+    if (ctx.onResume) ctx.onResume();
+    if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${c.id} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${c.id} stays.`, code: 2 };
+    if (!removeConn || !removeConn(c.id)) return { out: `Couldn't remove ${c.id}.`, code: 1 };
+    return { out: `Removed ${c.id} (${c.name}). Its memo was set aside.`, code: 0 };
+  }
+
+  // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
+  async function command(argv, ctx) {
+    const who = ctx.who || 'An agent';
+    const [verb, name, ...rest] = argv;
+    if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return { out: HELP, code: 0 };
+    if (verb === 'list' || verb === 'ls') return list();
+    if (verb === 'ping') return { out: 'pong', code: 0 };
+    // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
+    // says when it's done.
+    if (verb === 'run-start') { try { return await runStart(name, rest.join(' ').slice(0, 200) || 'a script', who, ctx); } catch (e) { return { out: e.message, code: 1 }; } }
+    if (verb === 'run-end') return runEnd(name, rest[0]);
+    if (verb === 'call' || verb === 'call-start') { try { return await callCmd(name, rest[0], who, ctx, verb === 'call-start'); } catch (e) { return { out: e.message, code: 1 }; } }
+    if (verb === 'run') return { out: 'pyl run starts the script from the pyl command itself: pyl run <conn> <script>', code: 64 };
+    if (verb === 'add') {
+      let r;
+      try { r = await add(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'remove' || verb === 'rm') {
+      let r;
+      try { r = await removeCmd(name, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'vault') {
+      let r;
+      try { r = await vaultCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'on' || verb === 'triggers' || verb === 'trigger') {
+      let r;
+      try { r = verb === 'on' ? await onCmd(argv.slice(1), who, ctx) : await triggersCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: verb === 'on' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'browse') {
+      let r;
+      try { r = await browseCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'files') {
+      const r = await filesCmd(argv.slice(1), who, ctx);
+      log({ who, task: ctx.task || '', conn: 'files', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'sheet' || verb === 'sheets') {
+      let r;
+      try { r = await sheetCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: 'sheets', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'calendar' || verb === 'cal') {
+      let r;
+      try { r = await calendarCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: 'calendar', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'notes') {
+      const r = await notesCmd(argv.slice(1), who, ctx);
+      log({ who, task: ctx.task || '', conn: (notesApp() || {}).id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'limit') {
+      const c = conns.find(name);
+      if (!c) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+      let r;
+      try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (!['memo', 'web', 'api', 'ssh'].includes(verb)) return { out: `No command “${verb}”.\n\n${HELP}`, code: 64 };
+    const conn = conns.find(name);
+    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+    const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
+    if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${conn.app} … (see pyl help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
+    let r;
+    try {
+      r = verb === 'memo' ? memo(conn, rest, who) : verb === 'web' ? await web(conn, rest, who, ctx) : verb === 'api' ? await api(conn, rest, who, ctx) : await ssh(conn, rest, who, ctx);
+    } catch (e) { r = { out: e.message, code: 1 }; }
+    log({ who, task: ctx.task || '', conn: conn.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+    return r;
+  }
+
+  /* ---------- The vault: keeping secrets for connections, never showing them ---------- */
+  // --name value pairs, for the vault commands.
+  function opts(argv, valued) {
+    const pos = []; const f = {};
+    for (let i = 0; i < argv.length; i++) {
+      const m = /^--([a-z-]+)(?:=(.*))?$/.exec(argv[i]);
+      if (!m) { pos.push(argv[i]); continue; }
+      if (!valued.includes(m[1])) { f[m[1]] = true; continue; }
+      const v = m[2] !== undefined ? m[2] : argv[++i];
+      if (v === undefined) throw new Error(`--${m[1]} needs a value.`);
+      f[m[1]] = v;
+    }
+    return { pos, f };
+  }
+  const VAULT_USAGE = 'pyl vault list | pyl vault import <file> [--for <conn>] [--name <name>] | pyl vault use <id> --for <conn>';
+  async function vaultCmd(argv, who, ctx) {
+    const { pos, f } = opts(argv, ['for', 'name']);
+    const sub = pos[0];
+    if (!sub || sub === 'list') return { out: keeper.list(), code: 0 };
+    if (sub === 'import') {
+      const file = pos[1];
+      if (!file) return { out: VAULT_USAGE, code: 64 };
+      const p = file.replace(/^~(?=$|\/)/, require('os').homedir());
+      let buf;
+      try { buf = fs.readFileSync(p); } catch (e) { return { out: `Can't read ${file}: ${e.code === 'ENOENT' ? 'there is no file there' : e.message}.`, code: 1 }; }
+      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, forConn: f.for, title: f.name });
+    }
+    if (sub === 'use') {
+      if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
+      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task });
+    }
+    return { out: VAULT_USAGE, code: 64 };
+  }
+  // The ref of an element by ref or by its text, as click takes it.
+  async function refFor(conn, tab, target, who, ctx) {
+    if (/^ref_\d+$/.test(target)) return target;
+    const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 1 }, { who, task: ctx.taskTitle }));
+    const m = found.match(/\[(ref_\d+)\]/);
+    if (!m) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
+    return m[1];
+  }
+  // Click what starts a download; Pylon catches the file. A key or an AWS access key file
+  // goes into the vault (the user is asked); anything else is saved, and its path printed.
+  async function download(conn, argv, who, ctx) {
+    const { pos, f } = opts(argv, ['for', 'name', 'into']);
+    const target = pos.join(' ');
+    if (!target) return { out: 'pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]', code: 64 };
+    const toFiles = /^files$/i.test(f.for || '');
+    const tab = await ensureWebTab(conn);
+    const ref = await refFor(conn, tab, target, who, ctx);
+    if (!(await allowed(conn, 'change', who, { ask: `Download from ${conn.name}?`, what: `“${target}”`, yes: 'Download', no: 'Don’t download' }, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: download ${target} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: download ${target}`, code: 2 });
+    const got = downloads.expect(tab, 45000);
+    const r = await tools.call('click', { tab_id: tab.id, ref }, { who, task: ctx.taskTitle });
+    if (r.isError) { downloads.cancel(); return { out: textOf(r), code: 1 }; }
+    const dl = await got;
+    if (!dl) return { out: `Clicking “${target}” started no download within 45 s. Read the page: it may need another step (a dialog, a confirm button), then try download on that.`, code: 1 };
+    if (dl.error) return { out: `The download of ${dl.name} failed: ${dl.error}.`, code: 1 };
+    const kept = await keeper.keepFile({ name: dl.name, buf: dl.buf, from: hostOf(dl.url) || hostOf(tab.url) || conn.name, who, task: ctx.task, forConn: toFiles ? undefined : f.for, title: f.name, keepOther: true, dir: ctx.task ? taskDir(ctx.task) : undefined });
+    // --for files: straight on into the Files app (its own ask), sorted there like any added file.
+    if (!toFiles || kept.code !== 0 || !kept.file) return kept;
+    const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
+    return { out: `${kept.out}\n${added.out}`, code: added.code };
+  }
+  // A secret the page shows (a new password, a token, a key's secret): into the vault, unseen.
+  async function keepOnPage(conn, argv, who, ctx) {
+    const { pos, f } = opts(argv, ['as', 'user', 'for', 'name']);
+    const ref = pos[0];
+    const as = f.as || 'password';
+    if (!/^ref_\d+$/.test(ref || '') || !['password', 'token', 'ssh-key'].includes(as)) return { out: 'pyl web <conn> keep <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>] [--name <name>]: get the ref with find or read.', code: 64 };
+    const tab = await ensureWebTab(conn);
+    let value;
+    try { value = await readSecret(tab, ref); } catch (e) { return { out: e.message, code: 1 }; }
+    return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, forConn: f.for, title: f.name });
+  }
+
+  function activity(n) {
+    try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
+  }
+
+  return { command, proxy, callCmd, runEnd, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+}
+
+module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP };

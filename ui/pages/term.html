@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Terminal</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="xterm.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; background: var(--bg); }
+  .tbar { height: 50px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  body.framed .tbar { display: none; }
+  .tbar .s { font-weight: 500; white-space: nowrap; }
+  .tbar .h { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #B4B8BE; }
+  .dot.ok { background: var(--ok); }
+  .dot.wait { background: var(--ember); }
+  #term { flex: 1; min-height: 0; background: #050506; padding: 12px 6px 6px 16px; }
+  .xterm .xterm-viewport { background: #050506 !important; }
+  .idle { flex: 1; display: grid; place-items: center; background: #050506; color: #A3A3AD; text-align: center; }
+  .idle p { margin: 0 0 14px; max-width: 460px; line-height: 1.6; }
+  .idle code { color: #E4E4E7; }
+</style>
+</head>
+<body>
+<div class="tbar"><span class="dot" id="dot"></span><span class="s" id="state">…</span><span class="h" id="hint"></span><button class="btn" id="signin" hidden>Sign in</button><button class="btn" id="close" hidden>Close session</button></div>
+<div id="term"></div>
+<div class="idle" id="idle" hidden><div><p id="idleText"></p><button class="btn ember" id="idleGo">Sign in</button></div></div>
+<script src="xterm.js"></script>
+<script src="addon-fit.js"></script>
+<script src="common.js"></script>
+<script src="term.js"></script>
+</body>
+</html>

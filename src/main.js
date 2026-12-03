@@ -1,0 +1,3075 @@
+'use strict';
+// Pylon: coding agents use websites, APIs and SSH hosts through the `pyl` command, and the
+// Pylon keeps the sign-ins. One window: connections on the left, tabs on the right (websites,
+// a connection's page, tasks, SSH terminals, settings).
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+const { pathToFileURL } = require('url');
+const { TabManager, PARTITION } = require('./tabs');
+const { makeTools } = require('./tools');
+const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
+const agents = require('./agents');
+const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand } = require('./claude');
+const { CodexRunner, findCodex, codexAuth, codexThink, codexLook } = require('./codex');
+const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
+const { SignIn } = require('./signin');
+const { Settings, SEARCH } = require('./settings');
+const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
+const { Memory } = require('./memory');
+const { Connections, APPS, isEssential } = require('./connections');
+const UPD = require('./updater');
+let updater = null;
+const { Notes } = require('./notes');
+const { Files } = require('./files');
+const SH = require('./sheets');
+const TRIG = require('./triggers');
+const CAL = require('./calendar');
+// Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets']);
+const { makePylon, signInUrl } = require('./pylon');
+const SSHCONF = require('./ssh-config');
+const SSHKEYS = require('./ssh-keys');
+const { makeKeeper } = require('./vault-keep');
+
+// The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
+// with rounded corners, GAP from the window's right and bottom edges.
+const SIDE = 224, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
+const DEFAULT_PORT = 47821;
+const DEV = process.env.PYLON_DEV === '1';
+const ROOT = path.join(__dirname, '..');
+const PAGES = path.join(ROOT, 'ui', 'pages');
+const PYL_BIN = path.join(ROOT, 'bin');
+const AGENT_LABEL = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const HOME = 'browser://home/';
+
+// The name macOS's Keychain knows the key to the vault and to every site's sign-in by ("Browser
+// Safe Storage"): changing it would lose them all. Everything else is called Pylon.
+app.setName('Browser');
+// Its data folder; a separate one (tests, or a second profile) has its own sign-ins, connections and lock.
+app.setPath('userData', process.env.PYLON_DATA_DIR || path.join(app.getPath('appData'), 'Pylon'));
+if (!app.requestSingleInstanceLock()) app.quit();
+// Keep pages drawing and answering input while the window is behind others, so an agent can work
+// while the user is in another app.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+// Pylon's own pages: browser://connection, task, term, settings, home.
+protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets;
+const signIns = {};
+const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
+let overlay = false;
+// The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
+const NOTE_W = 360, NOTE_PAD = 16, NOTE_INSET = 12;
+let noteBox = { visible: false, height: 0 };
+
+const file = (name) => path.join(app.getPath('userData'), name);
+function readJson(name, fallback) { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return fallback; } }
+function writeJson(name, value) {
+  fs.mkdirSync(app.getPath('userData'), { recursive: true });
+  fs.writeFileSync(file(name), JSON.stringify(value, null, 2), { mode: 0o600 });
+}
+function send(channel, data) { if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, data); }
+function sendNote(channel, data) { if (note && !note.webContents.isDestroyed()) note.webContents.send(channel, data); }
+// To Pylon's own pages open in tabs.
+function sendPages(channel, data) {
+  if (!tabs) return;
+  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed()) t.wc.send('page:' + channel, data);
+}
+
+// Typed text → address. Phrases become a search.
+function normalize(input) {
+  const s = String(input || '').trim();
+  if (!s) return HOME;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:/\s]+:\d/.test(s)) return s;
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(s)) return 'http://' + s;
+  if (/^[^\s/]+\.(localhost|test|local|internal)(:\d+)?(\/|$)/i.test(s)) return 'http://' + s;
+  if (!/\s/.test(s) && /^[^\s/:]+:\d+(\/.*)?$/.test(s)) return 'http://' + s;
+  if (!/\s/.test(s) && /^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(s)) return 'https://' + s;
+  return settings ? settings.searchUrl(s) : 'https://www.google.com/search?q=' + encodeURIComponent(s);
+}
+
+/* ---------- What a tab is ---------- */
+// A website, or one of Pylon's pages: home, connection, task, term, settings.
+function kindOf(t) {
+  const m = String(t.wc.isDestroyed() ? '' : t.wc.getURL() || t.wanted || '').match(/^browser:\/\/([a-z]+)/);
+  return m ? m[1] : 'web';
+}
+function param(t, k) { try { return new URL(t.wc.getURL() || t.wanted).searchParams.get(k) || ''; } catch (e) { return ''; } }
+// A task's page (?id=), or the page that starts one (?conn=, the connection it was opened from).
+const isTask = (t) => !!t && kindOf(t) === 'task' && !!param(t, 'id');
+function connOfTab(t) {
+  const k = kindOf(t);
+  if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || conns.forUrl(t.url) || null;
+  if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
+  if (k === 'note') return notesConn();
+  if (k === 'task') return isTask(t) ? null : conns.get(param(t, 'conn'));
+  return null;
+}
+const PALETTE = ['#2F5D50', '#2C4A7A', '#7A4E9C', '#9C4E4E', '#3A6B8C', '#8C6A2F', '#4E7A3A', '#5A4E9C', '#3A3A40'];
+function look(c) {
+  if (!c) return { letter: '', color: '' };
+  if (c.kind === 'ssh') return { letter: '›', color: '#334155', fg: '#7BD88F' };
+  if (c.icon) return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: '', fg: '', icon: c.icon };
+  let h = 0;
+  for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: c.color || PALETTE[h % PALETTE.length], fg: '#FFFFFF' };
+}
+
+/* A website connection's icon: the site's own (the largest it offers: its touch icon, else its
+   favicon), kept with the connection as a data URL, so the sidebar, its tabs and its page show it
+   even before the site is opened again. Learnt when one of its pages loads, or from the site's
+   /favicon.ico when it's added. */
+const iconBusy = new Set();
+async function fetchIcon(url) {
+  const r = await session.fromPartition(PARTITION).fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return '';
+  const type = (r.headers.get('content-type') || '').split(';')[0].trim() || (/\.ico(\?|$)/i.test(url) ? 'image/x-icon' : '');
+  if (!/^image\//.test(type)) return '';
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!buf.length || buf.length > 200000) return '';
+  return `data:${type};base64,${buf.toString('base64')}`;
+}
+async function learnIcon(c, pageUrl) {
+  if (!c || c.kind !== 'web' || iconBusy.has(c.id)) return;
+  const home = (c.hosts || [])[0] || '';
+  // Only pages at the connection's own address decide (aws.amazon.com, not its console or sign-in
+  // pages), so the icon doesn't change with the page; others only when there's none yet.
+  const own = pageUrl ? hostOf(pageUrl) === home : true;
+  if (c.icon && !own) return;
+  iconBusy.add(c.id);
+  try {
+    let found = [];
+    const t = pageUrl && tabs.all().find((x) => x.wc.getURL() === pageUrl);
+    if (t) {
+      try {
+        found = await t.evalIsolated(`(() => { const L = Array.from(document.querySelectorAll('link[rel~="apple-touch-icon"], link[rel~="icon"], link[rel="shortcut icon"]'));
+          const size = (l) => Math.max(0, ...String(l.sizes && l.sizes.value || '').split(/\\s+/).map((s) => parseInt(s, 10) || 0));
+          return L.map((l) => ({ href: l.href, touch: /apple-touch/.test(l.rel), size: size(l) })).filter((x) => /^https?:/.test(x.href))
+            .sort((a, b) => (b.touch - a.touch) || (b.size - a.size)).map((x) => x.href); })()`, 'pylon-icon') || [];
+      } catch (e) { /* the page went */ }
+    }
+    if (!found.length) { try { found = [new URL('/favicon.ico', pageUrl || c.url).href]; } catch (e) { return; } }
+    const best = found[0];
+    if (c.iconFrom === best && c.icon) return;
+    for (const u of found.slice(0, 3)) {
+      let data = '';
+      try { data = await fetchIcon(u); } catch (e) { /* next */ }
+      if (data) { conns.update(c.id, { icon: data, iconFrom: u }); return; }
+    }
+  } finally { iconBusy.delete(c.id); }
+}
+
+// A copy run with its own data folder (PYLON_DATA_DIR: a test, a second profile) keeps its
+// vault key in a file there (0600) instead of in the Mac's Keychain: it never asks for the
+// Keychain password, and can't open the real vault's key.
+function folderKey(dir) {
+  const f = path.join(dir, 'vault.key');
+  let key;
+  try { key = fs.readFileSync(f); } catch (e) { key = crypto.randomBytes(32); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, key, { mode: 0o600 }); }
+  return {
+    isEncryptionAvailable: () => true,
+    encryptString(text) {
+      const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const body = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
+      return Buffer.concat([iv, c.getAuthTag(), body]);
+    },
+    decryptString(buf) {
+      const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+      d.setAuthTag(buf.subarray(12, 28));
+      return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString('utf8');
+    },
+  };
+}
+
+// A website connection's signed-in page: where a tab of it lands when it leaves the sign-in
+// pages (the AWS console, after its sign-in). Its tab opens there, and the check looks there.
+// A page that looks signed in: something to sign out with, or the account's own button ("Google
+// Account: …", "Your profile"), and no Sign in / Log in button on show. For a site signed in to
+// already (Gmail, after signing in to Google once), where no sign-in is ever seen.
+const LOOKS_SIGNED_IN = String.raw`(() => {
+  const label = (el) => [el.innerText || el.textContent, el.getAttribute('aria-label'), el.title, el.getAttribute('data-tooltip')].filter(Boolean).join(' ').trim();
+  const all = [...document.querySelectorAll('a, button, [role=button], [role=menuitem], [aria-label]')];
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  if (document.querySelector('input[type=password]') && [...document.querySelectorAll('input[type=password]')].some(shown)) return false;
+  if (all.some((el) => shown(el) && /^(sign ?in|log ?in|login)$/i.test(label(el)))) return false;
+  return all.some((el) => /\b(sign ?out|log ?out|logout)\b/i.test(label(el)) || /^(google account|account|your profile|profile|my account)\b/i.test(el.getAttribute('aria-label') || '') || /@[\w-]+\.\w/.test(el.getAttribute('aria-label') || ''));
+})()`;
+async function looksSignedIn(t) {
+  try { return !!(await Promise.race([t.evalIsolated(LOOKS_SIGNED_IN, 'pyl-signedin'), new Promise((r) => setTimeout(() => r(false), 3000))])); } catch (e) { return false; }
+}
+// Its signed-in page: where it is now, once it looks signed in.
+function homeFrom(t, c) {
+  let home = '';
+  try { const u = new URL(t.url); home = u.origin + u.pathname; } catch (e) { return; }
+  if (c.home !== home) conns.update(c.id, { home });
+  conns.setState(c.id, { state: 'ok', note: 'Signed in' });
+}
+// Still signed in? A quick look, without a tab: the connection's signed-in page, loaded in a
+// hidden page with Pylon's cookies, and where it ends up. Landing on a sign-in page means the
+// session ended (AWS's console signs out after hours, with a script that sends you on). Anything
+// else (offline, a slow site, one showing its sign-in at the same address) leaves the status as is.
+async function stillSignedIn(c) {
+  if (!c || c.kind !== 'web' || !c.home || c.state !== 'ok') return null;
+  const v = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const wc = v.webContents;
+  wc.setAudioMuted(true);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    wc.loadURL(c.home).catch(() => {});
+    // Settled: no navigation for 3 s (or 25 s in all).
+    let last = Date.now();
+    wc.on('did-start-navigation', () => { last = Date.now(); });
+    const until = Date.now() + 25000;
+    while (Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
+    const url = wc.getURL();
+    if (signInUrl(url)) {
+      const now = conns.get(c.id);
+      if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out (the session ended)' }); pushState(); }
+      return false;
+    }
+    return /^https?:/.test(url) && !wc.isLoading() ? true : null;
+  } catch (e) { return null; } finally { try { wc.close(); } catch (e) { /* gone */ } }
+}
+const lookedAt = new Map(); // connection id → when it was last looked at quietly
+function lookAgain(c, minMs) {
+  if (!c || Date.now() - (lookedAt.get(c.id) || 0) < (minMs || 0)) return;
+  lookedAt.set(c.id, Date.now());
+  stillSignedIn(c).catch(() => {});
+}
+function learnHome(t) {
+  if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
+  if (signInUrl(t.url)) {
+    t.wasSignIn = true;
+    // Its sign-in page: whatever the status said, it needs signing in now.
+    const c = connOfTab(t);
+    if (c && c.kind === 'web' && c.state !== 'needs') conns.setState(c.id, { state: 'needs', note: 'Needs you to sign in' });
+    return;
+  }
+  if (!t.wasSignIn) {
+    // Never seen signing in here: if the page shows it's signed in already, that's its home.
+    const c = connOfTab(t);
+    if (c && c.kind === 'web' && !c.home && !t.lookedSignedIn) {
+      t.lookedSignedIn = true;
+      setTimeout(() => { looksSignedIn(t).then((yes) => { const n = conns.get(c.id); if (yes && n && !n.home && !t.wc.isDestroyed() && connOfTab(t) === n) homeFrom(t, n); }); }, 1500);
+    }
+    return;
+  }
+  t.wasSignIn = false;
+  const c = connOfTab(t);
+  if (!c || c.kind !== 'web') return;
+  let home = '';
+  try { const u = new URL(t.url); home = u.origin + u.pathname; } catch (e) { return; }
+  if (c.home !== home) conns.update(c.id, { home });
+  conns.setState(c.id, { state: 'ok', note: 'Signed in' });
+}
+
+// Sites for what's typed into "Add a connection" (linkedin → www.linkedin.com): the ones you've
+// been to here first, then the site Google's suggestions name and the companies Clearbit's
+// search finds (several: amazon.com, amazon.jobs, mturk.com…) — those two only when Google is
+// the search engine in Settings, so what's typed goes nowhere otherwise — then a plain guess.
+// Sites that are already connections say so.
+async function siteSuggest(q) {
+  q = q.trim();
+  if (q.length < 2 || /\s/.test(q) && !/[a-z]/i.test(q)) return [];
+  const out = [], seen = new Set();
+  const online = settings.get('search') === 'google';
+  const add = (url, title, from) => {
+    let u;
+    try { u = new URL(/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url); } catch (e) { return; }
+    if (!/^https?:$/.test(u.protocol)) return;
+    const host = u.hostname.replace(/^www\./, '');
+    if (!host.includes('.') || seen.has(host)) return;
+    seen.add(host);
+    const c = conns.list().find((x) => x.kind === 'web' && (x.hosts || []).includes(host));
+    out.push({ address: u.host, host, title: String(title || '').slice(0, 90), from, icon: settings.faviconFor(u.origin) || (online ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32` : ''), added: c ? c.name : '' });
+  };
+  for (const p of settings.matchPages(q, 5).pages) add(p.url, p.title, 'visited');
+  if (online && !/^[\w-]+\.[a-z]{2,}/i.test(q)) {
+    try {
+      const r = await net.fetch(`https://suggestqueries.google.com/complete/search?client=chrome&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(2500) });
+      const j = JSON.parse(await r.text()); // its charset, from the reply (UTF-8 here)
+      const types = (j[4] && j[4]['google:suggesttype']) || [];
+      (j[1] || []).forEach((s, i) => { if (types[i] === 'NAVIGATION') add(s, (j[2] || [])[i], 'google'); });
+    } catch (e) { /* offline, or Google said no: the rest still helps */ }
+    try {
+      const r = await net.fetch(`https://autocomplete.clearbit.com/v1/companies/suggest?query=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(2500) });
+      for (const c of (JSON.parse(await r.text()) || []).slice(0, 8)) if (c && c.domain) add(c.domain, c.name, 'company');
+    } catch (e) { /* the rest still helps */ }
+  }
+  if (/^[a-z0-9-]+$/i.test(q) && !out.length) add(q.toLowerCase() + '.com', '', 'guess'); // only when nothing else came up
+  else if (/^[\w-]+(\.[\w-]+)+/i.test(q)) add(q, '', 'typed');
+  return out.slice(0, 8);
+}
+
+/* ---------- Where a tab belongs ---------- */
+// Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
+// connection). The left panel picks the source and the strip shows only its tabs, the source's own
+// page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets']);
+const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
+function srcOf(t) {
+  if (!t) return 'home';
+  const k = kindOf(t);
+  if (k === 'home' || k === 'settings') return k;
+  if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
+  if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
+  if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
+  const c = connOfTab(t);
+  return c ? c.id : 'loose';
+}
+function srcTabs(src) {
+  const list = tabs.all().filter((t) => !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && srcOf(t) === src);
+  return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
+}
+const lastTab = {}; // source → the tab last shown in it (never a task)
+let curSrc = 'home', prevSrc = 'home';
+function onShown() {
+  const t = tabs.active;
+  if (!t) return;
+  const src = srcOf(t);
+  if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
+  t.shownAt = Date.now();
+  if (!isTask(t)) lastTab[src] = t.id;
+  // A task's page that loaded while another was in front said where its panel goes too early (only
+  // the page in front may): ask it again now.
+  else if ((!pane || pane.owner !== t.id) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
+  // A task's page is opened from the panel each time; keep the last few open, close the rest.
+  const old = tabs.all().filter((x) => x !== t && isTask(x)).sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0)).slice(3);
+  for (const x of old) tabs.close(x.id);
+}
+// The tab a source opens on: the one last shown there, else its first page (a website or a
+// terminal before the connection's own page), else its own page.
+function srcDefault(src, not) {
+  const last = tabs.get(lastTab[src]);
+  if (last && last !== not && srcOf(last) === src && !isTask(last)) return last;
+  const list = srcTabs(src).filter((x) => x !== not);
+  return list.find((x) => !PINNED.has(kindOf(x))) || list[0] || null;
+}
+function showSource(src) {
+  const t = srcDefault(src);
+  if (t) tabs.select(t.id);
+  else if (src === 'home') openPage(HOME);
+  else if (src === 'settings') openSettings('');
+  else if (src === 'tasks') newTask('');
+  else if (conns.get(src)) openConn(src);
+}
+// Closing shows the next tab of the same source; the last page that isn't connected (or the last
+// new task) goes back to where you were before. Closing a connection's own page, or Settings, goes
+// Home (the connection's other tabs keep running; its name in the panel brings them back); closing
+// a task's page goes back to where you were. Home itself stays.
+function closeTab(id) {
+  if (/^pin:/.test(String(id))) { if (id !== 'pin:home') showSource('home'); return; } // a stand-in for a page not open
+  const t = tabs.get(id);
+  if (!t || kindOf(t) === 'home') return;
+  if (pinned(t)) {
+    const back = isTask(t) && prevSrc && prevSrc !== srcOf(t) ? prevSrc : 'home';
+    if (tabs.active !== t) { tabs.close(id); return; }
+    const next = srcDefault(back, t);
+    tabs.close(id, next ? next.id : undefined);
+    if (!next) showSource(back);
+    return;
+  }
+  const src = srcOf(t);
+  if (tabs.active !== t) { tabs.close(id); return; }
+  const list = srcTabs(src);
+  const i = list.indexOf(t);
+  let next = list[i + 1] || list[i - 1] || null;
+  const away = src === 'loose' || src === 'tasks';
+  const back = away ? (prevSrc !== src ? prevSrc : 'home') : src;
+  if (!next) next = srcDefault(back, t);
+  tabs.close(id, next ? next.id : undefined);
+  if (!next) showSource(back);
+}
+// The strip: the current source's tabs, its own page first (a stand-in until it's open). While a
+// task is open, only that task.
+function stripTabs() {
+  const act = tabs.active;
+  const src = srcOf(act);
+  if (src === 'tasks') { const v = tabView(act); v.pinned = isTask(act); return [v]; }
+  const list = srcTabs(src).map(tabView);
+  const c = conns.get(src);
+  if (c && !list.some((v) => v.kind === 'connection' || APP_PAGES.has(v.kind))) list.unshift(Object.assign({ id: 'pin:' + c.id, kind: 'connection', title: c.name, conn: c.id }, look(c)));
+  if (src === 'home' && !list.some((v) => v.kind === 'home')) list.unshift({ id: 'pin:home', kind: 'home', title: 'Home' });
+  for (const v of list) v.pinned = PINNED.has(v.kind);
+  return list;
+}
+function selectTab(id) {
+  const s = String(id || '');
+  if (s === 'pin:home') openPage(HOME);
+  else if (s.startsWith('pin:')) openConn(s.slice(4));
+  else tabs.select(s);
+}
+// The strip's +: a new task, with the connection you're in already checked. Among pages that
+// aren't connected, a blank page.
+function stripPlus() {
+  const src = srcOf(tabs.active);
+  if (src === 'loose') newTab();
+  else newTask(conns.get(src) ? src : '');
+}
+// ⌘T: on a website's pages, another tab of it at its signed-in page (where you land once signed
+// in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
+// else (an API, Home, a task), a blank tab with the address ready to type.
+function newTab() {
+  const c = conns.get(srcOf(tabs.active));
+  if (c && c.kind === 'web') tabs.open(c.home || c.url, { src: c.id, after: tabs.active || undefined });
+  else if (c && c.kind === 'ssh') openTermTab(c);
+  else { tabs.open('about:blank'); ui.webContents.focus(); send('focus-address'); }
+}
+
+/* ---------- The state the window draws ---------- */
+// A task's short name, for the left panel and its tab. Until Claude Code has named it (a few
+// seconds, in the background), the start of its prompt.
+const naming = new Set();
+function taskName(task) {
+  if (task.name) return task.name;
+  if (!naming.has(task.id) && task.prompt) {
+    naming.add(task.id);
+    nameTask(task.prompt).then((name) => { if (name && conns.task(task.id)) { conns.updateTask(task.id, { name }); pushState(); } }).catch(() => {});
+  }
+  const line = task.prompt.split('\n')[0].trim();
+  return line.length <= 48 ? line || 'New task' : line.slice(0, 48).replace(/\s+\S*$/, '').replace(/[\s.,;:]+$/, '') + '…';
+}
+const ACTIVE = new Set(['running', 'needs']);
+// The connections a task uses: the one it was started from, the ones picked or @named, and the
+// ones its pyl commands went to.
+const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
+function taskUses(task) {
+  const out = new Set([task.connId, ...(task.mentions || [])].filter((id) => id && conns.get(id)));
+  for (const s of task.steps) { const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD); const c = m && conns.find(m[2]); if (c) out.add(c.id); }
+  const nc = notesConn();
+  if (nc && task.steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(s.cmd))) out.add(nc.id);
+  return out;
+}
+// The pages a task works in, to show beside its conversation: a website's tab, an SSH host's
+// terminal when one is open. In the order it first used them; `focus` is the one it used last.
+// What a page's bar in the panel may show (docs/PANEL.md): plain words and a fixed set of icons, no markup.
+const FRAME_ICONS = ['back', 'fwd', 'plus', 'search', 'history', 'more', 'reload', 'finder', 'today', 'pin'];
+function cleanFrame(a) {
+  if (!a || typeof a !== 'object') return null;
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n || 120) : '');
+  const id = (v) => str(v, 60);
+  const item = (x) => (x && typeof x === 'object' ? {
+    id: id(x.id), label: str(x.label, 40), title: str(x.title, 120), icon: FRAME_ICONS.includes(x.icon) ? x.icon : '',
+    primary: !!x.primary, on: !!x.on, disabled: !!x.disabled, group: str(x.group, 30),
+    menu: Array.isArray(x.menu) ? x.menu.slice(0, 20).map((m) => (m && m.sep ? { sep: true } : { id: id(m && m.id), label: str(m && m.label, 60), disabled: !!(m && m.disabled) })) : undefined,
+  } : null);
+  return {
+    back: !!a.back, title: str(a.title, 200), meta: str(a.meta, 120),
+    crumbs: Array.isArray(a.crumbs) ? a.crumbs.slice(0, 12).map((c) => ({ id: id(c && c.id), text: str(c && c.text, 80) })) : [],
+    actions: Array.isArray(a.actions) ? a.actions.slice(0, 12).map(item).filter((x) => x && x.id) : [],
+  };
+}
+function taskPages(task) {
+  const order = [];
+  let last = null;
+  for (const s of task.steps) {
+    const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD);
+    if (!m || (m[1] !== 'web' && m[1] !== 'ssh')) continue;
+    const c = conns.find(m[2]);
+    if (!c || c.kind !== m[1]) continue;
+    if (!order.includes(c)) order.push(c);
+    last = c;
+  }
+  const tabOf = (c) => (c.kind === 'web' ? tabs.all().find((x) => x.conn === c.id && x.agentTab && !x.wc.isDestroyed())
+    : tabs.all().find((x) => (x.wc.getURL() || x.wanted) === `browser://term/?id=${encodeURIComponent(c.id)}`));
+  const pages = [];
+  const page = (t, c, extra) => {
+    const h = t.history();
+    return Object.assign({ tab: t.id, kind: c.kind === 'web' ? 'web' : 'term', conn: c.id, name: c.name, url: t.url, title: t.title, favicon: t.favicon,
+      back: h.canGoBack(), loading: t.wc.isLoading() }, look(c), extra || {});
+  };
+  for (const c of order) {
+    const t = tabOf(c);
+    if (!t) continue;
+    pages.push(page(t, c));
+    // Pages it opened (a sign-in popup, a new tab), named by their site.
+    for (const x of tabs.all()) {
+      if (x.paneOf !== t.id || x.wc.isDestroyed()) continue;
+      const host = hostOf(x.url).replace(/^www\./, '') || 'New tab';
+      pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id }));
+    }
+  }
+  // Notes it wrote or opened, from its pyl notes commands (so they're found again after a restart),
+  // each in its tab, opened quietly when it isn't.
+  const rels = [];
+  if (notes) {
+    for (const st of task.steps) {
+      if (st.kind !== 'cmd') continue;
+      const re = /pyl notes (?:new|add|edit|append|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+      let m;
+      while ((m = re.exec(st.cmd))) { const r = notes.resolve(m[1] || m[2] || m[3]); if (r && !rels.includes(r)) rels.push(r); }
+    }
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
+  }
+  for (const rel of rels) {
+    let x = noteTab(rel);
+    if (!x) { x = tabs.open(noteUrl(rel), { activate: false }); x.taskOf = task.id; }
+    pages.push(Object.assign({ tab: x.id, kind: 'note', conn: '', name: x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: x.title || '' }, look(notesConn())));
+  }
+  // Calendar, when it used pyl calendar: a copy of Calendar's page of its own, beside it.
+  const cc = calConn();
+  if (cc && task.steps.some((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl cal(?:endar)?\b/.test(st.cmd))) {
+    const url = `browser://calendar/?id=${encodeURIComponent(cc.id)}&for=${encodeURIComponent(task.id)}`;
+    let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
+    if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
+    pages.push(Object.assign({ tab: x.id, kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
+  }
+  // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
+  // folder where what it added went (from the "… → Folder/name" lines pyl printed).
+  const fc = filesConn();
+  const fsteps = task.steps.filter((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl files\b|--for files\b/.test(st.cmd));
+  if (fc && fsteps.length) {
+    const dests = [];
+    for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
+    let at = dests[0] || [];
+    for (const d of dests) { let i = 0; while (i < at.length && at[i] === d[i]) i++; at = at.slice(0, i); }
+    const base = `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}`;
+    let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted || '').startsWith(base));
+    if (!x) { x = tabs.open(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''), { activate: false }); x.taskOf = task.id; }
+    pages.push(Object.assign({ tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
+  }
+  // Sheets it made, read or changed (from its pyl sheet commands), each in a tab of its own.
+  if (sheets) {
+    const seen = [];
+    const re = /pyl sheets? (?:new|info|read|set|append|clear|insert|delete|fill|sort|format|tab|tabs|find|calc|undo|redo|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+    for (const st of task.steps) {
+      if (st.kind !== 'cmd') continue;
+      let m;
+      while ((m = re.exec(st.cmd))) { const p = sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p && !seen.includes(p)) seen.push(p); }
+    }
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
+    for (const p of seen) {
+      let x = sheetTab(p);
+      if (!x) { x = tabs.open(sheetUrl(p), { activate: false }); x.taskOf = task.id; }
+      const sc = sheetsConn();
+      pages.push(Object.assign({ tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
+    }
+  }
+  // Files the user opened from its Files list.
+  for (const x of tabs.all()) {
+    if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
+    pages.push({ tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
+  }
+  // The one it used last: a note when its last pyl command was about notes.
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files)\b/.test(s.cmd));
+  const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'sheet');
+  const noteFocus = lastCmd && /pyl notes\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'note');
+  const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastCmd.cmd) && pages.find((p) => p.kind === 'app');
+  const filesFocus = lastCmd && (/pyl files\b/.test(lastCmd.cmd) || /--for files\b/.test(lastCmd.cmd)) && pages.find((p) => p.kind === 'files');
+  const f = sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
+  for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
+  return { pages, focus: f ? f.tab : '' };
+}
+// The panel's Tasks: those that need you first, then the newest.
+function taskList(keep) {
+  const rank = (t) => (t.status === 'needs' ? 1 : 0);
+  return conns.tasks.filter((t) => !t.hidden || t.id === keep).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', updated: t.updated }));
+}
+function tabView(t) {
+  const k = kindOf(t);
+  const c = connOfTab(t);
+  const h = t.history();
+  const v = { id: t.id, kind: k, conn: c ? c.id : '', connName: c ? c.name : '', loading: t.wc.isLoading(), favicon: t.favicon, url: t.url,
+    back: h.canGoBack(), fwd: h.canGoForward(), busy: Date.now() - t.touched < 2500 || !!(t.agentNote && Date.now() - t.agentNote.at < 2500), error: !!t.error };
+  Object.assign(v, look(c));
+  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; }
+  else if (k === 'connection') v.title = c ? c.name : 'Connection';
+  else if (k === 'term') v.title = 'Terminal';
+  else if (k === 'memo') v.title = 'Memo';
+  else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
+  else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
+  else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
+  else if (k === 'settings') v.title = 'Settings';
+  else if (k === 'home') v.title = 'Home';
+  else if (k === 'task') {
+    const task = conns.task(param(t, 'id'));
+    v.title = task ? taskName(task) : 'New task';
+    v.task = task ? task.id : '';
+    v.status = task ? task.status : 'new';
+  }
+  return v;
+}
+function pylState() {
+  const act = tabs.active;
+  const cur = act ? tabView(act) : null;
+  const activeTask = cur && cur.kind === 'task' ? cur.task : '';
+  const working = new Set();
+  for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
+  return {
+    src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
+    conns: conns.list().map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id) }, look(c))),
+    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(),
+  };
+}
+let stateTimer = null;
+function pushState() {
+  if (stateTimer) return;
+  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); sendNote('shown-task', st.activeTask); layout(); } }, 30);
+}
+
+/* ---------- Layout ---------- */
+function pageBounds(t) {
+  const [w, h] = win.getContentSize();
+  // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
+  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
+}
+function layout() {
+  if (!win) return;
+  const [w, h] = win.getContentSize();
+  ui.setBounds({ x: 0, y: 0, width: w, height: h });
+  // Not the page beside a task: placePane sizes that one. Setting it to the full size here and
+  // back there resized the page twice on every refresh, and pages that lay out again on resize
+  // (the AWS console, carousels) flashed while an agent worked.
+  const p = paneNow();
+  for (const t of tabs.all()) if (t !== p) setBounds(t.view, pageBounds(t));
+  placePane();
+  placeNote();
+}
+// A task's page shows the page it works in beside the conversation: the task's page says where
+// (its own coordinates) and which tab, and that tab's view is laid over that spot while the task
+// is the tab on show.
+let pane = null; // { owner: the task page's tab id, tab, rect, open }
+let inPane = null; // the tab laid over it now
+function paneNow() {
+  const a = tabs && tabs.active;
+  if (!pane || !pane.open || !pane.rect || !a || a.id !== pane.owner || !(isTask(a) || kindOf(a) === 'files')) return null;
+  const p = tabs.get(pane.tab);
+  return p && p !== a ? p : null;
+}
+// Only when something changed: each call can make the page lay itself out again.
+const radii = new WeakMap();
+const round = (t, r) => { if (typeof t.view.setBorderRadius === 'function' && radii.get(t.view) !== r) { radii.set(t.view, r); t.view.setBorderRadius(r); } };
+function setBounds(view, b) {
+  const o = view.getBounds();
+  if (o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) view.setBounds(b);
+}
+function placePane() {
+  const p = paneNow();
+  if (inPane && inPane !== p && tabs.get(inPane.id)) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
+  // The panel's frame draws the page's bar (docs/PANEL.md): a page leaves its own header out while
+  // it's in there, and puts it back when it's a tab of its own again.
+  if (inPane !== p) {
+    if (inPane && tabs.get(inPane.id) && !inPane.wc.isDestroyed()) inPane.wc.send('page:frame', { framed: false });
+    if (p && !p.wc.isDestroyed()) p.wc.send('page:frame', { framed: true });
+  }
+  inPane = p;
+  if (!p) return;
+  // The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
+  // say otherwise, and then the page beside it landed off its spot).
+  const a = tabs.active, b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
+  setBounds(p.view, { x: Math.round(b.x + r.x * z), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) });
+  round(p, 0);
+  if (!p.view.getVisible()) p.view.setVisible(true);
+}
+// An agent at work in one of the open task's pages: show it beside the task rather than leave it.
+function reveal(t) {
+  const a = tabs.active;
+  if (!t || !a || !isTask(a) || !pane || !pane.open || pane.owner !== a.id) return false;
+  const task = conns.task(param(a, 'id'));
+  if (!task || !taskPages(task).pages.some((p) => p.tab === t.id)) return false;
+  if (pane.tab !== t.id) { pane.tab = t.id; if (!a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.id }); }
+  placePane();
+  stack();
+  return true;
+}
+const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
+function placeNote() {
+  if (!win || !note) return;
+  const [w, h] = win.getContentSize();
+  const top = pageBounds(tabs && tabs.active).y;
+  const nh = Math.min(noteBox.height, h - top - NOTE_INSET * 2);
+  note.setBounds({ x: w - GAP - NOTE_INSET - NOTE_W - NOTE_PAD, y: top + NOTE_INSET - NOTE_PAD, width: NOTE_W + NOTE_PAD * 2, height: Math.max(0, nh) + NOTE_PAD * 2 });
+}
+// The window's own layer sits under the page, except while something is open over it (adding a
+// connection). The note, when it shows, is always on top.
+function stack() {
+  const cv = win.contentView, act = tabs.active, pv = paneNow();
+  const want = (overlay ? [act && act.view, pv && pv.view, ui] : [ui, act && act.view, pv && pv.view]).filter(Boolean);
+  if (noteBox.visible) want.push(note);
+  else if (cv.children.includes(note)) cv.removeChildView(note);
+  // Re-adding a view moves it to the top and repaints it: only do it when the order is wrong.
+  const kids = cv.children.filter((v) => want.includes(v));
+  if (kids.length === want.length && kids.every((v, i) => v === want[i])) return;
+  for (const v of want) cv.addChildView(v);
+}
+
+/* ---------- Appearance ---------- */
+const dark = () => nativeTheme.shouldUseDarkColors;
+const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
+function prefs() { return { uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
+// Behind the window's layer: the panel's color, so the edges around the page card match it.
+const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
+function applyAppearance() {
+  nativeTheme.themeSource = settings.get('theme');
+  if (win) win.setBackgroundColor(frameBg());
+  if (tabs) for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL()));
+  send('prefs', prefs());
+  sendNote('prefs', prefs());
+  sendPages('settings', settings.all);
+  pushState();
+}
+const tabBg = (url) => (/^browser:/.test(String(url || '')) ? pageBg() : '#FFFFFF');
+
+/* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
+const prompts = new Map(); // id → { onAnswer, timer }
+const cmdScope = new (require('async_hooks').AsyncLocalStorage)();
+function prompt(p, onAnswer, ms) {
+  const id = 'p' + crypto.randomBytes(4).toString('hex');
+  const scope = cmdScope.getStore();
+  if (scope) scope.prompts.add(id);
+  const entry = { onAnswer, timer: null };
+  prompts.set(id, entry);
+  // A note that fades closes itself in the note's own time; this is the backstop for when the
+  // note can't count (its layer off screen, the window hidden), so it never comes back later.
+  if (!ms && p.fade) ms = 30000;
+  if (ms) entry.timer = setTimeout(() => answer(id, null), ms);
+  sendNote('prompt', Object.assign({ id }, p));
+  return id;
+}
+function answer(id, choice, values) {
+  const e = prompts.get(id);
+  if (!e) return;
+  prompts.delete(id);
+  clearTimeout(e.timer);
+  sendNote('prompt-done', id);
+  try { e.onAnswer(choice, values); } catch (err) { console.error(err); }
+}
+
+const WHY = {
+  vault: 'Settings › Approval: filling from the vault asks first.',
+  trigger: 'Adding a trigger always asks.',
+  first: 'Settings › Approval: an agent’s first use of a connection asks first.',
+  read: 'Settings › Approval asks first for reading.', change: 'Settings › Approval asks first for changes.',
+  danger: 'Settings › Approval asks first for deleting, paying and sending.', sudo: 'Settings › Approval asks first for sudo and production hosts.',
+  act: 'Settings › Approval asks first for this.', script: 'Settings › Approval asks first for this.',
+  add: 'Agents always ask before adding a connection.',
+  remove: 'Agents always ask before removing a connection.',
+  'vault-keep': 'Saving to your vault, and giving a connection something from it, always asks.',
+};
+// A task's open question, so its page can show it with the same buttons as the card.
+const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
+// A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
+const signWaits = new Map(); // task id → { id: the card's prompt id, fill: a saved sign-in to fill }
+// What "Yes, and don't ask again" sets: reads and changes on that connection, never deleting,
+// paying, sending, sudo, the vault or a first use.
+const ALWAYS = { read: 'reading', change: 'changes' };
+// An approval card: `ask` is the question in a few words ("Run on prod-web-1?"), `what` the one
+// thing it's about (a command, a file, an address; `mono` shows it as code), `yes`/`no` the
+// buttons' words ("Run it" / "Don't run"). Older callers give a title ("run a command on …").
+// approveWhy says how it went: 'allow', 'deny', or 'none' (no answer in time: not a no).
+// approve is the yes/no of it. A task's approval also puts the task in "needs you", so its page
+// shows the question (the card in the corner stays out of the way while that page is open), and
+// it waits as long as Settings › Approval says.
+function approve(o) { return approveWhy(o).then((r) => r === 'allow'); }
+const approvalWait = () => { const m = (settings.get('gate') || {}).wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
+function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no }) {
+  return new Promise((resolve) => {
+    const name = agentName(who);
+    const risky = kind === 'danger' || kind === 'sudo';
+    const q = ask || (title ? title[0].toUpperCase() + title.slice(1).replace(/[.?]*$/, '?') : 'Allow this?');
+    const p = { task: task || '',
+      type: 'approve', tone: risky ? 'needs risky' : 'needs', from: `${name} asks${host && host !== 'Pylon' ? ' · ' + host : ''}`, state: risky ? 'Risky' : '',
+      title: q, detail: what !== undefined ? what : detail || '', mono: !!mono,
+      buttons: [{ id: 'allow', label: yes || 'Allow', primary: true }, { id: 'deny', label: no || 'Don’t allow' }],
+      why: WHY[kind] || WHY.act,
+    };
+    const t0 = task && conns.task(task);
+    const wasRunning = t0 && t0.status === 'running';
+    if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'approval' });
+    const id = prompt(p, (c) => {
+      if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
+      const now = task && conns.task(task);
+      if (wasRunning && now && now.status === 'needs' && now.waiting === 'approval') conns.updateTask(task, { status: 'running', waiting: '' });
+      resolve(c === 'allow' ? 'allow' : c === 'deny' ? 'deny' : 'none');
+    }, ms || approvalWait());
+    if (task && conns.task(task)) {
+      // On the task's page, a question: "Run a command on prod-web-1?"
+      const always = conn && ALWAYS[kind] && conns.get(conn) ? `Always allow ${ALWAYS[kind]} here` : '';
+      asks.set(task, { id, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, from: p.from, risky });
+      sendPages('tasks', null);
+    }
+  });
+}
+
+// Offering to save what was typed into a sign-in form, once it worked (see form-sent below).
+const partial = new Map(); // host → { username, at }: the first step of a two-step sign-in
+const offered = new Map(); // host+kind → time, so one form doesn't ask twice
+function offerForm(host, fields, who) {
+  if (!vault.available()) return 'The vault needs the macOS Keychain, which isn’t available.';
+  if (settings.get('vaultNever').includes(host)) return `The user turned off saving for ${host}.`;
+  const offers = fromForm(fields);
+  const name = fields.map((f) => ({ g: guess(f), v: f.value })).find((x) => (x.g === 'username' || x.g === 'email') && x.v);
+  if (!offers.length && name && !fields.some((f) => f.type === 'password')) { partial.set(host, { username: name.v, at: Date.now() }); return 'Nothing to save yet.'; }
+  const before = partial.get(host);
+  for (const o of offers) if (o.kind === 'login' && !o.fields.username && before && Date.now() - before.at < 5 * 60 * 1000) o.fields.username = before.username;
+  const asked = [];
+  for (const o of offers) {
+    let c;
+    try { c = vault.consider(o, host); } catch (e) { return e.message; }
+    if (!c) continue;
+    const key = host + o.kind;
+    if (Date.now() - (offered.get(key) || 0) < 8000) continue;
+    offered.set(key, Date.now());
+    asked.push(KINDS[o.kind].name.toLowerCase());
+    const rows = KINDS[o.kind].fields.filter(([k]) => o.fields[k]).map(([k, label, secret]) => ({ label, value: secret ? '•'.repeat(Math.min(12, Math.max(6, o.fields[k].length))) : o.fields[k] }));
+    const title = c.update ? `Update the saved password for ${host}?` : o.kind === 'login' ? `Save your sign-in for ${host}?` : `Save this ${KINDS[o.kind].name.toLowerCase()} to your vault?`;
+    prompt({
+      type: 'save', tone: 'needs', from: who ? `${agentName(who)} asks · ${host}` : host, state: '', title, rows,
+      detail: '',
+      why: 'Encrypted with your Keychain. Agents never see it.',
+      buttons: [{ id: 'save', label: c.update ? 'Update' : 'Save', primary: true }, { id: 'no', label: 'Not now' }, { id: 'never', label: 'Never here' }],
+    }, (choice) => {
+      if (choice === 'save') {
+        try {
+          if (c.update) vault.update(c.update, { fields: { password: o.fields.password } });
+          else vault.add(o.kind, o.fields, { site: host });
+          partial.delete(host);
+          sendPages('vault', vault.forUser());
+        } catch (e) { console.error(e); }
+      } else if (choice === 'never') settings.set('vaultNever', settings.get('vaultNever').concat(host));
+    }, 3 * 60 * 1000);
+  }
+  return asked.length ? `Asked the user whether to save: ${asked.join(', ')}. You won’t see the values.` : 'Nothing new to save.';
+}
+// A form was sent. Offer to save only once it worked: the password (or card number) box is gone,
+// and for a password, the tab has also left the sign-in pages (a wrong password brings the box
+// back; a code, passkey or account step comes next on the same sign-in pages). Checked as pages
+// load and every few seconds; a password waits up to 5 minutes (a code takes time), a card 15 s.
+// A form sent again (a second try) replaces the first, so only what worked is offered.
+const pendingForms = new Map(); // tab id → { host, fields, timers }
+const SENSITIVE = (f) => f.type === 'password' || /card.?num|cc.?num|cardnumber|cc-number/i.test(`${f.name} ${f.id} ${f.ac}`);
+async function formGone(t, p) {
+  if (t.wc.isDestroyed()) return false;
+  const watch = p.fields.filter(SENSITIVE);
+  const keys = (watch.length ? watch : p.fields).map((f) => ({ type: f.type, name: f.name, id: f.id }));
+  const code = `(() => {
+    const keys = ${JSON.stringify(keys)};
+    const shown = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    const inputs = Array.from(document.querySelectorAll('input')).filter(shown);
+    if (keys.some((k) => k.type === 'password') && inputs.some((el) => el.type === 'password')) return false;
+    return !keys.some((k) => inputs.some((el) => (k.id && el.id === k.id) || (k.name && el.name === k.name)));
+  })()`;
+  try { return !!(await t.evalIsolated(code, 'pylon-forms')); } catch (e) { return false; }
+}
+function dropPending(id) {
+  const p = pendingForms.get(id);
+  if (p) for (const timer of p.timers) { clearTimeout(timer); clearInterval(timer); }
+  pendingForms.delete(id);
+}
+async function formWorked(t, p) {
+  if (!(await formGone(t, p))) return false;
+  if (!p.fields.some((f) => f.type === 'password')) return true;
+  if (t.wc.isDestroyed() || t.wc.isLoading() || signInUrl(t.wc.getURL())) return false;
+  // Some sites keep the sign-in steps at an ordinary address: a password or code box still shown.
+  try {
+    return !(await t.evalIsolated(`Array.from(document.querySelectorAll('input')).some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (el.type === 'password' || el.autocomplete === 'one-time-code'); })`, 'pylon-forms'));
+  } catch (e) { return false; }
+}
+async function checkPending(t, last) {
+  const p = pendingForms.get(t.id);
+  if (!p || p.checking) return;
+  p.checking = true;
+  let ok = false;
+  try { ok = await formWorked(t, p); } finally { p.checking = false; }
+  if (pendingForms.get(t.id) !== p) return; // a newer form was sent meanwhile
+  if (ok) { dropPending(t.id); try { offerForm(p.host, p.fields, null); } catch (err) { console.error(err); } } else if (last) dropPending(t.id);
+}
+ipcMain.on('form-sent', (e, data) => {
+  if (!settings || !settings.get('vaultOffer')) return;
+  const t = tabs && tabs.all().find((x) => x.wc === e.sender);
+  if (!t || t.isInternal() || !data || !Array.isArray(data.fields)) return;
+  const host = hostOf(data.url || t.url);
+  if (!host) return;
+  // A step after the password (a code, "trust this device") doesn't replace it: the password
+  // still waits for the sign-in to finish.
+  const waiting = pendingForms.get(t.id);
+  if (waiting && waiting.fields.some((f) => f.type === 'password') && !data.fields.some((f) => f.type === 'password')) return;
+  dropPending(t.id);
+  const p = { host, fields: data.fields.slice(0, 60), timers: [] };
+  pendingForms.set(t.id, p);
+  const login = p.fields.some((f) => f.type === 'password');
+  for (const ms of [1500, 4000, 8000]) p.timers.push(setTimeout(() => checkPending(t, false), ms));
+  if (login) p.timers.push(setInterval(() => checkPending(t, false), 3000));
+  p.timers.push(setTimeout(() => checkPending(t, true), login ? 5 * 60 * 1000 : 15000));
+});
+async function offerSave(t, refs, who) {
+  const host = hostOf(t.url);
+  if (!host) return 'This page isn’t a website, so there’s nothing to save.';
+  const fields = await tools.inPage(t, `__cb.values(${JSON.stringify(Array.isArray(refs) ? refs : [])})`);
+  if (!fields.length) return 'The fields on this page are empty.';
+  return offerForm(host, fields, who || 'An agent');
+}
+
+/* ---------- Agents ---------- */
+const AGENT_NAMES = [[/claude/i, 'Claude Code'], [/codex/i, 'Codex'], [/antigravity|\bagy\b/i, 'Antigravity'], [/cursor/i, 'Cursor'], [/visual studio code|vscode|copilot/i, 'VS Code'],
+  [/windsurf|codeium/i, 'Windsurf'], [/gemini/i, 'Gemini CLI'], [/opencode/i, 'opencode'], [/cline/i, 'Cline'], [/goose/i, 'Goose']];
+const agentName = (who) => { for (const [re, n] of AGENT_NAMES) if (re.test(who || '')) return n; return who || 'An agent'; };
+
+function friendly(name, a) {
+  a = a || {};
+  const short = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/^www\./, '').slice(0, 48);
+  switch (name) {
+    case 'navigate': return a.url === 'back' ? 'Going back' : a.url === 'forward' ? 'Going forward' : a.url === 'reload' ? 'Reloading' : 'Opening ' + short(a.url);
+    case 'read_page': return 'Reading the page';
+    case 'get_text': return 'Reading the text';
+    case 'find': return `Looking for “${String(a.query || '').slice(0, 40)}”`;
+    case 'screenshot': return 'Taking a screenshot';
+    case 'click': return 'Clicking';
+    case 'type': return `Typing “${String(a.text || '').slice(0, 40)}”`;
+    case 'key': return 'Pressing ' + a.keys;
+    case 'scroll': return 'Scrolling ' + (a.direction || 'down');
+    case 'set_value': return 'Setting a field';
+    case 'wait': return 'Waiting';
+    case 'vault_fill': return 'Filling from the vault';
+    default: return name.replace(/_/g, ' ');
+  }
+}
+function onToolCall(name, args, source, result) {
+  if (result) return;
+  const t = tools.tabOf(args);
+  if (t) tabs.touch(t);
+}
+
+const bridgePath = () => path.join(app.getAppPath(), 'bin', 'pylon-mcp');
+// What each coding agent can be set to, from its own setup: its default model and effort (what
+// it uses when Settings leaves them empty), and the models and efforts it offers. Claude Code
+// takes a model alias (fable, opus, sonnet, haiku) or a full name; Codex lists its models, each
+// with the efforts it supports (codex debug models).
+let codexModels = null;
+async function agentOptions(c, x) {
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
+  let cs = {};
+  try { cs = JSON.parse(read(path.join(os.homedir(), '.claude', 'settings.json')) || '{}'); } catch (e) { cs = {}; }
+  const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const claude = {
+    model: String(cs.model || ''), effort: String(cs.effortLevel || ''),
+    models: [['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']].map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS })),
+    efforts: CLAUDE_EFFORTS,
+  };
+  const toml = read(path.join(os.homedir(), '.codex', 'config.toml'));
+  const top = toml.split(/^\s*\[/m)[0];
+  const tv = (k) => { const m = new RegExp(`^\\s*${k}\\s*=\\s*"([^"]*)"`, 'm').exec(top); return m ? m[1] : ''; };
+  if (x.ok && !codexModels) {
+    codexModels = await new Promise((resolve) => require('child_process').execFile(x.path, ['debug', 'models'], { timeout: 8000, maxBuffer: 8e6, env: x.env || process.env }, (err, out) => {
+      try { resolve(JSON.parse(out).models.filter((m) => m.visibility !== 'hide').map((m) => ({ id: m.slug, name: m.display_name || m.slug, efforts: (m.supported_reasoning_levels || []).map((l) => l.effort) }))); } catch (e) { resolve(null); }
+    }));
+  }
+  const codex = { model: tv('model'), effort: tv('model_reasoning_effort'), models: codexModels || [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+  // Antigravity: its models from agy models (when signed in); efforts as its docs give them.
+  const antigravity = { model: '', effort: '', models: (agyModels || []).map((m) => ({ id: m.id, name: m.name, efforts: [] /* the effort is part of the model: "Gemini 4 Neon (High)" */ })), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+  return { claude, codex, antigravity };
+}
+let agyModels = null;
+async function agentStatus() {
+  const [c, x, g] = await Promise.all([findClaude(true), findCodex(true), findAgy(true)]);
+  const url = `http://127.0.0.1:${mcp.port}/mcp`;
+  const [link, auth, xauth, gauth, others] = await Promise.all([
+    c.ok ? connection(url) : { added: false },
+    c.ok ? authStatus() : { signedIn: false },
+    x.ok ? codexAuth() : { signedIn: false },
+    g.ok ? agyAuth() : { signedIn: false },
+    agents.status(bridgePath(), c.env, mcp.seen),
+  ]);
+  if (gauth.models && gauth.models.length) agyModels = gauth.models;
+  const codexOther = others.find((a) => a.id === 'codex') || {};
+  return {
+    agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x),
+    claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
+    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
+    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, app: fs.existsSync('/Applications/Antigravity.app') },
+    others: others.filter((a) => a.id !== 'codex'),
+    bridge: bridgePath(), url, port: mcp.port, movedPort: mcp.port !== conf.port,
+    httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
+  };
+}
+
+/* ---------- Signing agents in, in a tab here ---------- */
+function onSignInOpen(id, url) {
+  const back = tabs.active;
+  const t = tabs.open(url, { after: back || undefined });
+  signInTabs[id] = { tab: t.id, back: back ? back.id : null };
+  sendPages('login', { id, state: 'waiting', url, tab: t.id });
+}
+function onSignInDone(id, r) {
+  const at = signInTabs[id];
+  delete signInTabs[id];
+  sendPages('login', Object.assign({ id, state: 'done' }, r));
+  const name = AGENT_LABEL[id];
+  if (r.ok) prompt({ type: 'ack', tone: 'done', from: name, state: '', title: `${name} is signed in`, detail: 'It can run tasks now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+  if (at && (r.ok || r.cancelled)) {
+    setTimeout(() => {
+      const t = tabs.get(at.tab);
+      if (!t) return;
+      const wasActive = tabs.active === t;
+      tabs.close(at.tab);
+      if (wasActive && at.back && tabs.get(at.back)) tabs.select(at.back);
+    }, r.ok ? 1200 : 0);
+  }
+  agentStatus().then((st) => sendPages('status', st)).catch(() => {});
+}
+
+/* ---------- Pylon ---------- */
+// Each website connection has a tab agents work in; the user can watch it, and sign in there.
+async function ensureWebTab(conn) {
+  let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
+  if (t) return t;
+  t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && (!x.conn || x.conn === conn.id) && conns.forUrl(x.url) === conn);
+  if (!t) {
+    t = tabs.open(conn.home || conn.url, { activate: !tabs.active, src: conn.id });
+    await new Promise((r) => setTimeout(r, 200));
+    await t.waitLoad(20000);
+  }
+  t.conn = conn.id;
+  t.agentTab = true;
+  pushState();
+  return t;
+}
+// The card on a connection's tab while Pylon waits for the user to sign in. It goes away by
+// itself once they have; "Stop waiting" gives up and tells the agent.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// "Continue with Google" on a sign-in page: the button the site shows for it (its own, or
+// Google's, which sits in a frame from accounts.google.com), to press for the user from the card.
+// Returns where it is on the page (scrolled into view), or null.
+const GOOGLE_BUTTON = String.raw`(() => {
+  const re = /\b(continue|sign ?in|log ?in|sign ?up)\s+(with|using|via|through)\s+google\b/i;
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+    return r.width > 8 && r.height > 8 && st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.1; };
+  let el = [...document.querySelectorAll('iframe[src*="accounts.google.com/gsi/button"]')].find(shown);
+  if (!el) el = [...document.querySelectorAll('button, a, [role=button], input[type=submit], input[type=button]')]
+    .find((b) => shown(b) && (re.test([b.innerText, b.value, b.getAttribute('aria-label'), b.title].join(' ')) || /^\s*google\s*$/i.test(b.innerText || '')));
+  if (!el) return null;
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})()`;
+async function googleButton(tab) {
+  if (!tab || !tabs.get(tab.id) || tab.wc.isDestroyed() || kindOf(tab) !== 'web') return null;
+  try { return await Promise.race([tab.evalIsolated(GOOGLE_BUTTON, 'pyl-google'), sleep(3000).then(() => null)]); } catch (e) { return null; }
+}
+// Pressed as a real click (a popup it opens is allowed, as for the user's own click).
+async function pressGoogle(tab) {
+  const at = await googleButton(tab);
+  if (!at) return false;
+  const ev = (type, extra) => tab.cdp('Input.dispatchMouseEvent', Object.assign({ type, x: at.x, y: at.y }, extra || {}));
+  await ev('mouseMoved');
+  await ev('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
+  await ev('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
+  return true;
+}
+function signInCard({ conn, who, task, taskId, terminal, tab }) {
+  let open = true;
+  // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
+  let notice = null;
+  if (win && !win.isFocused()) {
+    try {
+      const { Notification } = require('electron');
+      if (Notification.isSupported()) {
+        notice = new Notification({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting for you. ${terminal ? 'Sign in in its terminal.' : 'Click to open the page.'}` });
+        notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab); });
+        notice.show();
+      }
+    } catch (e) { /* no notifications */ }
+    if (app.dock) app.dock.bounce('informational');
+  }
+  // A sign-in the vault has for this page: one click fills it in (the card stays, for a code next).
+  const saved = () => {
+    if (terminal || !tab || !tabs.get(tab.id)) return null;
+    try { return vault.load().find((i) => i.kind === 'login' && i.fields.password && sameSite(hostOf(tab.url), i.site)) || null; } catch (e) { return null; }
+  };
+  let id = '';
+  // A "Continue with Google" button on the page: the card offers it. Looked for again as the page
+  // loads (sign-in buttons often come a moment after the page).
+  let google = false;
+  const look4google = async () => {
+    for (const ms of [0, 1500, 4000]) {
+      if (!open || terminal) return;
+      if (ms) await sleep(ms);
+      const found = !!(await googleButton(tab));
+      if (found !== google && open) { google = found; const old = id; show(); answer(old, 'refresh'); }
+      if (found) return;
+    }
+  };
+  const show = () => {
+    const item = saved();
+    id = prompt({ task: taskId || '',
+      // Three lines: who's waiting, what to do, and that it carries on by itself.
+      type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+      title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${conn.name}`,
+      detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : '',
+      watching: 'Continues once you’re in',
+      why: terminal ? 'Agents then use the session you opened. They never see your password or codes.' : 'Your sign-in stays in Pylon. Agents never see it.',
+      buttons: (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
+        .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
+    }, (choice) => {
+      if (choice === 'refresh') return; // replaced by a newer card
+      if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
+      if (choice === 'google' && open) {
+        // The page beside the task, or its tab, so the Google window that opens is in view.
+        if (tab && tabs.get(tab.id) && !reveal(tab) && tabs.active !== tab) tabs.select(tab.id);
+        pressGoogle(tab).catch(() => false).then((ok) => { if (open) { if (!ok) google = false; show(); } });
+        return;
+      }
+      if (choice === 'fill' && item && open) {
+        tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true })
+          .catch(() => {}).finally(() => { if (open) show(); });
+        return;
+      }
+      open = false;
+    });
+    if (taskId) { signWaits.set(taskId, { id, fill: !!item, google }); sendPages('tasks', null); }
+  };
+  show();
+  look4google();
+  return {
+    open: () => open,
+    close: (ok) => {
+      if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
+      if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
+      if (taskId) signWaits.delete(taskId);
+      if (ok) prompt({ task: taskId || '', type: 'ack', tone: 'done', from: conn.name, state: '', title: `Signed in to ${conn.name}`, detail: `${task ? `“${task}”` : agentName(who)} carries on.`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+    },
+  };
+}
+// Touch ID passkeys: on when scripts/make-app.sh signed the app for them (with a provisioning
+// profile and the keychain group it names in webauthn.json). Passkeys made here are kept for this
+// app on this Mac; a passkey kept elsewhere (iCloud, a phone, Chrome, a security key) can't be used.
+function setUpPasskeys() {
+  let group = '';
+  try { group = JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'webauthn.json'), 'utf8')).keychainAccessGroup || ''; } catch (e) { return false; }
+  if (!group || typeof app.configureWebAuthn !== 'function') return false;
+  try {
+    app.configureWebAuthn({ touchID: { keychainAccessGroup: group, promptReason: 'sign in to $1' } });
+  } catch (e) { console.error('Touch ID passkeys:', e.message); return false; }
+  return true;
+}
+// Several passkeys for one site: the user picks one, or none. With Pylon passkeys the user has
+// just approved this site with Touch ID, so a single one is used without asking again.
+function setUpPasskeyPicker(touchID) {
+  session.fromPartition(PARTITION).on('select-webauthn-account', (e, d, callback) => {
+    e.preventDefault();
+    const accounts = (d.accounts || []).slice(0, 4);
+    if (!touchID && accounts.length === 1) { callback(accounts[0].credentialId); return; }
+    let done = false;
+    const finish = (id) => { if (!done) { done = true; callback(id); } };
+    try {
+      prompt({ type: 'approve', tone: 'needs', from: d.relyingPartyId || 'Passkey', state: '',
+        title: `Which passkey for ${d.relyingPartyId}?`, detail: 'Choose the account to sign in with.',
+        buttons: accounts.map((a, i) => ({ id: 'a' + i, label: a.displayName || a.name || `Passkey ${i + 1}`, primary: i === 0 })).concat([{ id: 'none', label: 'Cancel' }]),
+      }, (choice) => { const m = /^a(\d)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
+    } catch (err) { finish(undefined); }
+  });
+}
+
+/* Pylon passkeys: kept in the vault, used through each tab's own authenticator (Chromium's
+   virtual one, see tabs.js). The tab's authenticator is empty; when a page asks, Touch ID first,
+   then only that site's passkeys go in, for that one request, and come out again when it ends.
+   A passkey the site makes then is saved to the vault. Works without Apple's signing, since the
+   keys are Pylon's own (like a password manager's passkeys), not iCloud Keychain's. */
+const passkeyUse = new Map(); // tab id → { n, rpId, create, loaded: Set of credential ids, timer }
+function asCredential(item) {
+  const f = item.fields;
+  return { credentialId: f.credentialId, isResidentCredential: true, rpId: item.site, privateKey: f.key, userHandle: f.userHandle || undefined, signCount: Number(f.signCount) || 0, userName: f.user || undefined, userDisplayName: f.displayName || undefined };
+}
+async function passkeyAuth(t) { return (t.authenticator && await t.authenticator) || ''; }
+async function passkeyGo(t, m, ok) {
+  try { await t.cdp('Runtime.evaluate', { expression: `window.__pylPasskeyGo && window.__pylPasskeyGo(${Number(m.n)}, ${ok ? 'true' : 'false'})`, contextId: m.context }); } catch (e) { /* the page went */ }
+}
+async function passkeyDone(t, n) {
+  const use = passkeyUse.get(t.id);
+  if (!use || (n !== undefined && use.n !== n)) return;
+  passkeyUse.delete(t.id);
+  clearTimeout(use.timer);
+  const auth = await passkeyAuth(t);
+  if (!auth) return;
+  let creds = [];
+  try { creds = (await t.cdp('WebAuthn.getCredentials', { authenticatorId: auth })).credentials || []; } catch (e) { /* tab gone */ }
+  try {
+    for (const c of creds) {
+      const known = vault.passkeys(c.rpId).find((i) => i.fields.credentialId === c.credentialId);
+      if (known) { if (String(c.signCount) !== known.fields.signCount) vault.update(known.id, { fields: { signCount: String(c.signCount) } }); vault.touch(known.id); }
+      else if (use.create && c.rpId === use.rpId) {
+        vault.add('passkey', { user: c.userName || use.user || '', credentialId: c.credentialId, userHandle: c.userHandle || '', displayName: c.userDisplayName || '', key: c.privateKey, signCount: String(c.signCount || 0) }, { site: c.rpId, title: c.rpId });
+        sendPages('vault', vault.forUser());
+        prompt({ type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'In your vault. Touch ID signs you in next time.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+      }
+    }
+  } catch (e) { console.error('Passkeys:', e.message); }
+  try { await t.cdp('WebAuthn.clearCredentials', { authenticatorId: auth }); } catch (e) { /* tab gone */ }
+}
+async function pylonPasskey(t, m) {
+  if (m.kind === 'done') return passkeyDone(t, m.n);
+  const rpId = String(m.rpId || '').toLowerCase();
+  const create = m.kind === 'create';
+  const auth = await passkeyAuth(t);
+  let have = [];
+  try { have = vault.passkeys(rpId); } catch (e) { /* the vault can't open */ }
+  if (!auth || !vault.available() || (!create && !have.length)) {
+    await passkeyGo(t, m, false);
+    passkeyCard(t, create ? 'create-unavailable' : 'none');
+    return;
+  }
+  if (passkeyUse.has(t.id)) await passkeyDone(t);
+  const site = rpId.replace(/^www\./, '');
+  let ok = false;
+  try {
+    if (systemPreferences.canPromptTouchID()) { await systemPreferences.promptTouchID(create ? `save a passkey for ${site}` : `sign in to ${site} with a passkey`); ok = true; }
+    else ok = await new Promise((res) => prompt({ type: 'approve', tone: 'needs', from: site, state: '',
+      title: create ? `Save a passkey for ${site}?` : `Sign in to ${site} with your passkey?`, detail: '',
+      buttons: [{ id: 'yes', label: create ? 'Save passkey' : 'Sign in', primary: true }, { id: 'no', label: 'Cancel' }] }, (c) => res(c === 'yes'), 2 * 60 * 1000));
+  } catch (e) { ok = false; }
+  if (!ok) { await passkeyGo(t, m, false); return; }
+  // The site's passkeys go in (for a new one too, so the site can see it already has one).
+  const use = { n: m.n, rpId, create, user: m.user || '', timer: setTimeout(() => passkeyDone(t, m.n), 3 * 60 * 1000) };
+  passkeyUse.set(t.id, use);
+  for (const item of have) { try { await t.cdp('WebAuthn.addCredential', { authenticatorId: auth, credential: asCredential(item) }); } catch (e) { console.error('Passkey:', e.message); } }
+  await passkeyGo(t, m, true);
+}
+
+// A page asked for a passkey and it can't be done here. Without Touch ID (tabs.js says no to the
+// page at once), or with it when no passkey of this app answered. Once per tab in a while.
+function passkeyCard(t, kind) {
+  if (Date.now() - (t.passkeyAt || 0) < 30000) return;
+  t.passkeyAt = Date.now();
+  const url = t.wc.getURL();
+  const c = conns.forUrl(url);
+  const site = c ? c.name : hostOf(url) || 'This site';
+  const create = /^create/.test(kind);
+  // Short, and what to do now; the longer story is on hover.
+  const [title, detail, why] = kind === 'none' || !create && kind !== 'create-unavailable'
+    ? [`Use another way to verify`, `On the page, choose a code (an authenticator app) instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key can’t be used here. Once you’re in, add a passkey in the site’s security settings: Pylon saves it, and Touch ID signs you in next time.']
+    : kind === 'create-unavailable' ? [`Can’t save a passkey`, 'The vault needs your Mac’s Keychain, which isn’t available.', '']
+      : [`Passkey not saved`, 'Touch ID was cancelled. Try again from the site.', ''];
+  prompt({ type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+}
+function openTerminal(conn, info) {
+  openTermTab(conn, true);
+  return signInCard({ conn, who: info.who, task: info.task, taskId: info.taskId, terminal: true });
+}
+function pylContext(body) {
+  const task = body.task ? conns.task(body.task) : null;
+  return {
+    who: String(body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
+    cwd: typeof body.cwd === 'string' ? body.cwd : '',
+    onWait: (why) => { if (task) conns.updateTask(task.id, { status: 'needs', waiting: why }); },
+    onResume: () => { const now = task && conns.task(task.id); if (now && now.status === 'needs') conns.updateTask(task.id, { status: 'running', waiting: '' }); },
+  };
+}
+
+/* ---------- SSH terminals ---------- */
+// The user signs in to an SSH host once, in a terminal tab; that ssh is the "master" of a
+// connection socket Pylon keeps, and agents' commands go over it. No native modules:
+// macOS's `script` gives ssh a terminal.
+const terms = new Map(); // conn id → { proc, buf }
+// The key for a host: the connection's own, else the one the user's SSH config gives its address.
+// SSH keys live in the vault (ssh-keys.js); a connection names its key by the vault item (keyId).
+function sshKey(c) {
+  if (!c.keyId) return null;
+  try { const i = vault.get(c.keyId); return { id: i.id, title: i.title, fingerprint: i.fields.fingerprint, from: i.fields.from, passphrase: !!i.fields.passphrase }; } catch (e) { return null; }
+}
+// An SSH connection's password, kept in the vault as a sign-in (its user, its password).
+function sshPassword(c) {
+  if (!c.passwordId) return null;
+  try { const i = vault.get(c.passwordId); return { id: i.id, title: i.title, user: i.fields.username, password: i.fields.password }; } catch (e) { return null; }
+}
+// The key for a new (or older) SSH connection, kept in the vault: the file given, else the one the
+// user's SSH config gives its address (where hosts are named by alias). Sets spec.keyId; says what it did.
+function adoptKey(spec) {
+  // A key already in the vault: --key vault:<id>.
+  const m = /^vault:(\S+)$/.exec(String(spec.keyPath || ''));
+  if (m) {
+    let item;
+    try { item = vault.get(m[1]); } catch (e) { throw new Error(`No vault item ${m[1]}. See pyl vault list.`); }
+    if (item.kind !== 'sshkey') throw new Error(`${m[1]} isn't an SSH key.`);
+    spec.keyId = item.id; spec.keyPath = '';
+    return `Its key is “${item.title}” (${item.fields.fingerprint}) from the vault.`;
+  }
+  let file = spec.keyPath, alias = '';
+  if (!file) {
+    const f = SSHCONF.lookup(spec.host, spec.user);
+    if (f && f.key) { file = f.key; alias = f.alias; if (!spec.user && f.user) spec.user = f.user; }
+  }
+  if (!file) return '';
+  const item = SSHKEYS.importKey(vault, file, pylon.sshDir, path.basename(String(file)).replace(/\.(pem|key)$/i, ''));
+  spec.keyId = item.id;
+  spec.keyPath = '';
+  sendPages('vault', vault.forUser());
+  return `Its key (${item.fields.fingerprint}) is kept in Pylon's vault, from ${alias ? `the user's SSH config (Host ${alias}): ` : ''}${String(file).replace(os.homedir(), '~')}.`;
+}
+// Can Pylon sign in to it? Signs in with the key and runs `true`; the state says what it found.
+async function checkSsh(c) {
+  const k = sshKey(c);
+  const kf = k ? SSHKEYS.keyFile(vault, c.keyId, pylon.sshDir, c.id + '-check') : '';
+  const pw = sshPassword(c);
+  let r;
+  try { r = await SSHKEYS.check({ host: c.host, user: c.user, port: c.port, keyPath: kf, passphrase: k && k.passphrase, password: pw ? pw.password : '', dir: pylon.sshDir }); } finally { SSHKEYS.dropKeyFile(kf); }
+  const bad = ['refused', 'unreachable', 'error'].includes(r.result);
+  conns.update(c.id, { checkedAt: Date.now() });
+  if (!(await pylon.sessionOpen(c))) conns.setState(c.id, { state: bad ? 'needs' : '', note: r.result === 'ok' ? 'Ready' : r.note });
+  pushState();
+  return r;
+}
+function sshArgs(c, keyFile) {
+  // A host never seen before is trusted the first time (as answering "yes" would); a known host
+  // whose key changed is still refused.
+  const a = ['-M', '-S', pylon.sockOf(c), '-o', 'ControlPersist=yes', '-o', 'ServerAliveInterval=30', '-o', 'StrictHostKeyChecking=accept-new', '-p', String(c.port || 22)];
+  if (keyFile) a.push('-o', 'IdentitiesOnly=yes', '-i', keyFile);
+  for (const o of Array.isArray(c.sshOpts) ? c.sshOpts : []) a.push('-o', String(o)); // extra options, set in connections.json
+  return a.concat([pylon.target(c)]);
+}
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+function termStart(c, cols, rows) {
+  const have = terms.get(c.id);
+  if (have && have.proc) return have;
+  // The key, in a private copy for this sign-in only: removed once the session is open, or ssh ends.
+  const keyFile = c.keyId ? SSHKEYS.keyFile(vault, c.keyId, pylon.sshDir, c.id) : '';
+  const cmd = `stty cols ${Math.max(20, cols | 0) || 100} rows ${Math.max(5, rows | 0) || 30} 2>/dev/null; exec /usr/bin/ssh ${sshArgs(c, keyFile).map(shq).join(' ')}`;
+  // script wants its input to be a terminal or a plain pipe; Node's is a socket (and so is a named
+  // pipe on macOS), so cat hands it over through a pipe.
+  const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
+    { env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  const tm = { proc, buf: have ? have.buf : '', write: (d) => { if (!proc.stdin.destroyed) proc.stdin.write(String(d)); } };
+  // Pylon's own line in the terminal, kept with its output (a terminal opened later shows it).
+  tm.say = (text) => { tm.buf = (tm.buf + text).slice(-200000); sendPages('term', { id: c.id, data: text }); };
+  if (keyFile) {
+    const started = Date.now();
+    tm.keyTimer = setInterval(async () => {
+      if (Date.now() - started > 10 * 60 * 1000 || await pylon.sessionOpen(c)) { clearInterval(tm.keyTimer); SSHKEYS.dropKeyFile(keyFile); }
+    }, 1500);
+  }
+  const out = (d) => {
+    const s = d.toString('utf8');
+    tm.buf = (tm.buf + s).slice(-200000);
+    sendPages('term', { id: c.id, data: s });
+    // A password prompt, and the connection has a password in the vault: Pylon types it, once
+    // (a second prompt means it was wrong: that one is for the user). Codes are always the user's.
+    tm.recent = ((tm.recent || '') + s).slice(-300); // this sign-in's own output, not an earlier one's
+    const pw = !tm.pwTyped && sshPassword(c);
+    if (pw && pw.password && /(^|\n)[^\n]*password[^\n:]*:\s*$/i.test(tm.recent.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, ''))) {
+      tm.pwTyped = true;
+      tm.pwAt = Date.now();
+      tm.write(pw.password + '\r');
+      tm.say('\x1b[2m(typed by Pylon from the vault)\x1b[0m');
+    }
+    // Refused for want of a key: say where to set one, once.
+    if (!tm.keyHint && /Permission denied \([^)]*publickey/.test(tm.buf.slice(-2000))) {
+      tm.keyHint = true;
+      const k = sshKey(c);
+      tm.say(`\r\n\x1b[33mPylon: ${c.host} wants a key it accepts${k ? `, and “${k.title}” (${k.fingerprint}) isn’t it` : ', and this connection has none'}. Choose the key file on this connection’s page (Key), then sign in again.\x1b[0m\r\n`);
+    }
+  };
+  proc.stdout.on('data', out);
+  proc.stderr.on('data', out);
+  proc.stdin.on('error', () => {});
+  proc.on('exit', (code) => {
+    tm.proc = null;
+    clearInterval(tm.keyTimer);
+    SSHKEYS.dropKeyFile(keyFile);
+    proc.stdin.end(); // and cat goes too
+    sendPages('term', { id: c.id, exit: code });
+    pylon.sessionOpen(c).then((open) => { conns.setState(c.id, open ? { state: 'ok', note: 'Session open' } : { state: '', note: 'Signed out' }); pushState(); });
+  });
+  terms.set(c.id, tm);
+  return tm;
+}
+// quiet: for an agent, which shows it beside its task when that's open.
+// Signs in to an SSH host without anyone, when nothing needs typing (a key that works, or the
+// password from the vault): the session starts in the background. 'open' once it's up; else
+// 'needs' (it waits for a code, a passphrase or a password it doesn't have) or 'failed' (ssh
+// gave up): then its terminal shows what happened.
+const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
+async function sshConnect(c) {
+  const isOpen = async () => { if (await pylon.sessionOpen(c)) { conns.setState(c.id, { state: 'ok', note: 'Session open' }); pushState(); return true; } return false; };
+  if (await isOpen()) return 'open';
+  const tm = termStart(c, 120, 32);
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 400));
+    if (await isOpen()) return 'open';
+    if (!tm.proc) return 'failed';
+    const tail = String(tm.recent || '').replace(ANSI, '');
+    const asks = /(password|passphrase|code|token|verification|otp|\(yes\/no[^)]*\))[^\n]*[:?]\s*$/i.exec(tail);
+    // The password Pylon just typed in answer doesn't count as asking.
+    if (asks && !(tm.pwTyped && /password/i.test(asks[0]) && Date.now() - tm.pwAt < 6000)) return 'needs';
+  }
+  return 'needs';
+}
+function openTermTab(conn, quiet) {
+  const url = `browser://term/?id=${encodeURIComponent(conn.id)}`;
+  const t = tabs.all().find((x) => (x.wc.getURL() || x.wanted) === url) || tabs.open(url, { activate: !quiet });
+  if (quiet) showTab(t); else tabs.select(t.id);
+}
+
+/* ---------- Tasks ---------- */
+// A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
+const TASK_SYSTEM = [
+  'You are working through the user\'s pylon, which keeps their sign-ins for websites, APIs and SSH hosts. You use them',
+  'only through the `pyl` command; run `pyl help` to see it. You never see or type passwords, tokens or one-time codes: Pylon',
+  'signs in, and when it needs the user (to sign in, or to approve something) your command waits and then carries on by itself.',
+  'Before using a connection, read its memo: `pyl memo <connection>`. It has what to know first, a map of where things are,',
+  'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
+  'to the pages it names (its Sign-in line says where the site lands once signed in) rather than exploring from the home page.',
+  'When you find the page you actually needed, add its address to the map. Adding a function with a name already there replaces it.',
+  'When no function in the memo does what the task needs, work out how (read the pages, try it), and once it works add it as a',
+  'new function with --tested, so the next task can just use it. When a function fails (the site changed), find what works now and',
+  'add it under the same name, which replaces the old one; if you could not fix it, add a pitfall saying it is broken.',
+  'Write what you learn into the memo as you go, not at the end, so the next task starts from it:',
+  '`pyl memo <connection> add function <short_name> "<how: the pyl commands or steps>" --tested` (or --untested if you could not try it),',
+  '`pyl memo <connection> add map "<where something is>"`, `pyl memo <connection> add pitfall "<what went wrong and how to avoid it>"`,',
+  'and facts worth knowing first with `pyl memo <connection> add before "<text>"`.',
+  'Keep the memo true: when something in it turns out wrong or out of date, fix it rather than adding beside it, with',
+  '`pyl memo <connection> add … --replaces "<a few words from the old line>"` or `pyl memo <connection> remove "<a few words from it>"`.',
+  'When pyl says the memo already has a line close to yours, remove the one that is now repeated or wrong.',
+  'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
+  'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
+  'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
+  'this task\'s own (in ~/Pylon/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
+  'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
+  'Clean up your working files when done, by name (rm a.txt b.json): rm with a wildcard is refused here.',
+  'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl help): Pylon\'s own',
+  'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
+  'Pylon\'s own data folder (~/Library/Application Support/Pylon: the vault, sign-ins) is closed to you on purpose: any command that names it',
+  'is refused. That is not the user\'s setting, so never ask them to change permissions for it. What `pyl web … download` saves is in your task',
+  'folder (or ~/Pylon/Downloads); a path in that data folder from earlier is now in ~/Pylon/Downloads. Never retry a refused command as it was.',
+  'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
+  'then `pyl web <conn> requests` shows the calls it made and `pyl web <conn> request <id>` one in detail with its response. Then write code:',
+  '`pyl run <conn> script.py` runs your script with PYL_URL set, and {PYL_URL}/<path> is the site (or API) at that path, called signed in',
+  '(a website\'s calls go from its signed-in page with its cookies and the headers its own calls carry; an API\'s with its key; you never',
+  'see them). Page through (start/offset/cursor) in a loop and write the result to a file. An SSH host under pyl run: POST {PYL_URL}/exec',
+  '{"command": "…"}. `pyl web <conn> fetch` is for trying one call by hand. Whole pages go to a file with `pyl web <conn> text --out <file>`.',
+  'Before writing code, check `pyl call <conn>`: the connection may already keep a function as code that does it. When yours works and would',
+  'help again, save it as a function: <connection folder>/functions/<name>.py (pyl memo prints the folder; first line a comment saying what',
+  'it does and its arguments; read PYL_URL from the environment; write output where an --out argument says), then',
+  '`pyl memo <conn> add function <name> "pyl call <conn> <name> --out <file>" --tested`. Next time it is one command.',
+  'The user\'s notes live in Pylon\'s Notes app: `pyl notes list|read|search|new|edit|append|open|export` (pyl help). When the user asks',
+  'for something written up (a summary, a plan, a report), put it in a note. Write notes with pyl notes rather than editing the files:',
+  'in a task the note shows beside you as you write.',
+  'The user\'s documents (PDFs, Word, slides, spreadsheets) are in Pylon\'s Files app: `pyl files search|ask|read|list|path` (pyl help) finds',
+  'and reads them, citing file and page. When the user asks about their files, school forms, bills, contracts and the like, look there first.',
+  'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl help), never by',
+  'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
+  'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove`. Something the user wants an agent to do at a',
+  'time ("every Monday morning, summarise my to-dos") goes in its Agents calendar: `pyl calendar add "…" --cal agents`.',
+  'When the user wants something done on a schedule or whenever something changes, add a trigger with `pyl on` (pyl help), never cron,',
+  'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',
+  'A pyl command can wait a long time for the user (to sign in, or to approve): give every pyl command the longest timeout the',
+  'Bash tool allows (600000 ms), never run it in the background, and never start another pyl command while one waits. If one',
+  'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. `pyl web … screenshot` saves an image',
+  'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
+  'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
+  'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl help`),',
+  'one per command; the user approves each. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
+  'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
+  'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
+  'A secret a page shows once (a new password, an API token, an AWS secret access key) goes in with `pyl web <conn> keep <ref> --as … --for <conn>`',
+  '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
+  'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
+  'when it is in the vault; else the user adds it on the server\'s page. Every vault save asks the user.',
+  'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
+  'not work and why, and never report it as done. Write into a memo only what you saw or tested; mark anything else as a guess.',
+].join(' ');
+const taskRunners = new Map(); // task id → runner
+function newRunner(agent, task) {
+  const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent };
+  if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
+  // The task's own folder (its files, shown on its page) and the connections' folders (scripts and
+  // files kept between tasks): the agent works in the first and may write in both, and run scripts
+  // there (node, python3, jq). Everything a site or server needs still goes through pyl.
+  // A task begun before tasks had folders keeps the shared one: its agent's conversation is kept
+  // per folder, and continuing it elsewhere would start over.
+  const old = (conns.task(task.id) || task).session && !(conns.task(task.id) || task).folder;
+  if (!old && !task.folder) conns.updateTask(task.id, { folder: true });
+  const dir = old ? path.join(app.getPath('userData'), 'workspace') : pylon.taskDir(task.id), cdir = path.join(pylon.filesRoot, 'Connections');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(cdir, { recursive: true });
+  // What a coding agent uses day to day: files anywhere but Pylon's own data, scripts in any
+  // of the usual languages, git, the package managers, the web. Not: shells that run any string
+  // (bash -c), ssh (servers go through pyl), the Keychain, or anything naming Pylon's data
+  // folder or its SSH sessions.
+  const data = app.getPath('userData'), home = os.homedir();
+  const CMDS = ['pyl', 'node', 'npm', 'npx', 'python3', 'python', 'pip', 'pip3', 'uv', 'jq', 'curl', 'wget', 'git', 'cd', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc',
+    'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
+    'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
+  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit']);
+  const deny = [`Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+    'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
+  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow, deny, writable: [pylon.filesRoot], cmds: CMDS } };
+  return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
+}
+const mentionsIn = (text) => {
+  const out = [];
+  for (const c of conns.list()) if (new RegExp(`@${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])|@${c.id}(?![\\w-])`, 'i').test(text)) out.push(c.id);
+  return out;
+};
+// Setting up a connection is a task with this prompt: sign in, look around, write the memo.
+function setupPrompt(c) {
+  const id = c.id;
+  const reach = c.kind === 'web' ? `Open the site: pyl web ${id} open. If it needs a sign-in, say in one line that the user should sign in on the page beside this conversation; your next pyl command waits until they have.`
+    : c.kind === 'api' ? `Try a harmless read: pyl api ${id} GET <a path that lists something>. If you don't know the paths, look for the API's docs or try / and common ones.`
+      : `Run a harmless command: pyl ssh ${id} -- uptime. If it waits, the user is signing in in the terminal beside this conversation.`;
+  return [`[This is the setup task for a connection the user just added: “${c.name}” (pyl name: ${id}, ${c.kind === 'web' ? 'a website at ' + c.url : c.kind === 'api' ? 'an API at ' + c.baseUrl : 'an SSH host'}).${c.usedFor ? ` They will use it for: ${c.usedFor}.` : ''}`,
+    'Set it up so later tasks can use it without exploring again:',
+    `1. Read its memo: pyl memo ${id}.`,
+    `2. ${reach} Never ask for passwords, tokens or codes.`,
+    `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
+    '4. Work out the functions those uses need and test each one with reads only. Do not try anything that changes data (create, edit, cancel, delete, send, pay) unless the user says yes here: ask first, and say what you would test it on.',
+    `5. Write what you learn into the memo as you go, not at the end: pyl memo ${id} add before|map|pitfall "<text>", and pyl memo ${id} add function <name> "<how>" --tested (or --untested).`,
+    '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
+    `6. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
+}
+// One of a task's files, by name: only directly in its folder, and only if it's there.
+function taskFilePath(id, name) {
+  const task = conns.task(String(id || ''));
+  if (!task || !task.folder || !name) return null;
+  const dir = pylon.taskDir(task.id), p = path.join(dir, String(name));
+  return path.dirname(p) === dir && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+}
+const fileUrl = (id, name) => `browser://file/?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
+// A trigger's action: start a task (told what happened), run one of the connection's functions, or
+// tell the user.
+function eventsWords(events) {
+  if (!events.length) return '';
+  const one = (e) => `${e.event}${e.title ? ` “${e.title}”` : e.name ? ` (${e.name})` : ''}${e.rel ? ` (${e.rel})` : ''}${e.by ? ` by ${e.by}` : ''}`;
+  return events.slice(0, 20).map(one).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
+}
+async function runTrigger(t, events, why) {
+  const c = conns.get(t.owner);
+  if (!c) return { ok: false, result: 'Its connection was removed.' };
+  const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
+  if (t.do.kind === 'task') {
+    const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
+    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent') });
+    runTask(task, prompt, true);
+    return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
+  }
+  if (t.do.kind === 'notify') {
+    const { Notification } = require('electron');
+    if (Notification.isSupported()) new Notification({ title: c.name, body: `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}` }).show();
+    return { ok: true, result: 'Told you' };
+  }
+  // A function: run as pyl call would, from the connection's folder, as the trigger.
+  const r = await pylon.callCmd(c.id, t.do.fn, `Trigger “${t.name}”`, { setup: c.id, task: '', cwd: '' }, true);
+  if (!r.run) return { ok: false, result: String(r.out || '').split('\n')[0] };
+  const env = Object.assign({}, process.env, r.run.env, { PYL_TRIGGER: t.id, PYL_AGENT: `Trigger “${t.name}”`, PATH: `${PYL_BIN}:${process.env.PATH || '/usr/bin:/bin'}`, PYL_EVENTS: JSON.stringify(events.slice(0, 50)) });
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
+  const out = await new Promise((resolve) => {
+    const p = spawn(r.run.cmd[0], [...r.run.cmd.slice(1), ...(t.do.args || [])], { cwd: path.join(pylon.filesRoot, 'Connections', c.id), env });
+    let buf = '';
+    const add = (d) => { buf = (buf + d).slice(-4000); };
+    p.stdout.on('data', add); p.stderr.on('data', add);
+    const timer = setTimeout(() => p.kill('SIGTERM'), 30 * 60000);
+    p.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, buf: e.message }); });
+    p.on('exit', (code) => { clearTimeout(timer); resolve({ code: typeof code === 'number' ? code : 1, buf }); });
+  });
+  pylon.runEnd(r.run.key, out.code);
+  const last = out.buf.trim().split('\n').filter(Boolean).slice(-1)[0] || '';
+  return { ok: out.code === 0, result: (out.code === 0 ? '' : `exit ${out.code}: `) + last };
+}
+// What a task made: the files in its folder (not the instructions file an agent reads).
+function taskFiles(task) {
+  if (!task.folder) return [];
+  let names = [];
+  const dir = pylon.taskDir(task.id);
+  try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
+    .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
+}
+function taskPrompt(task, text, first) {
+  if (!first) return text;
+  const sc = task.setup && conns.get(task.connId);
+  if (sc) return setupPrompt(sc) + '\n\n' + text;
+  const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
+  const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
+  const lines = [];
+  if (picked.length) lines.push(`[The user picked ${picked.length === 1 ? 'this connection' : 'these connections'} for the task: ${picked.map((c) => `“${c.name}” (pyl name: ${c.id}, ${kind(c)})`).join(', ')}. Start with: ${picked.map((c) => `pyl memo ${c.id}`).join(', ')}]`);
+  lines.push('[Any other connection can be used too: pyl list]');
+  return lines.join('\n') + '\n\n' + text;
+}
+function runTask(task, text, first) {
+  let r = taskRunners.get(task.id);
+  if (!r) {
+    r = newRunner(task.agent, task);
+    // The agent's own conversation, kept with the task: a reply after Pylon restarted (or the
+    // agent stopped) carries on the same conversation instead of starting over.
+    const saved = (conns.task(task.id) || task).session;
+    if (saved) { if (task.agent === 'codex') r.threadId = saved; else if (task.agent === 'antigravity') r.conversationId = saved; else r.sessionId = saved; }
+    taskRunners.set(task.id, r);
+    wireTask(task.id, r);
+  }
+  if (r.busy) throw new Error('This task is still working.');
+  if (!first) {
+    const t = conns.task(task.id);
+    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([{ kind: 'you', text, at: Date.now() }]), answer: '', error: '', interrupted: false });
+  }
+  r.run(taskPrompt(task, text, first), { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
+  pushState();
+}
+function wireTask(id, r) {
+  const pending = new Map(); // tool use id → step index
+  r.on('item', (it) => {
+    const t = conns.task(id);
+    if (!t) return;
+    const steps = t.steps.slice();
+    if (it.kind === 'session') {
+      if (it.id && t.session !== it.id) conns.updateTask(id, { session: it.id });
+      return;
+    }
+    if (it.kind === 'tool') {
+      const cmd = it.command || (it.name === 'Read' ? `read ${String((it.input || {}).file_path || '')}` : it.name);
+      pending.set(it.id, steps.length);
+      steps.push({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' });
+      conns.updateTask(id, { steps });
+    } else if (it.kind === 'result') {
+      const i = pending.get(it.id);
+      if (i !== undefined && steps[i]) {
+        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: String(it.text || '').slice(0, 1200), image: it.image ? true : undefined });
+        conns.updateTask(id, { steps });
+      }
+    } else if (it.kind === 'text') {
+      steps.push({ kind: 'text', text: it.text, at: Date.now() });
+      conns.updateTask(id, { steps, answer: it.text });
+    } else if (it.kind === 'note' && it.tone === 'error') conns.updateTask(id, { error: it.text });
+    else if (it.kind === 'note' && it.text === 'Stopped.') conns.updateTask(id, { status: 'stopped' });
+    else if (it.kind === 'done') conns.updateTask(id, { status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost });
+    else if (it.kind === 'end') {
+      const now = conns.task(id);
+      if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      pushState();
+    }
+  });
+}
+
+/* ---------- The command line ---------- */
+const AGENT_SNIPPET = `## Websites, APIs and servers behind a sign-in
+
+Use the \`pyl\` command for them (\`pyl help\` lists it all). It keeps the sign-ins: never ask for passwords, tokens or keys.
+- Read a connection's memo before you use it: \`pyl memo <connection>\`. Add what you learn as you go, and fix what's out of date.
+- When pyl needs the user (to sign in or approve), the command waits, then carries on.`;
+async function cliInfo() {
+  const c = await findClaude();
+  const pathDirs = String((c.env && c.env.PATH) || process.env.PATH).split(':');
+  const target = path.join(PYL_BIN, 'pyl');
+  const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch (e) { return false; } };
+  const linkDir = [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].find((d) => pathDirs.includes(d) && writable(d)) || path.join(os.homedir(), '.local', 'bin');
+  let onPath = '';
+  for (const d of pathDirs) { const f = path.join(d, 'pyl'); try { if (fs.realpathSync(f) === fs.realpathSync(target)) { onPath = f; break; } } catch (e) { /* none */ } }
+  const taken = onPath ? '' : pathDirs.map((d) => path.join(d, 'pyl')).find((f) => fs.existsSync(f)) || '';
+  return { bin: target, onPath, link: path.join(linkDir, 'pyl'), linkDirOnPath: pathDirs.includes(linkDir), taken, snippet: AGENT_SNIPPET, data: app.getPath('userData') };
+}
+async function cliInstall() {
+  const i = await cliInfo();
+  if (i.onPath) return i;
+  if (i.taken) throw new Error(`There's already a different pyl at ${i.taken}. Use the full path instead, or remove that one first.`);
+  fs.mkdirSync(path.dirname(i.link), { recursive: true });
+  try { fs.unlinkSync(i.link); } catch (e) { /* none */ }
+  fs.symlinkSync(i.bin, i.link);
+  return cliInfo();
+}
+
+/* ---------- Pylon's pages ---------- */
+function openPage(url, opts) {
+  const t = tabs.all().find((x) => (x.wc.getURL() || x.wanted) === url);
+  if (t) { tabs.select(t.id); return t; }
+  return tabs.open(url, opts || {});
+}
+function openSettings(section) {
+  const existing = tabs.all().find((t) => /^browser:\/\/settings/.test(t.wc.getURL()));
+  if (existing) { tabs.select(existing.id); if (section) existing.wc.send('page:focus', { section }); return; }
+  tabs.open('browser://settings/' + (section ? '#' + section : ''));
+}
+const openConn = (id) => { const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
+
+
+
+/* ---------- pyl browse: public pages, through a browser of Pylon's own ---------- */
+// An agent's fetch tools are often turned away (a 403 from a site's bot check); a real browser
+// isn't. This one is hidden and kept apart from the user's: its own cookies, none of their
+// sign-ins, so a page an agent reads never gets the user's session.
+let browseWin = null, browseBusy = Promise.resolve();
+function browser() {
+  if (browseWin && !browseWin.isDestroyed()) return browseWin;
+  const { BrowserWindow } = require('electron');
+  browseWin = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: 'persist:pyl-browse', sandbox: true, contextIsolation: true, javascript: true, backgroundThrottling: false } });
+  browseWin.webContents.setUserAgent(app.userAgentFallback);
+  browseWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  browseWin.on('closed', () => { browseWin = null; });
+  return browseWin;
+}
+// Load a page and wait until it settles (a bot check may send it on once or twice).
+async function browseLoad(url) {
+  const w = browser(), wc = w.webContents;
+  let last = Date.now();
+  const moved = () => { last = Date.now(); };
+  wc.on('did-navigate', moved); wc.on('did-finish-load', moved);
+  try {
+    await wc.loadURL(url).catch(() => {});
+    const until = Date.now() + 25000;
+    while (Date.now() < until && (wc.isLoading() || Date.now() - last < 1500)) await sleep(250);
+  } finally { wc.off('did-navigate', moved); wc.off('did-finish-load', moved); }
+  return wc;
+}
+const browseOne = (fn) => { const p = browseBusy.then(fn, fn); browseBusy = p.catch(() => {}); return p; };
+const PYLON_API = {
+  page: (url) => browseOne(async () => {
+    const wc = await browseLoad(url);
+    const r = await wc.executeJavaScript(`({ title: document.title, url: location.href,
+      text: (document.body && document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n'),
+      links: [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: (a.innerText || a.title || '').trim().replace(/\\s+/g, ' ').slice(0, 120) })).filter((l) => /^https?:/.test(l.href)).slice(0, 400) })`, true);
+    return r;
+  }),
+  shot: (url) => browseOne(async () => {
+    const wc = await browseLoad(url);
+    const img = await wc.capturePage();
+    const dir = path.join(app.getPath('userData'), 'screenshots');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, `browse-${Date.now()}.png`);
+    fs.writeFileSync(f, img.toPNG());
+    return { file: f, title: wc.getTitle(), url: wc.getURL() };
+  }),
+  // A file (a PDF, an .ics): fetched in the same browser, after its site's page, so a bot check
+  // passed there counts.
+  fetch: (url, from) => browseOne(async () => {
+    const ses = session.fromPartition('persist:pyl-browse');
+    let r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback } }).catch(() => null);
+    if ((!r || r.status === 403 || r.status === 503) && from) { await browseLoad(from); r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback, Referer: from } }).catch(() => null); }
+    if (!r) return { status: 0, type: '', buf: Buffer.alloc(0) };
+    return { status: r.status, type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()) };
+  }),
+};
+
+/* ---------- Files, Pylon's third app ---------- */
+// Real files in ~/Pylon/Files, sorted by the user's coding agent (files.js). Its page shows a file
+// beside it the same way a task does: a file viewer tab laid over the page's panel.
+const filesConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'files') || null;
+// The agent's one answer, no tools: the one the user picked for tasks.
+function filesThink(system, input) {
+  return settings.get('agent') === 'codex' ? codexThink(system, input) : think(system, input);
+}
+// The same agent, looking at pictures.
+function filesLook(system, input, images) {
+  return settings.get('agent') === 'codex' ? codexLook(system, input, images) : claudeLook(system, input, images);
+}
+const filesViewUrl = (rel, loc) => `browser://file/?f=${encodeURIComponent(rel)}${loc ? `&loc=${encodeURIComponent(loc)}` : ''}`;
+// The viewer beside a Files page (one per page): the file asked for, at the page asked for.
+async function filesView(owner, rel, loc) {
+  if (!files.abs(rel) || !fs.existsSync(files.abs(rel))) throw new Error('That file isn’t there any more.');
+  const url = filesViewUrl(rel, loc);
+  let f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && x.filesOf === owner.id);
+  if (!f) { f = tabs.open(url, { activate: false }); f.filesOf = owner.id; return f.id; }
+  if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
+  return f.id;
+}
+function filesPath(rel) {
+  const p = files && files.abs(String(rel || ''));
+  return p && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+}
+
+/* ---------- Sheets ---------- */
+// Spreadsheets anywhere are opened in the sheet editor: those in Sheets, in Files, a task's, or one
+// an agent or the user opened (remembered). A page names one by its path; only these are allowed.
+const sheetsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'sheets') || null;
+function sheetPath(p) {
+  if (!sheets || typeof p !== 'string' || !path.isAbsolute(p)) return '';
+  p = path.resolve(p);
+  const roots = [sheets.dir, files && files.dir, path.join(pylon.filesRoot, 'Tasks')].filter(Boolean);
+  if (!(roots.some((r) => p.startsWith(r + path.sep)) || sheets.known(p))) return '';
+  return fs.existsSync(p) && fs.statSync(p).isFile() ? p : '';
+}
+const sheetUrl = (p) => `browser://file/?sheet=${encodeURIComponent(p)}`;
+const sheetTab = (p) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'sheet') === p);
+// Shown: beside a task (its panel finds it from the task's pyl sheet commands), or in a tab.
+function openSheet(p, o) {
+  o = o || {};
+  sheets.remember(p, { opened: Date.now() });
+  if (o.task) { let t = sheetTab(p); if (!t) { t = tabs.open(sheetUrl(p), { activate: false }); } t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); return t; }
+  const owner = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'sheets');
+  if (owner && !o.tab) { tabs.select(owner.id); owner.wc.send('page:sheets', { open: p }); return owner; }
+  let t = sheetTab(p);
+  if (!t) t = tabs.open(sheetUrl(p), { activate: !o.quiet }); else if (!o.quiet) tabs.select(t.id);
+  return t;
+}
+// A change from the page: one operation on the open book.
+async function sheetOp(p, a) {
+  const S = SH;
+  const by = 'You';
+  const g = (x) => ({ sheet: a.sheet, r1: Math.max(0, x.r1 | 0), c1: Math.max(0, x.c1 | 0), r2: Math.max(0, x.r2 | 0), c2: Math.max(0, x.c2 | 0) });
+  const label = { set: 'Edit', rows: 'Paste', paste: 'Paste', clear: 'Clear', format: 'Format', insert: 'Insert', delete: 'Delete', sort: 'Sort', fill: 'Fill', width: 'Column width', freeze: 'Freeze', 'tab-add': 'Add sheet', 'tab-rename': 'Rename sheet', 'tab-delete': 'Delete sheet' }[a.op];
+  if (!label) throw new Error('Unknown change.');
+  const r = await sheets.change(p, by, label, (b) => {
+    const sh = () => b.sheetOr(a.sheet);
+    switch (a.op) {
+      case 'set': { const t = sh(); for (const [r0, c0, v] of (a.cells || []).slice(0, 200000)) S.setCell(t, r0 | 0, c0 | 0, v); return null; }
+      case 'rows': S.setRows(b, sh(), a.r | 0, a.c | 0, (a.rows || []).slice(0, 100000)); return null;
+      case 'paste': S.pasteCells(b, sh(), a.r | 0, a.c | 0, { r: a.clip.r | 0, c: a.clip.c | 0, cells: (a.clip.cells || []).map((row) => row.map((x) => (x ? Object.assign(x.f ? { f: x.f } : { v: S.parseInput(x.in === undefined ? null : x.in).v }, x.s ? { s: x.s } : {}) : null))) }); return null;
+      case 'clear': S.clearRange(b, g(a.range), a.what || 'values'); return null;
+      case 'format': S.formatRange(b, g(a.range), a.d || {}); return { full: true };
+      case 'insert': case 'delete': S.shift(b, sh(), a.axis === 'c' ? 'c' : 'r', a.at | 0, (a.op === 'insert' ? 1 : -1) * Math.max(1, a.n | 0)); return { full: true };
+      case 'sort': S.sortRange(b, g(a.range), (a.keys || []).map((k) => ({ c: k.c | 0, desc: !!k.desc })), !!a.header); return { full: true };
+      case 'fill': S.fillRange(b, g(a.src), g(a.dst)); return null;
+      case 'width': { const t = sh(); for (const c of (a.cols || []).slice(0, 500)) t.colW[c | 0] = Math.max(24, Math.min(800, a.px | 0)); return { full: true }; }
+      case 'freeze': sh().freeze = { r: Math.max(0, a.r | 0), c: Math.max(0, a.c | 0) }; return { full: true };
+      case 'tab-add': { const name = String(a.name || '').slice(0, 31); if (!name || b.sheet(name)) throw new Error('That sheet name is taken.'); b.sheets.push(S.Book.newSheet(name)); return { full: true }; }
+      case 'tab-rename': {
+        const t = sh(), to = String(a.to || '').trim().slice(0, 31);
+        if (!to || (b.sheet(to) && b.sheet(to) !== t)) throw new Error('That sheet name is taken.');
+        for (const other of b.sheets) for (const [k, cell] of other.cells) if (cell.f) { const f = S.renameInFormula(cell.f, t.name, to); if (f !== cell.f) other.cells.set(k, Object.assign({}, cell, { f })); }
+        t.name = to; return { full: true };
+      }
+      case 'tab-delete': { if (b.sheets.length < 2) throw new Error('A sheet keeps at least one tab.'); b.sheets.splice(b.sheets.indexOf(sh()), 1); return { full: true }; }
+    }
+    return null;
+  });
+  return { ok: true, version: r.book.version };
+}
+
+/* ---------- Calendar, Pylon's second app ---------- */
+// Your entries live in calendar.js; the Agents calendar is the scheduled triggers (Calendar's own,
+// added here, and every other connection's), with their runs.
+const calConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'calendar') || null;
+// Each time a scheduled trigger runs (or ran) between two moments, with the run that happened.
+function agentItems(from, to) {
+  const out = [];
+  for (const t of triggers.list()) {
+    if (t.when.kind !== 'time') continue;
+    const owner = conns.get(t.owner);
+    if (!owner) continue;
+    const begin = Math.max(from.getTime(), (t.created || 0) - 60000);
+    const runs = (t.history || []).filter((h) => h.why !== 'run by you' && !/^run by /.test(h.why || ''));
+    let at = TRIG.nextAt(t.when, begin - 1);
+    for (let n = 0; at && at < to.getTime() && n < 400; n++) {
+      const ran = runs.find((h) => Math.abs(h.at - at) < 15 * 60000);
+      out.push({ kind: 'agent', id: t.id, key: `${t.id}@${at}`, title: t.name, cal: 'agents', start: CAL.stamp(new Date(at)), end: CAL.stamp(new Date(at + 30 * 60000)),
+        on: t.on, owner: owner.id, ownerName: owner.name, every: TRIG.whenWords(t.when), says: t.do.kind === 'task' ? t.do.prompt : TRIG.doWords(t.do), ownerIcon: owner.kind === 'app' && owner.app === 'calendar' ? '' : look(owner).icon || '', ownerLook: owner.kind === 'app' && owner.app === 'calendar' ? null : look(owner),
+        done: ran ? { ok: ran.ok, task: ran.task || '', result: ran.result || '' } : null, past: at < Date.now() });
+      if (t.when.once) break;
+      at = TRIG.nextAt(t.when, at);
+    }
+  }
+  return out;
+}
+function calState(a) {
+  const from = CAL.parseLocal(a.from) || new Date(), to = CAL.parseLocal(a.to) || new Date(from.getTime() + 7 * 86400000);
+  const mine = calendar.occurrences(from, to).map((o) => Object.assign({ kind: 'mine', key: `${o.entry.id}@${o.start.getTime()}`, start: CAL.stamp(o.start), end: o.entry.allDay ? CAL.dayKey(o.end) : CAL.stamp(o.end), at: o.start.getTime() },
+    { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
+  return { cals: calendar.cals, items: mine.concat(agentItems(from, to)), conn: calConn(), agents: Object.entries(AGENT_LABEL).map(([id, name]) => ({ id, name })), agent: settings.get('agent') };
+}
+// A new entry from the page: yours into its calendar; one for Agents becomes a trigger of Calendar's.
+function calAdd(a, who) {
+  const c = calendar.cal(a.cal);
+  if (c && c.agents) {
+    const owner = calConn();
+    if (!owner) throw new Error('Calendar isn’t added.');
+    if (['month', 'year'].includes(a.repeat)) throw new Error('An agent’s entry can repeat every day, every weekday or every week.');
+    const when = TRIG.parseWhen(CAL.toWhen(a.start, a.repeat), []);
+    const prompt = String(a.prompt || a.title || '').trim();
+    if (!prompt) throw new Error('Say what the agent should do.');
+    const t = triggers.add({ owner: owner.id, when, act: { kind: 'task', prompt, agent: AGENT_LABEL[a.agent] ? a.agent : undefined }, name: String(a.title || prompt).slice(0, 80), by: who || 'You' });
+    return { trigger: t.id };
+  }
+  return { entry: calendar.add(a).id };
+}
+// Your entries, when they're due (and their reminder before): a Mac notification, once each.
+const calTold = new Set();
+function calTick() {
+  if (!calendar) return;
+  const now = Date.now();
+  for (const o of calendar.occurrences(new Date(now - 120000), new Date(now + 8 * 86400000))) {
+    const e = o.entry;
+    const due = e.allDay ? o.start.getTime() + 8 * 3600000 : o.start.getTime() - (e.remind || 0) * 60000;
+    const key = `${e.id}@${o.start.getTime()}`;
+    if (due > now || now - due > 120000 || calTold.has(key)) continue;
+    calTold.add(key);
+    const { Notification } = require('electron');
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: e.title, body: e.allDay ? 'Today' : `${o.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${e.remind ? ` · in ${e.remind} min` : ''} · ${(calendar.cal(e.cal) || {}).name || ''}` });
+      n.on('click', () => { const c = calConn(); if (c) openConn(c.id); });
+      n.show();
+    }
+  }
+}
+
+/* ---------- Notes, Pylon's first app ---------- */
+// Notes are Markdown files (notes.js); the list is the app's own page (browser://notes, pinned like a
+// connection's), and each note opens in a tab of its own (browser://note/?f=<path>). A note an
+// agent writes in a task is shown beside that task.
+const notesConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'notes') || null;
+const noteUrl = (rel) => `browser://note/?f=${encodeURIComponent(rel)}`;
+const noteTab = (rel) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'note' && param(x, 'f') === rel);
+function openNote(rel, o) {
+  o = o || {};
+  let t = noteTab(rel);
+  if (!t) t = tabs.open(noteUrl(rel), { activate: !o.quiet && !o.task });
+  else if (!o.quiet && !o.task) tabs.select(t.id);
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  return t;
+}
+// A note as a page of its own, for exports and screenshots.
+const NOTE_CSS = `body{margin:0;background:#fff;color:#16171A;font:15px/1.65 -apple-system,"Inter",system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 32px}h1{font-size:30px;line-height:1.2;margin:0 0 18px}h2{font-size:20px;margin:28px 0 8px}h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px}ul,ol{margin:0 0 12px;padding-left:24px}li{margin:2px 0}table{border-collapse:collapse;width:100%;margin:0 0 14px;font-size:14px}
+th,td{border-bottom:1px solid #EDEDEA;padding:7px 10px;text-align:left}[align=right]{text-align:right}[align=center]{text-align:center}th{background:#FAFAF8;font-weight:600}code{font:13px ui-monospace,Menlo,monospace;background:#F3F3F0;padding:1px 4px;border-radius:4px}
+pre{background:#F7F7F5;padding:12px 14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}blockquote{margin:0 0 12px;padding-left:14px;border-left:3px solid #E2E2DE;color:#5D6067}
+a{color:#B4441E}input[type=checkbox]{margin-right:8px}li:has(> input[type=checkbox]){list-style:none;margin-left:-20px}`;
+function noteHtml(rel) {
+  const { marked } = require('marked');
+  const n = notes.get(rel);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${marked.parse(n.text, { gfm: true })}</main></body></html>`;
+}
+async function renderNote(rel, fn) {
+  const { BrowserWindow } = require('electron');
+  const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(noteHtml(rel)));
+    return await fn(w);
+  } finally { w.destroy(); }
+}
+// Export: PDF, Word (macOS's textutil turns the page into .docx), Markdown, a web page.
+async function exportNote(rel, as, out) {
+  if (as === 'md') { fs.writeFileSync(out, notes.read(rel)); return out; }
+  if (as === 'html') { fs.writeFileSync(out, noteHtml(rel)); return out; }
+  if (as === 'pdf') { const buf = await renderNote(rel, (w) => w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } })); fs.writeFileSync(out, buf); return out; }
+  if (as === 'docx') {
+    const tmp = path.join(os.tmpdir(), `pyl-note-${process.pid}-${Date.now()}.html`);
+    fs.writeFileSync(tmp, noteHtml(rel));
+    try { await new Promise((res, rej) => execFile('/usr/bin/textutil', ['-convert', 'docx', '-output', out, tmp], (e) => (e ? rej(e) : res()))); }
+    finally { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } }
+    return out;
+  }
+  throw new Error('Export as pdf, docx, md or html.');
+}
+async function shotNote(rel) {
+  const img = await renderNote(rel, async (w) => { await new Promise((r) => setTimeout(r, 150)); return w.webContents.capturePage(); });
+  const dir = path.join(app.getPath('userData'), 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `note-${Date.now()}.png`);
+  fs.writeFileSync(f, img.toPNG());
+  return f;
+}
+const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
+const openTask = (id) => openPage(`browser://task/?id=${encodeURIComponent(id)}`);
+const newTask = (connId) => openPage(`browser://task/?conn=${encodeURIComponent(connId || '')}`);
+
+async function connCheck(c) {
+  if (c.kind === 'web') {
+    // Signed in means its signed-in page opens without a sign-in. A site where no sign-in has
+    // been seen (a public one, or one not signed in to yet) can't be called signed in.
+    const t = await ensureWebTab(c);
+    if (c.home && hostOf(t.url) !== hostOf(c.home)) { t.wc.loadURL(c.home).catch(() => {}); await new Promise((r) => setTimeout(r, 300)); await t.waitLoad(20000); }
+    const ok = await pylon.signedIn(t);
+    if (ok && !c.home && (await looksSignedIn(t))) { homeFrom(t, c); return null; }
+    conns.setState(c.id, !ok ? { state: 'needs', note: 'Needs you to sign in' } : c.home ? { state: 'ok', note: 'Signed in' } : { state: '', note: 'No sign-in seen yet' });
+  } else if (c.kind === 'api') {
+    if (!c.testPath) { conns.setState(c.id, c.secretId || c.auth.type === 'none' ? { state: 'ok', note: 'Token saved' } : { state: 'needs', note: 'No token yet' }); return null; }
+    const r = await pylon.command(['api', c.id, 'GET', c.testPath], { who: 'You', onWait() {}, onResume() {} });
+    return r.out.split('\n')[0];
+  } else {
+    const open = await pylon.sessionOpen(c);
+    if (open) conns.setState(c.id, { state: 'ok', note: 'Session open' });
+    else return (await checkSsh(c)).note;
+  }
+  return null;
+}
+// An API connection's secret, kept in the vault.
+function apiSecret(spec, name) {
+  const type = spec.authType || 'bearer';
+  if (type === 'none') return '';
+  if (type === 'basic' || type === 'aws') { if (!spec.username) return ''; return vault.add('login', { username: spec.username, password: spec.password || '' }, { site: hostOf(spec.baseUrl), title: name + (type === 'aws' ? ' (AWS access key)' : ' (API)') }).id; }
+  if (!spec.token) return '';
+  return vault.add('token', { value: spec.token }, { site: hostOf(spec.baseUrl), title: name + ' token' }).id;
+}
+async function connAdd(spec) {
+  const s = Object.assign({}, spec);
+  if (s.kind === 'api') {
+    if (s.authType !== 'none' && !vault.available()) throw new Error('Keeping a token needs the macOS Keychain, which isn’t available.');
+    s.secretId = apiSecret(s, s.name);
+  }
+  delete s.token; delete s.password; delete s.username;
+  if (s.kind === 'ssh') adoptKey(s);
+  const c = conns.add(s);
+  if (c.kind === 'ssh') checkSsh(c).catch((e) => console.error('SSH check:', e.message));
+  if (c.kind === 'web') learnIcon(c, '').catch(() => {});
+  if (!spec.setup) {
+    pushState();
+    openConn(c.id);
+    if (c.kind !== 'ssh') connCheck(c).catch(() => {});
+    return c;
+  }
+  setUp(c);
+  return c;
+}
+// An API connection's key (a token, a username and password, an AWS access key), asked for in a
+// card when an agent needs it: right after adding the connection, on a call without one, or when
+// the service refused the one saved. Typed or pasted into the card, it goes straight into the
+// vault; the agent only hears that it's there. In the task's page too, while that's on show.
+// Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
+const keyWaits = new Map(); // task id → { id: the card's prompt id, fields, title, detail }
+function keyFields(c) {
+  const t = (c.auth || {}).type;
+  if (t === 'aws') return [{ name: 'username', label: 'Access key ID' }, { name: 'password', label: 'Secret access key', secret: true }];
+  if (t === 'basic') return [{ name: 'username', label: 'Username' }, { name: 'password', label: 'Password', secret: true }];
+  return [{ name: 'token', label: 'API key', secret: true }];
+}
+function keyCard({ conn, who, task, taskId, refused }) {
+  return new Promise((resolve) => {
+    const fields = keyFields(conn);
+    const t = (conn.auth || {}).type;
+    const what = t === 'aws' ? 'AWS access key' : t === 'basic' ? 'username and password' : 'API key';
+    const host = hostOf(conn.baseUrl) || '';
+    const site = /^[\d.]+$|^\[|^localhost$|^[^.]+$/.test(host) ? '' : host.split('.').slice(-2).join('.');
+    let id = '';
+    const show = (err) => {
+      // Two ways: paste one you have, or the agent makes a new one on the site, signed in as you
+      // (not for a username and password, which can't be made).
+      const canCreate = t !== 'basic' && !!site;
+      const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs an ${what}`;
+      const detail = err || (canCreate ? `Paste yours, or let the agent create a new one on ${site}.` : 'Paste it here.');
+      id = prompt({ task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+        title, detail, fields, why: 'It goes into your vault. Agents never see it.',
+        buttons: [{ id: 'save', label: 'Save', primary: true }].concat(canCreate ? [{ id: 'create', label: 'Create one for me' }] : [], [{ id: 'stop', label: 'Not now' }]),
+      }, (choice, values) => {
+        if (taskId && keyWaits.get(taskId) && keyWaits.get(taskId).id === id) keyWaits.delete(taskId);
+        if (choice === 'create') { resolve('create'); return; }
+        if (choice === 'save') {
+          const v = values || {};
+          const sid = vault.available() ? apiSecret(Object.assign({ baseUrl: conn.baseUrl, authType: t || 'bearer' }, { token: String(v.token || '').trim(), username: String(v.username || '').trim(), password: String(v.password || '') }), conn.name) : '';
+          if (!sid) { show(vault.available() ? 'Paste it in first.' : 'The vault needs the macOS Keychain, which isn’t available.'); return; }
+          const old = (conns.get(conn.id) || {}).secretId;
+          if (old) { try { vault.remove(old); } catch (e) { /* gone */ } }
+          conns.update(conn.id, { secretId: sid });
+          conns.setState(conn.id, { state: 'ok', note: 'Token saved' });
+          sendPages('vault', vault.forUser());
+          resolve('saved');
+          return;
+        }
+        resolve(choice === null || choice === undefined ? 'none' : 'stop');
+      }, approvalWait());
+      if (taskId) { keyWaits.set(taskId, { id, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
+    };
+    show();
+  });
+}
+// Removing a connection (from its page, or an agent's pyl remove the user approved): its token
+// or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
+function removeConn(id, keep) {
+  const c = conns.get(id);
+  if (!c || isEssential(c)) return false;
+  if (c.secretId) { try { vault.remove(c.secretId); } catch (e) { /* gone */ } }
+  for (const x of tabs.all().slice()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) tabs.close(x.id);
+  for (const x of tabs.all()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
+  conns.remove(id);
+  pushState();
+  return true;
+}
+// Set it up: a task like any other, whose prompt is written for the user.
+function setUp(c) {
+  const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
+  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'),
+    prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.` });
+  runTask(task, task.prompt, true);
+  openTask(task.id);
+  return task;
+}
+function activityFor(id, n) { return pylon.activity(1000).filter((e) => e.conn === id).slice(0, n); }
+function connView(id) {
+  const c = conns.get(id);
+  if (!c) return null;
+  let secret = null;
+  if (c.secretId) { try { const i = vault.load().find((x) => x.id === c.secretId); secret = i ? { title: i.title, kind: i.kind } : null; } catch (e) { /* none */ } }
+  const tasks = conns.tasks.filter((t) => taskUses(t).has(id)).sort((a, b) => b.created - a.created).slice(0, 30).map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', steps: t.steps.filter((s) => s.kind === 'cmd').length, created: t.created, agent: AGENT_LABEL[t.agent] || t.agent, setup: !!t.setup }));
+  let memoAt = 0;
+  try { memoAt = fs.statSync(conns.memoPath(id)).mtimeMs; } catch (e) { /* none */ }
+  const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
+  return { conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
+    uses: activityFor(id, 5), term: c.kind === 'ssh' ? !!(terms.get(id) && terms.get(id).proc) : undefined,
+    pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p), presets: Object.fromEntries(Object.entries(pylon.PACES[c.kind]).map(([k, v]) => [k, pylon.paceWords(v)])) }; })() };
+}
+
+async function pageCommand(t, cmd, arg) {
+  const a = arg || {};
+  switch (cmd) {
+    case 'prefs': return prefs();
+    case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
+    case 'settings': openSettings(a ? String(a) : ''); return true;
+    case 'copy': clipboard.writeText(String(a || '')); return true;
+    case 'home': return pylState();
+    // Home's table and panels: per connection what its memo knows, what agents must ask about,
+    // and when it was last used; recent pyl activity; the agents and their settings.
+    case 'home-extra': {
+      const gate = settings.get('gate') || {};
+      const rows = conns.list().map((c) => {
+        const m = conns.memoParts(c.id);
+        const n = (k) => (m[k] || []).length;
+        const ap = Object.assign({}, gate, c.approval || {});
+        const asks = [['read', 'reading'], ['change', 'changes'], ['danger', 'risky'], ['sudo', 'sudo']].filter(([k]) => (c.kind === 'ssh' || k !== 'sudo') && ap[k] === 'ask').map(([, w]) => w);
+        const last = activityFor(c.id, 1)[0];
+        return { id: c.id, fns: n('functions'), places: n('map'), facts: n('before'), pitfalls: n('pitfalls'), asks, lastAt: last ? last.at : 0,
+          where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
+      });
+      const [cl, cx, ag] = await Promise.all([findClaude(), findCodex(), findAgy()]);
+      const models = settings.get('models') || {}, efforts = settings.get('efforts') || {};
+      const agents = [['claude', 'Claude Code', cl], ['codex', 'Codex', cx], ['antigravity', 'Antigravity', ag]]
+        .map(([id, name, f]) => ({ id, name, found: !!f.ok, model: models[id] || '', effort: efforts[id] || '', isDefault: settings.get('agent') === id }));
+      const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon }));
+      return { rows, agents, apps, activity: pylon.activity(8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })), cli: await cliInfo() };
+    }
+    case 'add-conn': send('add-conn', a || {}); return true;
+    // Connections
+    case 'conns': return conns.list().map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '' }, look(c)));
+    case 'conn-get': { lookAgain(conns.get(String(a)), 60000); return connView(String(a)); }
+    // How fast scripts may call it (pyl run / pyl call): the user sets it here, no card.
+    case 'conn-pace': {
+      if (!['careful', 'normal', 'fast', 'off'].includes(a.value)) return connView(a.id);
+      conns.update(a.id, { pace: a.value });
+      return connView(a.id);
+    }
+    case 'conn-approval': {
+      const c = conns.get(a.id);
+      const ap = Object.assign({}, c.approval || {});
+      if (a.value === 'default') delete ap[a.key]; else if (['allow', 'ask'].includes(a.value) && ['read', 'change', 'danger', 'sudo'].includes(a.key)) ap[a.key] = a.value;
+      conns.update(a.id, { approval: ap });
+      return connView(a.id);
+    }
+    case 'conn-secret': {
+      const c = conns.get(a.id);
+      const id = apiSecret(Object.assign({ baseUrl: c.baseUrl, authType: c.auth.type }, a), c.name);
+      if (!id) throw new Error('Give the new token.');
+      if (c.secretId) { try { vault.remove(c.secretId); } catch (e) { /* gone */ } }
+      conns.update(a.id, { secretId: id });
+      const test = await connCheck(conns.get(a.id));
+      return Object.assign(connView(a.id), { test });
+    }
+    case 'conn-remove': {
+      removeConn(String(a), t);
+      setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
+      return true;
+    }
+    case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
+    // An SSH connection's password: the user types it on the connection's page; kept in the vault.
+    case 'conn-ssh-password': {
+      const c = conns.get(String(a.id));
+      if (!c || c.kind !== 'ssh') throw new Error('No such SSH connection');
+      if (!a.password) { conns.update(c.id, { passwordId: '' }); return connView(c.id); }
+      if (!vault.available()) throw new Error('Keeping a password needs the macOS Keychain, which isn’t available.');
+      const user = String(a.username || c.user || '').trim();
+      const item = vault.add('login', { username: user, password: String(a.password) }, { site: c.host, title: `${user ? user + '@' : ''}${c.host} (SSH)` });
+      conns.update(c.id, Object.assign({ passwordId: item.id }, !c.user && user ? { user } : {}));
+      sendPages('vault', vault.forUser());
+      const test = (await checkSsh(conns.get(c.id))).note;
+      return Object.assign(connView(c.id), { test });
+    }
+    // An SSH connection's key: the user picks the file; Pylon keeps it in the vault and checks it.
+    case 'conn-key': {
+      const c = conns.get(String(a));
+      if (!c || c.kind !== 'ssh') throw new Error('No such SSH connection');
+      const r = await dialog.showOpenDialog(win, { title: `Key for ${c.name}`, buttonLabel: 'Use this key', defaultPath: path.join(os.homedir(), '.ssh'), properties: ['openFile', 'showHiddenFiles'] });
+      if (r.canceled || !r.filePaths[0]) return connView(c.id);
+      const s = { host: c.host, user: c.user, keyPath: r.filePaths[0] };
+      adoptKey(s);
+      conns.update(c.id, { keyId: s.keyId, keyPath: '' });
+      const test = (await checkSsh(conns.get(c.id))).note;
+      return Object.assign(connView(c.id), { test });
+    }
+    case 'conn-open': {
+      const c = conns.get(String(a));
+      if (c.kind === 'web') { const w = await ensureWebTab(c); tabs.select(w.id); } else if (c.kind === 'ssh') {
+        // Sign in by itself when it can; the terminal only when someone has to type.
+        const r = await sshConnect(c);
+        if (r !== 'open') openTermTab(c);
+        return r;
+      }
+      return true;
+    }
+    case 'memo-set': conns.setMemo(a.id, a.text); return connView(a.id);
+    case 'memo-get': {
+      const c = conns.get(String(a));
+      if (!c) return null;
+      let at = 0;
+      try { at = fs.statSync(conns.memoPath(c.id)).mtimeMs; } catch (e) { /* none */ }
+      return { name: c.name, text: conns.memo(c.id), at, look: Object.assign({}, look(c)) };
+    }
+    case 'memo-open': openMemo(String(a)); return true;
+    case 'conn-setup': { const c = conns.get(String(a)); if (c) setUp(c); return true; }
+    case 'term-open': { const c = conns.get(String(a)); if (c && c.kind === 'ssh') openTermTab(c); return true; }
+    case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
+    // Tasks
+    case 'task-new': newTask(String(a || '')); return true;
+    case 'task-run': {
+      const text = String(a.prompt || '').trim();
+      if (!text) throw new Error('Say what the task is.');
+      const agent = ['claude', 'codex', 'antigravity'].includes(a.agent) ? a.agent : settings.get('agent');
+      if (a.agent && a.agent !== settings.get('agent')) settings.set('agent', agent);
+      const connId = conns.get(a.connId) ? a.connId : '';
+      // The connections checked on the new task's page, and those named with @.
+      const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id));
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent });
+      runTask(task, text, true);
+      return task;
+    }
+    case 'task-get': {
+      const task = conns.task(String(a));
+      if (!task) return null;
+      const r = taskRunners.get(task.id);
+      const { pages, focus } = taskPages(task);
+      // What it's waiting on: the connection of the command still running.
+      const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
+      const m = run && run.cmd.match(PYL_CMD);
+      const on = m && conns.find(m[2]);
+      return Object.assign({}, task, { name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+        key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
+        files: taskFiles(task),
+        signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
+        pages, focus, paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
+        waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
+    }
+    // The task's page says where the page beside it goes, and which; or that it's hidden.
+    case 'pane': {
+      // Only the page in front says what's beside it: a page shown in a task's panel (Files has a
+      // panel of its own) would otherwise close the task's.
+      if (tabs.active && t.id !== tabs.active.id) return false;
+      const r = a.rect;
+      const ok = r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n));
+      pane = { owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
+      placePane();
+      stack();
+      return true;
+    }
+    case 'pane-nav': {
+      const p = paneNow();
+      if (!p || p.id !== a.tab) return false;
+      if (a.what === 'back' && p.history().canGoBack()) p.history().goBack();
+      if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
+      return true;
+    }
+    case 'pane-open': { const p = tabs.get(String(a)); if (p) tabs.select(p.id); return true; }
+    // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
+    // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
+    case 'frame': {
+      const spec = cleanFrame(a);
+      const key = JSON.stringify(spec);
+      if (key === JSON.stringify(t.frame || null)) return true;
+      t.frame = spec;
+      const owner = pane && tabs.get(pane.owner);
+      if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
+      return true;
+    }
+    case 'framed': return !!inPane && inPane.id === t.id;
+    case 'frame-act': {
+      const p = tabs.get(String(a && a.tab));
+      if (!p || !p.frame || p.wc.isDestroyed()) return false;
+      const all = [...(p.frame.crumbs || []), ...(p.frame.actions || [])];
+      const it = a.id === 'back' ? { id: 'back' } : all.find((x) => x.id === a.id);
+      if (!it) return false;
+      if (!it.menu) { p.wc.send('page:frame', { act: it.id }); return true; }
+      const z = t.wc.getZoomFactor() || 1, b = pageBounds(t), r = a.rect || {};
+      Menu.buildFromTemplate(it.menu.map((m) => (m.sep ? { type: 'separator' } : { label: m.label, enabled: !m.disabled, click: () => { if (!p.wc.isDestroyed()) p.wc.send('page:frame', { act: m.id }); } })))
+        .popup({ window: win, x: Math.round(b.x + (Number(r.x) || 0) * z), y: Math.round(b.y + ((Number(r.y) || 0) + (Number(r.height) || 0) + 4) * z) });
+      return true;
+    }
+    // A screenshot an agent took, small, for the conversation. Only from the screenshots folder.
+    case 'shot': {
+      const dir = path.resolve(file('screenshots'));
+      const f = path.resolve(String(a || ''));
+      if (!f.startsWith(dir + path.sep) || !/\.(png|jpe?g)$/i.test(f) || !fs.existsSync(f)) return null;
+      const img = nativeImage.createFromPath(f);
+      if (img.isEmpty()) return null;
+      const w = img.getSize().width;
+      return (w > 640 ? img.resize({ width: 640, quality: 'good' }) : img).toDataURL();
+    }
+    // For a new task: the last few, or those that used this connection.
+    case 'tasks-recent': {
+      const id = String(a || '');
+      return conns.tasks.filter((x) => !x.hidden && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
+        .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
+    }
+    case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
+    case 'task-reply': {
+      const task = conns.task(a.id);
+      if (!task) throw new Error('No such task');
+      const text = String(a.text || '').trim();
+      if (!text) return false;
+      runTask(task, text, false);
+      return true;
+    }
+    // The user answering a task's question on its page, as on the card.
+    case 'task-key': {
+      const w = keyWaits.get(String(a.id));
+      if (w && ['save', 'stop', 'create'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
+      return true;
+    }
+    // Notes: the app's pages.
+    // Files: the app's page.
+    // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
+    case 'sheets-list': return sheets ? { list: sheets.list(), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'sheets-new': { const b = await sheets.create(String((a && a.name) || 'Untitled sheet'), { by: 'You' }); return { file: b.file }; }
+    case 'sheets-import': {
+      const r = await dialog.showOpenDialog(win, { title: 'Open spreadsheets in Sheets', buttonLabel: 'Open', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Spreadsheets', extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'numbers'] }] });
+      if (r.canceled || !r.filePaths.length) return { files: [] };
+      const out = [];
+      for (const src of r.filePaths) {
+        const ext = path.extname(src).slice(1).toLowerCase();
+        if (['xlsx', 'csv', 'tsv'].includes(ext)) {
+          let to = path.join(sheets.dir, path.basename(src));
+          for (let n = 2; fs.existsSync(to); n++) to = path.join(sheets.dir, `${path.basename(src, path.extname(src))} ${n}.${ext}`);
+          fs.copyFileSync(src, to);
+          sheets.remember(to, { by: 'You', at: Date.now(), opened: Date.now() });
+          out.push(to);
+        } else out.push((await sheets.create(path.basename(src, path.extname(src)), { from: src, by: 'You' })).file);
+      }
+      sendPages('sheets', { list: true });
+      return { files: out };
+    }
+    case 'sheets-rename': {
+      const p = sheetPath(a && a.file);
+      if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be renamed here.');
+      const name = String(a.name || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!name) throw new Error('Give it a name.');
+      const to = path.join(sheets.dir, name + path.extname(p));
+      if (to === p) return { file: p };
+      if (fs.existsSync(to)) throw new Error(`There’s already a sheet “${name}”.`);
+      await sheets.flush(p);
+      fs.renameSync(p, to);
+      const b = sheets.open.get(p);
+      sheets.open.delete(p);
+      if (b && !(b instanceof Promise)) { b.file = to; sheets.open.set(to, b); b.savedAt = fs.statSync(to).mtimeMs; }
+      sheets.meta.books[to] = sheets.meta.books[p] || {}; delete sheets.meta.books[p]; sheets.saveMeta();
+      return { file: to };
+    }
+    case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
+    case 'sheets-trash': { const p = sheetPath(String(a || '')); if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be moved to the Trash here.'); await shell.trashItem(p); sheets.open.delete(p); sendPages('sheets', { list: true }); return true; }
+    case 'sheet-open': {
+      const p = sheetPath(a && a.file);
+      if (!p) throw new Error('That spreadsheet isn’t there any more.');
+      const b = await sheets.get(p);
+      const u = b.undoStack[b.undoStack.length - 1], rd = b.redoStack[b.redoStack.length - 1];
+      return { file: p, name: path.basename(p), ext: b.ext, readOnly: b.readOnly, sheets: b.sheets.map((x) => ({ name: x.name })), version: b.version, by: b.by, at: b.at,
+        undo: u ? `${u.label}${u.by !== 'You' ? ' (' + u.by + ')' : ''}` : '', redo: rd ? rd.label : '', saveError: b.saveError || '', here: path.dirname(p) === sheets.dir };
+    }
+    case 'sheet-data': {
+      const p = sheetPath(a && a.file);
+      if (!p) return null;
+      const b = await sheets.get(p);
+      const sh = b.sheet(a.sheet) || b.sheets[0];
+      return SH.snapshot(b, sh);
+    }
+    case 'sheet-op': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); return sheetOp(p, a); }
+    case 'sheet-undo': { const p = sheetPath(a && a.file); if (!p) return null; const l = await sheets.undo(p, 'You', !!a.redo); return { label: l }; }
+    case 'sheet-copy': {
+      const p = sheetPath(a && a.file);
+      if (!p) throw new Error('That spreadsheet isn’t there any more.');
+      const b = await sheets.create(`${path.basename(p, path.extname(p))} (copy)`, { from: p, by: 'You' });
+      return { file: b.file };
+    }
+    case 'sheet-app': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); await sheets.flush(p); const err = await shell.openPath(p); if (err) throw new Error(err); return true; }
+    case 'sheet-reveal': { const p = sheetPath(a && a.file); if (p) shell.showItemInFolder(p); return true; }
+    case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
+    case 'files-history': return files.batches().slice(0, 50);
+    case 'files-add': return files.add((Array.isArray(a.paths) ? a.paths : []).map(String), { into: String(a.into || ''), by: 'You' });
+    case 'files-pick': {
+      const r = await dialog.showOpenDialog(win, { title: 'Add files', buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections'] });
+      if (r.canceled || !r.filePaths.length) return null;
+      return files.add(r.filePaths, { into: String((a && a.into) || ''), by: 'You' });
+    }
+    case 'files-undo': return files.undo(String(a));
+    case 'files-pin': files.pin(String(a.rel), !!a.on); return true;
+    case 'files-ask': return files.ask(String(a || ''));
+    case 'files-search': return files.search(String(a || ''), 30);
+    case 'files-parts': return files.parts(String(a || ''));
+    case 'files-open': {
+      // Files shown beside a task: the file opens as the task's own file tab in its panel (the
+      // page there is too narrow to split), and the panel turns to it.
+      const task = param(t, 'for'), owner = tabs.active;
+      if (task && owner && owner.id !== t.id && isTask(owner) && param(owner, 'id') === task) {
+        const rel = String(a.rel), loc = String(a.loc || '');
+        if (!filesPath(rel)) throw new Error('That file isn’t there any more.');
+        const url = `${filesViewUrl(rel, loc)}&task=${encodeURIComponent(task)}&name=${encodeURIComponent(path.basename(rel))}`;
+        let f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'task') === task);
+        if (!f) f = tabs.open(url, { activate: false });
+        else if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
+        if (!owner.wc.isDestroyed()) owner.wc.send('page:pane', { tab: f.id });
+        return { tab: f.id, beside: true };
+      }
+      return { tab: await filesView(t, String(a.rel), String(a.loc || '')) };
+    }
+    case 'files-close': { const f = tabs.all().find((x) => kindOf(x) === 'file' && x.filesOf === t.id); if (f) tabs.close(f.id); return true; }
+    // A question that needs more than the parts that matched: a task, with pyl files to search.
+    case 'files-task': {
+      const c = filesConn();
+      const text = `From my files (Pylon's Files app): ${String(a || '').trim()}`;
+      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent') });
+      runTask(task, text, true);
+      openPage(`browser://task/?id=${encodeURIComponent(task.id)}`);
+      return task.id;
+    }
+    case 'app-add': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
+    case 'notes-list': return { notes: notes.list(), dir: notes.dir, conn: notesConn() };
+    case 'note-get': { const rel = String(a || ''); try { return notes.get(rel); } catch (e) { return null; } }
+    case 'note-save': { notes.write(String(a.rel), String(a.text), 'You'); return { at: Date.now() }; }
+    case 'note-open': openNote(String(a)); return true;
+    case 'note-new': { const rel = notes.create(a && a.title ? String(a.title) : 'Untitled', a && a.folder ? String(a.folder) : '', '', 'You'); openNote(rel); return rel; }
+    case 'note-delete': { const rel = String(a); const nt = noteTab(rel); notes.remove(rel); if (nt) closeTab(nt.id); return true; }
+    case 'note-reveal': shell.showItemInFolder(notes.full(String(a))); return true;
+    case 'notes-folder': shell.openPath(notes.dir); return true;
+    // Calendar's page.
+    case 'cal-state': return calState(a || {});
+    case 'cal-parse': return CAL.parseText(String(a || ''));
+    case 'cal-add': return calAdd(a || {}, 'You');
+    case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
+    case 'cal-remove': { if (String(a).startsWith('tr_')) triggers.remove(String(a)); else calendar.remove(String(a)); return true; }
+    case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
+    case 'cal-new-calendar': return calendar.addCal(String(a || ''));
+    case 'cal-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
+    case 'cal-pause': triggers.set(String(a.id), { on: !!a.on }); return true;
+    case 'cal-task': openTask(String(a)); return true;
+    // Triggers, on a connection's or app's page.
+    case 'triggers-list': {
+      const c = conns.get(String(a));
+      if (!c) return null;
+      return { list: triggers.list(c.id).map((x) => Object.assign({}, x, { whenWords: TRIG.whenWords(x.when), doWords: TRIG.doWords(x.do), ifWords: x.if ? x.if.map((k) => k.key + (k.op === '~' ? ' contains ' : ' is ') + k.value).join(', ') : '' })), events: pylon.eventsOf(c).events };
+    }
+    case 'trigger-set': triggers.set(String(a.id), { on: !!a.on }); return true;
+    case 'trigger-remove': triggers.remove(String(a)); return true;
+    case 'trigger-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
+    case 'note-export': {
+      const rel = String(a.rel), as = String(a.as);
+      if (as === 'copy') { clipboard.writeText(notes.read(rel)); return { copied: true }; }
+      const n = notes.get(rel);
+      const ext = { pdf: 'pdf', docx: 'docx', md: 'md', html: 'html' }[as];
+      if (!ext) throw new Error('Export as PDF, Word, Markdown or a web page.');
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${n.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Note'}.${ext}`) });
+      if (r.canceled || !r.filePath) return null;
+      await exportNote(rel, as, r.filePath);
+      shell.showItemInFolder(r.filePath);
+      return { saved: r.filePath };
+    }
+    // Opened beside the task (a tab in its right panel), in its own app, or shown in Finder.
+    case 'task-file': {
+      const p = a.sheet ? sheetPath(a.sheet) : a.f ? filesPath(a.f) : taskFilePath(a.id, a.name);
+      if (p && sheets && sheets.open.has(p)) await sheets.flush(p);
+      if (!p) throw new Error('That file isn’t there any more.');
+      if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
+      if (a.act === 'app') { const err = await shell.openPath(p); if (err) throw new Error(err); return true; }
+      // One viewer per task: a file opened replaces the one shown, so the panel's tabs don't pile up.
+      const url = fileUrl(a.id, a.name);
+      const f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'task') === String(a.id));
+      if (!f) return { tab: tabs.open(url, { activate: false }).id };
+      if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
+      return { tab: f.id };
+    }
+    case 'task-file-close': { const f = tabs.get(String(a)); if (f && kindOf(f) === 'file') tabs.close(f.id); return true; }
+    // The file viewer's own facts: what the file is, and where to load it from.
+    case 'file-info': {
+      if (param(t, 'sheet')) {
+        const p = sheetPath(param(t, 'sheet'));
+        if (!p) return null;
+        const st = fs.statSync(p), name = path.basename(p);
+        return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p };
+      }
+      if (param(t, 'f')) {
+        const rel = param(t, 'f'), p = filesPath(rel);
+        if (!p) return null;
+        const st = fs.statSync(p), name = path.basename(p);
+        return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), loc: param(t, 'loc'), path: p,
+          raw: `browser://file/raw/${encodeURIComponent(name)}?f=${encodeURIComponent(rel)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
+      }
+      const id = param(t, 'task'), name = param(t, 'name'), p = taskFilePath(id, name);
+      if (!p) return null;
+      const st = fs.statSync(p);
+      return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p,
+        raw: `browser://file/raw/${encodeURIComponent(name)}?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
+    }
+    case 'task-signin': {
+      const w = signWaits.get(String(a.id));
+      if (w && ['fill', 'stop', 'google'].includes(a.choice)) answer(w.id, a.choice);
+      return true;
+    }
+    case 'task-answer': {
+      const q = asks.get(String(a.id));
+      if (!q || !['allow', 'deny', 'always'].includes(a.choice)) return true;
+      const c = a.choice === 'always' && q.always && conns.get(q.conn);
+      if (c) conns.update(c.id, { approval: Object.assign({}, c.approval || {}, { [q.kind]: 'allow' }) });
+      answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
+      return true;
+    }
+    case 'agents-ready': {
+      const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
+      return { agent: settings.get('agent'), claude: c.ok, codex: x.ok, antigravity: g.ok };
+    }
+    // Terminals
+    case 'term-start': {
+      const c = conns.get(a.id);
+      if (!c) throw new Error('No such connection');
+      const open = await pylon.sessionOpen(c);
+      const tm = terms.get(c.id);
+      if (!open && !(tm && tm.proc) && a.connect) termStart(c, a.cols, a.rows);
+      if (open) conns.setState(c.id, { state: 'ok', note: 'Session open' });
+      return { conn: Object.assign({}, c, look(c)), open, running: !!(terms.get(c.id) && terms.get(c.id).proc), buf: (terms.get(c.id) || {}).buf || '', target: pylon.target(c) };
+    }
+    case 'term-input': { const tm = terms.get(a.id); if (tm && tm.proc) tm.write(a.data); return true; }
+    case 'term-close': {
+      const c = conns.get(String(a));
+      await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], () => r()));
+      const tm = terms.get(c.id);
+      if (tm && tm.proc) tm.proc.kill('SIGHUP');
+      conns.setState(c.id, { state: '', note: 'Signed out' });
+      pushState();
+      return true;
+    }
+    // Settings
+    case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
+    case 'settings-set': return settings.set(a.key, a.value);
+    case 'status': return agentStatus();
+    case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
+    case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
+    case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
+    case 'login-tab': { const at = signInTabs[a]; if (at && tabs.get(at.tab)) tabs.select(at.tab); return true; }
+    case 'connect-add': { const url = `http://127.0.0.1:${mcp.port}/mcp`; const r = await addToClaude(url, conf.token); return Object.assign(r, { status: await agentStatus() }); }
+    case 'agent-add': case 'agent-remove': {
+      const c = await findClaude();
+      const r = await agents.change(String(a), bridgePath(), c.env, cmd === 'agent-remove');
+      return Object.assign(r, { status: await agentStatus() });
+    }
+    case 'copy-token': clipboard.writeText(conf.token); return true;
+    case 'token-new': {
+      conf.token = crypto.randomBytes(24).toString('hex');
+      writeJson('connect.json', conf);
+      mcp.setTokens({ [conf.token]: 'terminal', [innerToken]: 'browser' });
+      return agentStatus();
+    }
+    case 'cli-info': return cliInfo();
+    case 'cli-install': return cliInstall();
+    case 'activity': return pylon.activity(Number(a) || 200).map((e) => Object.assign(e, { connName: (conns.get(e.conn) || {}).name || e.conn }));
+    case 'memos': return conns.list().map((c) => { const m = conns.memoParts(c.id); return Object.assign({ id: c.id, name: c.name, kind: c.kind, before: m.before.length, functions: m.functions.length, pitfalls: m.pitfalls.length }, look(c)); });
+    case 'open-conn': showSource(String(a)); return true;
+    case 'open-task': openTask(String(a)); return true;
+    case 'vault-list': {
+      if (!vault.available()) return { available: false, items: [] };
+      return { available: true, items: vault.forUser(), never: settings.get('vaultNever') };
+    }
+    case 'vault-add': { vault.add(a.kind, a.fields, { site: a.site, title: a.title }); sendPages('vault', vault.forUser()); return vault.forUser(); }
+    case 'vault-update': { vault.update(a.id, a.patch || {}); sendPages('vault', vault.forUser()); return vault.forUser(); }
+    case 'vault-remove': { vault.remove(a); sendPages('vault', vault.forUser()); return vault.forUser(); }
+    case 'vault-reveal': {
+      const item = vault.get(a);
+      if (!(await confirmOwner(`show “${item.title}” from your vault`))) return null;
+      return item.fields;
+    }
+    case 'vault-copy': {
+      const item = vault.get(a.id);
+      if (KINDS[item.kind].fields.find((f) => f[0] === a.field && f[2]) && !(await confirmOwner(`copy a saved secret from “${item.title}”`))) return false;
+      const v = String(item.fields[a.field] || '');
+      clipboard.writeText(v);
+      setTimeout(() => { if (clipboard.readText() === v) clipboard.clear(); }, 60 * 1000);
+      return true;
+    }
+    case 'privacy-info': return { shots: dirSize(file('screenshots')), cache: await session.fromPartition(PARTITION).getCacheSize(), activity: pylon.activity(100000).length };
+    case 'clear': return clearData(String(a));
+    case 'update-check': return updater ? updater.check() : null;
+    case 'update-restart': return updater ? updater.restart() : false;
+    case 'about': return { update: updater ? updater.state() : null, version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, data: app.getPath('userData'), mcp: VERSION };
+    case 'reveal-data': shell.openPath(app.getPath('userData')); return true;
+    default: return null;
+  }
+}
+
+async function clearData(what) {
+  const ses = session.fromPartition(PARTITION);
+  if (what === 'cache') { await ses.clearCache(); return 'Cleared the cache.'; }
+  if (what === 'cookies') { await ses.clearStorageData({ storages: ['cookies'] }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
+  if (what === 'storage') { await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
+  if (what === 'shots') { fs.rmSync(file('screenshots'), { recursive: true, force: true }); return 'Deleted the screenshots agents took.'; }
+  if (what === 'activity') { fs.rmSync(file('activity.jsonl'), { force: true }); return 'Cleared the activity log.'; }
+  throw new Error('Nothing called ' + what);
+}
+function dirSize(dir) {
+  let n = 0, files = 0;
+  try { for (const f of fs.readdirSync(dir)) { const s = fs.statSync(path.join(dir, f)); if (s.isFile()) { n += s.size; files++; } } } catch (e) { /* none */ }
+  return { bytes: n, files };
+}
+// Showing a saved secret asks for Touch ID (or the Mac's password) first, where the Mac can.
+async function confirmOwner(reason) {
+  try { if (systemPreferences.canPromptTouchID()) { await systemPreferences.promptTouchID(reason); return true; } } catch (e) { return false; }
+  return true;
+}
+
+/* ---------- The window's own layer, and the note ---------- */
+async function noteCommand(cmd, arg) {
+  switch (cmd) {
+    case 'note-layout':
+      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0) };
+      placeNote();
+      stack();
+      return true;
+    case 'prompt-answer': answer(arg && arg.id, arg && arg.choice, arg && arg.values); return true;
+    case 'prefs': return prefs();
+    default: return null;
+  }
+}
+
+async function command(cmd, arg) {
+  const t = tabs.active;
+  switch (cmd) {
+    case 'state': return pylState();
+    case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
+    case 'back': if (t && t.history().canGoBack()) t.history().goBack(); return true;
+    case 'forward': if (t && t.history().canGoForward()) t.history().goForward(); return true;
+    case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
+    case 'strip-plus': stripPlus(); return true;
+    case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
+    case 'show-src': showSource(String(arg)); return true;
+    case 'tab-select': selectTab(arg); return true;
+    case 'tab-close': closeTab(arg); return true;
+    case 'open-conn': openConn(String(arg)); return true;
+    case 'open-task': openTask(String(arg)); return true;
+    case 'site-suggest': return siteSuggest(String(arg || ''));
+    case 'overlay': {
+      const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
+      overlay = on; stack();
+      if (!on && tabs.active && !(arg && arg.keep)) tabs.active.wc.focus();
+      return true;
+    }
+    case 'conn-add': return connAdd(arg || {});
+    case 'connect-tab': { // a page that isn't connected yet: start adding it
+      const tab = tabs.get(arg);
+      send('add-conn', { kind: 'web', url: tab ? tab.url : '' });
+      return true;
+    }
+    default: return null;
+  }
+}
+
+function buildMenu() {
+  const tabAt = (i) => () => { const list = stripTabs(); const v = list[i === 9 ? list.length - 1 : i - 1]; if (v) selectTab(v.id); };
+  const zoomBy = (d) => () => { const t = tabs.active; if (t && !t.isInternal()) t.wc.setZoomLevel(t.wc.getZoomLevel() + d); };
+  const template = [
+    { label: app.name, submenu: [
+      { role: 'about' }, { type: 'separator' },
+      { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings('') },
+      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+    ] },
+    { label: 'File', submenu: [
+      { label: 'New Task', accelerator: 'CmdOrCtrl+N', click: () => { const s = srcOf(tabs.active); newTask(conns.get(s) ? s : ''); } },
+      { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
+      { label: 'Add Connection…', accelerator: 'Shift+CmdOrCtrl+N', click: () => { ui.webContents.focus(); send('add-conn', {}); } },
+      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => tabs.active && closeTab(tabs.active.id) },
+    ] },
+    { role: 'editMenu' },
+    { label: 'View', submenu: [
+      { label: 'Go to an Address', accelerator: 'CmdOrCtrl+L', click: () => { ui.webContents.focus(); send('focus-address'); } },
+      { type: 'separator' },
+      { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => command('back') },
+      { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => command('forward') },
+      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => command('reload') },
+      { type: 'separator' },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: zoomBy(0.5) },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoomBy(-0.5) },
+      { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => { const t = tabs.active; if (t && !t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100); } },
+      { type: 'separator' },
+      { label: 'Developer Tools for This Tab', accelerator: 'Alt+CmdOrCtrl+I', click: () => tabs.active && tabs.active.wc.toggleDevTools() },
+      { label: 'Developer Tools for the Window', accelerator: 'Alt+Shift+CmdOrCtrl+I', click: () => ui.webContents.openDevTools({ mode: 'detach' }) },
+    ] },
+    { label: 'Window', submenu: [
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => ({ label: i === 9 ? 'Last Tab' : `Tab ${i}`, accelerator: `CmdOrCtrl+${i}`, click: tabAt(i) })),
+      { type: 'separator' }, { role: 'minimize' }, { role: 'zoom' },
+    ] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function dev(req) {
+  if (req.cmd === 'ui-eval') return { value: await ui.webContents.executeJavaScript(String(req.code)) };
+  if (req.cmd === 'note-eval') return { value: await note.webContents.executeJavaScript(String(req.code)) };
+  if (req.cmd === 'page-eval') return { value: await tabs.active.wc.executeJavaScript(String(req.code)) };
+  if (req.cmd === 'main-eval') return { value: await eval(String(req.code)) }; // eslint-disable-line no-eval
+  if (req.cmd === 'capture-window') {
+    // The window as you see it: its layer, the page and the note, composed in stacking order.
+    const [w, h] = win.getContentSize();
+    const layers = [];
+    for (const v of win.contentView.children) {
+      if (typeof v.getVisible === 'function' && !v.getVisible()) continue;
+      const b = v.getBounds();
+      try { layers.push({ b, img: await v.webContents.capturePage() }); } catch (e) { /* not drawn yet */ }
+    }
+    const canvas = Buffer.alloc(w * h * 4);
+    const bg = frameBg().match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16)); // the window's own background, under every layer
+    for (let i = 0; i < w * h; i++) { canvas[i * 4] = bg[2]; canvas[i * 4 + 1] = bg[1]; canvas[i * 4 + 2] = bg[0]; canvas[i * 4 + 3] = 255; }
+    for (const { b, img } of layers) {
+      if (img.isEmpty()) continue;
+      const bmp = img.resize({ width: b.width, height: b.height }).toBitmap();
+      for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) {
+        const X = b.x + x, Y = b.y + y;
+        if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+        const s = (y * b.width + x) * 4, d = (Y * w + X) * 4, al = bmp[s + 3] / 255;
+        for (let c = 0; c < 3; c++) canvas[d + c] = Math.round(bmp[s + c] * al + canvas[d + c] * (1 - al));
+        canvas[d + 3] = 255;
+      }
+    }
+    return { png: nativeImage.createFromBitmap(canvas, { width: w, height: h }).toPNG().toString('base64') };
+  }
+  if (req.cmd === 'command') return { value: await command(req.name, req.arg) };
+  if (req.cmd === 'page-command') return { value: await pageCommand(tabs.active, req.name, req.arg) };
+  return { error: 'unknown' };
+}
+
+// browser://settings/ → ui/pages/settings.html; browser://settings/settings.js → ui/pages/settings.js.
+// The terminal's xterm.js comes from node_modules.
+const VENDOR = { 'xterm.js': '@xterm/xterm/lib/xterm.js', 'xterm.css': '@xterm/xterm/css/xterm.css', 'addon-fit.js': '@xterm/addon-fit/lib/addon-fit.js',
+  'xlsx.js': 'xlsx/dist/xlsx.full.min.js', 'mammoth.js': 'mammoth/mammoth.browser.min.js',
+  'marked.js': 'marked/lib/marked.esm.js', 'turndown.js': 'turndown/lib/turndown.browser.es.js', 'turndown-gfm.js': 'turndown-plugin-gfm/lib/turndown-plugin-gfm.browser.es.js' };
+// A task's file, for the file viewer: browser://file/raw/<name>?task=&name=&k= (the name in the path
+// titles the PDF viewer), k being a key made at
+// start and given only to Pylon's own pages, so a website can't load a task's files.
+const FILE_KEY = crypto.randomBytes(16).toString('hex');
+function viewable(p) {
+  let st;
+  try { st = fs.statSync(p); } catch (e) { return Promise.resolve(''); }
+  const dir = path.join(os.tmpdir(), 'pyl-view');
+  const to = path.join(dir, crypto.createHash('sha1').update(`${p}:${st.mtimeMs}:${st.size}`).digest('hex') + '.jpg');
+  if (fs.existsSync(to)) return Promise.resolve(to);
+  fs.mkdirSync(dir, { recursive: true });
+  return new Promise((resolve) => execFile('/usr/bin/sips', ['-s', 'format', 'jpeg', '-Z', '3000', p, '--out', to], { timeout: 60000 }, (err) => resolve(!err && fs.existsSync(to) ? to : '')));
+}
+function serveInternal() {
+  session.fromPartition(PARTITION).protocol.handle('browser', (req) => {
+    const u = new URL(req.url);
+    if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
+      const ok = u.searchParams.get('k') === FILE_KEY;
+      const p = ok && (u.searchParams.get('f') ? filesPath(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
+      if (!p) return new Response('Not found', { status: 404 });
+      // Pictures Chromium can't show (HEIC from an iPhone, TIFF): shown as a JPEG made of them.
+      if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => net.fetch(pathToFileURL(j || p).toString()));
+      return net.fetch(pathToFileURL(p).toString());
+    }
+    // PDF.js, for the PDF viewer: its library, viewer, and what text in other scripts needs (cmaps, fonts).
+    const pj = /^\/pdfjs\/(build|web|web\/images|cmaps|standard_fonts|wasm|iccs)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(u.pathname);
+    if (pj) {
+      const f = path.join(ROOT, 'node_modules', 'pdfjs-dist', pj[1], pj[2]);
+      if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
+      const type = /\.mjs$/.test(f) ? 'text/javascript' : /\.css$/.test(f) ? 'text/css' : /\.svg$/.test(f) ? 'image/svg+xml' : /\.wasm$/.test(f) ? 'application/wasm' : 'application/octet-stream';
+      return new Response(fs.readFileSync(f), { headers: { 'content-type': type } });
+    }
+    const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
+    const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
+    if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(f).toString());
+  });
+}
+
+let saveTimer = null;
+function saveSession() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const list = tabs.all().map((t) => ({ url: t.wc.getURL(), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
+      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file)\//.test(x.url));
+    const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === tabs.active.wc.getURL()));
+    writeJson('session.json', { v: 2, tabs: list, active });
+  }, 500);
+}
+
+async function start() {
+  conf = readJson('connect.json', {});
+  if (!conf.token) conf.token = crypto.randomBytes(24).toString('hex');
+  if (!conf.port) conf.port = DEFAULT_PORT;
+  writeJson('connect.json', conf);
+  innerToken = crypto.randomBytes(24).toString('hex');
+  settings = new Settings(app.getPath('userData'));
+  vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
+  memory = new Memory(app.getPath('userData'));
+  conns = new Connections(app.getPath('userData'));
+  // Signed-in websites, looked at quietly soon after start and every half hour after, so the
+  // status says when a session has ended rather than what it was hours ago.
+  const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };
+  setTimeout(lookAll, 8000);
+  setInterval(lookAll, 30 * 60000);
+  nativeTheme.themeSource = settings.get('theme');
+  serveInternal();
+
+  win = new BaseWindow({
+    width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 },
+  });
+  const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+  ui = layer();
+  ui.setBackgroundColor('#00000000');
+  win.contentView.addChildView(ui);
+  ui.webContents.loadFile(path.join(ROOT, 'ui', 'index.html'));
+  ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) tabs.open(url); return { action: 'deny' }; });
+  ui.webContents.on('will-navigate', (e) => e.preventDefault());
+  note = layer();
+  note.setBackgroundColor('#00000000');
+  note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'));
+  note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  note.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  const touchID = setUpPasskeys();
+  setUpPasskeyPicker(touchID);
+  tabs = new TabManager({
+    win,
+    touchID,
+    onChange: () => pushState(),
+    onActivate: () => { onShown(); layout(); stack(); pushState(); },
+    onNavigate: () => { saveSession(); layout(); },
+    onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
+    onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
+    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); },
+    onVisit: (url, title) => {
+      settings.visit(url, title);
+      if (title === undefined && /^https?:/.test(url)) for (const t of tabs.all()) if (t.wc.getURL() === url && t.wc.getZoomLevel() === 0) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
+    },
+    background: (url) => tabBg(url),
+    inherit: (opener) => { const s = srcOf(opener); return conns.get(s) ? s : ''; },
+    // A popup or new tab from a page beside the open task (a "Continue with Google" sign-in, a
+    // link that opens a new tab) stays beside the task, as another of its pages.
+    place: (t, opener) => {
+      const a = tabs.active;
+      if (!a || !isTask(a) || !pane || !pane.open || pane.owner !== a.id) return false;
+      const task = conns.task(param(a, 'id'));
+      const root = opener.paneOf ? tabs.get(opener.paneOf) : opener;
+      if (!task || !root || !taskPages(task).pages.some((p) => p.tab === root.id)) return false;
+      t.paneOf = root.id;
+      return true;
+    },
+    onPlaced: (t) => { reveal(t); pushState(); },
+    // One of those closed (a sign-in popup closes itself when it's done): back to its page.
+    onClosed: (t) => {
+      if (!pane || pane.tab !== t.id || !t.paneOf || !tabs.get(t.paneOf)) return;
+      const a = tabs.get(pane.owner);
+      pane.tab = t.paneOf;
+      if (a && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.paneOf });
+      setImmediate(() => { placePane(); stack(); });
+    },
+    radius: RADIUS,
+    home: HOME,
+  });
+  // Downloads an agent asked for (pyl web … download): Pylon catches the file, in its own
+  // folder, and hands it to the keeper; the user's own downloads go as usual.
+  const dlWait = { pending: null };
+  const downloads = {
+    expect(tab, ms) {
+      return new Promise((resolve) => {
+        const p = { tab, resolve, timer: null };
+        p.timer = setTimeout(() => { if (dlWait.pending === p) dlWait.pending = null; resolve(null); }, ms);
+        dlWait.pending = p;
+      });
+    },
+    cancel() { const p = dlWait.pending; if (p) { clearTimeout(p.timer); dlWait.pending = null; p.resolve(null); } },
+  };
+  session.fromPartition(PARTITION).on('will-download', (e, item) => {
+    const p = dlWait.pending;
+    if (!p) {
+      // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
+      // a card says where it went.
+      const dir = app.getPath('downloads');
+      const base = (item.getFilename() || 'download').replace(/[/\\:]+/g, '_');
+      let f = path.join(dir, base);
+      for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
+      item.setSavePath(f);
+      item.once('done', (ev, state) => {
+        if (state !== 'completed') return;
+        prompt({ type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
+          buttons: [{ id: 'show', label: 'Show in Finder', primary: true }, { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
+      });
+      return;
+    }
+    dlWait.pending = null;
+    clearTimeout(p.timer);
+    const f = path.join(pylon.sshDir, 'dl-' + crypto.randomBytes(6).toString('hex'));
+    item.setSavePath(f);
+    const name = item.getFilename(), url = item.getURL();
+    item.once('done', (ev, state) => {
+      let buf = null;
+      try { buf = fs.readFileSync(f); } catch (err) { /* none */ }
+      try { fs.unlinkSync(f); } catch (err) { /* gone */ }
+      p.resolve(state === 'completed' && buf ? { name, url, buf } : { name, url, error: state });
+    });
+  });
+  const keeperRef = {};
+  tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
+  pylon = makePylon({
+    conns, vault, settings, approve, approveWhy, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
+    notes: () => notes, triggers: () => triggers, browser: PYLON_API,
+    sheets: () => (sheets && sheetsConn() ? { store: sheets, conn: sheetsConn(),
+      open: (p, ctx) => openSheet(p, { task: ctx.task || '' }),
+      // Changed or made in a task: shown beside it (its panel finds it from the command).
+      shown: (p, ctx) => { sheets.remember(p, { opened: Date.now() }); if (ctx.task) pushState(); },
+      made: (p) => sheets.remember(p, { opened: Date.now() }), seen: (p) => sheets.remember(p, { opened: Date.now() }) } : null),
+    files: () => (files && filesConn() ? { store: files, conn: filesConn(), open: (rel, loc) => { const owner = tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null),
+    calendar: () => (calendar && calConn() ? { store: calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who) } : null), notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task }), shot: shotNote, exportTo: exportNote },
+    // Tasks' and connections' folders: ~/Pylon (a test copy keeps its own, in its data folder).
+    filesRoot: process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'),
+    tools: {
+      call: (name, args, ctx) => {
+        const t = tabs.get(args.tab_id);
+        if (t) { t.agentNote = { who: agentName(ctx.who), label: friendly(name, args), task: ctx.task || '', at: Date.now() }; pushState(); setTimeout(pushState, 2600); }
+        return tools.call(name, args, Object.assign({ gate: true }, ctx));
+      },
+    },
+    showTab,
+    onActivity: (e) => sendPages('activity', e),
+    // pyl add, once the user approved it: like Just add it, without opening the connection's page,
+    // so an agent adding several doesn't pull the window around.
+    addConn: (spec) => {
+      const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
+      const c = conns.add(spec);
+      pushState();
+      if (c.kind === 'web') learnIcon(c, '').catch(() => {});
+      if (c.kind !== 'ssh') connCheck(c).catch(() => {});
+      return { conn: c, keyNote };
+    },
+    checkSsh,
+    sshConnect,
+    // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
+    // color, so the user sees what's being done on their server. (Its output goes to the agent.)
+    removeConn: (id) => removeConn(id),
+    keyWait: (o) => keyCard(o),
+    onAgentSsh: (c, who, cmd, code) => {
+      const tm = terms.get(c.id);
+      if (!tm || !tm.proc) return;
+      const one = cmd.replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 300);
+      if (code === null) tm.say(`\r\n\x1b[38;2;232;87;43m▶ ${agentName(who)}\x1b[0m \x1b[1m${one}\x1b[0m\r\n`);
+      else tm.say(`\x1b[2m${code ? `  exit ${code}` : '  done'} · output went to the agent\x1b[0m\r\n`);
+    },
+    keeper: keeperRef,
+    downloads,
+    readSecret: (tab, ref) => tools.readSecret(tab, ref),
+  });
+  // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
+  // pylon's data folder is closed to them). Ones from before move there.
+  const dlDir = path.join(pylon.filesRoot, 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
+  try {
+    for (const f of fs.readdirSync(oldDl)) {
+      fs.mkdirSync(dlDir, { recursive: true });
+      let to = path.join(dlDir, f);
+      for (let n = 2; fs.existsSync(to); n++) to = path.join(dlDir, f.replace(/(\.[^.]*)?$/, ` (${n})$1`));
+      try { fs.renameSync(path.join(oldDl, f), to); } catch (err) { /* left */ }
+    }
+    fs.rmdirSync(oldDl);
+  } catch (err) { /* none */ }
+  Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: dlDir, checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
+  conns.on('change', pushState);
+  conns.on('tasks', () => { pushState(); sendPages('tasks', null); });
+  // SSH connections from before keys were kept in the vault: their key file, or the one the user's
+  // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
+  SSHKEYS.dropAll(pylon.sshDir);
+  for (const c of conns.list()) if (c.kind === 'web' && !c.icon) learnIcon(c, '').catch(() => {});
+  for (const c of conns.list()) {
+    if (c.kind !== 'ssh' || c.keyId) continue;
+    try { const s = { host: c.host, user: c.user, keyPath: c.keyPath }; if (adoptKey(s) && s.keyId) conns.update(c.id, { keyId: s.keyId, keyPath: '', user: c.user || s.user }); } catch (e) { console.error('SSH key for', c.id + ':', e.message); }
+  }
+  // Hosts never checked (from before checks, or just moved over): once, so their state is true.
+  for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message));
+  conns.on('memo', (id) => sendPages('memo', id));
+  // Notes: its files live with the tasks' and connections' folders (~/Pylon/Notes).
+  notes = new Notes(path.join(pylon.filesRoot, 'Notes'));
+  notes.on('change', (rel) => { sendPages('notes', { rel }); pushState(); });
+  // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
+  // from each (Notes' notes, a website signing out), what they do is run here.
+  triggers = new TRIG.Triggers(path.join(pylon.filesRoot, 'Triggers'), {
+    run: runTrigger,
+    busy: (t) => { const k = t.last && t.last.task && conns.task(t.last.task); return !!k && ACTIVE.has(k.status); },
+  });
+  notes.on('event', (name, data) => { const c = notesConn(); if (c) triggers.event(c.id, name, data); });
+  conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
+  triggers.on('change', (owner) => { sendPages('triggers', owner); sendPages('calendar', null); });
+  updater = UPD.setUp({ prompt });
+  calendar = new CAL.Calendar(path.join(pylon.filesRoot, 'Calendar'));
+  files = new Files(path.join(pylon.filesRoot, 'Files'), { think: filesThink, look: filesLook });
+  sheets = new SH.Sheets(path.join(pylon.filesRoot, 'Sheets'));
+  // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
+  for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
+  let sheetEvt = new Map();
+  sheets.on('change', (ev) => {
+    sendPages('sheet', ev);
+    // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
+    const c = sheetsConn();
+    if (c && !ev.error && Date.now() - (sheetEvt.get(ev.file) || 0) > 30000) { sheetEvt.set(ev.file, Date.now()); triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
+  });
+  sheets.on('list', () => { sendPages('sheets', { list: true }); pushState(); });
+  files.on('change', () => { sendPages('files', { change: true }); pushState(); });
+  files.on('progress', (b) => sendPages('files', { progress: b }));
+  files.on('event', (name, data) => { const c = filesConn(); if (c) triggers.event(c.id, name, data); });
+  calendar.on('change', () => sendPages('calendar', null));
+  setInterval(calTick, 30000);
+  triggers.start();
+
+  mcp = await startMcp({ port: conf.port, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, tools, onCall: onToolCall, dev: DEV ? dev : null,
+    // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
+    // goes away: a card nobody is waiting on any more only gets in the way.
+    pyl: (body, src, signal) => {
+      const scope = { prompts: new Set() };
+      if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, null); });
+      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], pylContext(body)));
+    },
+    // A script's call under pyl run (see pylon.proxy).
+    proxy: (key, conn, rq) => cmdScope.run({ prompts: new Set() }, () => pylon.proxy(key, conn, rq)) });
+  // For pyl and the stdio bridge: where Pylon is listening, and its tools for when it's closed.
+  conf.livePort = mcp.port;
+  writeJson('connect.json', conf);
+  writeJson('tools.json', { version: VERSION, instructions: INSTRUCTIONS, tools: tools.list });
+  const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');
+  signIns.claude = new SignIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude, openScript });
+  signIns.codex = new SignIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex, openScript });
+  for (const [id, s] of Object.entries(signIns)) {
+    s.on('open', (url) => onSignInOpen(id, url));
+    s.on('note', (n) => sendPages('login', { id, state: 'waiting', url: s.url, note: n }));
+    s.on('done', (r) => onSignInDone(id, r));
+  }
+
+  ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : null));
+  // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
+  ipcMain.handle('page', async (e, cmd, arg) => {
+    const t = tabs.all().find((x) => x.wc === e.sender);
+    if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
+    return pageCommand(t, cmd, arg);
+  });
+  settings.on('change', (key) => {
+    if (['theme', 'uiText'].includes(key)) applyAppearance();
+    else sendPages('settings', settings.all);
+    if (key === 'gate') sendPages('gate', settings.get('gate'));
+    if (key === 'pageZoom') for (const t of tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
+  });
+  nativeTheme.on('updated', () => { win.setBackgroundColor(frameBg()); for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); send('prefs', prefs()); sendNote('prefs', prefs()); });
+
+  const saved = readJson('session.json', null);
+  const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
+  if (urls.length) urls.forEach((u) => tabs.open(u));
+  else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
+    for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
+    const pick = tabs.all()[Math.min(saved.active || 0, tabs.all().length - 1)];
+    if (pick) tabs.select(pick.id);
+  } else tabs.open(HOME);
+
+  win.on('resize', layout);
+  win.on('closed', () => app.quit());
+  layout();
+  stack();
+  buildMenu();
+  pushState();
+  console.log(`Pylon at http://127.0.0.1:${mcp.port} (pyl: ${path.join(PYL_BIN, 'pyl')})`);
+}
+
+app.on('second-instance', () => { if (win) win.focus(); });
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => {
+  for (const r of taskRunners.values()) r.stop();
+  for (const s of Object.values(signIns)) s.cancel();
+  for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
+});
+// Pages see plain Chrome: Google's sign-in refuses a browser that says it's Electron (or an
+// unknown "Browser/0.1.0") as an embedded app.
+function plainUserAgent() {
+  const plain = (ua) => ua.replace(/ (Electron|Browser|Pylon)\/\S+/g, '');
+  app.userAgentFallback = plain(app.userAgentFallback);
+  const ses = session.fromPartition(PARTITION);
+  ses.setUserAgent(plain(ses.getUserAgent()));
+}
+app.whenReady().then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });

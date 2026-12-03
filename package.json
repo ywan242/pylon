@@ -1,0 +1,30 @@
+{
+  "name": "pylon",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pylon: coding agents use websites, APIs and SSH hosts through the pyl command, and Pylon keeps the sign-ins.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "PYLON_DEV=1 electron .",
+    "app": "zsh scripts/make-app.sh",
+    "check": "node --check src/main.js && node --check src/tabs.js && node --check src/tools.js && node --check src/mcp.js && node --check src/claude.js && node --check src/codex.js && node --check src/page-lib.js && node --check src/preload.js && node --check src/page-preload.js && node --check src/signin-hint.js && node --check src/aws-sign.js && node --check src/ssh-config.js && node --check src/ssh-keys.js && node --check src/vault-keep.js && node --check src/agents.js && node --check src/settings.js && node --check src/vault.js && node --check src/memory.js && node --check src/signin.js && node --check src/connections.js && node --check src/pylon.js && node --check bin/pylon-mcp.js && node --check bin/pyl.js && node --check ui/app.js && node --check ui/note.js && node --check ui/pages/common.js && node --check ui/pages/home.js && node --check ui/pages/connection.js && node --check ui/pages/task.js && node --check ui/pages/file.js && node --check ui/pages/sheet.js && node --check src/sheets.js && node --check ui/pages/notes.js && node --check src/notes.js && node --check src/triggers.js && node --check src/calendar.js && node --check ui/pages/calendar.js && node --check ui/pages/note.js && node --check ui/pages/term.js && node --check ui/pages/settings.js",
+    "postinstall": "node -e \"try{require('electron')}catch(e){require('child_process').execSync('node node_modules/electron/install.js',{stdio:'inherit'})}\""
+  },
+  "devDependencies": {
+    "electron": "44.9.0"
+  },
+  "dependencies": {
+    "@formulajs/formulajs": "^4.6.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "exceljs": "^4.4.0",
+    "fast-formula-parser": "^1.0.19",
+    "mammoth": "^1.11.0",
+    "marked": "^12.0.2",
+    "pdfjs-dist": "^6.5.438",
+    "turndown": "^7.2.0",
+    "turndown-plugin-gfm": "^1.0.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

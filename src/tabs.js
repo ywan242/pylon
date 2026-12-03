@@ -1,0 +1,410 @@
+'use strict';
+const { WebContentsView, Menu, clipboard } = require('electron');
+const path = require('path');
+
+const PARTITION = 'persist:browser';
+// Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
+const NEWTAB = 'browser://home/';
+const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
+const MAX_LOGS = 500, MAX_REQS = 600;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fmtArg(a) {
+  if (!a) return '';
+  if (a.type === 'string') return a.value;
+  if (a.value !== undefined) return typeof a.value === 'object' ? JSON.stringify(a.value) : String(a.value);
+  if (a.unserializableValue) return a.unserializableValue;
+  return a.description || a.type;
+}
+
+function errorPage(code, desc, url) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<!doctype html><meta charset="utf-8"><title>Can’t open this page</title>
+<style>body{margin:0;font:15px/1.6 -apple-system,system-ui,sans-serif;color:#16181D;background:#fff;display:grid;place-items:center;height:100vh}
+main{max-width:520px;padding:32px}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 6px;color:#4A4F57}code{font:13px ui-monospace,Menlo,monospace;word-break:break-all;color:#16181D}
+button{margin-top:16px;height:36px;padding:0 16px;border:0;border-radius:18px;background:#16181D;color:#fff;font:600 13px -apple-system,system-ui}</style>
+<main><h1>Can’t open this page</h1><p>${esc(desc)} (${code})</p><p><code>${esc(url)}</code></p>
+<button onclick="location.href=${esc(JSON.stringify(url))}">Try again</button></main>`;
+}
+
+// Passkeys, in the page's own world before its scripts run. Electron has no dialog for passkeys
+// or security keys, so without help a page that asks waits forever (an AWS sign-in sat on
+// "Additional verification required"). Pylon is told (window.__pylPasskey, a JSON message).
+// - Pylon passkeys (the usual way): each request waits while Pylon asks for Touch ID and
+//   puts this site's passkeys from the vault into the tab's authenticator (Chromium's own, which
+//   Pylon runs); then it goes through, and Pylon takes them out again ("done").
+//   Quiet requests (passkey autofill) stay pending, so nothing asks for Touch ID unasked.
+// - With Touch ID passkeys (the app is signed for them): let the request through; if it fails
+//   or nothing answers in 90 s (a passkey kept elsewhere), end it and say why.
+function passkeyScript(touchID) {
+  return `(() => {
+  const c = navigator.credentials;
+  if (!c || !window.PublicKeyCredential || c.__pyl) return;
+  Object.defineProperty(c, '__pyl', { value: true });
+  const tell = (m) => { try { window.__pylPasskey(JSON.stringify(m)); } catch (e) { /* not attached */ } };
+  const touchID = ${touchID ? 'true' : 'false'};
+  const waits = new Map();
+  let seq = 0;
+  Object.defineProperty(window, '__pylPasskeyGo', { value: (n, ok) => { const w = waits.get(n); if (w) { waits.delete(n); w(!!ok); } } });
+  const pending = (o) => new Promise((res, rej) => { if (o.signal) o.signal.addEventListener('abort', () => rej(o.signal.reason || new DOMException('Aborted', 'AbortError'))); });
+  for (const name of ['get', 'create']) {
+    const orig = c[name].bind(c);
+    c[name] = function (o) {
+      if (!o || !o.publicKey) return orig(o);
+      const quiet = name === 'get' && o.mediation === 'conditional';
+      if (!touchID) {
+        if (quiet) return pending(o);
+        const pk = o.publicKey, n = ++seq;
+        const rpId = name === 'get' ? (pk.rpId || location.hostname) : ((pk.rp && pk.rp.id) || location.hostname);
+        return new Promise((res) => { waits.set(n, res); tell({ kind: name, n, rpId, user: name === 'create' && pk.user ? String(pk.user.name || '') : '' }); })
+          .then((ok) => { if (!ok) throw new DOMException('No passkey was used.', 'NotAllowedError'); return orig(o); })
+          .finally(() => tell({ kind: 'done', n }));
+      }
+      if (quiet) return orig(o);
+      const ac = new AbortController();
+      if (o.signal) { if (o.signal.aborted) ac.abort(o.signal.reason); else o.signal.addEventListener('abort', () => ac.abort(o.signal.reason)); }
+      const timer = setTimeout(() => ac.abort(new DOMException('No passkey answered.', 'NotAllowedError')), 90000);
+      return orig(Object.assign({}, o, { signal: ac.signal })).then((r) => { clearTimeout(timer); return r; }, (e) => {
+        clearTimeout(timer);
+        if (!(o.signal && o.signal.aborted)) tell({ kind: name + '-failed' });
+        throw e;
+      });
+    };
+  }
+  if (!touchID && PublicKeyCredential.isConditionalMediationAvailable) PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+})();`;
+}
+
+class Tab {
+  // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
+  // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
+  constructor(mgr, id, adopt) {
+    this.mgr = mgr;
+    this.id = id;
+    this.view = new WebContentsView(adopt || {
+      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD },
+    });
+    this.view.setBackgroundColor(mgr.background());
+    // Pages sit in a card with rounded corners (see the window's layer).
+    if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
+    this.wc = this.view.webContents;
+    this.title = '';
+    this.favicon = '';
+    this.status = 0;
+    this.statusText = '';
+    this.error = null;
+    this.logs = [];
+    this.reqs = new Map();
+    this.touched = 0;
+    this.vaultFilled = false;
+    this.src = ''; // the connection whose tabs this one is among, when its address doesn't say
+    this.wire();
+    this.attach();
+  }
+
+  get url() {
+    const u = this.wc.isDestroyed() ? '' : this.wc.getURL();
+    return u.startsWith(NEWTAB) ? '' : u;
+  }
+  isNewTab() { const u = this.wc.getURL(); return !u || u.startsWith(NEWTAB); }
+  isInternal() { return /^browser:/.test(this.wc.getURL()); }
+  history() { return this.wc.navigationHistory || this.wc; }
+
+  attach() {
+    const d = this.wc.debugger;
+    if (this.wc.isDestroyed() || d.isAttached()) return;
+    try { d.attach('1.3'); } catch (e) { return; }
+    for (const m of ['Runtime.enable', 'Log.enable', 'Page.enable']) d.sendCommand(m).catch(() => {});
+    d.sendCommand('Network.enable', { maxTotalBufferSize: 50e6, maxResourceBufferSize: 10e6 }).catch(() => {});
+    d.sendCommand('Runtime.addBinding', { name: '__pylPasskey' }).catch(() => {});
+    d.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: passkeyScript(this.mgr.touchID) }).catch(() => {});
+    // Pylon passkeys: Chromium's authenticator for this tab, empty until a request is approved.
+    if (!this.mgr.touchID) {
+      this.authenticator = d.sendCommand('WebAuthn.enable', { enableUI: false })
+        .then(() => d.sendCommand('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } }))
+        .then((r) => r.authenticatorId).catch(() => '');
+    }
+  }
+
+  cdp(method, params) {
+    this.attach();
+    return this.wc.debugger.sendCommand(method, params || {});
+  }
+
+  // Run code in an isolated world of the page (its own globals; the page can't see or change them).
+  // Through the DevTools protocol, which runs it now; Electron's own executeJavaScript waits until
+  // every frame has loaded, and some pages (Gmail) take long or never finish.
+  async evalIsolated(code, name) {
+    const key = name || 'pylon';
+    this.worlds = this.worlds || {};
+    for (let attempt = 0; ; attempt++) {
+      if (!this.worlds[key]) {
+        const { frameTree } = await this.cdp('Page.getFrameTree');
+        const { executionContextId } = await this.cdp('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: key });
+        this.worlds[key] = executionContextId;
+      }
+      let r;
+      try {
+        r = await this.cdp('Runtime.evaluate', { expression: code, contextId: this.worlds[key], awaitPromise: true, returnByValue: true, userGesture: true });
+      } catch (e) {
+        delete this.worlds[key]; // the document changed under it
+        if (attempt < 1) continue;
+        throw e;
+      }
+      if (r.exceptionDetails) {
+        const ex = r.exceptionDetails.exception;
+        throw new Error((ex && ex.description) || r.exceptionDetails.text || 'The page threw an error.');
+      }
+      return r.result ? r.result.value : undefined;
+    }
+  }
+
+  wire() {
+    const wc = this.wc;
+    const changed = () => this.mgr.changed();
+    wc.on('page-title-updated', (e, t) => { this.title = t; changed(); });
+    wc.on('page-favicon-updated', (e, f) => {
+      this.favicon = (f && f[0]) || '';
+      this.mgr.onFavicon(wc.getURL(), this.favicon);
+      changed();
+    });
+    wc.on('did-start-loading', changed);
+    wc.on('dom-ready', () => { this.domReady = Date.now(); });
+    wc.on('did-stop-loading', () => { changed(); this.mgr.onLoaded(this); });
+    wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
+      const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : mainFrame;
+      const same = e && typeof e.isSameDocument === 'boolean' ? e.isSameDocument : inPlace;
+      if (main && !same) { this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
+    });
+    wc.on('did-navigate', (e, url, code, text) => {
+      this.worlds = {};
+      this.status = code; this.statusText = text || '';
+      this.view.setBackgroundColor(this.mgr.background(url));
+      this.mgr.onVisit(url);
+      this.mgr.changed(true);
+    });
+    wc.on('page-title-updated', (e, t) => this.mgr.onVisit(wc.getURL(), t));
+    wc.on('did-navigate-in-page', () => { this.mgr.changed(true); this.mgr.onLoaded(this); });
+    wc.on('did-fail-load', (e, code, desc, url, isMain) => {
+      if (!isMain || code === -3) return; // -3: aborted, e.g. a redirect or a download
+      this.error = { code, desc, url };
+      this.title = 'Can’t open this page';
+      wc.executeJavaScript(`document.open();document.write(${JSON.stringify(errorPage(code, desc, url))});document.close();`).catch(() => {});
+      changed();
+    });
+    wc.on('render-process-gone', (e, d) => { this.error = { code: d.reason, desc: 'The page crashed', url: this.url }; changed(); });
+    // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
+    // popup ("Continue with Google") hands its result back that way, then closes itself.
+    wc.setWindowOpenHandler(({ disposition }) => ({
+      action: 'allow',
+      outlivesOpener: true,
+      createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
+    }));
+    // The page closed itself (window.close), or its opener did.
+    wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined); });
+    wc.on('context-menu', (e, p) => this.menu(p));
+    wc.debugger.on('message', (e, method, params) => this.onCdp(method, params));
+  }
+
+  menu(p) {
+    const wc = this.wc, h = this.history();
+    const sep = { type: 'separator' };
+    const items = [];
+    if (p.linkURL) {
+      items.push({ label: 'Open link in new tab', click: () => this.mgr.open(p.linkURL, { activate: false, after: this, opener: this }) });
+      items.push({ label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) }, sep);
+    }
+    if (p.hasImageContents && p.srcURL) items.push({ label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) }, sep);
+    if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, sep);
+    else if (p.selectionText) items.push({ role: 'copy' }, sep);
+    items.push(
+      { label: 'Back', enabled: h.canGoBack(), click: () => h.goBack() },
+      { label: 'Forward', enabled: h.canGoForward(), click: () => h.goForward() },
+      { label: 'Reload', click: () => wc.reload() },
+      sep,
+      { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) },
+    );
+    Menu.buildFromTemplate(items).popup();
+  }
+
+  log(level, text) {
+    this.logs.push({ level, text: String(text || '').slice(0, 4000), time: Date.now() });
+    if (this.logs.length > MAX_LOGS) this.logs.splice(0, this.logs.length - MAX_LOGS);
+  }
+
+  onCdp(method, p) {
+    if (method === 'Runtime.bindingCalled') {
+      if (p.name === '__pylPasskey') {
+        let m;
+        try { m = JSON.parse(p.payload); } catch (e) { m = { kind: String(p.payload || 'get') }; }
+        m.context = p.executionContextId;
+        this.mgr.onPasskey(this, m);
+      }
+    } else if (method === 'Runtime.consoleAPICalled') {
+      const level = p.type === 'warning' ? 'warn' : p.type;
+      const where = p.stackTrace && p.stackTrace.callFrames && p.stackTrace.callFrames[0];
+      this.log(level, p.args.map(fmtArg).join(' ') + (where && where.url ? `  (${where.url}:${where.lineNumber + 1})` : ''));
+    } else if (method === 'Runtime.exceptionThrown') {
+      const d = p.exceptionDetails || {};
+      this.log('error', ((d.exception && d.exception.description) || d.text || 'Uncaught error') + (d.url ? `  (${d.url}:${(d.lineNumber || 0) + 1})` : ''));
+    } else if (method === 'Log.entryAdded') {
+      const en = p.entry || {};
+      this.log(en.level === 'warning' ? 'warn' : en.level, (en.text || '') + (en.url ? `  (${en.url})` : ''));
+    } else if (method === 'Network.requestWillBeSent') {
+      const r = p.request || {};
+      const prev = this.reqs.get(p.requestId);
+      this.reqs.set(p.requestId, Object.assign(prev || {}, {
+        id: p.requestId, method: r.method, url: r.url, type: p.type || '', time: Date.now(),
+        post: r.postData ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
+      }));
+      if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);
+    } else if (method === 'Network.responseReceived') {
+      const x = this.reqs.get(p.requestId);
+      if (x) { x.status = p.response.status; x.mime = p.response.mimeType || ''; x.type = p.type || x.type; }
+    } else if (method === 'Network.loadingFinished') {
+      const x = this.reqs.get(p.requestId);
+      if (x) { x.done = true; x.size = p.encodedDataLength || 0; }
+    } else if (method === 'Network.loadingFailed') {
+      const x = this.reqs.get(p.requestId);
+      if (x) { x.done = true; x.failed = p.errorText || 'failed'; }
+    }
+  }
+
+  async go(url) {
+    this.error = null;
+    this.domReady = 0;
+    this.wanted = url; // what it's going to, until the page says
+    try { await this.wc.loadURL(url); } catch (e) { return e; }
+    return null;
+  }
+
+  // Until the page has loaded, or until 2 s after its document was ready: frames and long polls
+  // (Gmail's never finish) keep a page "loading" for good.
+  waitLoad(ms) {
+    if (!this.wc.isLoadingMainFrame()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const events = ['did-stop-loading', 'did-finish-load', 'did-fail-load', 'dom-ready'];
+      let grace = null;
+      const done = (ok) => { clearTimeout(t); clearTimeout(grace); for (const e of events) this.wc.off(e, check); resolve(ok); };
+      const check = () => {
+        if (this.wc.isDestroyed() || !this.wc.isLoadingMainFrame()) return done(true);
+        if (this.domReady && !grace) grace = setTimeout(() => done(true), Math.max(0, this.domReady + 2000 - Date.now()));
+      };
+      const t = setTimeout(() => done(false), ms || 15000);
+      for (const e of events) this.wc.on(e, check);
+      check();
+    });
+  }
+}
+
+class TabManager {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed }) {
+    this.place = place || (() => false);
+    this.onPlaced = onPlaced || (() => {});
+    this.onClosed = onClosed || (() => {});
+    this.win = win;
+    this.onPasskey = onPasskey || (() => {});
+    this.touchID = !!touchID; // Touch ID passkeys are on (the app is signed for them)
+    this.inherit = inherit || (() => '');
+    this.radius = radius || 0;
+    this.onVisit = onVisit || (() => {});
+    this.onLoaded = onLoaded || (() => {});
+    this.onFavicon = onFavicon || (() => {});
+    this.background = background || (() => '#FFFFFF');
+    this.list = [];
+    this.activeId = null;
+    this.n = 0;
+    this.onChange = onChange;
+    this.onActivate = onActivate;
+    this.onNavigate = onNavigate || (() => {});
+    this.timer = null;
+  }
+
+  all() { return this.list; }
+  get active() { return this.list.find((t) => t.id === this.activeId) || null; }
+  get(id) { return this.list.find((t) => t.id === id) || null; }
+
+  open(url, opts) {
+    const o = opts || {};
+    const t = new Tab(this, 't' + (++this.n), o.adopt);
+    t.opener = o.adopt ? o.opener : null;
+    // Opened from a page that sits somewhere else (beside a task): it goes there too.
+    const placed = !!(o.opener && this.place(t, o.opener));
+    // A page opened from another stays among that one's tabs.
+    t.src = o.src || (o.opener ? this.inherit(o.opener) : '');
+    const at = o.after ? this.list.indexOf(o.after) + 1 : this.list.length;
+    this.list.splice(at > 0 ? at : this.list.length, 0, t);
+    this.win.contentView.addChildView(t.view);
+    t.view.setVisible(false);
+    if (!o.adopt) t.go(url || NEWTAB);
+    if (placed) this.onPlaced(t);
+    else if (o.activate !== false || !this.active) this.select(t.id);
+    else this.onActivate();
+    this.changed(true);
+    return t;
+  }
+
+  select(id) {
+    const t = this.get(id);
+    if (!t) return null;
+    this.activeId = id;
+    for (const x of this.list) x.view.setVisible(x === t);
+    this.onActivate();
+    this.changed(true);
+    return t;
+  }
+
+  // `next` is the tab to show instead, when this one was showing.
+  close(id, next) {
+    const i = this.list.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const [t] = this.list.splice(i, 1);
+    this.onClosed(t);
+    try { this.win.contentView.removeChildView(t.view); } catch (e) { /* already gone */ }
+    try { if (t.wc.debugger.isAttached()) t.wc.debugger.detach(); } catch (e) { /* ignore */ }
+    try { t.wc.close(); } catch (e) { /* ignore */ }
+    if (!this.list.length) { this.activeId = null; this.open(NEWTAB); return; }
+    if (this.activeId === id) this.select(next && this.get(next) ? next : this.list[Math.min(i, this.list.length - 1)].id);
+    this.changed(true);
+  }
+
+  touch(t) {
+    if (!t) return;
+    t.touched = Date.now();
+    this.changed();
+    setTimeout(() => this.changed(), 2700);
+  }
+
+  state() {
+    const now = Date.now();
+    return {
+      active: this.activeId,
+      tabs: this.list.map((t) => {
+        const h = t.history();
+        return {
+          id: t.id,
+          title: t.isNewTab() ? 'New tab' : (t.title || t.url),
+          url: t.url,
+          favicon: t.favicon,
+          loading: t.wc.isLoading(),
+          back: h.canGoBack(),
+          fwd: h.canGoForward(),
+          busy: now - t.touched < 2500,
+          error: !!t.error,
+          internal: t.isInternal() && !t.isNewTab(),
+          start: t.isNewTab(),
+        };
+      }),
+    };
+  }
+
+  changed(navigated) {
+    if (navigated) this.onNavigate();
+    if (this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.onChange(this.state()); }, 30);
+  }
+}
+
+module.exports = { TabManager, PARTITION, NEWTAB, sleep, passkeyScript };

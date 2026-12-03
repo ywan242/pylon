@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self'; frame-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; connect-src 'self'">
+<title>File</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="file.css">
+<link rel="stylesheet" href="sheet.css">
+</head>
+<body>
+<header class="fbar">
+  <span class="fname" id="fname"></span><span class="fmeta" id="fmeta"></span><span class="grow"></span>
+  <button class="btn small quiet" id="reload" title="Load it again">Reload</button>
+  <button class="btn small quiet" id="reveal">Show in Finder</button>
+  <button class="btn small" id="app">Open in app</button>
+</header>
+<main id="view" class="view"><div class="empty">Loading…</div></main>
+<script src="common.js"></script>
+<script src="sheet.js"></script>
+<script src="pdf.js"></script>
+<script src="file.js"></script>
+</body>
+</html>

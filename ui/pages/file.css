@@ -1,0 +1,76 @@
+/* The file viewer: a file a task made, beside the task. */
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+.fbar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); }
+body.framed .fbar { display: none; }
+.fbar .fname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fbar .fmeta { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.view { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.empty { height: 100%; display: grid; place-items: center; color: var(--faint); text-align: center; padding: 24px; }
+.empty p { margin: 0 0 12px; }
+
+/* Tables: CSV, TSV and spreadsheets. Sticky cells are opaque (the hover and selection tints are
+   mixed into the panel colour), so rows never show through the row numbers or the header. */
+
+/* Text and code */
+pre.text { margin: 0; padding: 14px 16px; font: calc(var(--fs) - 1px)/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; user-select: text; tab-size: 4; }
+
+/* Pictures: fitted, checkered behind, actual size on click */
+.pic { min-height: 100%; display: grid; place-items: center; padding: 16px;
+  background: repeating-conic-gradient(var(--soft) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.pic img { max-width: 100%; max-height: calc(100vh - 80px); object-fit: contain; cursor: zoom-in; box-shadow: 0 0 0 1px var(--line); }
+.pic.read { min-height: 0; padding-bottom: 4px; }
+.pic.read img { max-height: 62vh; }
+.doc.parts.seen { padding-top: 8px; }
+.doc.parts.seen .about { margin: 0 0 18px; line-height: 1.6; }
+.pic.full img { max-width: none; max-height: none; cursor: zoom-out; }
+.pic video, .pic audio { max-width: 100%; max-height: calc(100vh - 80px); }
+
+/* Frames: PDF, HTML */
+iframe.frame { border: 0; width: 100%; height: 100%; display: block; background: #fff; }
+
+/* Word documents: a page of text */
+.doc { max-width: 760px; margin: 0 auto; padding: 28px 32px 60px; line-height: 1.6; user-select: text; font-size: calc(var(--fs) + 1px); }
+.doc h1, .doc h2, .doc h3 { line-height: 1.3; margin: 1.3em 0 0.5em; }
+.doc p { margin: 0 0 0.8em; }
+.doc img { max-width: 100%; height: auto; }
+.doc table { border-collapse: collapse; margin: 0 0 1em; }
+.doc td, .doc th { border: 1px solid var(--line2); padding: 4px 8px; vertical-align: top; }
+.doc a { color: var(--ember); }
+
+/* A file in Files, as Files read it: one part after another, the cited one marked. */
+.doc.parts .part { padding: 10px 14px; margin: 0 -14px 6px; border-radius: 10px; }
+.doc.parts .part.cited { background: var(--hl, #FFF4CC); box-shadow: inset 3px 0 0 #E2B93B; }
+.doc.parts .ploc { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }
+.doc.parts .ptext { white-space: pre-wrap; line-height: 1.6; }
+@media (prefers-color-scheme: dark) { .doc.parts .part.cited { background: rgba(226, 185, 59, 0.16); } }
+
+/* A spreadsheet: the sheet editor fills the view. */
+body.sheetmode .view { overflow: hidden; }
+.sehost { position: absolute; inset: 0; }
+
+/* PDFs (PDF.js): pages one under another on a quiet ground, a thin bar for page, zoom and find. */
+body.pdfmode .view { overflow: hidden; }
+.pdfhost { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.pdfbar { height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); color: var(--faint); font-variant-numeric: tabular-nums; }
+.pdfbar .grow { flex: 1; }
+.pdfbar .sep { width: 1px; height: 16px; background: var(--line); margin: 0 6px; }
+.pdfbar .pgs { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pdfbar input { font: inherit; color: var(--text); background: var(--deep); border: 1px solid transparent; border-radius: 6px; height: 24px; outline: none; }
+.pdfbar input:focus { border-color: var(--line2); }
+.pdfbar .pgn { width: 38px; text-align: center; padding: 0 4px; }
+.pdfbar .pb { height: 26px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font: inherit; display: inline-grid; place-items: center; cursor: default; }
+.pdfbar .pb:hover { background: var(--soft); color: var(--text); }
+.pdfbar .pb.zl { min-width: 46px; font-variant-numeric: tabular-nums; }
+.pdfbar .pb.sm { min-width: 22px; padding: 0 3px; }
+.pdfbar .pfind { display: flex; align-items: center; gap: 2px; background: var(--deep); border-radius: 6px; padding: 0 2px 0 8px; height: 26px; }
+.pdfbar .pfind input { background: transparent; width: 110px; padding: 0 6px; height: 24px; }
+.pdfbar .pfind input:focus { border-color: transparent; }
+.pdfbar .pn { font-size: calc(var(--fs) - 1.5px); white-space: nowrap; }
+.pdfbar .pn:empty { display: none; }
+@media (max-width: 420px) { .pdfbar .pfind input { width: 64px; } }
+.pdfwrap { position: absolute; inset: 36px 0 0 0; overflow: auto; background: var(--deep); }
+.pdfwrap .pdfViewer { padding: 14px 0 24px; }
+.pdfwrap .pdfViewer .page { margin: 0 auto 14px; border: 0; box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0, 0, 0, 0.08); border-radius: 2px; overflow: hidden; }
+.pdfwrap .textLayer ::selection { background: rgba(0, 100, 255, 0.25); }
+.pdfwrap .textLayer .highlight { --highlight-bg-color: rgba(226, 185, 59, 0.45); --highlight-selected-bg-color: rgba(226, 120, 40, 0.6); }

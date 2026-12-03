@@ -1,0 +1,292 @@
+'use strict';
+// Finds the user's own Claude Code and runs it in print mode, with this browser as its only MCP server.
+const { spawn, execFile } = require('child_process');
+const EventEmitter = require('events');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const SYSTEM = [
+  'You are Claude Code, running inside the user\'s web browser. You act on it only through the `browser` MCP tools:',
+  'tabs (tabs_list, tab_new, tab_select, tab_close), navigate, read_page, find, get_text, screenshot, click, type, key, scroll,',
+  'hover, set_value, wait, javascript, console, network and http_request.',
+  'The user sees the same tabs you act on. Each message begins with a line saying which tab they are looking at; work there',
+  'unless they ask otherwise, and open a new tab for a different site rather than leaving theirs.',
+  'Read with read_page or find, and take a screenshot when the layout matters. Refs like ref_12 come from read_page or find.',
+  'The browser is signed in as the user. Never type passwords, payment details or one-time codes yourself.',
+  'The user\'s vault holds their sign-ins, cards, addresses and personal details: when a form needs them, use vault_list and',
+  'vault_fill, which put the values into the page without showing them to you (the user may be asked first). When the user has',
+  'just typed details worth keeping, vault_offer_save asks them whether to save. If nothing in the vault fits, ask the user.',
+  'The browser keeps a memory for the user, for everything and per site; it is given to you with each request. When you learn',
+  'something durable that would help next time (where things are on a site, the user\'s preferences), save it with memory_add.',
+  'Do not send, buy, post, publish or delete anything unless the user asked for exactly that.',
+  'Keep replies short: say what you found or did in a few sentences, with numbers and names where they matter.',
+].join(' ');
+
+function sh(cmd, args, opts) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, Object.assign({ timeout: 20000, maxBuffer: 4e6 }, opts || {}), (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || ''), error: err });
+    });
+  });
+}
+
+let found = null;
+
+// The environment a fresh Terminal login would give the user, so Claude Code behaves here as it
+// does there, whether the browser was opened from the Dock or from inside some other tool.
+async function loginEnv() {
+  const shell = process.env.SHELL || '/bin/zsh';
+  const base = ['HOME=' + os.homedir(), 'USER=' + os.userInfo().username, 'LOGNAME=' + os.userInfo().username,
+    'SHELL=' + shell, 'TMPDIR=' + os.tmpdir(), 'LANG=' + (process.env.LANG || 'en_US.UTF-8'), 'TERM=xterm-256color'];
+  for (const flags of ['-ilc', '-lc']) {
+    const r = await sh('/usr/bin/env', ['-i', ...base, shell, flags, "printf '\\n__BROWSER_ENV__\\n'; env -0"], { timeout: 8000 });
+    const at = r.stdout.lastIndexOf('\n__BROWSER_ENV__\n');
+    if (r.code !== 0 || at < 0) continue;
+    const env = {};
+    for (const pair of r.stdout.slice(at + 17).split('\0')) {
+      const i = pair.indexOf('=');
+      if (i > 0) env[pair.slice(0, i)] = pair.slice(i + 1);
+    }
+    if (env.PATH) return env;
+  }
+  return null;
+}
+
+function cleanEnv(login) {
+  const env = Object.assign({}, login || process.env);
+  // Never pass on another Claude Code session's settings.
+  for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_') || k.startsWith('CLAUDE_AGENT_SDK') || k === 'ELECTRON_RUN_AS_NODE') delete env[k];
+  if (!login) delete env.ANTHROPIC_BASE_URL;
+  const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+    .filter(Boolean).join(':').split(':');
+  env.PATH = Array.from(new Set(parts.filter(Boolean))).join(':');
+  return env;
+}
+
+async function findClaude(force) {
+  if (found && !force) return found;
+  const env = cleanEnv(await loginEnv());
+  const candidates = [process.env.CLAUDE_PATH];
+  const w = await sh('/usr/bin/which', ['claude'], { env });
+  if (w.code === 0) candidates.push(w.stdout.trim());
+  candidates.push(path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude');
+  for (const c of candidates) {
+    if (!c) continue;
+    try { fs.accessSync(c, fs.constants.X_OK); } catch (e) { continue; }
+    const v = await sh(c, ['--version'], { env, timeout: 15000 });
+    if (v.code === 0) { found = { ok: true, path: c, version: v.stdout.trim().split(/\s+/)[0], env }; return found; }
+  }
+  found = { ok: false, env };
+  return found;
+}
+
+async function authStatus() {
+  const c = await findClaude();
+  if (!c.ok) return { signedIn: false };
+  const r = await sh(c.path, ['auth', 'status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
+  try {
+    const j = JSON.parse(r.stdout);
+    return { signedIn: !!j.loggedIn || (j.authMethod && j.authMethod !== 'none'), method: j.authMethod || '' };
+  } catch (e) { return { signedIn: true, unknown: true }; } // older CLIs: let a run say so
+}
+
+async function connection(url) {
+  const c = await findClaude();
+  if (!c.ok) return { added: false };
+  const r = await sh(c.path, ['mcp', 'get', 'browser'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
+  if (r.code !== 0) return { added: false };
+  const out = r.stdout + r.stderr;
+  return { added: true, current: out.includes(url), connected: /connected|✓/i.test(out) && !/failed|✗/i.test(out), detail: out.trim() };
+}
+
+async function addToClaude(url, token) {
+  const c = await findClaude();
+  if (!c.ok) return { ok: false, message: 'Claude Code was not found on this Mac.' };
+  const opts = { env: c.env, cwd: os.homedir(), timeout: 20000 };
+  await sh(c.path, ['mcp', 'remove', 'browser', '--scope', 'user'], opts);
+  const r = await sh(c.path, ['mcp', 'add', '--scope', 'user', '--transport', 'http', 'browser', url, '--header', `Authorization: Bearer ${token}`], opts);
+  return r.code === 0 ? { ok: true } : { ok: false, message: (r.stderr || r.stdout || 'claude mcp add failed').trim() };
+}
+
+function addCommand(url, token) {
+  return `claude mcp add --scope user --transport http browser ${url} --header "Authorization: Bearer ${token}"`;
+}
+
+// One conversation at a time. Follow-ups resume the same Claude Code session.
+class Runner extends EventEmitter {
+  // pyl: { system, env } runs it for a Pylon task instead: no MCP, only the pyl command (and Read,
+  // for the screenshots pyl saves).
+  constructor({ mcpUrl, token, cwd, pyl }) {
+    super();
+    this.pyl = pyl || null;
+    this.mcpUrl = mcpUrl;
+    this.token = token;
+    this.cwd = cwd;
+    this.proc = null;
+    this.sessionId = null;
+  }
+
+  get busy() { return !!this.proc; }
+
+  reset() { if (!this.proc) this.sessionId = null; }
+
+  async run(prompt, opts) {
+    if (this.proc) return;
+    const o = opts || {};
+    const c = await findClaude();
+    if (!c.ok) {
+      this.emit('item', { kind: 'note', tone: 'error', text: 'Claude Code isn’t installed on this Mac, or the browser can’t find it. Install it from https://claude.com/claude-code, then open Settings › Coding agents and press Check again.' });
+      this.emit('item', { kind: 'end' });
+      return;
+    }
+    fs.mkdirSync(this.cwd, { recursive: true });
+    const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
+    const args = this.pyl
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+        '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
+        // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
+        // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
+        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk', '--append-system-prompt', this.pyl.system]
+      : ['-p', '--output-format', 'stream-json', '--verbose',
+        '--mcp-config', JSON.stringify(config), '--strict-mcp-config',
+        '--allowedTools', 'mcp__browser', '--permission-mode', 'dontAsk',
+        '--append-system-prompt', SYSTEM];
+    if (o.model) args.push('--model', o.model);
+    if (o.effort) args.push('--effort', o.effort);
+    if (this.sessionId) args.push('--resume', this.sessionId);
+
+    const started = Date.now();
+    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = proc;
+    this.stopped = false;
+    let buf = '', err = '', gotResult = false;
+    proc.stdin.end(prompt);
+    proc.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const lineText = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!lineText) continue;
+        let ev;
+        try { ev = JSON.parse(lineText); } catch (e) { continue; }
+        if (ev.type === 'result') gotResult = true;
+        this.onEvent(ev);
+      }
+    });
+    proc.stderr.on('data', (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
+    proc.on('error', (e) => { err += e.message; });
+    proc.on('close', (code) => {
+      this.proc = null;
+      if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
+      else if (!gotResult) {
+        const tail = err.trim().split('\n').slice(-6).join('\n');
+        this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped (exit ${code}) without an answer.` });
+      }
+      this.emit('item', { kind: 'end', ms: Date.now() - started });
+    });
+  }
+
+  onEvent(ev) {
+    if (ev.session_id) this.sessionId = ev.session_id;
+    if (ev.type === 'system' && ev.subtype === 'init') {
+      const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
+      if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code could not reach this browser’s tools (${b.status}).` });
+      this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
+    } else if (ev.type === 'assistant' && ev.message) {
+      if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
+      for (const c of ev.message.content || []) {
+        if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text });
+        else if (c.type === 'tool_use') this.emit('item', { kind: 'tool', id: c.id, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' });
+      }
+    } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
+      for (const c of ev.message.content) {
+        if (c.type !== 'tool_result') continue;
+        const parts = Array.isArray(c.content) ? c.content : [{ type: 'text', text: String(c.content || '') }];
+        const textOut = parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+        const img = parts.find((p) => p.type === 'image');
+        const image = img && img.source ? `data:${img.source.media_type};base64,${img.source.data}` : null;
+        this.emit('item', { kind: 'result', id: c.tool_use_id, isError: !!c.is_error, text: textOut.slice(0, 600), image });
+      }
+    } else if (ev.type === 'result') {
+      if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
+      this.emit('item', { kind: 'done', ms: ev.duration_ms, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error });
+    }
+  }
+
+  stop() {
+    if (!this.proc) return;
+    this.stopped = true;
+    const p = this.proc;
+    p.kill('SIGINT');
+    setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
+  }
+}
+
+function explain(s) {
+  s = String(s || '');
+  if (/login|log in|authenticat|api key|unauthori[sz]ed|not signed/i.test(s)) {
+    return 'Claude Code isn’t signed in. Open Settings › Coding agents and press Sign in, then ask again here.';
+  }
+  if (/credit|quota|rate limit|usage limit/i.test(s)) return 'Claude Code says: ' + s.trim();
+  return s.trim();
+}
+
+// A short name for a task (for the left panel and its tab), from a small model with no tools.
+async function nameTask(text) {
+  const c = await findClaude();
+  if (!c.ok) return '';
+  const system = 'You name tasks. The user message is a task someone gave an agent; do not do it or answer it. Reply with only a short name for it, 2 to 5 words, sentence case, no quotes, no full stop. Example: "Unread Gmail summary".';
+  const args = ['-p', '--model', 'haiku', '--output-format', 'text', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  return new Promise((resolve) => {
+    let out = '';
+    let proc;
+    try { proc = spawn(c.path, args, { cwd: os.homedir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(''); return; }
+    const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, 60000);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.on('error', () => { clearTimeout(timer); resolve(''); });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      const name = out.trim().split('\n').pop().replace(/^["'“]+|["'”.]+$/g, '').trim();
+      resolve(code === 0 && name && name.length <= 60 ? name : '');
+    });
+    proc.stdin.end(String(text).slice(0, 4000));
+  });
+}
+
+// One answer, no tools: a system prompt and the input, for an app's own work (Files sorting and
+// answering). The model the user picked for tasks, unless one is given.
+async function think(system, input, o) {
+  o = o || {};
+  const c = await findClaude();
+  if (!c.ok) throw new Error('Claude Code isn’t set up (Settings › Coding agents).');
+  // o.tools: tools it may use (only 'Read', to look at images in o.cwd); none by default.
+  const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  if (o.tools) args.push('--allowedTools', o.tools);
+  if (o.model) args.push('--model', o.model);
+  return new Promise((resolve, reject) => {
+    let out = '', err = '';
+    let proc;
+    try { proc = spawn(c.path, args, { cwd: o.cwd || os.homedir(), env: c.env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
+    const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.stderr.on('data', (d) => { err += d; });
+    proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0 && out.trim()) resolve(out.trim());
+      else reject(new Error(explain(err || out) || 'Claude Code didn’t answer.'));
+    });
+    proc.stdin.end(String(input));
+  });
+}
+
+// Looking at images (paths, all in one folder): the agent reads each with its Read tool.
+function look(system, input, images, o) {
+  const list = images.map((p, i) => `${i + 1}. ${p}`).join('\n');
+  return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read', cwd: path.dirname(images[0]) }));
+}
+
+module.exports = { Runner, findClaude, nameTask, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain, SYSTEM };

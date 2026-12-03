@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Calendar</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="calendar.css">
+</head>
+<body class="calpage">
+<header class="chd">
+  <h1 id="ttl"></h1><span class="yr" id="yr"></span>
+  <span class="grow"></span>
+  <button class="tb" data-nav="-1" aria-label="Back"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+  <button class="tb txt" data-nav="0">Today</button>
+  <button class="tb" data-nav="1" aria-label="Forward"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+  <span class="vsep"></span>
+  <div class="views" role="group" aria-label="View"><button class="tb txt" data-view="week">Week</button><button class="tb txt" data-view="month">Month</button><button class="tb txt" data-view="year">Year</button></div>
+  <button class="newb" data-act="new"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New</button>
+</header>
+<div class="cals" id="cals" role="group" aria-label="Calendars"></div>
+<main id="view" class="cview"></main>
+<div class="pop" id="pop" hidden></div>
+<div class="veil" id="veil" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-label="New entry" hidden></section>
+<script src="common.js"></script>
+<script src="calendar.js"></script>
+</body>
+</html>

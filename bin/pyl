@@ -1,0 +1,14 @@
+#!/bin/sh
+# pyl: Pylon's command line. Agents use connections through it; Pylon holds the sign-ins.
+# Runs on the Electron that ships with Pylon, so no separate Node is needed.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
+# In an installed Pylon.app, bin/ is in Contents/Resources/app and Pylon itself is the Electron.
+for E in "$DIR/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" "$DIR/node_modules/electron/dist/electron" "$DIR/../../MacOS/Pylon"; do
+  if [ -x "$E" ]; then ELECTRON_RUN_AS_NODE=1 exec "$E" "$DIR/bin/pyl.js" "$@"; fi
+done
+exec node "$DIR/bin/pyl.js" "$@"

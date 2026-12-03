@@ -1,0 +1,149 @@
+'use strict';
+// A file a task made, shown beside the task: tables for CSV and spreadsheets, Word documents as
+// a page, PDFs in the built-in viewer, pictures, video, and text. Anything else: open it in its app.
+const task = params.get('task'), fname = params.get('name');
+// Or a file in Files (?f=its place in Files), opened at the part an answer cited (&loc=page 3).
+const ff = params.get('f'), floc = params.get('loc') || '';
+// Or any spreadsheet by its path (?sheet=): those open in the sheet editor, as do task's and Files'.
+const fsheet = params.get('sheet');
+const fileAct = (act) => call('task-file', fsheet ? { sheet: fsheet, act } : ff ? { f: ff, act } : { id: task, name: fname, act });
+const SHEET_EXT = ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'numbers', 'csv', 'tsv'];
+let editor = null;
+let info = null;
+
+const PICS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg', 'heic', 'heif', 'tif', 'tiff'];
+const MEDIA = ['mp4', 'webm', 'mov', 'm4v', 'mp3', 'wav', 'm4a', 'ogg', 'aac', 'flac'];
+const TEXT = ['txt', 'log', 'md', 'markdown', 'json', 'jsonl', 'ndjson', 'js', 'mjs', 'ts', 'py', 'rb', 'go', 'rs', 'java', 'c', 'h', 'cpp', 'sh', 'zsh',
+  'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'xml', 'css', 'sql', 'env', 'csv', 'tsv'];
+const MAX_TEXT = 4 * 1024 * 1024;
+
+const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+const view = $('view');
+const meta = (extra) => { $('fmeta').textContent = [info ? size(info.size) : '', extra].filter(Boolean).join(' · '); frame(); };
+// Beside a task, its header is the panel's bar (docs/PANEL.md).
+function frame() {
+  Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
+    { id: 'reload', icon: 'reload', title: 'Load it again' },
+    { id: 'reveal', icon: 'finder', title: 'Show in Finder' },
+    { id: 'app', label: 'Open in app' },
+  ] });
+}
+Frame.on((id) => { if (id === 'reload') render(); else if (id === 'reveal' || id === 'app') fileAct(id); });
+function empty(text, withApp) {
+  view.innerHTML = `<div class="empty"><div><p>${esc(text)}</p>${withApp ? '<button class="btn" data-open-app>Open in app</button>' : ''}</div></div>`;
+}
+function loadScript(src) {
+  return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn’t load ' + src)); document.head.appendChild(s); });
+}
+
+async function render() {
+  info = await call('file-info');
+  if (!info) { $('fname').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
+  document.title = info.name;
+  $('fname').textContent = info.name;
+  meta();
+  const ext = info.ext;
+  try {
+    if (SHEET_EXT.includes(ext) && info.path) {
+      // Edited here, live: the same editor as Sheets.
+      document.body.classList.add('sheetmode');
+      $('reload').hidden = true;
+      const host = document.createElement('div');
+      host.className = 'sehost';
+      view.replaceChildren(host);
+      const m = /^sheet (.+?)(?:, part \d+)?$/.exec(floc);
+      editor = mountSheet(host, { file: info.path, sheet: m ? m[1] : '', onInfo: (v) => meta(v.sheets.length > 1 ? `${v.sheets.length} sheets` : ''),
+        onCopy: (f) => call('sheets-show', { file: f }).catch(() => {}) });
+      return;
+    }
+    if (PICS.includes(ext)) {
+      view.innerHTML = `<div class="pic" id="pic"><img src="${esc(info.raw)}" alt="${esc(info.name)}"></div>`;
+      const img = view.querySelector('img');
+      img.onload = () => meta(`${img.naturalWidth} × ${img.naturalHeight}`);
+      img.onerror = () => empty('This picture can’t be shown here.', true);
+      // In Files: what was read from it, under it.
+      if (ff) {
+        const parts = (await call('files-parts', ff)) || [];
+        if (parts.length) {
+          const doc = document.createElement('article');
+          doc.className = 'doc parts seen';
+          // The agent's "About: …" and "Text: …", as a line about it and the text in it.
+          const all = parts.map((p) => p.text).join('\n');
+          const m = /^About:\s*([\s\S]*?)\n\s*Text:\s*\n?([\s\S]*)$/.exec(all);
+          doc.innerHTML = m
+            ? `<div class="ploc">What it is</div><p class="about">${esc(m[1].trim())}</p>${m[2].trim() ? `<div class="ploc">Text in it</div><div class="ptext">${esc(m[2].trim())}</div>` : ''}`
+            : `<div class="ploc">What Files read in it</div><div class="ptext">${esc(all)}</div>`;
+          view.append(doc);
+          view.querySelector('.pic').classList.add('read');
+        }
+      }
+    } else if (MEDIA.includes(ext)) {
+      const tag = /^(mp3|wav|m4a|ogg|aac|flac)$/.test(ext) ? 'audio' : 'video';
+      view.innerHTML = `<div class="pic"><${tag} src="${esc(info.raw)}" controls></${tag}></div>`;
+    } else if (ext === 'pdf') {
+      // Pylon's own viewer (PDF.js), at the page an answer cited.
+      const pg = /^page (\d+)$/.exec(floc);
+      const host = document.createElement('div');
+      view.replaceChildren(host);
+      document.body.classList.add('pdfmode');
+      await mountPdf(host, info.raw, { page: pg ? Number(pg[1]) : 0, onInfo: (v) => meta([v.pages === 1 ? '1 page' : `${v.pages} pages`, pg ? `page ${pg[1]}` : ''].filter(Boolean).join(' · ')) });
+    } else if (ff && (floc || !['docx', 'html', 'htm'].concat(TEXT).includes(ext))) {
+      // Read as Files read it, part by part, with the part an answer cited marked and in view.
+      await showParts();
+    } else if (ext === 'html' || ext === 'htm') {
+      // Shown, but run nothing: no scripts, no forms.
+      const text = await (await fetch(info.raw)).text();
+      const f = document.createElement('iframe');
+      f.className = 'frame'; f.setAttribute('sandbox', ''); f.title = info.name; f.srcdoc = text;
+      view.replaceChildren(f);
+    } else if (ext === 'docx') {
+      if (!window.mammoth) await loadScript('mammoth.js');
+      const buf = await (await fetch(info.raw)).arrayBuffer();
+      const out = await mammoth.convertToHtml({ arrayBuffer: buf });
+      const doc = document.createElement('article');
+      doc.className = 'doc';
+      doc.innerHTML = out.value || '<p class="faint">This document has no text.</p>';
+      for (const a of doc.querySelectorAll('a[href]')) a.dataset.link = '';
+      view.replaceChildren(doc);
+    } else if (TEXT.includes(ext) || info.size < 512 * 1024) {
+      const r = await fetch(info.raw);
+      const buf = await r.arrayBuffer();
+      const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, MAX_TEXT));
+      // Not text after all (zeros in the first few KB): offer its app.
+      if (!TEXT.includes(ext) && bytes.slice(0, 8192).includes(0)) { empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`, true); return; }
+      let text = new TextDecoder().decode(bytes);
+      if (ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as it is */ } }
+      const pre = document.createElement('pre');
+      pre.className = 'text';
+      pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (the first 4 MB)' : '');
+      view.replaceChildren(pre);
+      meta(`${text.split('\n').length.toLocaleString()} lines`);
+    } else empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`, true);
+  } catch (e) {
+    empty(`Couldn’t show this file: ${e.message || e}`, true);
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = (s) => e.target.closest(s);
+  let b;
+  if ((b = el('[data-open-app]')) || e.target.closest('#app')) { fileAct('app'); return; }
+  if (e.target.closest('#reveal')) { fileAct('reveal'); return; }
+  if (e.target.closest('#reload')) { render(); return; }
+  if ((b = el('[data-link]'))) { e.preventDefault(); call('open', { url: b.getAttribute('href') }).catch(() => {}); return; }
+  const img = el('#pic img');
+  if (img) $('pic').classList.toggle('full');
+});
+// Files: the text Files read from it, one part (page, slide, sheet…) after another.
+async function showParts() {
+  const parts = (await call('files-parts', ff)) || [];
+  if (!parts.length) { empty(`No text was found in ${info.name}.`, true); return; }
+  const doc = document.createElement('article');
+  doc.className = 'doc parts';
+  doc.innerHTML = parts.map((p) => `<section class="part${p.loc === floc ? ' cited' : ''}">${p.loc ? `<div class="ploc">${esc(p.loc)}</div>` : ''}<div class="ptext">${esc(p.text)}</div></section>`).join('');
+  view.replaceChildren(doc);
+  meta(parts.length > 1 ? `${parts.length} parts${floc ? ' · ' + floc : ''}` : '');
+  const c = doc.querySelector('.cited');
+  if (c) requestAnimationFrame(() => c.scrollIntoView({ block: 'start' }));
+}
+render();

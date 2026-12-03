@@ -1,0 +1,328 @@
+'use strict';
+// The window's own layer: the panel of sources (Home, connections, tasks, pages not connected,
+// Settings), the chosen source's tabs, a website tab's toolbar, and the dialog for
+// adding a connection. Everything it knows comes from the main process as one state.
+const api = window.browser;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S = null;
+
+const ICON = {
+  web: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12"/></svg>',
+  api: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5c-1.4 0-2 .7-2 1.9v1.8c0 .9-.5 1.6-1.5 1.8 1 .2 1.5.9 1.5 1.8v1.8c0 1.2.6 1.9 2 1.9M10 2.5c1.4 0 2 .7 2 1.9v1.8c0 .9.5 1.6 1.5 1.8-1 .2-1.5.9-1.5 1.8v1.8c0 1.2-.6 1.9-2 1.9"/></svg>',
+  ssh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.3l2 1.7-2 1.7M8.6 10h2.8"/></svg>',
+  gear: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>',
+  home: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg>',
+  x: '<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
+};
+ICON.house = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H9.6V10H6.4v3.5H3a.5.5 0 0 1-.5-.5z"/></svg>';
+ICON.loose = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2 1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
+ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
+ICON.more = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
+ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
+ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
+ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
+// A connection's mark: its site's icon when it has one, else its letter on its color.
+const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
+
+/* ---------- Left ---------- */
+// Connections: the first ten, the rest behind "Show more". Tasks: their own section, those that
+// need you first; the ones from the last day, the rest behind "All tasks".
+const SHOW = { conns: false, tasks: false };
+const CONN_CAP = 10, TASK_CAP = 8;
+const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
+function taskRow(t) {
+  const on = S.activeTask === t.id;
+  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="mark">${MARK(t.status)}</span><span class="name">${esc(t.title)}</span></button>`;
+}
+const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
+const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
+function renderSide() {
+  $('homeNav').innerHTML = `<button class="${rowCls('home')}" data-src="home"><span class="ico">${ICON.house}</span><span class="name">Home</span></button>`;
+  const c = S.conns;
+  let shown = SHOW.conns ? c : c.slice(0, CONN_CAP);
+  const cur = c.find((x) => x.id === S.src);
+  if (cur && !shown.includes(cur)) shown = shown.concat([cur]);
+  $('conns').innerHTML = c.length ? shown.map((x) => {
+    const off = !x.state && x.kind === 'ssh';
+    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.working ? '<span class="caret" title="A task is working with it"></span>' : ''}${x.state === 'needs' ? '<span class="dot needs" title="Needs you to sign in"></span>' : ''}</button>`;
+  }).join('') + (c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
+    : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
+  const all = S.tasks || [];
+  const day = Date.now() - 24 * 3600 * 1000;
+  let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);
+  const open = all.find((t) => t.id === S.activeTask);
+  if (open && !list.includes(open)) list = list.concat([open]);
+  $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Fewer tasks' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
+    + (all.length ? '' : '<div class="empty-side">Tasks you start show here.</div>');
+  const loose = S.looseCount || S.src === 'loose';
+  $('elseHead').hidden = !loose;
+  $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose" title="Pages that belong to no connection"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
+  $('setNav').innerHTML = `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
+}
+
+/* ---------- Tabs ---------- */
+function tabLead(t) {
+  if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
+  if (t.kind === 'settings') return `<span class="chip gearchip">${ICON.gear}</span>`;
+  if (t.kind === 'home') return `<span class="chip gearchip">${ICON.home}</span>`;
+  if (t.kind === 'term') return '<span class="chip termchip">›</span>';
+  if (t.kind === 'memo') return `<span class="chip gearchip">${ICON.memo}</span>`;
+  if (t.kind === 'note') return `<span class="chip gearchip">${ICON.memo}</span>`;
+  if (t.kind === 'connection') return chip(t);
+  // A page of a connection shows the connection's icon, as in the left panel; others, their own.
+  if (t.conn && (t.icon || t.letter)) return chip(t);
+  if (t.favicon) return `<span class="chip fav"><img src="${esc(t.favicon)}" alt=""></span>`;
+  return `<span class="chip gearchip">${ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`;
+}
+function renderTabs() {
+  $('tabs').innerHTML = S.tabs.map((t) => `<div class="tabw ${t.id === S.active ? 'on' : ''} ${t.pinned ? 'pin' : ''}" data-id="${esc(t.id)}" data-kind="${esc(t.kind)}" title="${esc(t.title)}">
+    <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="An agent is at work here"></span>' : ''}</button>
+    ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
+  </div>`).join('');
+  // The +: a new task, with this connection checked; among pages not connected, a blank page.
+  const c = S.conns.find((x) => x.id === S.src);
+  const b = $('newTab');
+  b.hidden = S.src === 'settings';
+  b.title = S.src === 'loose' ? 'New tab (⌘T)' : c ? `New task with ${c.name} (⌘N)` : 'New task (⌘N)';
+  b.setAttribute('aria-label', b.title);
+}
+
+/* ---------- Toolbar ---------- */
+let editing = false;
+function renderBar() {
+  const t = S.cur;
+  const web = t && t.kind === 'web';
+  $('bar').hidden = !web;
+  if (!web) return;
+  $('back').disabled = !t.back;
+  $('fwd').disabled = !t.fwd;
+  const ch = $('addrChip');
+  // The page's own icon; else its connection's; else the connection's letter.
+  const img = t.favicon || t.icon;
+  if (img) { ch.className = 'chip fav'; ch.style.background = ''; ch.innerHTML = `<img src="${esc(img)}" alt="">`; }
+  else if (t.letter) { ch.className = 'chip'; ch.style.background = t.color; ch.style.color = t.fg || '#fff'; ch.textContent = t.letter; }
+  else { ch.className = 'chip gearchip'; ch.style.background = ''; ch.innerHTML = ICON.web.replace('width="16" height="16"', 'width="13" height="13"'); }
+  if (!editing) {
+    let host = '', rest = '';
+    if (t.url === 'about:blank') host = '';
+    else { try { const u = new URL(t.url); host = u.host; rest = (u.pathname === '/' ? '' : u.pathname) + u.search; } catch (e) { host = t.url; } }
+    $('addrHost').textContent = host;
+    $('addrPath').textContent = rest;
+  }
+  const n = t.note;
+  const live = n && Date.now() - n.at < 15000 && t.busy;
+  $('agentPill').hidden = !live;
+  if (live) $('agentText').textContent = `${n.who} is using this tab · ${n.label}${n.task ? ` · “${n.task}”` : ''}`;
+  const b = $('addrConn');
+  b.hidden = t.url === 'about:blank';
+  if (t.conn) { b.className = 'addr-conn'; b.textContent = t.connName; b.dataset.conn = t.conn; delete b.dataset.connect; b.title = 'Open the connection'; }
+  else { b.className = 'addr-conn connect'; b.textContent = 'Connect this site'; b.dataset.connect = t.id; delete b.dataset.conn; b.title = 'Add this site as a connection'; }
+}
+function startEdit() {
+  const t = S && S.cur;
+  if (!t || t.kind !== 'web') return;
+  editing = true;
+  $('addrShow').hidden = true;
+  const i = $('addrInput');
+  i.hidden = false;
+  i.value = t.url === 'about:blank' ? '' : t.url;
+  i.focus();
+  i.select();
+}
+function endEdit() {
+  editing = false;
+  $('addrInput').hidden = true;
+  $('addrShow').hidden = false;
+  if (S) renderBar();
+}
+
+function render() {
+  if (!S) return;
+  document.body.classList.toggle('dark', !!S.prefs.dark);
+  document.body.classList.toggle('nostrip', !!(S.cur && ['home', 'task', 'calendar', 'files'].includes(S.cur.kind)));
+  document.body.classList.toggle('small', S.prefs.uiText === 'small');
+  document.body.classList.toggle('large', S.prefs.uiText === 'large');
+  renderSide();
+  renderTabs();
+  renderBar();
+}
+
+/* ---------- Adding a connection ---------- */
+// The address (and an API's sign-in), and in a line what it's for: the name comes from the address.
+// Add and set it up starts the setup task: an agent signs in with you, looks around and writes the memo.
+const A = { kind: 'web', auth: 'bearer' };
+function field(id, label, opts) {
+  const o = opts || {};
+  return `<label for="${id}">${esc(label)}</label><input id="${id}" name="${id}" class="field ${o.mono ? 'mono' : ''}" ${o.type ? `type="${o.type}"` : ''} placeholder="${esc(o.ph || '')}" value="${esc(o.value || '')}" spellcheck="false" autocomplete="off">`;
+}
+function renderAdd(keep) {
+  const f = $('addFields');
+  const v = (id) => (keep && f.querySelector('#' + id) ? f.querySelector('#' + id).value : (A.prefill && A.prefill[id]) || '');
+  for (const b of $('kindSeg').children) { const on = b.dataset.kind === A.kind; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
+  let h = '';
+  if (A.kind === 'web') h += field('aUrl', 'Address', { mono: true, value: v('aUrl'), ph: 'admin.example.com' });
+  else if (A.kind === 'api') {
+    h += field('aBase', 'Base URL', { mono: true, value: v('aBase'), ph: 'https://api.example.com/v1' });
+    h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Key in a header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (A.auth === 'header') h += field('aHeader', 'Header', { mono: true, value: v('aHeader') || 'X-API-Key' });
+    if (A.auth === 'bearer' || A.auth === 'header') h += field('aToken', 'Token', { mono: true, type: 'password', value: v('aToken'), ph: 'Paste it here' });
+    if (A.auth === 'basic') h += field('aUser', 'Username', { value: v('aUser') }) + field('aPass', 'Password', { type: 'password', value: v('aPass') });
+    if (A.auth === 'aws') h += field('aUser', 'Access key ID', { mono: true, value: v('aUser'), ph: 'AKIA…' }) + field('aPass', 'Secret access key', { mono: true, type: 'password', value: v('aPass') });
+  } else {
+    h += field('aHost', 'Address', { mono: true, value: v('aHost'), ph: 'deploy@10.0.4.21' });
+    h += `<span></span><label class="check"><input type="checkbox" id="aProd" ${keep && f.querySelector('#aProd') && f.querySelector('#aProd').checked ? 'checked' : ''}> Production: changes always ask first</label>`;
+  }
+  h += field('aFor', 'Used for', { value: v('aFor'), ph: 'Optional' });
+  f.innerHTML = h;
+  $('addHint').textContent = {
+    web: 'Set it up: you sign in once, then an agent learns the site and writes its memo.',
+    api: 'The token stays in your vault. Set it up: an agent tries the API and writes its memo.',
+    ssh: 'Set it up: you sign in once, then an agent looks around and writes its memo.',
+  }[A.kind];
+}
+function spec() {
+  const val = (id) => (($(id) || {}).value || '').trim();
+  const s = { kind: A.kind, usedFor: val('aFor') };
+  if (A.kind === 'web') s.url = val('aUrl');
+  else if (A.kind === 'api') Object.assign(s, { baseUrl: val('aBase'), authType: A.auth, authHeader: val('aHeader'), token: ($('aToken') || {}).value || '', username: val('aUser'), password: ($('aPass') || {}).value || '' });
+  else {
+    // user@host:port, the user and port optional
+    const m = val('aHost').replace(/^ssh\s+/, '').match(/^(?:([^@\s]+)@)?([^:\s@]+)(?::(\d+))?$/) || [];
+    Object.assign(s, { host: m[2] || val('aHost'), user: m[1] || '', port: Number(m[3]) || 22, production: !!($('aProd') || {}).checked });
+  }
+  return s;
+}
+function openAdd(prefill) {
+  const p = prefill || {};
+  A.kind = p.kind || 'web';
+  A.auth = 'bearer';
+  A.prefill = { aUrl: p.url || '' };
+  $('addError').hidden = true;
+  $('modal').hidden = false;
+  document.body.classList.add('over');
+  api.invoke('overlay', { on: true, keep: true });
+  renderAdd(false);
+  setTimeout(() => { const i = $('addFields').querySelector('input'); if (i) i.focus(); }, 30);
+}
+function closeAdd() {
+  $('modal').hidden = true;
+  document.body.classList.remove('over');
+  api.invoke('overlay', { on: false });
+}
+$('kindSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-kind]');
+  if (!b || b.dataset.kind === A.kind) return;
+  A.kind = b.dataset.kind;
+  A.prefill = { aFor: (($('aFor') || {}).value || '') };
+  renderAdd(false);
+  const i = $('addFields').querySelector('input');
+  if (i) i.focus();
+});
+$('addFields').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-auth]');
+  if (b) { A.auth = b.dataset.auth; renderAdd(true); }
+});
+$('addClose').addEventListener('click', closeAdd);
+$('addCancel').addEventListener('click', closeAdd);
+$('modal').addEventListener('mousedown', (e) => { if (e.target === $('modal')) closeAdd(); });
+async function add(setup) {
+  const s = Object.assign(spec(), { setup });
+  $('addOk').disabled = true;
+  try {
+    await api.invoke('conn-add', s);
+    closeAdd();
+  } catch (err) {
+    $('addError').textContent = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    $('addError').hidden = false;
+  } finally { $('addOk').disabled = false; }
+}
+$('addForm').addEventListener('submit', (e) => { e.preventDefault(); if (SUG.open && SUG.i >= 0) { pickSug(SUG.i); return; } add(true); });
+
+/* Suggestions under the website address: type a name ("linkedin"), pick the site. */
+const SUG = { list: [], i: -1, open: false, timer: null, q: '' };
+function sugBox() {
+  let b = $('aSug');
+  const inp = $('aUrl');
+  if (!b && inp) { b = document.createElement('div'); b.id = 'aSug'; b.className = 'sug'; b.setAttribute('role', 'listbox'); inp.parentNode.insertBefore(b, inp.nextSibling); }
+  return b;
+}
+function renderSug() {
+  const b = sugBox();
+  if (!b) return;
+  SUG.open = SUG.list.length > 0 && document.activeElement === $('aUrl');
+  b.hidden = !SUG.open;
+  if (!SUG.open) return;
+  const inp = $('aUrl');
+  b.style.left = inp.offsetLeft + 'px'; b.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px'; b.style.width = inp.offsetWidth + 'px';
+  b.innerHTML = SUG.list.map((s, i) => `<button type="button" class="sugi ${i === SUG.i ? 'on' : ''}" data-sug="${i}" role="option">`
+    + `<span class="chip fav">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`
+    + `<span class="sh">${esc(s.host)}</span><span class="st">${esc(s.added ? `Already added: ${s.added}` : s.title || (s.from === 'guess' ? 'Your guess' : ''))}</span></button>`).join('');
+}
+function pickSug(i) {
+  const s = SUG.list[i];
+  if (!s) return;
+  $('aUrl').value = s.address;
+  SUG.list = []; SUG.i = -1; renderSug();
+  const next = $('aFor'); if (next) next.focus();
+}
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'aUrl') return;
+  const q = e.target.value.trim();
+  clearTimeout(SUG.timer);
+  if (q.length < 2) { SUG.list = []; renderSug(); return; }
+  SUG.timer = setTimeout(async () => {
+    SUG.q = q;
+    let list = [];
+    try { list = await api.invoke('site-suggest', q); } catch (err) { list = []; }
+    if (SUG.q !== q || ($('aUrl') || {}).value.trim() !== q) return; // typed on meanwhile
+    SUG.list = list; SUG.i = list.length ? 0 : -1; renderSug();
+  }, 140);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'aUrl' || !SUG.open) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.i = (SUG.i + (e.key === 'ArrowDown' ? 1 : SUG.list.length - 1)) % SUG.list.length; renderSug(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); SUG.list = []; renderSug(); }
+  else if ((e.key === 'Tab' || e.key === 'Enter') && SUG.i >= 0) { e.preventDefault(); e.stopPropagation(); pickSug(SUG.i); }
+}, true);
+document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-sug]'); if (b) { e.preventDefault(); pickSug(Number(b.dataset.sug)); } });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'aUrl') setTimeout(renderSug, 0); });
+$('addOnly').addEventListener('click', () => add(false));
+
+/* ---------- Doing things ---------- */
+document.addEventListener('click', (e) => {
+  const q = (sel) => e.target.closest(sel);
+  let el;
+  if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
+  if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
+  if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
+  if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
+  if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
+  if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
+  if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
+  if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }
+  if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
+  if (q('#addConn') || q('#emptyAdd')) { openAdd(); return; }
+  if (q('#newTab')) { api.invoke('strip-plus'); return; }
+  if (q('#back')) api.invoke('back');
+  else if (q('#fwd')) api.invoke('forward');
+  else if (q('#reload')) api.invoke('reload');
+  else if (q('#addrShow') || q('#addrChip')) startEdit();
+});
+// Middle-click closes a tab.
+$('tabs').addEventListener('auxclick', (e) => { const w = e.target.closest('.tabw'); if (w && e.button === 1 && w.dataset.kind !== 'home') api.invoke('tab-close', w.dataset.id); });
+$('addrInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { const v = e.target.value.trim(); endEdit(); if (v) api.invoke('navigate', v); }
+  if (e.key === 'Escape') endEdit();
+});
+$('addrInput').addEventListener('blur', endEdit);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeAdd(); });
+
+api.on('pyl', (st) => { S = st; render(); });
+api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
+api.on('add-conn', (p) => openAdd(p));
+api.on('focus-address', startEdit);
+// The agent's note on a tab fades after a few seconds.
+setInterval(() => { if (S) renderBar(); }, 1000);
+api.invoke('state').then((st) => { S = st; render(); });

@@ -1,0 +1,356 @@
+'use strict';
+// Connections: the websites, APIs and SSH hosts Pylon signs in to for agents. Each has a
+// memo (Markdown: before you start, map, functions, pitfalls) and tasks. Secrets live in the vault.
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const KINDS = ['web', 'api', 'ssh', 'app'];
+const SECTIONS = { before: 'Before you start', map: 'Map', functions: 'Functions', pitfalls: 'Pitfalls' };
+const ORDER = ['before', 'map', 'functions', 'pitfalls'];
+
+const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'connection';
+const hostOf = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
+
+// With no name given, one from the address: the host for a website or an SSH host, and the host
+// with "API" for an API (unless the host already says api). Commands use it without the domain's
+// ending: admin.example.com → pyl web admin-example.
+function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).host.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } }
+// Pylon's own apps: their names and icons (a rounded square, like a site's). An essential app is
+// always there (added at start, never removed, nothing to add) and agents use it without a
+// first-use question; the approval rules for what they do in it (delete…) still apply.
+const APPS = {
+  calendar: { essential: true, name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
+  files: { essential: true, name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
+  sheets: { essential: true, name: 'Sheets', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F8A5B"/><rect x="14" y="15" width="36" height="34" rx="4" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M14 27h36M14 38h36M28 15v34" stroke="#fff" stroke-width="4"/></svg>') },
+  notes: { essential: true, name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
+};
+const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app].essential);
+function nameFor(kind, spec) {
+  if (kind === 'web') return hostPort(spec.url || '');
+  if (kind === 'api') { const h = hostPort(spec.baseUrl || ''); return h && !/^api\./.test(h) ? h + ' API' : h; }
+  return String(spec.host || '').trim();
+}
+const idFor = (name) => slug(String(name).replace(/\.[a-z]{2,6}(?=$|[\s:])/i, ''));
+
+// A memo line's words, to tell repeats apart from lines that only share a topic.
+const STOP = new Set('the and for with then that this from into when your you are is it to of on in a an or be not if by as at use pyl web'.split(' '));
+const words = (s) => new Set(String(s).toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '').split(/[^a-z0-9/._-]+/).filter((w) => w.length > 2 && !STOP.has(w)));
+const norm = (s) => String(s).toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Keeps a memo free of repeats, section by section: one entry per function (the newest, or the
+// tested one when the newest wasn't tried), one of each line Pylon keeps up to date
+// (“… (noted by Pylon …”), no line twice, and no line that another one already says in full.
+function tidy(md) {
+  const lines = md.split('\n');
+  const drop = new Set();
+  let start = 0;
+  const section = (from, to) => {
+    const items = [];
+    for (let i = from; i < to; i++) if (lines[i].startsWith('- ')) items.push(i);
+    const fn = (i) => (/^- `([^`]+)`:/.exec(lines[i]) || [])[1];
+    const noted = (i) => (/^- (.+?) \(noted by Pylon/.exec(lines[i]) || [])[1];
+    const groups = new Map();
+    for (const i of items) {
+      const k = fn(i) ? 'f:' + fn(i) : noted(i) ? 'g:' + noted(i) : 'l:' + norm(lines[i]);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(i);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      // Keep the newest (the last written); a tested function beats a newer untried one.
+      let keep = g[g.length - 1];
+      if (/\(not tested\)\s*$/.test(lines[keep])) keep = [...g].reverse().find((i) => /\(tested [^)]*\)\s*$/.test(lines[i])) ?? keep;
+      lines[g[0]] = lines[keep];
+      for (const i of g.slice(1)) drop.add(i);
+    }
+    // A plain line that a longer one in the same section already says word for word.
+    const plain = items.filter((i) => !drop.has(i) && !fn(i) && !noted(i));
+    for (const i of plain) {
+      const a = norm(lines[i]);
+      if (a.length >= 12 && plain.some((j) => j !== i && !drop.has(j) && norm(lines[j]).length > a.length && (' ' + norm(lines[j]) + ' ').includes(' ' + a + ' '))) drop.add(i);
+    }
+  };
+  for (let i = 0; i <= lines.length; i++) {
+    if (i === lines.length || /^## /.test(lines[i])) { section(start, i); start = i + 1; }
+  }
+  return lines.filter((l, i) => !drop.has(i)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+class Connections extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.dir = dir;
+    this.file = path.join(dir, 'connections.json');
+    this.tasksFile = path.join(dir, 'tasks.json');
+    this.memoDir = path.join(dir, 'memos');
+    fs.mkdirSync(this.memoDir, { recursive: true });
+    try { this.items = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.items = []; }
+    try { this.tasks = JSON.parse(fs.readFileSync(this.tasksFile, 'utf8')); } catch (e) { this.tasks = []; }
+    // A task that was running when the app closed didn't finish: stopped, with what it was in the
+    // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.
+    let cut = false;
+    for (const t of this.tasks) {
+      if (t.status !== 'running' && t.status !== 'needs') continue;
+      t.status = 'stopped';
+      t.interrupted = true;
+      delete t.waiting;
+      for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
+      cut = true;
+    }
+    if (cut) fs.writeFileSync(this.tasksFile, JSON.stringify(this.tasks.slice(-500), null, 2), { mode: 0o600 });
+    // A region or service saved as "true" (pyl add read --region without its value, before that
+    // was fixed): dropped, so they come from the address again.
+    let fixed = false;
+    for (const c of this.items) if (c.auth) for (const k of ['region', 'service']) if (c.auth[k] === 'true' || c.auth[k] === true) { delete c.auth[k]; fixed = true; }
+    if (fixed) fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 });
+  }
+
+  save() { fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 }); this.emit('change'); }
+  saveTasks() { fs.writeFileSync(this.tasksFile, JSON.stringify(this.tasks.slice(-500), null, 2), { mode: 0o600 }); this.emit('tasks'); }
+
+  list() { return this.items.slice(); }
+  get(id) { return this.items.find((c) => c.id === id) || null; }
+  find(nameOrId) {
+    const q = String(nameOrId || '').trim().replace(/^@/, '').toLowerCase();
+    return this.items.find((c) => c.id === q) || this.items.find((c) => c.name.toLowerCase() === q) || this.items.find((c) => slug(c.name) === slug(q)) || null;
+  }
+
+  // The website connection a page belongs to, by its host (a subdomain belongs too).
+  forUrl(url) {
+    const h = hostOf(url);
+    if (!h) return null;
+    return this.items.find((c) => c.kind === 'web' && (c.hosts || []).some((x) => h === x || h.endsWith('.' + x))) || null;
+  }
+
+  add(spec) {
+    const kind = String(spec.kind || '');
+    if (!KINDS.includes(kind)) throw new Error('A connection is a website (web), an API (api) or an SSH host (ssh).');
+    // One of Pylon's own apps (Notes): kept on this Mac, nothing to sign in to.
+    if (kind === 'app') {
+      const app = APPS[spec.app];
+      if (!app) throw new Error('No such app.');
+      const have = this.items.find((c) => c.kind === 'app' && c.app === spec.app);
+      if (have) return have;
+      const c = { id: spec.app, name: app.name, kind, app: spec.app, created: Date.now(), icon: app.icon, state: 'ok', stateNote: 'On this Mac' };
+      this.items.push(c);
+      this.save();
+      this.memo(c.id);
+      return c;
+    }
+    const name = String(spec.name || nameFor(kind, spec)).trim().slice(0, 60);
+    if (!name) throw new Error(kind === 'web' ? 'Give the website’s address, like admin.example.com.' : kind === 'api' ? 'Give the API’s base URL, like https://api.example.com/v1.' : 'Give the SSH host, like deploy@10.0.4.21.');
+    const base = spec.id ? slug(spec.id) : idFor(name);
+    let id = base;
+    for (let n = 2; this.get(id); n++) id = base + '-' + n;
+    // Two connections never share a name: the second is "<name> 2", like its id.
+    let shown = name;
+    for (let n = 2; this.items.some((c) => c.name.toLowerCase() === shown.toLowerCase()); n++) shown = `${name} ${n}`;
+    const c = { id, name: shown, kind, created: Date.now() };
+    if (String(spec.usedFor || '').trim()) c.usedFor = String(spec.usedFor).trim().slice(0, 200);
+    if (kind === 'web') {
+      const url = /^[a-z]+:\/\//i.test(spec.url || '') ? spec.url : 'https://' + String(spec.url || '').trim();
+      if (!hostOf(url)) throw new Error('Give the website’s address, like admin.example.com.');
+      c.url = url;
+      c.hosts = [hostOf(url)];
+    } else if (kind === 'api') {
+      if (!/^https?:\/\/[^\s]+$/i.test(String(spec.baseUrl || '').trim())) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
+      c.baseUrl = String(spec.baseUrl).trim().replace(/\/+$/, '');
+      c.auth = { type: ['bearer', 'header', 'basic', 'aws', 'none'].includes(spec.authType) ? spec.authType : 'bearer', header: String(spec.authHeader || 'X-API-Key').trim() };
+      // AWS: the region and service, when the address doesn't say (it usually does: s3.us-east-2.amazonaws.com).
+      if (c.auth.type === 'aws') { if (spec.region) c.auth.region = String(spec.region).trim(); if (spec.service) c.auth.service = String(spec.service).trim(); }
+      c.secretId = spec.secretId || '';
+      c.testPath = String(spec.testPath || '').trim();
+    } else {
+      const host = String(spec.host || '').trim();
+      if (!/^[a-z0-9._-]+$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
+      c.host = host;
+      c.user = String(spec.user || '').trim();
+      c.port = Number(spec.port) || 22;
+      c.keyPath = String(spec.keyPath || '').trim();
+      c.keyId = String(spec.keyId || '');
+      c.production = !!spec.production;
+    }
+    this.items.push(c);
+    this.save();
+    this.memo(id); // creates the memo
+    return c;
+  }
+
+  update(id, patch) {
+    const c = this.get(id);
+    if (!c) throw new Error('No connection ' + id);
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace']) if (patch[k] !== undefined) c[k] = patch[k];
+    if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
+    if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
+    if (patch.url) c.hosts = [hostOf(patch.url)];
+    this.save();
+    return c;
+  }
+
+  remove(id) {
+    if (isEssential(this.get(id))) return false;
+    this.items = this.items.filter((c) => c.id !== id);
+    this.save();
+    try { fs.renameSync(this.memoPath(id), this.memoPath(id) + '.removed'); } catch (e) { /* none */ }
+  }
+
+  // State Pylon learns as it works: signed in or not, when last used, by which agents.
+  setState(id, state) {
+    const c = this.get(id);
+    if (!c) return;
+    const changed = c.state !== state.state || (c.stateNote || '') !== (state.note || '');
+    const was = c.state;
+    Object.assign(c, { state: state.state, stateNote: state.note || '', stateAt: Date.now() });
+    if (changed) this.save();
+    if (was !== state.state) this.emit('state', c, was);
+  }
+  markUsed(id, who) {
+    const c = this.get(id);
+    if (!c) return false;
+    c.usedBy = c.usedBy || [];
+    const first = !c.usedBy.includes(who);
+    if (first) c.usedBy.push(who);
+    c.usedAt = Date.now();
+    this.save();
+    return first;
+  }
+
+  /* ---------- Memos ---------- */
+  memoPath(id) { return path.join(this.memoDir, slug(id) + '.md'); }
+  memo(id) {
+    const c = this.get(id);
+    const p = this.memoPath(id);
+    if (!fs.existsSync(p)) fs.writeFileSync(p, `# ${c ? c.name : id}\n\n` + ORDER.map((k) => `## ${SECTIONS[k]}\n`).join('\n'));
+    return fs.readFileSync(p, 'utf8');
+  }
+  setMemo(id, text) { fs.writeFileSync(this.memoPath(id), String(text || '')); this.emit('memo', id); }
+  // The memo with its repeats gone (a memo from before tidying, or edited by hand), saved that way.
+  tidyMemo(id) {
+    const md = this.memo(id), t = tidy(md);
+    if (t !== md) this.setMemo(id, t);
+    return t;
+  }
+
+  // The memo's lines that say something (its bullets), with the section each is in.
+  memoLines(id) {
+    let sec = '';
+    const out = [];
+    for (const l of this.memo(id).split('\n')) {
+      const h = /^## (.+)$/.exec(l);
+      if (h) { sec = Object.keys(SECTIONS).find((k) => SECTIONS[k] === h[1].trim()) || ''; continue; }
+      if (l.startsWith('- ')) out.push({ section: sec, line: l });
+    }
+    return out;
+  }
+  // The one line that has these words in it (a function's name works too), for removing or replacing it.
+  findInMemo(id, words) {
+    const q = String(words || '').trim().toLowerCase();
+    if (!q) throw new Error('Say which line: a few words from it, or a function’s name.');
+    const all = this.memoLines(id);
+    const byName = all.filter((x) => x.line.toLowerCase().startsWith(`- \`${q}\`:`));
+    const hits = byName.length ? byName : all.filter((x) => x.line.toLowerCase().includes(q));
+    if (!hits.length) throw new Error(`No line in the memo has “${words}”.`);
+    if (hits.length > 1) throw new Error(`${hits.length} lines have “${words}”; give more of the one you mean:\n${hits.map((x) => x.line).join('\n')}`);
+    return hits[0];
+  }
+  removeFromMemo(id, words) {
+    const hit = this.findInMemo(id, words);
+    const lines = this.memo(id).split('\n');
+    lines.splice(lines.indexOf(hit.line), 1);
+    this.setMemo(id, tidy(lines.join('\n')));
+    return hit.line;
+  }
+  // Lines already in a section that say much the same as a new one: likely repeats, or now out of date.
+  similarInMemo(id, section, line) {
+    const w = words(line);
+    if (w.size < 3) return [];
+    return this.memoLines(id).filter((x) => x.section === section && x.line !== line).filter((x) => {
+      const o = words(x.line);
+      let same = 0;
+      for (const t of w) if (o.has(t)) same++;
+      return same / Math.min(w.size, o.size) >= 0.6;
+    }).map((x) => x.line);
+  }
+
+  // Adds a line under a section: a fact to know first, where things are, a function (name: how), or a pitfall.
+  // `replace` is the start of a line to replace in that section (a function's name, or a line the
+  // Pylon keeps up to date, like its sign-in note), so the memo is updated rather than repeated.
+  // `replaces` is a few words from a line that the new one makes out of date, in any section.
+  // Each write also tidies the memo: no line twice, one entry per function.
+  addToMemo(id, section, text, name, replace, replaces) {
+    const key = { before: 'before', note: 'before', map: 'map', function: 'functions', functions: 'functions', pitfall: 'pitfalls', pitfalls: 'pitfalls' }[section];
+    if (!key) throw new Error('Add to “before”, “map”, “function” or “pitfall”.');
+    const line = key === 'functions' ? `- \`${String(name || '').trim()}\`: ${String(text).trim()}` : `- ${String(text).trim()}`;
+    if (key === 'functions' && !String(name || '').trim()) throw new Error('A function needs a name.');
+    if (replaces) {
+      // The old line goes: in its place when it's in the same section, else just removed.
+      const old = this.findInMemo(id, replaces);
+      if (old.section === key && key !== 'functions') replace = old.line.slice(2);
+      else this.removeFromMemo(id, replaces);
+    }
+    const starts = key === 'functions' ? `- \`${String(name).trim()}\`:` : replace ? `- ${replace}` : '';
+    const md = this.memo(id);
+    this.setMemo(id, tidy(this.insert(md, key, line, starts)));
+    return line;
+  }
+  insert(md, key, line, starts) {
+    if (starts) {
+      const lines = md.split('\n');
+      const head = lines.indexOf(`## ${SECTIONS[key]}`);
+      if (head >= 0) {
+        let end = lines.findIndex((l, i) => i > head && /^## /.test(l));
+        if (end < 0) end = lines.length;
+        const at = lines.findIndex((l, i) => i > head && i < end && l.startsWith(starts));
+        if (at >= 0) {
+          // Replace the first, drop any repeats from before this.
+          const out = lines.filter((l, i) => !(i > at && i < end && l.startsWith(starts)));
+          out[at] = line;
+          return out.join('\n');
+        }
+      }
+    }
+    const head = `## ${SECTIONS[key]}`;
+    if (!md.includes(head)) {
+      // A memo from before this section existed: put it in its place, ahead of the next one there.
+      const later = ORDER.slice(ORDER.indexOf(key) + 1).map((k) => `\n## ${SECTIONS[k]}`).find((h) => md.includes(h));
+      md = later ? md.replace(later, `\n${head}\n${later}`) : md.trimEnd() + `\n\n${head}\n`;
+    }
+    const at = md.indexOf(head) + head.length;
+    const next = md.indexOf('\n## ', at);
+    const end = next < 0 ? md.length : next;
+    const body = md.slice(at, end).replace(/\s+$/, '');
+    return md.slice(0, at) + body + '\n' + line + '\n' + (next < 0 ? '' : '\n' + md.slice(next + 1));
+  }
+  // The memo as sections, for the connection's page.
+  memoParts(id) {
+    const md = this.memo(id);
+    const part = (title) => {
+      const at = md.indexOf(`## ${title}`);
+      if (at < 0) return [];
+      const next = md.indexOf('\n## ', at + 3);
+      return md.slice(at + title.length + 3, next < 0 ? md.length : next).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+    };
+    return { before: part(SECTIONS.before), map: part(SECTIONS.map), functions: part(SECTIONS.functions), pitfalls: part(SECTIONS.pitfalls), text: md };
+  }
+
+  /* ---------- Tasks ---------- */
+  addTask(spec) {
+    const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
+      agent: spec.agent || 'claude', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+    this.tasks.push(t);
+    this.saveTasks();
+    return t;
+  }
+  task(id) { return this.tasks.find((t) => t.id === id) || null; }
+  updateTask(id, patch) {
+    const t = this.task(id);
+    if (!t) return null;
+    Object.assign(t, patch, { updated: Date.now() });
+    this.saveTasks();
+    return t;
+  }
+}
+
+module.exports = { APPS, isEssential, Connections, slug, hostOf, KINDS, tidy };

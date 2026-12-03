@@ -1,0 +1,6 @@
+#!/bin/sh
+# Command-line tools such as Claude Code open web pages with $BROWSER. While the browser signs
+# one of them in, it sets $BROWSER to this script, so the sign-in page opens in a tab of this
+# browser instead of the Mac's default one. The browser watches the file named here.
+[ -n "$PYLON_OPEN_FILE" ] && printf '%s\n' "$1" >> "$PYLON_OPEN_FILE"
+exit 0

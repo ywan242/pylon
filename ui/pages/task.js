@@ -1,0 +1,659 @@
+'use strict';
+// A task. With ?conn= (or nothing) it's a new one: the connections to use in the middle, checked,
+// and the box to say what to do at the bottom. With ?id= it's one that's running or done: the
+// conversation, as in Claude Code, with an approval in place of the reply box when it asks, and
+// the page it works in beside it.
+const T = {
+  id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
+  picked: new Set(), recent: [], showRecent: false, expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
+  pane: { open: null, pick: '', sent: '' }, built: '',
+};
+const ICONS = {
+  file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.4"/></svg>',
+  plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
+  up: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>',
+  check: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>',
+  chev: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>',
+  computer: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8" rx="1.5"/><path d="M1.5 13.5h13"/></svg>',
+  x: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  back: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
+  reload: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>',
+  out: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M11.5 9.5V13H3V4.5h3.5"/></svg>',
+  split: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/></svg>',
+  files: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5c0-.8.7-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v6c0 .8-.7 1.5-1.5 1.5h-9c-.8 0-1.5-.7-1.5-1.5z"/></svg>',
+};
+// Only touch what changed, so scrolling, focus and images stay put.
+function put(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
+function grow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
+// How long it took: seconds under a minute, then minutes, then hours and minutes.
+const took = (ms) => { const s = Math.round(ms / 1000), m = Math.round(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+const MARK = (st) => (st === 'running' ? '<i></i>' : st === 'needs' ? '<b></b>' : `<s class="${esc(st)}"></s>`);
+
+/* ---------- A new task ---------- */
+function buildNew() {
+  document.title = 'New task';
+  document.body.className = 'taskpage';
+  const R = T.ready || {};
+  const agent = R.agent || 'claude';
+  $('main').innerHTML = `<div class="nt">
+    <div class="thead"><span class="ttl">New task</span></div>
+    <div class="mid"><div class="pick" id="pick"></div></div>
+    <div class="dock">
+      <div class="bar2" id="box">
+        <button class="ic" data-act="at" aria-label="Bring in a connection" title="Bring in another connection (@)">${ICONS.plus}</button>
+        <textarea id="prompt" rows="1" spellcheck="true"></textarea>
+        <button class="send" id="run" aria-label="Run" title="Run (↵)">${ICONS.up}</button>
+        <div id="menu" class="mentions" hidden></div>
+      </div>
+      <div class="under">
+        <span class="it" title="Tasks run on this computer, with only pyl">${ICONS.computer}This computer</span>
+        <span class="it" id="selLabel"></span>
+        <span class="sp"></span>
+        <label class="it agentsel">${ICONS.chev}<select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select></label>
+        <button class="it dim" data-act="approval" title="Settings › Approval">Asks before risky steps</button>
+      </div>
+    </div>
+  </div>`;
+  const p = $('prompt');
+  p.addEventListener('input', () => { grow(p); mentionMenu(); sendable(); });
+  p.addEventListener('keydown', onKey);
+  p.addEventListener('click', mentionMenu);
+  $('run').addEventListener('click', run);
+  renderPick();
+  sendable();
+  p.focus();
+}
+const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim()); };
+const isOn = (id) => id === T.connId || T.picked.has(id);
+function renderPick() {
+  const c = T.conns.find((x) => x.id === T.connId);
+  const rows = T.conns.filter((x, i) => i < 6 || isOn(x.id));
+  let h = c ? (c.icon ? `<span class="chip edge fav"><img src="${esc(c.icon)}" alt=""></span>` : `<span class="chip edge" style="background:${esc(c.color)};color:${esc(c.fg || '#fff')}">${esc(c.letter)}</span>`) : '';
+  if (!T.conns.length) h += '<div class="pempty"><span>No connections yet.</span><button class="btn small" data-act="add">Add a connection</button></div>';
+  else h += `<div class="prows">${rows.map((x) => `<button class="prow2 ${isOn(x.id) ? 'on' : ''} ${x.id === T.connId ? 'locked' : ''}" data-pick-conn="${esc(x.id)}" title="${esc(x.id === T.connId ? `This task is for ${x.name}` : x.kind === 'web' ? 'Website' : x.kind === 'api' ? 'API' : 'SSH host')}">${chipOf(x)}<span class="nm">${esc(x.name)}</span>${isOn(x.id) ? `<span class="ck">${ICONS.check}</span>` : ''}</button>`).join('')}</div>`;
+  if (T.conns.length > rows.length) h += `<div class="phint">${T.conns.length - rows.length} more: type @ to bring one in</div>`;
+  if (T.recent.length) {
+    h += `<button class="pfoot" data-act="recent">Recent tasks<span class="chev ${T.showRecent ? 'up' : ''}">${ICONS.chev}</span></button>`;
+    if (T.showRecent) h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="mark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
+  }
+  put($('pick'), h);
+  const sel = T.conns.filter((x) => isOn(x.id));
+  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '<span class="faint">No connection picked</span>');
+  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task. Type @ to add a connection';
+}
+// The @ menu: connections whose name has what's typed after @. It opens above the box.
+function mentionMenu() {
+  const p = $('prompt');
+  const before = p.value.slice(0, p.selectionStart);
+  const m = before.match(/(^|\s)@([\w.-]*)$/);
+  const menu = $('menu');
+  if (!m) { menu.hidden = true; T.menu = null; return; }
+  const q = m[2].toLowerCase();
+  const list = T.conns.filter((c) => c.name.toLowerCase().includes(q) || c.id.includes(q)).slice(0, 6);
+  if (!list.length) { menu.hidden = true; T.menu = null; return; }
+  T.menu = { list, at: before.length - m[2].length - 1, i: T.menu && T.menu.q === q ? Math.min(T.menu.i, list.length - 1) : 0, q };
+  menu.innerHTML = list.map((c, i) => `<button class="${i === T.menu.i ? 'on' : ''}" data-pick="${i}">${chipOf(c)}<span style="flex:1">${esc(c.name)}</span><span class="kind">${esc(c.kind)}</span><span class="dot ${c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off'}"></span></button>`).join('');
+  const at = caretAt(p, T.menu.at);
+  const box = $('box').getBoundingClientRect();
+  const r = p.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.left - box.left + at.left - 10, box.width - 308)) + 'px';
+  menu.hidden = false;
+}
+function caretAt(el, i) {
+  const m = document.createElement('div');
+  const cs = getComputedStyle(el);
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'padding', 'border', 'boxSizing', 'whiteSpace', 'wordWrap', 'overflowWrap']) m.style[k] = cs[k];
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: el.clientWidth + 'px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+  m.textContent = el.value.slice(0, i);
+  const span = document.createElement('span');
+  span.textContent = '@';
+  m.appendChild(span);
+  document.body.appendChild(m);
+  const out = { top: span.offsetTop, left: span.offsetLeft, height: span.offsetHeight };
+  m.remove();
+  return out;
+}
+function pick(i) {
+  const p = $('prompt');
+  const c = T.menu.list[i];
+  const end = p.selectionStart;
+  const text = `@${c.name} `;
+  p.value = p.value.slice(0, T.menu.at) + text + p.value.slice(end);
+  const at = T.menu.at + text.length;
+  p.setSelectionRange(at, at);
+  $('menu').hidden = true;
+  T.menu = null;
+  if (c.id !== T.connId) T.picked.add(c.id);
+  renderPick();
+  sendable();
+  p.focus();
+}
+function onKey(e) {
+  if (T.menu && !$('menu').hidden) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); T.menu.i = (T.menu.i + (e.key === 'ArrowDown' ? 1 : T.menu.list.length - 1)) % T.menu.list.length; mentionMenu(); return; }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(T.menu.i); return; }
+    if (e.key === 'Escape') { $('menu').hidden = true; T.menu = null; return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); }
+}
+document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pick(Number(b.dataset.pick)); } });
+async function run() {
+  const text = $('prompt').value.trim();
+  if (!text) { $('prompt').focus(); return; }
+  $('run').disabled = true;
+  try {
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value });
+    T.id = t.id;
+    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
+    await loadTask();
+  } catch (e) { $('run').disabled = false; }
+}
+
+/* ---------- A task ---------- */
+function buildTask() {
+  document.body.className = 'taskpage';
+  $('main').innerHTML = `<div class="tp">
+    <div class="left" id="left">
+      <div class="thead"><span class="ttl" id="ttl"></span><span class="dragfill"></span></div>
+      <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
+      <div class="dock" id="dock"></div>
+    </div>
+    <button class="cat ptoggle" id="ptoggle" data-act="show" hidden>${ICONS.split}</button>
+    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel" title="Drag to resize; double-click to reset"></div>
+    <div class="pane" id="pane">
+      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span></div>
+      <div class="paddr"><div class="pbar" id="pbar"></div></div>
+      <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div></div>
+    </div>
+  </div>`;
+  new ResizeObserver(sendPane).observe($('pbody'));
+  // The divider: drag it to give the conversation or the panel more room (kept for next time);
+  // double-click puts it back. The page in the panel is hidden while it moves, and shown after.
+  const tp = $('main').querySelector('.tp'), rz = $('resizer');
+  try { const w = Number(localStorage.getItem('taskLeftW')); if (w) tp.style.setProperty('--leftw', w + 'px'); } catch (e) { /* none kept */ }
+  let sizing = false;
+  const move = (e) => {
+    if (!sizing) return;
+    const w = Math.round(Math.max(300, Math.min(window.innerWidth - 380, e.clientX)));
+    tp.style.setProperty('--leftw', w + 'px');
+  };
+  const done = () => {
+    if (!sizing) return;
+    sizing = false;
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', done);
+    rz.classList.remove('drag');
+    tp.classList.remove('sizing');
+    T.pane.moving = false;
+    T.pane.sent = '';
+    sendPane();
+    try { localStorage.setItem('taskLeftW', parseInt(tp.style.getPropertyValue('--leftw'), 10) || ''); } catch (e) { /* not kept */ }
+  };
+  rz.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    sizing = true;
+    rz.classList.add('drag');
+    tp.classList.add('sizing');
+    T.pane.moving = true;
+    sendPane();
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', done);
+  });
+  window.addEventListener('blur', done);
+  rz.addEventListener('dblclick', () => { tp.style.removeProperty('--leftw'); try { localStorage.removeItem('taskLeftW'); } catch (e) { /* none */ } T.pane.sent = ''; sendPane(); });
+  // Stay at the end while it's there, also when a screenshot comes in and makes it longer.
+  const sc = $('scroller');
+  T.atEnd = true;
+  sc.addEventListener('scroll', () => { T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; });
+  sc.addEventListener('load', () => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }, true);
+  new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
+  T.built = 'task';
+}
+const SHOT = /Screenshot saved: (\S+\.(?:png|jpe?g))/i;
+const IS_SHOT = /\/screenshots\/[^/]+\.(png|jpe?g)$/i;
+// A step, said in a few plain words with an icon, from its pyl command and what it printed:
+// "Clicked “Next”", "Typed “s3-gateway”", "Ran uptime". The command and its output are a
+// click away. Returns { icon, text, mono, where }.
+const ICON_STEP = {
+  open: '<path d="M2.5 8h9M8.5 4.5L12 8l-3.5 3.5"/>',
+  read: '<path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.6"/>',
+  click: '<path d="M5 2.5l7 5.2-3 .6 1.8 3.6-1.5.8-1.8-3.6L5.5 11z"/>',
+  type: '<rect x="1.8" y="4.5" width="12.4" height="7" rx="1.5"/><path d="M4.5 9.5h7"/>',
+  run: '<path d="M3 4.5l3 3.5-3 3.5M8 11.5h5"/>',
+  api: '<path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4"/>',
+  memo: '<path d="M4 1.8h6l3 3v9.4H4z"/><path d="M6.2 8h4.6M6.2 10.6h4.6"/>',
+  vault: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  shot: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><circle cx="8" cy="8" r="2.2"/>',
+  add: '<path d="M8 3v10M3 8h10"/>',
+  file: '<path d="M4 1.8h6l3 3v9.4H4z"/>',
+  steps: '<path d="M3 4.5h10M3 8h10M3 11.5h6"/>',
+  chev: '<path d="M6 4l4 4-4 4"/>',
+};
+const iconSvg = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_STEP[k] || ICON_STEP.run}</svg>`;
+function words(cmd) { // split like a shell, keeping quoted parts together
+  const out = []; const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g; let m;
+  while ((m = re.exec(cmd))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  return out;
+}
+const short = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > (n || 48) ? x.slice(0, (n || 48) - 1) + '…' : x; };
+function describe(cmd, out) {
+  const first = String(out || '').split('\n').find((l) => l.trim()) || '';
+  const read = /^read (\S+)$/.exec(cmd);
+  if (read) return { icon: 'file', text: `Read ${read[1].split('/').pop()}` };
+  const w = words(cmd);
+  if (w[0] !== 'pyl') return { icon: 'run', text: short(cmd, 80), mono: true };
+  const [, verb, conn, act, ...rest] = w;
+  if (verb === 'web') {
+    const arg = rest.filter((x) => !x.startsWith('--')).join(' ');
+    const clicked = /^Clicked (?:\w+ )?"([^"]*)"/.exec(first);
+    const loaded = /^Loaded \S+ · (.*?) · /.exec(first);
+    switch (act || 'open') {
+      case 'open': case 'reload': return { icon: 'open', text: `Opened ${loaded ? short(loaded[1]) : short(arg || conn)}`, where: conn };
+      case 'back': return { icon: 'open', text: 'Went back', where: conn };
+      case 'forward': return { icon: 'open', text: 'Went forward', where: conn };
+      case 'read': return { icon: 'read', text: 'Read the page', where: conn };
+      case 'text': return { icon: 'read', text: 'Read the page’s text', where: conn };
+      case 'find': return { icon: 'read', text: `Looked for “${short(arg, 32)}”`, where: conn };
+      case 'click': return { icon: 'click', text: `Clicked “${short(clicked ? clicked[1] : arg, 40)}”`, where: conn };
+      case 'type': return { icon: 'type', text: `Typed “${short(rest.filter((x) => !/^(ref_\d+|--\w+)$/.test(x)).join(' '), 32)}”`, where: conn };
+      case 'key': return { icon: 'type', text: `Pressed ${short(arg, 24)}`, where: conn };
+      case 'scroll': return { icon: 'read', text: `Scrolled ${arg || 'down'}`, where: conn };
+      case 'wait': return { icon: 'read', text: /^\d/.test(arg) ? `Waited ${arg} s` : `Waited for “${short(arg, 30)}”`, where: conn };
+      case 'screenshot': return { icon: 'shot', text: 'Took a screenshot', where: conn };
+      case 'download': return { icon: 'vault', text: /vault/i.test(first) ? 'Saved a download to the vault' : `Downloaded ${short(arg, 32)}`, where: conn };
+      case 'keep': return { icon: 'vault', text: 'Kept a secret in the vault', where: conn };
+      default: return { icon: 'run', text: short(w.slice(2).join(' '), 60), where: conn };
+    }
+  }
+  if (verb === 'ssh') { const i = w.indexOf('--'); return { icon: 'run', text: short(w.slice(i >= 0 ? i + 1 : 3).join(' '), 64), mono: true, where: conn }; }
+  if (verb === 'api') return { icon: 'api', text: `${act || ''} ${short(rest[0] || '', 56)}`.trim(), mono: true, where: conn };
+  if (verb === 'memo') {
+    if (act === 'add') return { icon: 'memo', text: rest[0] === 'function' ? `Noted how to ${short(String(rest[1] || '').replace(/_/g, ' '), 40)}` : `Noted in the memo: ${short(rest.slice(1).filter((x) => !x.startsWith('--')).join(' '), 44)}`, where: conn };
+    if (act === 'remove') return { icon: 'memo', text: 'Tidied the memo', where: conn };
+    return { icon: 'memo', text: 'Read the memo', where: conn };
+  }
+  if (verb === 'list' || verb === 'ls') return { icon: 'read', text: 'Looked at the connections' };
+  if (verb === 'add') return { icon: 'add', text: `Added ${short((w[w.indexOf('--name') + 1] && w.includes('--name')) ? w[w.indexOf('--name') + 1] : w[3], 40)}` };
+  if (verb === 'vault') return { icon: 'vault', text: conn === 'use' ? 'Gave a connection something from the vault' : conn === 'import' ? 'Put a file in the vault' : 'Looked in the vault' };
+  if (verb === 'help') return { icon: 'read', text: 'Read pyl’s help' };
+  return { icon: 'run', text: short(w.slice(1).join(' '), 60), mono: true };
+}
+// One line of the conversation for a step (n: how many like it in a row, shown as ×n).
+function stepHtml(s, i, t, n, showWhere) {
+  if (s.kind === 'you') return `<div class="you">${esc(s.text)}</div>`;
+  if (s.kind === 'text') return `<div class="say">${md(s.text)}</div>`;
+  const read = s.cmd.match(/^read (\S+)$/);
+  if (read && (s.image || IS_SHOT.test(read[1]))) return '';
+  const d = describe(s.cmd, s.out);
+  const open = T.expanded.has(i);
+  const err = s.state === 'error';
+  // Why it failed: the first line that says something ("Exit code 64" doesn't).
+  const errLine = err ? short(String(s.out || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(exit code \d+|error:?)$/i.test(l)) || 'Failed', 110) : '';
+  if (err && d.icon === 'add') d.text = d.text.replace(/^Added /, 'Couldn’t add ');
+  const shot = /^pyl web (\S+) screenshot/.test(s.cmd) && String(s.out || '').match(SHOT);
+  let extra = '';
+  if (shot) {
+    const conn = s.cmd.split(' ')[2];
+    const pg = (t.pages || []).find((p) => p.conn === conn || p.name.toLowerCase() === conn.toLowerCase());
+    const src = T.shots[shot[1]];
+    if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; renderTask(); }).catch(() => { T.shots[shot[1]] = null; }); }
+    if (src !== null) extra = `<button class="thumb" ${pg ? `data-ptab="${esc(pg.tab)}" title="Show this page on the right"` : 'title="The screenshot"'}>${src ? `<img src="${esc(src)}" alt="Screenshot">` : '<span class="ph"></span>'}</button>`;
+  }
+  const detail = open ? `<div class="sdet"><div class="scmd">${esc(s.cmd)}</div>${s.out ? `<div class="sout">${esc(String(s.out).trim())}</div>` : ''}</div>` : '';
+  return `<div class="st2 ${esc(s.state || 'ok')}${open ? ' open' : ''}"><button class="sline" data-exp="${i}" title="${open ? 'Hide' : 'Show'} the command and what it printed">`
+    + `<span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="sn">×${n}</span>` : ''}<span class="schev">${iconSvg('chev')}</span></button>${err && !open ? `<div class="serr">${esc(errLine)}</div>` : ''}${extra}${detail}</div>`;
+}
+// What a run of steps did, in a few words: "Ran 3 commands, read 2 files".
+const KIND = {
+  file: ['read', 'file', 'files'], open: ['opened', 'page', 'pages'], click: ['clicked', 'time', 'times'], type: ['typed', 'time', 'times'],
+  read: ['looked at', 'page', 'pages'], shot: ['took', 'screenshot', 'screenshots'], memo: ['used', 'memo note', 'memo notes'],
+  vault: ['used', 'vault item', 'vault items'], add: ['added', 'connection', 'connections'], api: ['made', 'API call', 'API calls'], run: ['ran', 'command', 'commands'],
+};
+function sumText(items) {
+  const n = {}, order = [];
+  items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
+  // Clicking and typing on the same page read better as one thing.
+  const parts = order.map((k) => { const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
+  const txt = (parts.length > 3 ? parts.slice(0, 3).concat('and more') : parts).join(', ');
+  return txt[0].toUpperCase() + txt.slice(1);
+}
+// The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
+function stepsHtml(t) {
+  const items = [];
+  let last = null, where = '';
+  // The connection a step was on, only when it changes.
+  const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
+  t.steps.forEach((s, i) => {
+    if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
+    const read = s.cmd.match(/^read (\S+)$/);
+    if (read && (s.image || IS_SHOT.test(read[1]))) return;
+    const d = describe(s.cmd, s.out);
+    const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
+    const key = d.icon + '|' + d.text;
+    if (same && last && last.key === key) { last.n++; return; }
+    const it = { cmd: true, s, i, d, n: 1, sw: show(d), key };
+    items.push(it); last = same ? it : null;
+  });
+  let html = '';
+  for (let j = 0; j < items.length;) {
+    if (!items[j].cmd) { html += stepHtml(items[j].s, items[j].i, t, 1); j++; continue; }
+    const run = [];
+    while (j < items.length && items[j].cmd) run.push(items[j++]);
+    const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
+    if (run.length < 2) { html += `<div class="sgroup">${run.map((it) => line(it, it.sw)).join('')}</div>`; continue; }
+    const gid = run[0].i;
+    const open = T.groups.has(gid);
+    const busy = run.find((it) => it.s.state === 'run');
+    const bad = run.filter((it) => it.s.state === 'error').length;
+    const ws = [...new Set(run.map((it) => it.d.where).filter(Boolean))];
+    html += `<div class="sgroup fold${open ? ' gopen' : ''}"><div class="st2 ok sum"><button class="sline" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} each step">`
+      + `<span class="stx">${esc(sumText(run))}${bad ? `<span class="sbad"> · ${bad} failed</span>` : ''}</span><span class="schev">${iconSvg('chev')}</span></button></div>`;
+    // Open: every step, in a box. Shut: only the one working now, so you can see what it's doing.
+    if (open) html += `<div class="sbox">${run.map((it, k) => line(it, ws.length === 1 ? false : k === 0 || it.sw)).join('')}</div>`;
+    else if (busy) html += line(busy, ws.length !== 1);
+    html += '</div>';
+  }
+  return html;
+}
+function renderTask() {
+  const t = T.task;
+  if (!t) { $('main').innerHTML = '<div class="wrap faint">This task isn’t here any more.</div>'; T.built = ''; return; }
+  if (T.built !== 'task') buildTask();
+  document.title = t.name || t.prompt.split('\n')[0].slice(0, 60);
+  const working = t.status === 'running' || t.status === 'needs';
+  const busy = t.status === 'running' || (t.status === 'needs' && t.working);
+
+  // The panel beside it: everything the task works with, as tabs (its websites, notes, a terminal,
+  // the file open) and Files, the task's files to open. One button shows or hides it. It shows the
+  // tab picked, else the one the agent used last.
+  const pages = t.pages || [];
+  if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? true : !!t.paneOpen;
+  const valid = (id) => pages.some((p) => p.tab === id);
+  const hasFiles = !!(t.files && t.files.length);
+  const FILES = '__files';
+  const want = T.pane.pick === FILES && hasFiles ? FILES : valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
+  const paneOpen = T.pane.open && (pages.length > 0 || hasFiles);
+  const showList = paneOpen && (want === FILES || (!pages.length && hasFiles));
+  const cur = !paneOpen || showList ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
+  // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
+  const tp = $('main').querySelector('.tp');
+  if (tp.classList.contains('open') !== paneOpen) {
+    const first = !T.pane.drawn;
+    tp.classList.toggle('still', first);
+    tp.classList.toggle('open', paneOpen);
+    $('left').classList.toggle('side2', paneOpen);
+    if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
+  }
+  T.pane.drawn = true;
+  $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
+  const toggle = pages.length || hasFiles ? `<button class="cat" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}" title="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
+  // The switch: always in the same place, at the top right.
+  const tg = $('ptoggle');
+  tg.hidden = !toggle;
+  tg.dataset.act = paneOpen ? 'hide' : 'show';
+  tg.title = paneOpen ? 'Hide the panel' : 'Show the panel';
+  tg.setAttribute('aria-label', tg.title);
+  tg.classList.toggle('on', paneOpen);
+  $('pfiles').hidden = !showList;
+  if (showList) {
+    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="faint">${kb(f.size)}</span></button>`).join(''));
+  }
+  // The tabs: its pages, then Files.
+  if (paneOpen) {
+    const busy = t.status === 'running' ? t.focus : '';
+    const on = showList ? FILES : cur ? cur.tab : '';
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.kind === 'file' ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
+      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="faint">${t.files.length}</span></button>` : ''));
+  }
+
+  // The conversation
+  const scroller = $('scroller');
+  const atEnd = T.atEnd;
+  let h = `<div class="you">${esc(t.prompt)}</div>`;
+  h += stepsHtml(t);
+  const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
+  const signPage = w && pages.find((p) => p.conn === w.id);
+  if (t.status === 'needs' && t.waiting === 'sign-in') {
+    // The sign-in itself is the card in the dock; here, only while there's no card.
+    if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
+  } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
+  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span>${t.steps.length ? 'Working…' : 'Starting…'}</div>`;
+  if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
+  // What it made: the files in the task's folder, under its answer once it has finished (not at
+  // the bottom while it works, when they're half made and the conversation is still growing).
+  if (t.files && t.files.length && !working) {
+    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open" title="Open beside the task">${esc(f.name)}</button><span class="faint fs">${kb(f.size)}</span><button class="link" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
+  }
+  // Cut off by a restart of Pylon: one click carries on where it was.
+  if (t.status === 'stopped' && t.interrupted) h += '<div class="quiet">Stopped when Pylon restarted.<button class="btn small" data-act="resume">Continue</button></div>';
+  else if (t.status === 'stopped') h += '<div class="quiet">Stopped.</div>';
+  if (t.status === 'done' || t.status === 'failed') {
+    const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
+    h += `<div class="quiet small">${esc(bits.join(' · '))}</div>`;
+  }
+  put($('convo'), h);
+
+  // The dock: its question, when it has one; else the reply box.
+  const q = t.status === 'needs' ? t.ask : null;
+  if (!q && t.key) {
+    // Waiting for an API's key: typed here, it goes straight to the vault.
+    T.opts = null;
+    const k = t.key;
+    if (T.keyFor !== k.title) {
+      T.keyFor = k.title;
+      put($('dock'), `<form class="ask" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
+        + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
+        + `<span class="askh">${esc(k.title)}</span><div class="askwhat">${esc(k.detail)}</div>`
+        + `<div class="keyfields">${k.fields.map((f) => `<input name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
+        + `<div class="opts"><button class="opt primary" data-key="save">Save</button>${k.create ? '<button type="button" class="opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="opt" data-key="stop">Not now</button></div></form>`);
+      const first = document.querySelector('#keyForm input');
+      if (first) first.focus();
+    }
+  } else if (!q && t.signin) {
+    T.keyFor = '';
+    // Waiting for a sign-in: the same card as a question. Where to sign in, and that it goes on
+    // by itself; a saved password fills in with one click.
+    T.opts = null;
+    // On show beside it: the page, or one it opened to sign in with (a "Continue with Google").
+    const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
+    const where = onIt ? 'On the page at the right.' : '';
+    const go = signPage ? (onIt ? '' : `<button class="opt primary" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
+      : w ? `<button class="opt primary" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
+    put($('dock'), `<div class="ask" role="dialog" aria-label="Sign in">`
+      + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
+      + `<span class="askh">Sign in${w ? ` to ${esc(w.name)}` : ''}</span><div class="askwhat"><span class="spin"></span>${esc([where, 'Continues once you’re in.'].filter(Boolean).join(' '))}</div>`
+      + `<div class="opts">${go}${t.signin.google ? `<button class="opt ${go ? '' : 'primary'}" data-signin="google">Continue with Google</button>` : ''}${t.signin.fill ? `<button class="opt ${go || t.signin.google ? '' : 'primary'}" data-signin="fill">Fill it in</button>` : ''}<button class="opt" data-signin="stop">Stop waiting</button></div></div>`);
+  } else if (q) {
+    T.keyFor = '';
+    const opts = [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [], [{ v: 'deny', label: q.no || 'No' }]);
+    T.opts = opts;
+    if (T.opt >= opts.length) T.opt = 0;
+    // The same card as the one in the corner of the window: who asks, the question, the one thing
+    // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
+    put($('dock'), `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
+      + `<div class="askfrom"><span class="mark"></span><span>${esc(q.from || 'The agent asks')}</span>${q.risky ? '<span class="risk">Risky</span>' : ''}</div>`
+      + `<span class="askh">${esc(q.ask || q.title)}</span>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
+      + `<div class="opts">${opts.map((o, i) => `<button class="opt ${i === 0 ? "primary" : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" title="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
+  } else {
+    T.keyFor = '';
+    T.opts = null;
+    T.opt = 0;
+    const keep = $('replyText') ? $('replyText').value : '';
+    const focused = document.activeElement && document.activeElement.id === 'replyText';
+    const hint = T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply to the agent' : 'Ask for something more';
+    put($('dock'), `<form class="bar2" id="reply"><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`);
+    const r = $('replyText');
+    r.placeholder = hint;
+    if (r.value !== keep) { r.value = keep; grow(r); }
+    if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
+    if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim());
+  }
+
+  // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
+  // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
+  // is named here. Pages don't draw a header of their own in here.
+  put($('pbar'), paneOpen ? barHtml(cur, showList ? t.files.length : -1) : '');
+  $('pbar').hidden = !paneOpen;
+  T.cur = cur;
+  if (atEnd || T.stick) { scroller.scrollTop = scroller.scrollHeight; T.stick = false; T.atEnd = true; }
+  sendPane();
+}
+const BAR_ICONS = {
+  back: ICONS.back, reload: ICONS.reload,
+  fwd: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>',
+  plus: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
+  history: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.6"/></svg>',
+  more: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>',
+  finder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5c0-.8.7-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.7 13 2 12.3 2 11.5z"/></svg>',
+  today: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>',
+  pin: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4l-.5 4 2 2v1h-7v-1l2-2z"/><path d="M8 9.5v4"/></svg>',
+};
+// The bar's three parts, the same for every page: where you are (back, then the address, the
+// folder path or the page's name, and a faint detail), what the page offers (its own buttons and
+// menus), and, last, opening it as a tab of its own.
+function barHtml(cur, listCount) {
+  if (listCount >= 0) return `<div class="bwhere"><span class="btitle">This task’s files</span><span class="bmeta">${listCount}</span></div>`;
+  if (!cur) return '';
+  const out = `<button class="tool" data-act="tab" aria-label="Open as its own tab" title="Open as its own tab">${ICONS.out}</button>`;
+  if (cur.kind === 'web') {
+    let addr = cur.url || '';
+    try { const u = new URL(addr); addr = `<span class="host">${esc(u.host)}</span>${esc((u.pathname === '/' ? '' : u.pathname) + u.search)}`; } catch (e) { addr = esc(addr); }
+    return `<button class="tool" data-nav="back" ${cur.back ? '' : 'disabled'} aria-label="Back" title="Back">${ICONS.back}</button><button class="tool" data-nav="reload" aria-label="Reload" title="Reload">${ICONS.reload}</button>
+      <div class="addr"><span class="u">${addr}</span></div>${out}`;
+  }
+  const f = cur.frame || { title: cur.title || cur.name };
+  let h = f.back ? `<button class="tool" data-fr="back" aria-label="Back" title="Back">${ICONS.back}</button>` : '';
+  const crumbs = f.crumbs && f.crumbs.length ? f.crumbs.map((c, i) => (i < f.crumbs.length - 1 ? `<button class="bcrumb" data-fr="${esc(c.id)}">${esc(c.text)}</button><span class="bsep">/</span>` : `<span class="btitle">${esc(c.text)}</span>`)).join('') : `<span class="btitle">${esc(f.title || cur.name)}</span>`;
+  h += `<div class="bwhere" title="${esc(f.title || '')}">${crumbs}${f.meta ? `<span class="bmeta">${esc(f.meta)}</span>` : ''}</div>`;
+  let group = null;
+  for (const a of f.actions || []) {
+    if (a.group !== group) { if (group) h += '</span>'; group = a.group; if (group) h += '<span class="bseg">'; else h += ''; }
+    const label = a.icon ? BAR_ICONS[a.icon] || esc(a.label) : esc(a.label);
+    const cls = a.icon && !a.label ? 'tool' : a.primary ? 'bbtn primary' : 'bbtn';
+    h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
+  }
+  if (group) h += '</span>';
+  return h + out;
+}
+// Where the page beside it goes, in this page's own coordinates.
+function sendPane() {
+  const cur = T.cur;
+  let msg;
+  if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
+    const r = $('pbody').getBoundingClientRect();
+    msg = { open: true, tab: cur.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+  } else msg = { open: false, tab: '' };
+  const key = JSON.stringify(msg);
+  if (key === T.pane.sent) return;
+  T.pane.sent = key;
+  // Not taken (this page wasn't in front): said again next time.
+  call('pane', msg).then((ok) => { if (ok === false && T.pane.sent === key) T.pane.sent = ''; }).catch(() => {});
+}
+let loading = false, again = false;
+async function loadTask() {
+  if (loading) { again = true; return; }
+  loading = true;
+  try { T.task = await call('task-get', T.id); renderTask(); } finally { loading = false; if (again) { again = false; loadTask(); } }
+}
+function answer(v) {
+  if (!T.task || !T.task.ask) return;
+  if (v === 'deny') { T.saidNo = true; T.focusReply = true; }
+  for (const b of document.querySelectorAll('[data-answer]')) b.disabled = true;
+  call('task-answer', { id: T.id, choice: v });
+}
+
+document.addEventListener('click', async (e) => {
+  const el = (sel) => e.target.closest(sel);
+  let b;
+  if ((b = el('[data-pick-conn]'))) { const id = b.dataset.pickConn; if (id !== T.connId) { if (T.picked.has(id)) T.picked.delete(id); else T.picked.add(id); renderPick(); } $('prompt').focus(); return; }
+  if ((b = el('[data-pclose]'))) { call('task-file-close', b.dataset.pclose).then(reload); return; }
+  if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
+  if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
+  if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
+  if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
+  if ((b = el('[data-key]'))) {
+    e.preventDefault();
+    const f = $('keyForm');
+    const values = b.dataset.key === 'save' && f ? Object.fromEntries([...f.querySelectorAll('input')].map((i) => [i.name, i.value])) : {};
+    b.disabled = true;
+    T.keyFor = '';
+    call('task-key', { id: T.id, choice: b.dataset.key, values });
+    return;
+  }
+  if ((b = el('[data-file]'))) {
+    const act = b.dataset.fact;
+    call('task-file', { id: T.id, name: b.dataset.file, act }).then((r) => { if (act === 'open' && r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {});
+    return;
+  }
+  if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
+  if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
+  if ((b = el('[data-nav]'))) { if (T.cur) call('pane-nav', { tab: T.cur.tab, what: b.dataset.nav }); return; }
+  if ((b = el('[data-fr]'))) { const r = b.getBoundingClientRect(); if (T.cur) call('frame-act', { tab: T.cur.tab, id: b.dataset.fr, rect: { x: r.left, y: r.top, width: r.width, height: r.height } }); return; }
+  if (!(b = el('[data-act]'))) return;
+  const act = b.dataset.act;
+  if (act === 'stop') call('task-stop', T.id);
+  else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
+  else if (act === 'hide') { T.pane.open = false; renderTask(); }
+  else if (act === 'show') { T.pane.open = true; renderTask(); }
+  else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
+  else if (act === 'recent') { T.showRecent = !T.showRecent; renderPick(); }
+  else if (act === 'approval') call('settings', 'approval');
+  else if (act === 'add') call('add-conn', {});
+  else if (act === 'at') {
+    const p = $('prompt');
+    const at = p.selectionStart;
+    const pre = p.value.slice(0, at);
+    const ins = (pre && !/\s$/.test(pre) ? ' ' : '') + '@';
+    p.value = pre + ins + p.value.slice(p.selectionEnd);
+    p.focus();
+    p.setSelectionRange(at + ins.length, at + ins.length);
+    mentionMenu();
+  }
+});
+document.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (e.target.id === 'keyForm') { const b = e.target.querySelector('[data-key=save]'); if (b) b.click(); return; }
+  if (e.target.id !== 'reply') return;
+  const text = $('replyText').value.trim();
+  if (!text) return;
+  const t = T.task;
+  if (t && (t.status === 'running' || (t.status === 'needs' && t.working))) { toast('Still working. Stop it first, or wait.'); return; }
+  try { await call('task-reply', { id: T.id, text }); } catch (err) { return; }
+  $('replyText').value = '';
+  T.saidNo = false;
+  T.stick = true;
+  await loadTask();
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim()); } });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
+  // Answering a question from the keyboard: 1, 2, 3, the arrows and Enter, Esc for no.
+  if (!T.opts || /^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
+  const n = Number(e.key);
+  if (n >= 1 && n <= T.opts.length) { e.preventDefault(); answer(T.opts[n - 1].v); }
+  else if (e.key === 'Escape') { e.preventDefault(); answer('deny'); }
+  else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? 1 : T.opts.length - 1)) % T.opts.length; renderTask(); }
+  else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
+});
+let soon = null;
+const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
+api.on('tasks', reload);
+api.on('pyl', reload);
+// The agent moved on to another of its pages: show that one.
+api.on('pane', (p) => {
+  if (p && p.again) { T.pane.sent = ''; sendPane(); return; }
+  if (T.task && p && p.tab) { T.pane.pick = p.tab; reload(); }
+});
+window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
+
+(async () => {
+  if (T.id) { await loadTask(); return; }
+  [T.conns, T.ready, T.recent] = await Promise.all([call('conns'), call('agents-ready'), call('tasks-recent', T.connId)]);
+  if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
+  buildNew();
+})();

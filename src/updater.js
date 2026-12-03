@@ -1,0 +1,96 @@
+// Pylon updates itself from the GitHub releases install.sh installs from. A newer release is
+// downloaded in the background; a card says it's ready, and Restart (or quitting later) swaps the
+// app for it. Only an installed Pylon does this: one built from a checkout runs that checkout.
+const { app, net } = require('electron');
+const { execFile, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const REPO = 'ywan242/pylon';
+const ASSET = 'Pylon-mac-arm64.zip';
+const EVERY = 6 * 60 * 60 * 1000;
+
+const newer = (a, b) => { // is version a above b?
+  const p = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 120000 }, (e) => (e ? reject(e) : resolve())));
+
+function setUp({ prompt, feed }) {
+  const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
+  let installed = false;
+  try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
+  const url = feed || process.env.PYLON_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
+  const state = { installed, version: app.getVersion(), latest: '', ready: '', checking: false, error: '' };
+  let staged = '', swapOnQuit = false, asked = '';
+
+  async function check() {
+    if (!installed || state.checking || state.ready) return state;
+    state.checking = true; state.error = '';
+    try {
+      const r = await net.fetch(url, { headers: { accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(`GitHub said ${r.status}`);
+      const rel = await r.json();
+      state.latest = String(rel.tag_name || '').replace(/^v/, '');
+      const asset = (rel.assets || []).find((a) => a.name === ASSET);
+      if (state.latest && asset && newer(state.latest, state.version)) await fetchUpdate(asset.browser_download_url);
+    } catch (e) { state.error = e.message; }
+    state.checking = false;
+    return state;
+  }
+
+  async function fetchUpdate(zipUrl) {
+    const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
+    const r = await net.fetch(zipUrl);
+    if (!r.ok) throw new Error(`Download said ${r.status}`);
+    fs.writeFileSync(path.join(dir, 'pylon.zip'), Buffer.from(await r.arrayBuffer()));
+    await run('/usr/bin/ditto', ['-x', '-k', path.join(dir, 'pylon.zip'), path.join(dir, 'x')]);
+    const next = path.join(dir, 'x', 'Pylon.app');
+    if (!fs.existsSync(path.join(next, 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
+    fs.rmSync(path.join(dir, 'pylon.zip'), { force: true });
+    staged = next;
+    state.ready = state.latest;
+    swapOnQuit = true; // "Later" still gets it, the next time Pylon quits
+    offer();
+  }
+
+  function offer() {
+    if (!state.ready || asked === state.ready) return;
+    asked = state.ready;
+    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: `Pylon ${state.ready} is ready`,
+      detail: 'Restart to use it. Running tasks pick up where they were.',
+      buttons: [{ id: 'restart', label: 'Restart', primary: true }, { id: 'later', label: 'Later' }] },
+    (choice) => { if (choice === 'restart') restart(); });
+  }
+
+  // A small script outside the app swaps it once Pylon has quit, then (on Restart) opens it.
+  function swap(reopen) {
+    if (!staged || !fs.existsSync(staged)) return;
+    const sh = path.join(path.dirname(path.dirname(staged)), 'swap.sh');
+    const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+    fs.writeFileSync(sh, [
+      '#!/bin/sh',
+      `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`,
+      `rm -rf ${q(bundle)} && mv ${q(staged)} ${q(bundle)} || exit 1`,
+      `xattr -dr com.apple.quarantine ${q(bundle)} 2>/dev/null`,
+      `codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
+      `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ${q(bundle)} >/dev/null 2>&1`,
+      reopen ? `open ${q(bundle)}` : '',
+      `rm -rf ${q(path.dirname(path.dirname(staged)))}`,
+    ].join('\n') + '\n', { mode: 0o755 });
+    spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
+    staged = ''; swapOnQuit = false;
+  }
+  function restart() { swap(true); app.quit(); }
+  app.on('will-quit', () => { if (swapOnQuit) swap(false); });
+
+  if (installed) {
+    setTimeout(check, 30 * 1000);
+    setInterval(check, EVERY).unref();
+  }
+  return { check, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false) };
+}
+
+module.exports = { setUp, newer };

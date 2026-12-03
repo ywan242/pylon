@@ -1,0 +1,467 @@
+'use strict';
+// Calendar's page: Week, Month and Year (years one after another, scrolling), the calendars to show,
+// a sheet to add an entry by typing it, and a card for an entry you open.
+const C = { view: 'week', at: new Date(), data: null, sel: '', yearFrom: 0, yearTo: 0, years: {}, scrolled: false, mFrom: null, mWeeks: 0, mJump: null };
+const MORE = 8; // weeks added above or below as Month scrolls
+const HPX = 52; // one hour in the week view
+const pad = (n) => String(n).padStart(2, '0');
+const dk = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const st = (d) => `${dk(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const sameDay = (a, b) => dk(a) === dk(b);
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const hm = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
+const cal = (id) => (C.data ? C.data.cals.find((c) => c.id === id) : null) || { color: '#9A9CA2', name: '' };
+const tint = (hex) => hex + '22';
+const shown = (it) => !cal(it.cal).hidden;
+// The last day of an entry: a whole-day entry may span several.
+const lastDay = (it) => (it.allDay && it.end && it.end.slice(0, 10) > it.start.slice(0, 10) ? it.end.slice(0, 10) : it.start.slice(0, 10));
+const REPEAT_WORDS = { '': 'Doesn’t repeat', day: 'Every day', weekday: 'Every weekday', week: 'Every week', month: 'Every month', year: 'Every year' };
+
+/* ---------- Loading ---------- */
+function range() {
+  if (C.view === 'week') { const a = monday(C.at); return [a, addDays(a, 7)]; }
+  if (C.view === 'month') {
+    // Weeks one after another: some before the month you're on and some after; more come as you scroll.
+    if (!C.mFrom) { C.mFrom = addDays(monday(new Date(C.at.getFullYear(), C.at.getMonth(), 1)), -7 * MORE); C.mWeeks = MORE * 2 + 6; C.mJump = new Date(C.at.getFullYear(), C.at.getMonth(), 1); }
+    return [C.mFrom, addDays(C.mFrom, 7 * C.mWeeks)];
+  }
+  return [new Date(C.at.getFullYear(), 0, 1), new Date(C.at.getFullYear() + 1, 0, 1)];
+}
+async function load() {
+  if (C.view === 'year') { await loadYears(true); return; }
+  const [a, b] = range();
+  C.data = await call('cal-state', { from: st(a), to: st(b) });
+  render();
+}
+async function loadYear(y) { C.years[y] = await call('cal-state', { from: `${y}-01-01T00:00`, to: `${y + 1}-01-01T00:00` }); }
+async function loadYears(fresh) {
+  if (fresh) { C.years = {}; C.yearFrom = C.at.getFullYear(); C.yearTo = C.yearFrom + 1; }
+  for (let y = C.yearFrom; y <= C.yearTo; y++) if (!C.years[y]) await loadYear(y);
+  C.data = C.years[C.yearFrom];
+  render();
+}
+
+/* ---------- Header ---------- */
+function header() {
+  const [a] = range();
+  if (C.view === 'week') {
+    const b = addDays(a, 6);
+    $('ttl').textContent = a.getMonth() === b.getMonth() ? `${MON[a.getMonth()].slice(0, 3)} ${a.getDate()} – ${b.getDate()}` : `${MON[a.getMonth()].slice(0, 3)} ${a.getDate()} – ${MON[b.getMonth()].slice(0, 3)} ${b.getDate()}`;
+    $('yr').textContent = String(b.getFullYear());
+  } else if (C.view === 'month') { $('ttl').textContent = MON[C.at.getMonth()]; $('yr').textContent = String(C.at.getFullYear()); }
+  else { $('ttl').textContent = 'Year'; $('yr').textContent = ''; }
+  for (const b of document.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === C.view);
+  document.title = 'Calendar';
+  // Beside a task this header is the panel's bar (docs/PANEL.md); its buttons press the same ones here.
+  Frame.set({ title: $('ttl').textContent, meta: $('yr').textContent, actions: [
+    { id: 'nav:-1', icon: 'back', title: 'Back', group: 'nav' }, { id: 'nav:0', label: 'Today', group: 'nav' }, { id: 'nav:1', icon: 'fwd', title: 'Forward', group: 'nav' },
+    ...['week', 'month', 'year'].map((v) => ({ id: 'view:' + v, label: v[0].toUpperCase() + v.slice(1), group: 'view', on: C.view === v })),
+    { id: 'new', label: 'New', primary: true },
+  ] });
+}
+Frame.on((id) => {
+  const [k, v] = id.split(':');
+  const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : k === 'new' ? document.querySelector('.chd [data-act="new"]') : null;
+  if (b) b.click();
+});
+function calsRow() {
+  if (!C.data) return;
+  $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
+    + (C.newCal ? '<input class="newcal" id="newcal" placeholder="Calendar name" aria-label="New calendar’s name">' : '<button data-act="newcal" aria-label="Add a calendar" title="Add a calendar">+</button>');
+  if (C.newCal) setTimeout(() => $('newcal') && $('newcal').focus(), 0);
+}
+
+/* ---------- An entry, as a block or a line ---------- */
+function ownerChip(it) {
+  if (!it.ownerLook) return `<span class="dot" style="background:${esc(cal(it.cal).color)}"></span>`;
+  const o = it.ownerLook;
+  return o.icon ? `<span class="oi"><img src="${esc(o.icon)}" alt=""></span>` : `<span class="oi" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>`;
+}
+function line(it) {
+  const s = parse(it.start);
+  return `<button class="chipline" data-item="${esc(it.key)}"><span class="dot" style="background:${esc(cal(it.cal).color)}"></span>${it.allDay ? '' : `<span class="tm">${hm(s)}</span>`}<span class="nm">${esc(it.title)}</span></button>`;
+}
+
+/* ---------- Week ---------- */
+function week() {
+  const [a] = range();
+  const days = [...Array(7)].map((_, i) => addDays(a, i));
+  const today = new Date();
+  const items = C.data.items.filter(shown);
+  let h = `<div class="wdays"><div></div>${days.map((d, i) => `<div class="d ${sameDay(d, today) ? 'today' : ''} ${i >= 5 ? 'wk' : ''}"><span class="w">${WD[i]}</span><span class="n">${d.getDate()}</span></div>`).join('')}</div>`;
+  // Whole-day entries: one bar across the days each covers.
+  const first = dk(days[0]), last = dk(days[6]);
+  const ad = items.filter((it) => it.allDay && it.start.slice(0, 10) <= last && lastDay(it) >= first).sort((x, y) => x.start.localeCompare(y.start) || lastDay(y).localeCompare(lastDay(x)));
+  const col = (k) => Math.max(0, Math.min(6, Math.round((parse(k) - days[0]) / 86400000)));
+  if (ad.length) h += `<div class="allday"><div class="lab">all day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};background:${tint(c.color)}"><span class="dot" style="background:${esc(c.color)}"></span><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
+  h += `<div class="wscroll" id="wscroll"><div class="wgrid" style="--h:${HPX}px;height:${24 * HPX}px"><div class="hrs">${[...Array(23)].map((_, i) => `<span style="top:${(i + 1) * HPX}px">${i + 1}</span>`).join('')}</div><div class="lines"></div>`;
+  for (const d of days) {
+    const dayItems = items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start));
+    // Side by side when they overlap.
+    const lanes = [];
+    for (const it of dayItems) {
+      const s = parse(it.start), e = parse(it.end) || new Date(s.getTime() + 1800000);
+      it._s = s; it._e = e;
+      let lane = lanes.findIndex((l) => l <= s.getTime());
+      if (lane < 0) { lane = lanes.length; lanes.push(0); }
+      lanes[lane] = e.getTime();
+      it._lane = lane;
+    }
+    for (const it of dayItems) it._n = Math.max(1, ...dayItems.filter((o) => o._s < it._e && o._e > it._s).map((o) => o._lane + 1));
+    h += `<div class="col" data-day="${dk(d)}">`;
+    for (const it of dayItems) {
+      const c = cal(it.cal);
+      const top = (it._s.getHours() * 60 + it._s.getMinutes()) * HPX / 60;
+      const ht = Math.max(22, ((it._e - it._s) / 60000) * HPX / 60 - 2);
+      const w = 100 / it._n;
+      const sub = it.kind === 'agent' ? `${hm(it._s)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(it._s)} – ${hm(it._e)}`;
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 5px);width:calc(${w}% - 10px);background:${tint(c.color)};color:var(--text)">
+        <div class="t">${ownerChip(it)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
+    }
+    if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
+    h += '</div>';
+  }
+  h += '</div></div>';
+  return h;
+}
+
+/* ---------- Month ---------- */
+function month() {
+  const [a] = range();
+  const today = new Date();
+  const items = C.data.items.filter(shown);
+  const LANES = 3, ROW = 22;
+  let h = `<div class="mhead">${WD.map((w) => `<div>${w}</div>`).join('')}</div><div class="mscroll" id="mscroll"><div class="mgrid" id="mgrid">`;
+  for (let wk = 0; wk < C.mWeeks; wk++) {
+    const days = [...Array(7)].map((_, i) => addDays(a, wk * 7 + i));
+    const first = dk(days[0]), last = dk(days[6]);
+    const col = (k) => Math.max(0, Math.min(6, Math.round((parse(k) - days[0]) / 86400000)));
+    // Whole-day entries: one bar across the days each covers this week, in lanes.
+    const ad = items.filter((it) => it.allDay && it.start.slice(0, 10) <= last && lastDay(it) >= first)
+      .sort((x, y) => x.start.localeCompare(y.start) || lastDay(y).localeCompare(lastDay(x)));
+    const lanes = [];
+    for (const it of ad) {
+      it._c0 = col(it.start.slice(0, 10)); it._c1 = col(lastDay(it));
+      let l = lanes.findIndex((end) => end < it._c0);
+      if (l < 0) { l = lanes.length; lanes.push(-1); }
+      lanes[l] = it._c1; it._lane = l;
+    }
+    const used = Math.min(lanes.length, LANES);
+    h += `<div class="mweek" data-wk="${dk(days[0])}" style="grid-template-rows:28px ${`${ROW}px `.repeat(used)}minmax(0,1fr);--lanes:${used};--row:${ROW}px">`;
+    days.forEach((d, i) => {
+      const hidden = ad.filter((it) => it._lane >= LANES && it._c0 <= i && it._c1 >= i).length;
+      const timed = items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start));
+      const room = Math.max(0, LANES - used);
+      // When not all fit, the last line is "n more".
+      const fit = !hidden && timed.length <= room ? timed.length : Math.max(0, room - 1);
+      const more = hidden + timed.length - fit;
+      const out = d.getMonth() !== C.at.getMonth() || d.getFullYear() !== C.at.getFullYear();
+      h += `<div class="c ${i === 0 ? 'first' : ''} ${out ? 'out' : ''} ${i >= 5 ? 'wk' : ''} ${sameDay(d, today) ? 'today' : ''}" data-day="${dk(d)}" data-m="${d.getFullYear() * 12 + d.getMonth()}"><span class="n">${d.getDate() === 1 ? `${MON[d.getMonth()].slice(0, 3)} 1` : d.getDate()}</span><span class="lanes"></span>${timed.slice(0, fit).map(line).join('')}${more ? `<button class="more" data-goweek="${dk(d)}">${more} more</button>` : ''}</div>`;
+    });
+    for (const it of ad) {
+      if (it._lane >= LANES) continue;
+      const c = cal(it.cal);
+      const cont = it.start.slice(0, 10) < first, goes = lastDay(it) > last;
+      h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};background:${tint(c.color)}"><span class="dot" style="background:${esc(c.color)}"></span><span class="nm">${esc(it.title)}</span></button>`;
+    }
+    h += '</div>';
+  }
+  return h + '</div></div>';
+}
+// Month, scrolling: each week a sixth of the view; the month named in the header is the one
+// filling most of it, and the days outside it are dimmed.
+function weekH() { const sc = $('mscroll'); return sc ? Math.max(92, Math.floor(sc.clientHeight / 6)) : 110; }
+function monthAt(sc) {
+  const wh = weekH(), mid = sc.scrollTop + sc.clientHeight / 2;
+  const d = addDays(C.mFrom, 7 * Math.floor(mid / wh));
+  // The week in the middle may hold two months: the one with more of its days there.
+  const later = addDays(d, 6);
+  return later.getDate() >= 4 ? new Date(later.getFullYear(), later.getMonth(), 1) : new Date(d.getFullYear(), d.getMonth(), 1);
+}
+function markMonth() {
+  const m = C.at.getFullYear() * 12 + C.at.getMonth();
+  for (const c of document.querySelectorAll('#mgrid .c')) c.classList.toggle('out', Number(c.dataset.m) !== m);
+  header();
+}
+function toMonth(d, smooth) {
+  const sc = $('mscroll');
+  if (!sc) return;
+  const wk = Math.round((monday(d) - C.mFrom) / (7 * 86400000));
+  sc.scrollTo({ top: wk * weekH(), behavior: smooth ? 'smooth' : 'auto' });
+}
+let mBusy = false;
+async function monthScroll() {
+  const sc = $('mscroll');
+  if (!sc) return;
+  const m = monthAt(sc);
+  if (m.getTime() !== new Date(C.at.getFullYear(), C.at.getMonth(), 1).getTime()) { C.at = m; markMonth(); }
+  if (mBusy) return;
+  const wh = weekH();
+  if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 2 * wh) {
+    mBusy = true; C.mWeeks += MORE; await load(); mBusy = false;
+  } else if (sc.scrollTop < 2 * wh) {
+    mBusy = true; C.mFrom = addDays(C.mFrom, -7 * MORE); C.mWeeks += MORE; C.mShift = MORE * wh; await load(); mBusy = false;
+  }
+}
+
+/* ---------- Year: one after another; more load as you scroll ---------- */
+function year() {
+  const today = new Date();
+  let h = '<div class="yscroll" id="yscroll">';
+  for (let y = C.yearFrom; y <= C.yearTo; y++) {
+    const data = C.years[y];
+    const byDay = {};
+    if (data) for (const it of data.items) {
+      if (cal(it.cal).hidden) continue;
+      for (let d = parse(it.start.slice(0, 10)), n = 0; dk(d) <= lastDay(it) && n < 400; d = addDays(d, 1), n++) if (!byDay[dk(d)]) byDay[dk(d)] = it;
+    }
+    h += `<section class="ysec" data-year="${y}"><h2>${y}</h2><div class="ygrid">`;
+    for (let m = 0; m < 12; m++) {
+      const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
+      const ym = y * 12 + m, tm = today.getFullYear() * 12 + today.getMonth();
+      h += `<button class="ymon ${ym < tm ? 'past' : ym === tm ? 'cur' : ''}" data-month="${y}-${m}"><span class="mn">${MON[m]}</span><span class="g">${'MTWTFSS'.split('').map((x) => `<span class="h">${x}</span>`).join('')}${'<span></span>'.repeat(lead)}`;
+      for (let d = 1; d <= n; d++) {
+        const date = new Date(y, m, d), k = dk(date), it = byDay[k], wd = date.getDay();
+        h += `<span class="d ${sameDay(date, today) ? 'today' : date < today ? 'past' : ''} ${wd === 0 || wd === 6 ? 'wk' : ''}"><span class="x">${d}</span>${it ? `<i style="background:${esc(cal(it.cal).color)}"></i>` : ''}</span>`;
+      }
+      h += '</span></button>';
+    }
+    h += '</div></section>';
+  }
+  return h + '</div>';
+}
+
+function render() {
+  if (!C.data) return;
+  header();
+  calsRow();
+  const keep = C.view === 'week' && $('wscroll') ? $('wscroll').scrollTop : null;
+  const keepY = C.view === 'year' && $('yscroll') ? $('yscroll').scrollTop : null;
+  const keepM = C.view === 'month' && $('mscroll') ? $('mscroll').scrollTop : null;
+  $('view').innerHTML = C.view === 'week' ? week() : C.view === 'month' ? month() : year();
+  if (C.view === 'week') $('wscroll').scrollTop = keep !== null ? keep : 7.5 * HPX;
+  if (C.view === 'month') {
+    const sc = $('mscroll');
+    sc.style.setProperty('--wh', weekH() + 'px');
+    if (C.mJump) { toMonth(C.mJump); C.mJump = null; }
+    else if (keepM !== null) sc.scrollTop = keepM + (C.mShift || 0);
+    C.mShift = 0;
+    sc.addEventListener('scroll', monthScroll, { passive: true });
+  }
+  if (C.view === 'year') {
+    const sc = $('yscroll');
+    if (keepY !== null) sc.scrollTop = keepY;
+    sc.addEventListener('scroll', yearScroll);
+  }
+}
+let yBusy = false;
+async function yearScroll() {
+  const sc = $('yscroll');
+  if (yBusy || !sc) return;
+  if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 300) { yBusy = true; C.yearTo += 1; await loadYear(C.yearTo); render(); yBusy = false; }
+  else if (sc.scrollTop < 120 && C.yearFrom > 2000) {
+    yBusy = true;
+    const before = sc.scrollHeight;
+    C.yearFrom -= 1; await loadYear(C.yearFrom); render();
+    const s2 = $('yscroll'); s2.scrollTop += s2.scrollHeight - before;
+    yBusy = false;
+  }
+}
+
+/* ---------- An entry, opened ---------- */
+function findItem(key) {
+  const pools = C.view === 'year' ? Object.values(C.years) : [C.data];
+  for (const p of pools) { const it = p && p.items.find((x) => x.key === key); if (it) return it; }
+  return null;
+}
+function openPop(it, el) {
+  C.sel = it.key;
+  const c = cal(it.cal);
+  const s = parse(it.start), e = parse(it.end);
+  const span = it.allDay && lastDay(it) !== it.start.slice(0, 10);
+  const when = span ? `${s.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} – ${parse(lastDay(it)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`
+    : it.allDay ? s.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+    : `${s.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${hm(s)}${it.kind === 'mine' && e ? ` – ${hm(e)}` : ''}`;
+  let h;
+  if (it.kind === 'agent') {
+    const own = !it.ownerLook;
+    h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}${own ? '' : ` · ${esc(it.ownerName)}`}${it.on ? '' : ' · paused'}</div><h3>${esc(it.title)}</h3></div>
+      ${it.says && it.says !== it.title ? `<p>${esc(it.says)}</p>` : ''}
+      <div class="rows"><div><span class="k">Runs</span><span>${esc(it.every.charAt(0).toUpperCase() + it.every.slice(1))}</span></div><div><span class="k">This one</span><span>${esc(when)}</span></div>
+      ${it.done ? `<div><span class="k">This run</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open its task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">This run</span><span class="faint">Didn’t run (Pylon was closed, or it was paused)</span></div>' : ''}</div>
+      <div class="acts"><button data-pact="run" data-id="${esc(it.id)}">Run now</button><button data-pact="${it.on ? 'pause' : 'resume'}" data-id="${esc(it.id)}">${it.on ? 'Pause' : 'Resume'}</button><span class="grow"></span>${own ? `<button class="bad" data-pact="remove" data-id="${esc(it.id)}">Remove</button>` : `<button class="q" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
+  } else {
+    h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</div><h3>${esc(it.title)}</h3></div>
+      <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Tells you</span><span>${it.remind} min before</span></div>` : ''}</div>
+      ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
+      <div class="acts"><button data-pact="edit" data-id="${esc(it.key)}">Edit</button><span class="grow"></span><button class="bad" data-pact="remove" data-id="${esc(it.id)}">Delete</button></div>`;
+  }
+  const p = $('pop');
+  p.innerHTML = h;
+  p.hidden = false;
+  const r = el.getBoundingClientRect();
+  const left = r.right + 10 + 340 < innerWidth ? r.right + 10 : Math.max(10, r.left - 350);
+  p.style.left = left + 'px';
+  p.style.top = Math.max(10, Math.min(innerHeight - p.offsetHeight - 10, r.top)) + 'px';
+  for (const x of document.querySelectorAll('.ev.sel')) x.classList.remove('sel');
+  el.classList.add('sel');
+}
+function closePop() { $('pop').hidden = true; C.sel = ''; for (const x of document.querySelectorAll('.ev.sel')) x.classList.remove('sel'); }
+
+/* ---------- New / edit: say it, check what Pylon understood, add ---------- */
+const S = { touched: false, edit: null, cal: '', agent: '' };
+function sheetHtml(f) {
+  const cals = C.data.cals;
+  const isAgent = cal(S.cal).agents;
+  return `${S.edit ? '' : `<label class="say"><input id="say" placeholder="“Dentist Thursday 3pm”, or “every Monday morning, summarise my to-dos”" aria-label="What and when" value="${esc(f.text || '')}"></label>`}
+    <div class="form">
+      <label for="sTitle">${isAgent ? 'It will' : 'Title'}</label><input class="f title" id="sTitle" value="${esc(f.title || '')}">
+      <span class="k">Calendar</span><div class="calpick" role="radiogroup" aria-label="Calendar">${cals.filter((c) => !S.edit || !c.agents).map((c) => `<button role="radio" aria-checked="${S.cal === c.id}" class="${S.cal === c.id ? 'on' : ''}" data-scal="${esc(c.id)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
+      <label for="sDate">When</label><div class="row"><input class="f" type="date" id="sDate" value="${esc((f.start || '').slice(0, 10))}">
+        <input class="f" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>${isAgent ? '' : `<span ${f.allDay ? 'hidden' : ''}>–</span><input class="f" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
+        <span ${f.allDay ? '' : 'hidden'}>to</span><input class="f" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
+        <label class="row" style="gap:6px"><input type="checkbox" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
+      <label for="sRepeat">Repeats</label><div class="row"><select class="f" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${isAgent ? `<select class="f" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="f" id="sRemind" aria-label="Tell me">${[[0, 'Tell me when it starts'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
+      ${isAgent ? '<span></span><span class="hint">At its time a task starts with these words; what it makes is linked from the entry.</span>' : ''}
+    </div>
+    <div class="foot"><span class="err" id="sErr"></span>${S.edit ? '<button class="btn quiet del" data-sact="delete">Delete</button>' : ''}<button class="btn quiet" data-sact="cancel">Cancel</button><button class="btn primary" data-sact="save">${S.edit ? 'Save' : 'Add'}</button></div>`;
+}
+function fields() {
+  const allDay = $('sAll') ? $('sAll').checked : false;
+  const date = $('sDate').value;
+  return { text: $('say') ? $('say').value : '', title: $('sTitle').value.trim(), cal: S.cal, allDay,
+    start: allDay ? date : `${date}T${$('sStart').value || '09:00'}`, end: allDay ? ($('sEndDay') && $('sEndDay').value > date ? $('sEndDay').value : '') : !$('sEnd') ? '' : `${date}T${$('sEnd').value || ''}`,
+    repeat: $('sRepeat').value, remind: $('sRemind') ? Number($('sRemind').value) : 0, agent: $('sAgent') ? $('sAgent').value : '' };
+}
+function drawSheet(f) { $('sheet').innerHTML = sheetHtml(f); }
+function openSheet(prefill, edit) {
+  closePop();
+  S.edit = edit || null; S.touched = !!edit;
+  S.cal = (prefill && prefill.cal) || (C.data.cals.find((c) => !c.agents && !c.hidden) || C.data.cals[0]).id;
+  const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
+  const f = Object.assign({ start: st(now), end: st(new Date(now.getTime() + 3600000)), repeat: '', remind: 0 }, prefill || {});
+  drawSheet(f);
+  $('veil').hidden = false; $('sheet').hidden = false;
+  setTimeout(() => ($('say') || $('sTitle')).focus(), 0);
+}
+function closeSheet() { $('veil').hidden = true; $('sheet').hidden = true; S.edit = null; }
+let sayT = null;
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'say') {
+    clearTimeout(sayT);
+    const text = e.target.value;
+    sayT = setTimeout(async () => {
+      if (!text.trim()) return;
+      const r = await call('cal-parse', text);
+      if (!r || $('sheet').hidden) return;
+      if (r.agent && !S.touchedCal) S.cal = C.data.cals.find((c) => c.agents).id;
+      else if (!r.agent && !S.touchedCal && cal(S.cal).agents) S.cal = (C.data.cals.find((c) => !c.agents && !c.hidden) || C.data.cals[0]).id;
+      const pos = $('say').selectionStart;
+      drawSheet(Object.assign({ text }, r));
+      $('say').focus(); $('say').setSelectionRange(pos, pos);
+    }, 180);
+  }
+  if (e.target.id === 'newcal') e.target.dataset.v = e.target.value;
+});
+document.addEventListener('change', (e) => { if (e.target.id === 'sAll') drawSheet(fields()); });
+async function saveSheet() {
+  const f = fields();
+  if (!f.title) { $('sErr').textContent = 'Say what it is.'; return; }
+  try {
+    if (S.edit) await call('cal-change', { id: S.edit, patch: { title: f.title, cal: f.cal, start: f.start, end: f.end, allDay: f.allDay, repeat: f.repeat, remind: f.remind } });
+    else await call('cal-add', Object.assign(f, { prompt: f.title }));
+    closeSheet();
+    load();
+  } catch (err) { $('sErr').textContent = String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, ''); }
+}
+
+/* ---------- Clicks and keys ---------- */
+document.addEventListener('click', async (e) => {
+  const el = (s) => e.target.closest(s);
+  let b;
+  if ((b = el('[data-sact]'))) {
+    const a = b.dataset.sact;
+    if (a === 'cancel') closeSheet();
+    if (a === 'save') saveSheet();
+    if (a === 'delete') { await call('cal-remove', S.edit); closeSheet(); load(); }
+    return;
+  }
+  if ((b = el('[data-scal]'))) { const f = fields(); S.cal = b.dataset.scal; S.touchedCal = true; drawSheet(f); return; }
+  if (el('#sheet')) return;
+  if (el('#veil')) { closeSheet(); return; }
+  if ((b = el('[data-task]'))) { e.preventDefault(); call('cal-task', b.dataset.task); return; }
+  if ((b = el('[data-pact]'))) {
+    const a = b.dataset.pact, id = b.dataset.id;
+    if (a === 'run') { b.disabled = true; b.textContent = 'Running…'; const r = await call('cal-run', id); toast(r && r.ok ? r.result || 'Started' : (r && r.result) || 'Didn’t run'); closePop(); load(); }
+    if (a === 'pause' || a === 'resume') { await call('cal-pause', { id, on: a === 'resume' }); closePop(); load(); }
+    if (a === 'remove') { if (b.dataset.sure) { await call('cal-remove', id); closePop(); load(); } else { b.dataset.sure = '1'; b.textContent = 'Remove it?'; } }
+    if (a === 'owner') call('open-conn', id);
+    if (a === 'edit') { const it = findItem(id); if (it) openSheet({ title: it.title, cal: it.cal, start: it.allDay ? it.first : it.first, end: it.firstEnd, allDay: it.allDay, repeat: it.repeat, remind: it.remind }, it.id); }
+    return;
+  }
+  if ((b = el('[data-item]'))) { const it = findItem(b.dataset.item); if (it) openPop(it, b); return; }
+  if (!el('#pop')) closePop();
+  if ((b = el('[data-nav]'))) {
+    const n = Number(b.dataset.nav);
+    if (n === 0) { C.at = new Date(); C.mFrom = null; if (C.view === 'year') { await loadYears(true); const s = document.querySelector(`[data-year="${C.at.getFullYear()}"]`); if (s) s.scrollIntoView(); return; } }
+    else if (C.view === 'week') C.at = addDays(C.at, 7 * n);
+    else if (C.view === 'month') {
+      const to = new Date(C.at.getFullYear(), C.at.getMonth() + n, 1);
+      const [a, b] = range();
+      if (to - a >= 7 * 86400000 && addDays(to, 42) <= b) { toMonth(to, true); return; }
+      C.at = to; C.mFrom = null;
+    }
+    else { const sc = $('yscroll'); if (sc) sc.scrollBy({ top: n * sc.clientHeight * 0.9, behavior: 'smooth' }); return; }
+    load(); return;
+  }
+  if ((b = el('[data-view]'))) { C.view = b.dataset.view; C.mFrom = null; try { localStorage.setItem('calView', C.view); } catch (err) { /* not kept */ } load(); return; }
+  if ((b = el('[data-month]'))) { const [y, m] = b.dataset.month.split('-').map(Number); C.at = new Date(y, m, 1); C.view = 'month'; C.mFrom = null; load(); return; }
+  if ((b = el('[data-goweek]'))) { C.at = parse(b.dataset.goweek); C.view = 'week'; load(); return; }
+  if ((b = el('[data-cal]'))) { const c = cal(b.dataset.cal); await call('cal-show', { id: c.id, on: !!c.hidden }); return; }
+  if ((b = el('[data-act]'))) {
+    if (b.dataset.act === 'new') openSheet();
+    if (b.dataset.act === 'newcal') { C.newCal = true; calsRow(); }
+    return;
+  }
+});
+// Double-click an empty slot (week) or day (month): a new entry there.
+document.addEventListener('dblclick', (e) => {
+  if (e.target.closest('[data-item]')) return;
+  const col = e.target.closest('.wgrid .col');
+  if (col) {
+    const r = col.getBoundingClientRect();
+    const mins = Math.max(0, Math.round(((e.clientY - r.top) / HPX) * 2) * 30);
+    const s = parse(col.dataset.day); s.setMinutes(mins);
+    openSheet({ start: st(s), end: st(new Date(s.getTime() + 3600000)) });
+    return;
+  }
+  const c = e.target.closest('.mgrid .c');
+  if (c) { const s = parse(c.dataset.day); s.setHours(9); openSheet({ start: st(s), end: st(new Date(s.getTime() + 3600000)) }); }
+});
+document.addEventListener('keydown', async (e) => {
+  if (e.target.id === 'newcal') {
+    if (e.key === 'Enter' && e.target.value.trim()) { await call('cal-new-calendar', e.target.value.trim()); C.newCal = false; load(); }
+    if (e.key === 'Escape') { C.newCal = false; calsRow(); }
+    return;
+  }
+  if (e.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else closePop(); }
+  if (e.key === 'Enter' && !$('sheet').hidden && (e.target.id === 'say' || e.target.id === 'sTitle')) { e.preventDefault(); saveSheet(); }
+  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.target.closest('input, select, textarea') && $('sheet').hidden) { e.preventDefault(); openSheet(); }
+});
+document.addEventListener('focusout', (e) => { if (e.target.id === 'newcal') setTimeout(() => { if (C.newCal && document.activeElement && document.activeElement.id !== 'newcal') { C.newCal = false; calsRow(); } }, 150); });
+
+let soon = null;
+const again = () => { clearTimeout(soon); soon = setTimeout(() => { if ($('sheet').hidden && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
+api.on('calendar', again);
+setInterval(() => { if (C.view === 'week' && $('sheet').hidden && $('pop').hidden) render(); }, 60000); // the now line
+// Beside a task (its panel): tighter, and Month by default, to see what it did at a glance.
+if (params.get('for')) { document.body.classList.add('side'); C.view = 'month'; }
+else try { const v = localStorage.getItem('calView'); if (['week', 'month', 'year'].includes(v)) C.view = v; } catch (e) { /* first time */ }
+load();
+// A new size: each week stays a sixth of the view, on the same month.
+window.addEventListener('resize', () => { const sc = $('mscroll'); if (C.view !== 'month' || !sc) return; sc.style.setProperty('--wh', weekH() + 'px'); toMonth(C.at); });
