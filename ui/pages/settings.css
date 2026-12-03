@@ -1,16 +1,17 @@
 /* Settings: one page, sections down the right, a list of them on the left. Grouped rows as in
    the site panel (design screen 33). */
-html { scroll-behavior: smooth; scroll-padding-top: 28px; }
+html { scroll-behavior: smooth; scroll-padding-top: 20px; }
 body { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100vh; }
 
-#nav { position: sticky; top: 0; height: 100vh; padding: 28px 12px 24px 20px; display: flex; flex-direction: column; gap: 1px; user-select: none; }
+/* It fills the window, as Home does (no tab above it): its left column moves the window. */
+#nav { position: sticky; top: 0; height: 100vh; padding: 16px 12px 24px 20px; -webkit-app-region: drag; display: flex; flex-direction: column; gap: 1px; user-select: none; }
 .navhead { display: flex; align-items: center; gap: 10px; font-size: calc(var(--fs) + 4px); font-weight: 600; padding: 0 8px 18px; letter-spacing: -0.01em; }
-#nav a { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-radius: 8px; color: var(--dim); text-decoration: none; }
+#nav a { -webkit-app-region: no-drag; height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-radius: 8px; color: var(--dim); text-decoration: none; }
 #nav a:hover { background: var(--hover); color: var(--text); }
 #nav a.on { background: var(--soft); color: var(--strong); }
 .flag { width: 7px; height: 7px; border-radius: 50%; background: var(--ember); }
 
-main { padding: 28px 48px 120px 28px; max-width: 860px; }
+main { padding: 20px 48px 120px 28px; max-width: 860px; }
 section { padding-bottom: 44px; }
 section h2 { margin: 0; font-size: calc(var(--fs) + 7px); font-weight: 600; letter-spacing: -0.015em; }
 .lead { margin: 6px 0 18px; color: var(--dim); max-width: 640px; line-height: 1.55; }

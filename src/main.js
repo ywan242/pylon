@@ -723,7 +723,7 @@ function pushState() {
 function pageBounds(t) {
   const [w, h] = win.getContentSize();
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
-  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
   return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
