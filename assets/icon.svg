@@ -13,8 +13,8 @@
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)" filter="url(#shadow)"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="3"/>
   <!-- Lit from the top left; the faces meet a little below the widest line, so it reads as solid. -->
-  <path d="M512 262 L362 482 L512 524 Z" fill="#A9E4FF"/>
-  <path d="M512 262 L662 482 L512 524 Z" fill="#62BDF2"/>
-  <path d="M362 482 L512 762 L512 524 Z" fill="#3D8FDF"/>
-  <path d="M662 482 L512 762 L512 524 Z" fill="#2563B8"/>
+  <path d="M512 300 L362 490 L512 530 Z" fill="#A9E4FF"/>
+  <path d="M512 300 L662 490 L512 530 Z" fill="#62BDF2"/>
+  <path d="M362 490 L512 724 L512 530 Z" fill="#3D8FDF"/>
+  <path d="M662 490 L512 724 L512 530 Z" fill="#2563B8"/>
 </svg>
