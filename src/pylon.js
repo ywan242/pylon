@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const HINT = require('./signin-hint');
 const AWS = require('./aws-sign');
-const { isEssential, APPS } = require('./connections');
+const { isEssential, APPS, inWs } = require('./connections');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
@@ -242,7 +242,11 @@ function makePylon(o) {
   // Outside Pylon's own data folder (~/Pylon: Tasks, Connections), so agents can be kept
   // away from that one (its vault, cookies, settings).
   const filesRoot = o.filesRoot || path.join(dataDir, 'files');
-  const taskDir = (id) => { const d = path.join(filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
+  // The workspace a command works in: its task's (the one shown in Pylon when it isn't a task's).
+  const wsOf = (ctx) => (o.wsOf ? o.wsOf(ctx || {}) : 'personal');
+  const wsName = (ws) => (o.wsName ? o.wsName(ws) : ws);
+  // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
+  const taskDir = (id) => { const t = conns.task(String(id)); const d = path.join(o.wsDir ? o.wsDir(t && t.ws) : filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   function outPath(file, ctx) {
     const base = ctx.task ? taskDir(ctx.task) : ctx.cwd || path.join(dataDir, 'downloads');
@@ -730,7 +734,7 @@ function makePylon(o) {
     const cs = [];
     for (const name of String(names || '').split(',').map((x) => x.trim()).filter(Boolean)) {
       const c = conns.find(name);
-      if (!c) return { out: `No connection “${name}”. These exist:\n${list().out}`, code: 64 };
+      if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
       if (!cs.includes(c)) cs.push(c);
     }
     if (!cs.length) return { out: 'pyl run <conn>[,<conn>…] <script.py|script.js|command …>', code: 64 };
@@ -753,7 +757,7 @@ function makePylon(o) {
   }
   async function callCmd(name, fn, who, ctx, start) {
     const conn = conns.find(name);
-    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
     const fns = fnList(conn);
     const listing = fns.length ? fns.map((f) => `  pyl call ${conn.id} ${f.name.padEnd(22)} ${f.about}`).join('\n') : `  (none yet: save one as ${fnDir(conn.id)}/<name>.py)`;
     if (!fn) return { out: `${conn.name}'s functions, kept as code in ${fnDir(conn.id)}:\n${listing}`, code: 0 };
@@ -1011,7 +1015,7 @@ function makePylon(o) {
     return { at, end };
   }
   async function notesCmd(argv, who, ctx) {
-    const store = o.notes && o.notes();
+    const store = o.notes && o.notes(ctx);
     const conn = notesApp();
     if (!store || !conn) return { out: 'Notes isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
     const sub = argv[0] || 'list';
@@ -1094,7 +1098,7 @@ function makePylon(o) {
       if (sub === 'shot' || sub === 'screenshot') {
         const rel = find();
         if (!(await read())) return no;
-        const f = await o.notesUi.shot(rel);
+        const f = await o.notesUi.shot(rel, store);
         return { out: `Screenshot of ${rel}: ${f} (read that file to see it)`, code: 0, file: f };
       }
       if (sub === 'export') {
@@ -1104,7 +1108,7 @@ function makePylon(o) {
         if (!(await read())) return no;
         const title = store.get(rel).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Note';
         const p = outPath(valueOf(rest, '--out') || `${title}.${as}`, ctx);
-        await o.notesUi.exportTo(rel, as, p);
+        await o.notesUi.exportTo(rel, as, p, store);
         return { out: `Exported ${rel} to ${p}`, code: 0, file: p };
       }
       if (sub === 'delete' || sub === 'rm') {
@@ -1135,7 +1139,7 @@ function makePylon(o) {
     return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
   }
   async function onCmd(argv, who, ctx) {
-    const store = o.triggers && o.triggers();
+    const store = o.triggers && o.triggers(ctx);
     if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
     const conn = conns.find(argv[0]);
     if (!conn) return { out: `No connection or app “${argv[0] || ''}”. ${ON_USAGE}`, code: 64 };
@@ -1167,7 +1171,7 @@ function makePylon(o) {
     return { out: `Added ${t.id} to ${conn.name}: ${words} → ${TRIG.doWords(act)}.${t.next ? ` First run: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It shows on ${conn.name}'s page; pyl triggers off ${t.id} turns it off.`, code: 0 };
   }
   async function triggersCmd(argv, who, ctx) {
-    const store = o.triggers && o.triggers();
+    const store = o.triggers && o.triggers(ctx);
     if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
     const sub = argv[0];
     if (['on', 'off', 'remove', 'rm', 'run'].includes(sub)) {
@@ -1194,7 +1198,7 @@ function makePylon(o) {
   const NUMS = { money: '$#,##0.00', dollars: '$#,##0', percent: '0.0%', pct: '0.0%', date: 'yyyy-mm-dd', datetime: 'yyyy-mm-dd hh:mm', time: 'hh:mm', number: '#,##0.00', integer: '#,##0', int: '#,##0', text: '@', general: '' };
   async function sheetCmd(argv, who, ctx) {
     const S = require('./sheets');
-    const api = o.sheets && o.sheets();
+    const api = o.sheets && o.sheets(ctx);
     if (!api) return { out: 'Sheets isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const store = api.store, conn = api.conn;
     const sub = argv[0] || 'list';
@@ -1434,7 +1438,7 @@ function makePylon(o) {
 
   const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | pin|unpin <folder> | history';
   async function filesCmd(argv, who, ctx) {
-    const api = o.files && o.files();
+    const api = o.files && o.files(ctx);
     if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const store = api.store, conn = api.conn;
     const sub = argv[0] || 'list';
@@ -1503,7 +1507,7 @@ function makePylon(o) {
   // one always asks the user.
   const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
   async function calendarCmd(argv, who, ctx) {
-    const api = o.calendar && o.calendar();
+    const api = o.calendar && o.calendar(ctx);
     if (!api) return { out: 'Calendar isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
@@ -1659,8 +1663,9 @@ function makePylon(o) {
   // a search. With words, the connections they fit best: by name and what it's for, then its memo.
   const LIST_ALL = 30, LIST_SOME = 20;
   const LIST_STOP = new Set('the and for with from into that this what which who how all any my our your their its to of on in at by an or be is are it me us them get list show find use do make'.split(' '));
-  function list(words) {
-    const all = conns.list();
+  function list(words, ctx) {
+    const ws = wsOf(ctx);
+    const all = conns.list().filter((c) => inWs(c, ws));
     const apps = all.filter((c) => c.kind === 'app'), others = all.filter((c) => c.kind !== 'app');
     const w = Math.min(32, Math.max(22, ...all.map((c) => c.id.length + 1)));
     const row = (c) => {
@@ -1690,6 +1695,7 @@ function makePylon(o) {
     const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
       others.length ? 'Connections:' : 'No connections yet. The user adds them with + in Pylon.', ...shown.map(row)];
     if (note) out.push('', note);
+    if (o.wsCount && o.wsCount() > 1) out.push('', `These are the ones in the workspace “${wsName(ws)}”; a task uses only those.`);
     out.push('', 'Read a connection\'s memo before you use it: pyl memo <connection>');
     return { out: out.join('\n'), code: 0 };
   }
@@ -1788,7 +1794,9 @@ function makePylon(o) {
       existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
+    if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. The user can add it to “${wsName(wsOf(ctx))}” from its page in Pylon.`, code: 2 };
     if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.`, code: 0 };
+    spec.ws = [wsOf(ctx)];
     // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
     if (kind !== 'ssh') {
       const why = await unreachable(urlish(kind === 'api' ? spec.baseUrl : spec.url));
@@ -1841,7 +1849,7 @@ function makePylon(o) {
   async function removeCmd(name, rest, who, ctx) {
     if (!name) return { out: 'Say which: pyl remove <conn>', code: 64 };
     const c = conns.find(name);
-    if (!c) return { out: `No connection “${name}”. These exist:\n${list().out}`, code: 64 };
+    if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
     if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
     const where = c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`;
     if (ctx.onWait) ctx.onWait('approval');
@@ -1853,11 +1861,20 @@ function makePylon(o) {
   }
 
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
+  const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   async function command(argv, ctx) {
     const who = ctx.who || 'An agent';
     const [verb, name, ...rest] = argv;
     if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return { out: HELP, code: 0 };
-    if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '));
+    if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
+    // A task works only with the connections in its workspace (and Pylon's apps, in every one).
+    if (CONN_VERBS.has(verb) && name) {
+      const c = conns.find(name), ws = wsOf(ctx);
+      if (c && !inWs(c, ws)) {
+        log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 2, result: 'Not in this workspace' });
+        return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
+      }
+    }
     if (verb === 'about') return about(name, rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };
     // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
@@ -1920,7 +1937,7 @@ function makePylon(o) {
     }
     if (verb === 'limit') {
       const c = conns.find(name);
-      if (!c) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+      if (!c) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
       let r;
       try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
@@ -1928,7 +1945,7 @@ function makePylon(o) {
     }
     if (!['memo', 'web', 'api', 'ssh'].includes(verb)) return { out: `No command “${verb}”.\n\n${HELP}`, code: 64 };
     const conn = conns.find(name);
-    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list().out}`, code: 64 };
+    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
     if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${conn.app} … (see pyl help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
     let r;

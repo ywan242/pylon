@@ -49,6 +49,24 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 #side .plus { color: var(--side-dim); }
 #side .plus:hover { background: var(--side-hover); color: var(--side-text); }
 .list { display: flex; flex-direction: column; gap: 1px; flex: none; }
+/* The workspace: which one is shown, and the menu to switch, add or rename one. */
+#wsNav { flex: none; margin: -8px 8px 10px; }
+.wsb { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 7px; color: var(--side-text); font-weight: 500; text-align: left; box-shadow: inset 0 0 0 1px var(--side-line); }
+.wsb:hover, .wsb.open { background: var(--side-hover); }
+.wsb .name, .wsi .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsb .sel { color: var(--side-faint); flex: none; }
+.wsdot { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; color: #fff; flex: none; }
+.wsmenu { margin-top: 4px; padding: 4px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--side-line); display: flex; flex-direction: column; gap: 1px; }
+.wsi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 6px; color: var(--side-text); text-align: left; width: 100%; }
+.wsi:hover { background: var(--side-hover); }
+.wsi.dim { color: var(--side-dim); }
+.wsi .ok { color: var(--side-dim); flex: none; }
+.wsi .wsdot { width: 16px; height: 16px; font-size: 9px; }
+.wsmenu .sep { height: 1px; background: var(--side-line); margin: 3px 2px; }
+.wsmenu input { height: 28px; width: 100%; border-radius: 6px; padding: 0 8px; border: 0; outline: 0; background: var(--field); color: var(--text); box-shadow: inset 0 0 0 1px var(--side-line); font: inherit; }
+.wsmenu input:focus { box-shadow: inset 0 0 0 1.5px var(--ember); }
+.wsmenu .err { color: #C2412D; font-size: calc(var(--fs) - 1.5px); padding: 2px 6px 4px; }
+.wsmenu .hint { color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); padding: 2px 6px 4px; line-height: 1.35; }
 .row { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); height: 28px; margin: 0 8px; padding: 0 8px 0 10px; border-radius: 6px; color: var(--side-text); font-weight: 400; text-align: left; flex: none; }
 .row:hover { background: var(--side-hover); }
 .row.cur { background: var(--side-cur); }

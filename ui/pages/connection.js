@@ -103,7 +103,10 @@ function render() {
   let h = `<header class="chead">${chipOf(c, 32)}<div class="who"><div class="nm"><h1>${esc(c.name)}</h1><span class="kind">${esc(c.kind)}</span><span class="stt ${st}"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}</span></div>`
     + `<div class="sub">${esc(where)} · pyl ${esc(c.kind)} ${esc(c.id)}</div>`
     // What it's for, in a line: how tasks find it among many (pyl list <words>). Edited in place.
-    + `<input class="cabout" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="What it’s for, in a line, so tasks find it" spellcheck="true" aria-label="What it’s for"></div>`
+    + `<input class="cabout" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="What it’s for, in a line, so tasks find it" spellcheck="true" aria-label="What it’s for">`
+    // The workspaces it's in (one sign-in and one memo, shared by all of them): shown once there are two.
+    + (V.d.ws && V.d.ws.length > 1 ? `<div class="cws"><span class="lbl">In</span>${V.d.ws.map((w) => `<button class="wchip ${w.on ? 'on' : ''}" data-wsx="${esc(w.id)}" aria-pressed="${w.on}" title="${w.on ? `In ${esc(w.name)}: its tasks can use it. Click to take it out.` : `Add it to ${esc(w.name)}`}">${w.on ? '✓ ' : '+ '}${esc(w.name)}</button>`).join('')}</div>` : '')
+    + `</div>`
     + `<button class="btn small" data-act="check">${V.checking ? 'Checking…' : 'Check now'}</button><button class="btn small primary" data-act="new-task">New task</button></header>`;
   h += `<div class="cgrid"><div class="stack">${statusCard(c)}${approvalCard(c)}${paceCard()}${cliCard(c)}</div><div class="stack wide">${memoCard()}${triggersSection(V.trig)}${usesCard()}${tasksCard()}</div></div>`;
   h += `<div class="danger-zone">${V.confirm ? `<span style="color:var(--bad)">Remove ${esc(c.name)}? Its memo is set aside${c.secretId ? '; its token is deleted' : ''}.</span><button class="btn small danger" data-act="remove">Remove</button><button class="btn small quiet" data-act="confirm-cancel">Keep it</button>` : '<button class="btn small quiet" data-act="confirm">Remove this connection…</button>'}</div>`;
@@ -131,6 +134,13 @@ document.addEventListener('click', async (e) => {
   if (pc) { V.d = await call('conn-pace', { id: ID, value: pc.dataset.pace }); render(); return; }
   const r = e.target.closest('[data-rule]');
   if (r) { V.d = await call('conn-approval', { id: ID, key: r.dataset.rule, value: r.dataset.v }); render(); return; }
+  const wx = e.target.closest('[data-wsx]');
+  if (wx) {
+    const w = V.d.ws.find((x) => x.id === wx.dataset.wsx);
+    if (w.on && V.d.ws.filter((x) => x.on).length === 1) { toast('It stays in at least one workspace.'); return; }
+    try { V.d = await call('conn-ws', { id: ID, ws: w.id, on: !w.on }); render(); toast(w.on ? `Taken out of ${w.name}` : `Added to ${w.name}`); } catch (err) { /* shown */ }
+    return;
+  }
   const task = e.target.closest('[data-task]');
   if (task) { call('open-task', task.dataset.task); return; }
   const b = e.target.closest('[data-act]');

@@ -115,7 +115,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (!keepOther) return { out: `${name} isn't an SSH key or an AWS access key file, so it isn't something for the vault.`, code: 1 };
     // Anything else is an ordinary download: saved where the agent can read it (in a task, its own
     // folder; Pylon's data folder is closed to agents).
-    const into = dir || downloadsDir;
+    const into = dir || (typeof downloadsDir === 'function' ? downloadsDir() : downloadsDir);
     fs.mkdirSync(into, { recursive: true });
     const base = path.basename(name || 'download').replace(/[\/\\:*?"<>|\x00-\x1f]+/g, '_').trim() || 'download';
     let p = path.join(into, base);

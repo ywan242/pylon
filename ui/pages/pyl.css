@@ -281,6 +281,12 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .chead .cabout:hover { border-color: var(--line); }
 .chead .cabout:focus { border-color: var(--line); background: var(--soft); }
 .chead .cabout::placeholder { color: var(--faint); }
+.chead .cws { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.chead .cws .lbl { color: var(--faint); font-size: calc(var(--fs) - 1px); margin-right: 2px; }
+.wchip { height: 24px; padding: 0 10px; border-radius: 12px; font-size: calc(var(--fs) - 1px); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); }
+.wchip:hover { background: var(--hover); color: var(--text); }
+.wchip.on { color: #2457B8; background: rgba(59,111,216,0.10); box-shadow: inset 0 0 0 1px rgba(59,111,216,0.30); }
+@media (prefers-color-scheme: dark) { .wchip.on { color: #8DB2FF; background: rgba(110,150,255,0.14); box-shadow: inset 0 0 0 1px rgba(110,150,255,0.32); } }
 .cgrid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); gap: 24px; padding: 20px 24px 0; max-width: 1180px; align-items: start; }
 @media (max-width: 900px) { .cgrid { grid-template-columns: minmax(0, 1fr); } }
 .cgrid .stack { gap: 20px; }

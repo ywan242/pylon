@@ -20,7 +20,8 @@ const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { Memory } = require('./memory');
-const { Connections, APPS, isEssential } = require('./connections');
+const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
+const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 let updater = null;
 const { Notes } = require('./notes');
@@ -422,6 +423,67 @@ function newTab() {
   else { tabs.open('about:blank'); ui.webContents.focus(); send('focus-address'); }
 }
 
+/* ---------- Workspaces ---------- */
+// Each workspace has its own Files, Notes, Sheets, Calendar and Triggers (workspaces.js); the
+// window shows one at a time. notes, sheets, files, calendar and triggers are the shown one's; a
+// task uses its own workspace's, whichever is shown.
+let workspaces = null;
+const WS = new Map(); // workspace id → its apps' stores
+const wsNow = () => workspaces.current;
+const wsOfTask = (task) => workspaces.of(task && task.ws).id;
+function wsFor(ctx) { const t = ctx && ctx.task && conns.task(ctx.task); return t ? wsOfTask(t) : wsNow(); }
+const inNow = (c) => inWs(c, wsNow());
+function bundle(id) {
+  const w = workspaces.of(id);
+  if (WS.has(w.id)) return WS.get(w.id);
+  const dir = workspaces.dir(w.id);
+  const B = { id: w.id, dir };
+  const here = () => B.id === wsNow();
+  WS.set(B.id, B);
+  B.notes = new Notes(path.join(dir, 'Notes'));
+  B.notes.on('change', (rel) => { if (here()) { sendPages('notes', { rel }); pushState(); } });
+  // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
+  // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
+  B.triggers = new TRIG.Triggers(path.join(dir, 'Triggers'), {
+    run: (t, events, why) => runTrigger(t, events, why, B.id),
+    busy: (t) => { const k = t.last && t.last.task && conns.task(t.last.task); return !!k && ACTIVE.has(k.status); },
+  });
+  B.notes.on('event', (name, data) => { const c = notesConn(); if (c) B.triggers.event(c.id, name, data); });
+  B.triggers.on('change', (owner) => { if (here()) { sendPages('triggers', owner); sendPages('calendar', null); } });
+  B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
+  B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
+  B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
+  const sheetEvt = new Map();
+  B.sheets.on('change', (ev) => {
+    if (here()) sendPages('sheet', ev);
+    // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
+    const c = sheetsConn();
+    if (c && !ev.error && Date.now() - (sheetEvt.get(ev.file) || 0) > 30000) { sheetEvt.set(ev.file, Date.now()); B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
+  });
+  B.sheets.on('list', () => { if (here()) { sendPages('sheets', { list: true }); pushState(); } });
+  B.files.on('change', () => { if (here()) { sendPages('files', { change: true }); pushState(); } });
+  B.files.on('progress', (b) => { if (here()) sendPages('files', { progress: b }); });
+  B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.triggers.event(c.id, name, data); });
+  B.calendar.on('change', () => { if (here()) sendPages('calendar', null); });
+  B.triggers.start();
+  return B;
+}
+function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; }
+// The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
+// connections' own pages stay open (a connection is shared).
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar']);
+function switchWs(id) {
+  if (!workspaces.get(id) || id === wsNow()) return false;
+  workspaces.setCurrent(id);
+  useWs(id);
+  for (const t of tabs.all()) if (WS_PAGES.has(kindOf(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
+  curSrc = 'home'; prevSrc = 'home';
+  showSource('home');
+  pushState();
+  return true;
+}
+function wsView() { return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) }; }
+
 /* ---------- The state the window draws ---------- */
 // A task's short name, for the left panel and its tab. Until Claude Code has named it (a few
 // seconds, in the background), the start of its prompt.
@@ -569,7 +631,7 @@ function taskPages(task) {
 // The panel's Tasks: those that need you first, then the newest.
 function taskList(keep) {
   const rank = (t) => (t.status === 'needs' ? 1 : 0);
-  return conns.tasks.filter((t) => !t.hidden || t.id === keep).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
+  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
     .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', updated: t.updated }));
 }
 function tabView(t) {
@@ -604,8 +666,8 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id) }, look(c))),
-    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(),
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id) }, look(c))),
+    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(),
   };
 }
 let stateTimer = null;
@@ -1430,14 +1492,16 @@ const TASK_SYSTEM = [
   'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
   'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
-  'this task\'s own (in ~/Pylon/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
+  'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done, by name (rm a.txt b.json): rm with a wildcard is refused here.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'Pylon\'s own data folder (~/Library/Application Support/Pylon: the vault, sign-ins) is closed to you on purpose: any command that names it',
   'is refused. That is not the user\'s setting, so never ask them to change permissions for it. What `pyl web … download` saves is in your task',
-  'folder (or ~/Pylon/Downloads); a path in that data folder from earlier is now in ~/Pylon/Downloads. Never retry a refused command as it was.',
+  'folder (or the workspace\'s Downloads folder). Never retry a refused command as it was.',
+  'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
+  'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
   'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
   'then `pyl web <conn> requests` shows the calls it made and `pyl web <conn> request <id>` one in detail with its response. Then write code:',
   '`pyl run <conn> script.py` runs your script with PYL_URL set, and {PYL_URL}/<path> is the site (or API) at that path, called signed in',
@@ -1492,6 +1556,8 @@ function newRunner(agent, task) {
   const old = (conns.task(task.id) || task).session && !(conns.task(task.id) || task).folder;
   if (!old && !task.folder) conns.updateTask(task.id, { folder: true });
   const dir = old ? path.join(app.getPath('userData'), 'workspace') : pylon.taskDir(task.id), cdir = path.join(pylon.filesRoot, 'Connections');
+  const mine = workspaces.dir(wsOfTask(conns.task(task.id) || task));
+  const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
   // What a coding agent uses day to day: files anywhere but Pylon's own data, scripts in any
@@ -1504,13 +1570,14 @@ function newRunner(agent, task) {
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit']);
   const deny = [`Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+    ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
-  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow, deny, writable: [pylon.filesRoot], cmds: CMDS } };
+  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow, deny, writable: [mine, cdir], cmds: CMDS } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
-const mentionsIn = (text) => {
+const mentionsIn = (text, ws) => {
   const out = [];
-  for (const c of conns.list()) if (new RegExp(`@${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])|@${c.id}(?![\\w-])`, 'i').test(text)) out.push(c.id);
+  for (const c of conns.list().filter((x) => inWs(x, ws || wsNow()))) if (new RegExp(`@${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])|@${c.id}(?![\\w-])`, 'i').test(text)) out.push(c.id);
   return out;
 };
 // Setting up a connection is a task with this prompt: sign in, look around, write the memo.
@@ -1545,13 +1612,13 @@ function eventsWords(events) {
   const one = (e) => `${e.event}${e.title ? ` “${e.title}”` : e.name ? ` (${e.name})` : ''}${e.rel ? ` (${e.rel})` : ''}${e.by ? ` by ${e.by}` : ''}`;
   return events.slice(0, 20).map(one).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
 }
-async function runTrigger(t, events, why) {
+async function runTrigger(t, events, why, ws) {
   const c = conns.get(t.owner);
   if (!c) return { ok: false, result: 'Its connection was removed.' };
   const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
   if (t.do.kind === 'task') {
     const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
-    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent') });
+    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), ws: ws || wsNow() });
     runTask(task, prompt, true);
     return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
   }
@@ -1595,6 +1662,7 @@ function taskPrompt(task, text, first) {
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
+  if (workspaces.list().length > 1) { const w = workspaces.of(task.ws); lines.push(`[This task is in the workspace “${w.name}” (its folder: ${workspaces.dir(w.id).replace(os.homedir(), '~')}). It uses that workspace's connections and apps only.]`); }
   if (picked.length) lines.push(`[The user named ${picked.length === 1 ? 'this connection' : 'these connections'} for the task: ${picked.map((c) => `“${c.name}” (pyl name: ${c.id}, ${kind(c)})`).join(', ')}. Start with: ${picked.map((c) => `pyl memo ${c.id}`).join(', ')}]`);
   lines.push(picked.length ? '[Any other connection or app can be used too: pyl list]' : '[Find the connections and apps this needs: pyl list, or pyl list <words>]');
   return lines.join('\n') + '\n\n' + text;
@@ -1785,7 +1853,7 @@ const sheetsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 
 function sheetPath(p) {
   if (!sheets || typeof p !== 'string' || !path.isAbsolute(p)) return '';
   p = path.resolve(p);
-  const roots = [sheets.dir, files && files.dir, path.join(pylon.filesRoot, 'Tasks')].filter(Boolean);
+  const roots = [sheets.dir, files && files.dir, path.join(workspaces.dir(wsNow()), 'Tasks')].filter(Boolean);
   if (!(roots.some((r) => p.startsWith(r + path.sep)) || sheets.known(p))) return '';
   return fs.existsSync(p) && fs.statSync(p).isFile() ? p : '';
 }
@@ -1841,9 +1909,9 @@ async function sheetOp(p, a) {
 // added here, and every other connection's), with their runs.
 const calConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'calendar') || null;
 // Each time a scheduled trigger runs (or ran) between two moments, with the run that happened.
-function agentItems(from, to) {
+function agentItems(from, to, B) {
   const out = [];
-  for (const t of triggers.list()) {
+  for (const t of (B || bundle(wsNow())).triggers.list()) {
     if (t.when.kind !== 'time') continue;
     const owner = conns.get(t.owner);
     if (!owner) continue;
@@ -1861,14 +1929,16 @@ function agentItems(from, to) {
   }
   return out;
 }
-function calState(a) {
+function calState(a, B) {
+  const W = B || bundle(wsNow()), calendar = W.calendar;
   const from = CAL.parseLocal(a.from) || new Date(), to = CAL.parseLocal(a.to) || new Date(from.getTime() + 7 * 86400000);
   const mine = calendar.occurrences(from, to).map((o) => Object.assign({ kind: 'mine', key: `${o.entry.id}@${o.start.getTime()}`, start: CAL.stamp(o.start), end: o.entry.allDay ? CAL.dayKey(o.end) : CAL.stamp(o.end), at: o.start.getTime() },
     { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
-  return { cals: calendar.cals, items: mine.concat(agentItems(from, to)), conn: calConn(), agents: Object.entries(AGENT_LABEL).map(([id, name]) => ({ id, name })), agent: settings.get('agent') };
+  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn(), agents: Object.entries(AGENT_LABEL).map(([id, name]) => ({ id, name })), agent: settings.get('agent') };
 }
 // A new entry from the page: yours into its calendar; one for Agents becomes a trigger of Calendar's.
-function calAdd(a, who) {
+function calAdd(a, who, B) {
+  const W = B || bundle(wsNow()), calendar = W.calendar, triggers = W.triggers;
   const c = calendar.cal(a.cal);
   if (c && c.agents) {
     const owner = calConn();
@@ -1885,7 +1955,9 @@ function calAdd(a, who) {
 // Your entries, when they're due (and their reminder before): a Mac notification, once each.
 const calTold = new Set();
 function calTick() {
-  if (!calendar) return;
+  for (const B of WS.values()) calTickIn(B.calendar);
+}
+function calTickIn(calendar) {
   const now = Date.now();
   for (const o of calendar.occurrences(new Date(now - 120000), new Date(now + 8 * 86400000))) {
     const e = o.entry;
@@ -1924,35 +1996,35 @@ p{margin:0 0 12px}ul,ol{margin:0 0 12px;padding-left:24px}li{margin:2px 0}table{
 th,td{border-bottom:1px solid #EDEDEA;padding:7px 10px;text-align:left}[align=right]{text-align:right}[align=center]{text-align:center}th{background:#FAFAF8;font-weight:600}code{font:13px ui-monospace,Menlo,monospace;background:#F3F3F0;padding:1px 4px;border-radius:4px}
 pre{background:#F7F7F5;padding:12px 14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}blockquote{margin:0 0 12px;padding-left:14px;border-left:3px solid #E2E2DE;color:#5D6067}
 a{color:#B4441E}input[type=checkbox]{margin-right:8px}li:has(> input[type=checkbox]){list-style:none;margin-left:-20px}`;
-function noteHtml(rel) {
+function noteHtml(rel, store) {
   const { marked } = require('marked');
-  const n = notes.get(rel);
+  const n = (store || notes).get(rel);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${marked.parse(n.text, { gfm: true })}</main></body></html>`;
 }
-async function renderNote(rel, fn) {
+async function renderNote(rel, fn, store) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
   try {
-    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(noteHtml(rel)));
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(noteHtml(rel, store)));
     return await fn(w);
   } finally { w.destroy(); }
 }
 // Export: PDF, Word (macOS's textutil turns the page into .docx), Markdown, a web page.
-async function exportNote(rel, as, out) {
-  if (as === 'md') { fs.writeFileSync(out, notes.read(rel)); return out; }
-  if (as === 'html') { fs.writeFileSync(out, noteHtml(rel)); return out; }
-  if (as === 'pdf') { const buf = await renderNote(rel, (w) => w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } })); fs.writeFileSync(out, buf); return out; }
+async function exportNote(rel, as, out, store) {
+  if (as === 'md') { fs.writeFileSync(out, (store || notes).read(rel)); return out; }
+  if (as === 'html') { fs.writeFileSync(out, noteHtml(rel, store)); return out; }
+  if (as === 'pdf') { const buf = await renderNote(rel, (w) => w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } }), store); fs.writeFileSync(out, buf); return out; }
   if (as === 'docx') {
     const tmp = path.join(os.tmpdir(), `pyl-note-${process.pid}-${Date.now()}.html`);
-    fs.writeFileSync(tmp, noteHtml(rel));
+    fs.writeFileSync(tmp, noteHtml(rel, store));
     try { await new Promise((res, rej) => execFile('/usr/bin/textutil', ['-convert', 'docx', '-output', out, tmp], (e) => (e ? rej(e) : res()))); }
     finally { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } }
     return out;
   }
   throw new Error('Export as pdf, docx, md or html.');
 }
-async function shotNote(rel) {
-  const img = await renderNote(rel, async (w) => { await new Promise((r) => setTimeout(r, 150)); return w.webContents.capturePage(); });
+async function shotNote(rel, store) {
+  const img = await renderNote(rel, async (w) => { await new Promise((r) => setTimeout(r, 150)); return w.webContents.capturePage(); }, store);
   const dir = path.join(app.getPath('userData'), 'screenshots');
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `note-${Date.now()}.png`);
@@ -1992,7 +2064,7 @@ function apiSecret(spec, name) {
   return vault.add('token', { value: spec.token }, { site: hostOf(spec.baseUrl), title: name + ' token' }).id;
 }
 async function connAdd(spec) {
-  const s = Object.assign({}, spec);
+  const s = Object.assign({}, spec, { ws: [wsNow()] });
   if (s.kind === 'api') {
     if (s.authType !== 'none' && !vault.available()) throw new Error('Keeping a token needs the macOS Keychain, which isn’t available.');
     s.secretId = apiSecret(s, s.name);
@@ -2077,7 +2149,7 @@ function removeConn(id, keep) {
 // Set it up: a task like any other, whose prompt is written for the user.
 function setUp(c) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
-  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'),
+  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), ws: wsNow(),
     prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.` });
   runTask(task, task.prompt, true);
   openTask(task.id);
@@ -2089,11 +2161,12 @@ function connView(id) {
   if (!c) return null;
   let secret = null;
   if (c.secretId) { try { const i = vault.load().find((x) => x.id === c.secretId); secret = i ? { title: i.title, kind: i.kind } : null; } catch (e) { /* none */ } }
-  const tasks = conns.tasks.filter((t) => taskUses(t).has(id)).sort((a, b) => b.created - a.created).slice(0, 30).map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', steps: t.steps.filter((s) => s.kind === 'cmd').length, created: t.created, agent: AGENT_LABEL[t.agent] || t.agent, setup: !!t.setup }));
+  const tasks = conns.tasks.filter((t) => wsOfTask(t) === wsNow() && taskUses(t).has(id)).sort((a, b) => b.created - a.created).slice(0, 30).map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', steps: t.steps.filter((s) => s.kind === 'cmd').length, created: t.created, agent: AGENT_LABEL[t.agent] || t.agent, setup: !!t.setup }));
   let memoAt = 0;
   try { memoAt = fs.statSync(conns.memoPath(id)).mtimeMs; } catch (e) { /* none */ }
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
   return { conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
+    ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     uses: activityFor(id, 5), term: c.kind === 'ssh' ? !!(terms.get(id) && terms.get(id).proc) : undefined,
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p), presets: Object.fromEntries(Object.entries(pylon.PACES[c.kind]).map(([k, v]) => [k, pylon.paceWords(v)])) }; })() };
 }
@@ -2110,7 +2183,7 @@ async function pageCommand(t, cmd, arg) {
     // and when it was last used; recent pyl activity; the agents and their settings.
     case 'home-extra': {
       const gate = settings.get('gate') || {};
-      const rows = conns.list().map((c) => {
+      const rows = conns.list().filter(inNow).map((c) => {
         const m = conns.memoParts(c.id);
         const n = (k) => (m[k] || []).length;
         const ap = Object.assign({}, gate, c.approval || {});
@@ -2128,7 +2201,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
-    case 'conns': return conns.list().map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '' }, look(c)));
+    case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '' }, look(c)));
     case 'conn-get': { lookAgain(conns.get(String(a)), 60000); return connView(String(a)); }
     // How fast scripts may call it (pyl run / pyl call): the user sets it here, no card.
     case 'conn-pace': {
@@ -2156,6 +2229,17 @@ async function pageCommand(t, cmd, arg) {
       removeConn(String(a), t);
       setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
       return true;
+    }
+    // Which workspaces a connection is in: at least one.
+    case 'conn-ws': {
+      const c = conns.get(String(a.id));
+      if (!c || c.kind === 'app' || !workspaces.get(String(a.ws))) return false;
+      const now = wsOf(c);
+      const next = a.on ? Array.from(new Set(now.concat([String(a.ws)]))) : now.filter((x) => x !== String(a.ws));
+      if (!next.length) throw new Error('A connection is in at least one workspace.');
+      conns.update(c.id, { ws: next });
+      pushState();
+      return connView(c.id);
     }
     case 'conn-about': { const c = conns.get(String(a.id)); if (!c || c.kind === 'app') return false; conns.update(c.id, { about: String(a.about || '').replace(/\s+/g, ' ').trim().slice(0, 160) }); return true; }
     case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
@@ -2213,10 +2297,10 @@ async function pageCommand(t, cmd, arg) {
       if (!text) throw new Error('Say what the task is.');
       const agent = ['claude', 'codex', 'antigravity'].includes(a.agent) ? a.agent : settings.get('agent');
       if (a.agent && a.agent !== settings.get('agent')) settings.set('agent', agent);
-      const connId = conns.get(a.connId) ? a.connId : '';
+      const connId = conns.get(a.connId) && inNow(conns.get(a.connId)) ? a.connId : '';
       // The connections checked on the new task's page, and those named with @.
-      const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id));
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent });
+      const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, ws: wsNow() });
       runTask(task, text, true);
       return task;
     }
@@ -2293,7 +2377,7 @@ async function pageCommand(t, cmd, arg) {
     // For a new task: the last few, or those that used this connection.
     case 'tasks-recent': {
       const id = typeof a === 'string' ? a : ''; // none given arrives as {}
-      return conns.tasks.filter((x) => !x.hidden && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
+      return conns.tasks.filter((x) => !x.hidden && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
     }
     case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
@@ -2410,7 +2494,7 @@ async function pageCommand(t, cmd, arg) {
     case 'files-task': {
       const c = filesConn();
       const text = `From my files (Pylon's Files app): ${String(a || '').trim()}`;
-      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent') });
+      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
       runTask(task, text, true);
       openPage(`browser://task/?id=${encodeURIComponent(task.id)}`);
       return task.id;
@@ -2636,6 +2720,9 @@ async function command(cmd, arg) {
     case 'open-conn': openConn(String(arg)); return true;
     case 'open-task': openTask(String(arg)); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
+    case 'ws-switch': return switchWs(String(arg || ''));
+    case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); return wsView(); }
+    case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); return wsView(); }
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
       overlay = on; stack();
@@ -2899,20 +2986,28 @@ async function start() {
     });
   });
   const keeperRef = {};
+  // Tasks' and connections' folders: ~/Pylon (a test copy keeps its own, in its data folder). Each
+  // workspace has a folder in it; what was there before workspaces moves into the first one's.
+  const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
+  fs.mkdirSync(filesRoot, { recursive: true });
+  workspaces = new Workspaces(file('workspaces.json'), filesRoot);
+  try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
-    notes: () => notes, triggers: () => triggers, browser: PYLON_API,
-    sheets: () => (sheets && sheetsConn() ? { store: sheets, conn: sheetsConn(),
-      open: (p, ctx) => openSheet(p, { task: ctx.task || '' }),
+    // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
+    // show is opened only when that workspace is the one shown.
+    notes: (ctx) => bundle(wsFor(ctx)).notes, triggers: (ctx) => bundle(wsFor(ctx)).triggers, browser: PYLON_API,
+    sheets: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return sheetsConn() ? { store: B.sheets, conn: sheetsConn(),
+      open: (p, c) => (here ? openSheet(p, { task: c.task || '' }) : null),
       // Changed or made in a task: shown beside it (its panel finds it from the command).
-      shown: (p, ctx) => { sheets.remember(p, { opened: Date.now() }); if (ctx.task) pushState(); },
-      made: (p) => sheets.remember(p, { opened: Date.now() }), seen: (p) => sheets.remember(p, { opened: Date.now() }) } : null),
-    files: () => (files && filesConn() ? { store: files, conn: filesConn(), open: (rel, loc) => { const owner = tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null),
-    calendar: () => (calendar && calConn() ? { store: calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who) } : null), notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task }), shot: shotNote, exportTo: exportNote },
-    // Tasks' and connections' folders: ~/Pylon (a test copy keeps its own, in its data folder).
-    filesRoot: process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'),
+      shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
+      made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
+    files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
+    calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
+    notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
+    filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
         const t = tabs.get(args.tab_id);
@@ -2951,7 +3046,7 @@ async function start() {
   });
   // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
   // pylon's data folder is closed to them). Ones from before move there.
-  const dlDir = path.join(pylon.filesRoot, 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
+  const dlDir = path.join(workspaces.dir(FIRST), 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
   try {
     for (const f of fs.readdirSync(oldDl)) {
       fs.mkdirSync(dlDir, { recursive: true });
@@ -2961,7 +3056,7 @@ async function start() {
     }
     fs.rmdirSync(oldDl);
   } catch (err) { /* none */ }
-  Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: dlDir, checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
+  Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
   conns.on('tasks', () => { pushState(); sendPages('tasks', null); });
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
@@ -2975,38 +3070,15 @@ async function start() {
   // Hosts never checked (from before checks, or just moved over): once, so their state is true.
   for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message));
   conns.on('memo', (id) => sendPages('memo', id));
-  // Notes: its files live with the tasks' and connections' folders (~/Pylon/Notes).
-  notes = new Notes(path.join(pylon.filesRoot, 'Notes'));
-  notes.on('change', (rel) => { sendPages('notes', { rel }); pushState(); });
-  // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
-  // from each (Notes' notes, a website signing out), what they do is run here.
-  triggers = new TRIG.Triggers(path.join(pylon.filesRoot, 'Triggers'), {
-    run: runTrigger,
-    busy: (t) => { const k = t.last && t.last.task && conns.task(t.last.task); return !!k && ACTIVE.has(k.status); },
-  });
-  notes.on('event', (name, data) => { const c = notesConn(); if (c) triggers.event(c.id, name, data); });
-  conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
-  triggers.on('change', (owner) => { sendPages('triggers', owner); sendPages('calendar', null); });
+  // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, triggers.
+  for (const w of workspaces.list()) bundle(w.id);
+  useWs(wsNow());
+  // A website signing out can set off triggers in any workspace that has it.
+  conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   updater = UPD.setUp({ prompt });
-  calendar = new CAL.Calendar(path.join(pylon.filesRoot, 'Calendar'));
-  files = new Files(path.join(pylon.filesRoot, 'Files'), { think: filesThink, look: filesLook });
-  sheets = new SH.Sheets(path.join(pylon.filesRoot, 'Sheets'));
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
-  let sheetEvt = new Map();
-  sheets.on('change', (ev) => {
-    sendPages('sheet', ev);
-    // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
-    const c = sheetsConn();
-    if (c && !ev.error && Date.now() - (sheetEvt.get(ev.file) || 0) > 30000) { sheetEvt.set(ev.file, Date.now()); triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
-  });
-  sheets.on('list', () => { sendPages('sheets', { list: true }); pushState(); });
-  files.on('change', () => { sendPages('files', { change: true }); pushState(); });
-  files.on('progress', (b) => sendPages('files', { progress: b }));
-  files.on('event', (name, data) => { const c = filesConn(); if (c) triggers.event(c.id, name, data); });
-  calendar.on('change', () => sendPages('calendar', null));
   setInterval(calTick, 30000);
-  triggers.start();
 
   mcp = await startMcp({ port: conf.port, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, tools, onCall: onToolCall, dev: DEV ? dev : null,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller

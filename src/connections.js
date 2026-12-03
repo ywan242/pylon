@@ -27,6 +27,10 @@ const APPS = {
   notes: { essential: true, about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
 };
 const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app].essential);
+// The workspaces a connection is in: Pylon's apps are in every one; a connection from before
+// workspaces is in the first (workspaces.js).
+const wsOf = (c) => (c && Array.isArray(c.ws) && c.ws.length ? c.ws : ['personal']);
+const inWs = (c, ws) => !!c && (c.kind === 'app' || wsOf(c).includes(ws));
 function nameFor(kind, spec) {
   if (kind === 'web') return hostPort(spec.url || '');
   if (kind === 'api') { const h = hostPort(spec.baseUrl || ''); return h && !/^api\./.test(h) ? h + ' API' : h; }
@@ -148,6 +152,7 @@ class Connections extends EventEmitter {
     let shown = name;
     for (let n = 2; this.items.some((c) => c.name.toLowerCase() === shown.toLowerCase()); n++) shown = `${name} ${n}`;
     const c = { id, name: shown, kind, created: Date.now() };
+    if (Array.isArray(spec.ws) && spec.ws.length) c.ws = spec.ws.map(String);
     if (String(spec.usedFor || '').trim()) c.usedFor = String(spec.usedFor).trim().slice(0, 200);
     if (kind === 'web') {
       const url = /^[a-z]+:\/\//i.test(spec.url || '') ? spec.url : 'https://' + String(spec.url || '').trim();
@@ -181,7 +186,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace', 'about']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace', 'about', 'ws']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];
@@ -338,7 +343,7 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+      agent: spec.agent || 'claude', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
     return t;
@@ -353,4 +358,4 @@ class Connections extends EventEmitter {
   }
 }
 
-module.exports = { APPS, isEssential, Connections, slug, hostOf, KINDS, tidy };
+module.exports = { APPS, isEssential, wsOf, inWs, Connections, slug, hostOf, KINDS, tidy };
