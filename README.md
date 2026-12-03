@@ -72,7 +72,7 @@ npm run app                                 # ~/Applications/Pylon.app, running 
 ```
 
 **Releasing**: bump `version` in `package.json`, commit and push, then `scripts/release.sh --publish`.
-It builds `Pylon-mac-arm64.zip` from the committed code and publishes it as a GitHub release,
+It builds `Pylon-mac-arm64.tar.xz` from the committed code and publishes it as a GitHub release,
 which `install.sh` and installed copies pick up. The app isn't signed by Apple: downloaded with
 `curl` it isn't held back by macOS, and `install.sh` signs it for the Mac it's installed on.
 Touch ID passkeys kept by macOS need a paid Apple Developer profile in `.signing/` (see

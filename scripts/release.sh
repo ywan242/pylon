@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Builds Pylon for others to install, and with --publish puts it on GitHub as a release.
 #
-#   scripts/release.sh                 → dist/Pylon-mac-arm64.zip (to try it first)
+#   scripts/release.sh                 → dist/Pylon-mac-arm64.tar.xz (to try it first)
 #   scripts/release.sh --publish       → also a GitHub release v<version>, the one install.sh
 #                                        and Pylon's own updater fetch
 #
@@ -14,7 +14,7 @@ ROOT=${0:A:h:h}
 cd "$ROOT"
 VERSION=$(plutil -extract version raw -o - package.json)
 TAG="v$VERSION"
-ASSET=Pylon-mac-arm64.zip
+ASSET=Pylon-mac-arm64.tar.xz
 PUBLISH=${1:-}
 
 [[ -z $(git status --porcelain) ]] || { echo "Commit first: a release is built from what's committed." >&2; exit 1; }
@@ -31,11 +31,14 @@ git archive HEAD src ui bin assets package.json package-lock.json | tar -x -C "$
 (cd "$STAGE" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --loglevel=error)
 # Debugging maps and type files aren't needed to run (about 40 MB).
 find "$STAGE/node_modules" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' \) -type f -delete
+# Pylon serves PDF.js's viewer build only (see /pdfjs/ in main.js), not its Node or type builds.
+rm -rf "$STAGE/node_modules/pdfjs-dist/"{legacy,types,image_decoders}
 
 mkdir -p dist
 rm -rf dist/Pylon.app "dist/$ASSET"
 PYLON_APP_SRC="$STAGE" PYLON_ADHOC=1 zsh scripts/make-app.sh "$ROOT/dist" >/dev/null
-ditto -c -k --sequesterRsrc --keepParent dist/Pylon.app "dist/$ASSET"
+# xz: about 90 MB against 160 MB zipped (most of it is Electron, which every Electron app carries).
+XZ_OPT="-9 -T0" tar -C dist -cJf "dist/$ASSET" Pylon.app
 echo "Built dist/$ASSET ($(du -h "dist/$ASSET" | cut -f1), Pylon $VERSION)"
 
 if [[ $PUBLISH == --publish ]]; then

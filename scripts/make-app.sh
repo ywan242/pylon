@@ -41,7 +41,11 @@ ditto "$SRC" "$APP"
 R="$APP/Contents/Resources"
 rm -f "$R/default_app.asar"
 # A release (scripts/release.sh) copies a staged app folder in; otherwise it points back here.
-if [[ -n ${PYLON_APP_SRC:-} ]]; then ditto "$PYLON_APP_SRC" "$R/app"; else ln -s "$ROOT" "$R/app"; fi
+if [[ -n ${PYLON_APP_SRC:-} ]]; then
+  ditto "$PYLON_APP_SRC" "$R/app"
+  # Chromium's gendered translations (a few of its own menus' words): not needed, and 165 folders.
+  find "$APP/Contents" -type d \( -name '*_FEMININE.lproj' -o -name '*_MASCULINE.lproj' -o -name '*_NEUTER.lproj' \) -prune -exec rm -rf {} +
+else ln -s "$ROOT" "$R/app"; fi
 cp "$TMP/icon.icns" "$R/electron.icns"
 P="$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string Pylon "$P"

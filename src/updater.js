@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const REPO = 'ywan242/pylon';
-const ASSET = 'Pylon-mac-arm64.zip';
+const ASSET = 'Pylon-mac-arm64.tar.xz';
 const EVERY = 6 * 60 * 60 * 1000;
 
 const newer = (a, b) => { // is version a above b?
@@ -41,15 +41,16 @@ function setUp({ prompt, feed }) {
     return state;
   }
 
-  async function fetchUpdate(zipUrl) {
+  async function fetchUpdate(buildUrl) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
-    const r = await net.fetch(zipUrl);
+    const r = await net.fetch(buildUrl);
     if (!r.ok) throw new Error(`Download said ${r.status}`);
-    fs.writeFileSync(path.join(dir, 'pylon.zip'), Buffer.from(await r.arrayBuffer()));
-    await run('/usr/bin/ditto', ['-x', '-k', path.join(dir, 'pylon.zip'), path.join(dir, 'x')]);
+    fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
+    fs.mkdirSync(path.join(dir, 'x'));
+    await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
     const next = path.join(dir, 'x', 'Pylon.app');
     if (!fs.existsSync(path.join(next, 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
-    fs.rmSync(path.join(dir, 'pylon.zip'), { force: true });
+    fs.rmSync(path.join(dir, 'pylon.tar.xz'), { force: true });
     staged = next;
     state.ready = state.latest;
     swapOnQuit = true; // "Later" still gets it, the next time Pylon quits

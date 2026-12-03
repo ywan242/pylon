@@ -8,11 +8,11 @@
 # opens without Apple's signature; it's signed here, for this Mac, as Apple Silicon requires.
 #
 #   PYLON_DIR=/Applications   install somewhere else
-#   PYLON_ZIP=<file or URL>   install that build instead of the latest release
+#   PYLON_BUILD=<file or URL> install that build instead of the latest release
 set -eu
 
 REPO=ywan242/pylon
-ZIP_URL=${PYLON_ZIP:-https://github.com/$REPO/releases/latest/download/Pylon-mac-arm64.zip}
+BUILD_URL=${PYLON_BUILD:-https://github.com/$REPO/releases/latest/download/Pylon-mac-arm64.tar.xz}
 DEST=${PYLON_DIR:-$HOME/Applications}
 APP="$DEST/Pylon.app"
 
@@ -29,11 +29,11 @@ fi
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 say "Downloading Pylon…"
-case $ZIP_URL in
-  http*) curl -fL --progress-bar "$ZIP_URL" -o "$TMP/pylon.zip" || fail "Couldn't download $ZIP_URL" ;;
-  *) cp "$ZIP_URL" "$TMP/pylon.zip" ;;
+case $BUILD_URL in
+  http*) curl -fL --progress-bar "$BUILD_URL" -o "$TMP/pylon.tar.xz" || fail "Couldn't download $BUILD_URL" ;;
+  *) cp "$BUILD_URL" "$TMP/pylon.tar.xz" ;;
 esac
-ditto -x -k "$TMP/pylon.zip" "$TMP/x" || fail "The download isn't a Pylon build."
+mkdir "$TMP/x" && tar -xJf "$TMP/pylon.tar.xz" -C "$TMP/x" || fail "The download isn't a Pylon build."
 [ -x "$TMP/x/Pylon.app/Contents/MacOS/Pylon" ] || fail "The download isn't a Pylon build."
 
 # Pylon open: close it first (it keeps its sign-ins and tasks; a running task picks up again).
