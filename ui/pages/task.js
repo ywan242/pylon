@@ -5,7 +5,7 @@
 // the page it works in beside it.
 const T = {
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
-  picked: new Set(), recent: [], showRecent: false, expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
+  picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '',
 };
 const ICONS = {
@@ -65,21 +65,19 @@ function buildNew() {
 }
 const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim()); };
 const isOn = (id) => id === T.connId || T.picked.has(id);
+// A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
+// middle shows recent tasks; @ in the box still names a connection, and a task started from a
+// connection's page has that one.
 function renderPick() {
-  const c = T.conns.find((x) => x.id === T.connId);
-  const rows = T.conns.filter((x, i) => i < 6 || isOn(x.id));
-  let h = c ? (c.icon ? `<span class="chip edge fav"><img src="${esc(c.icon)}" alt=""></span>` : `<span class="chip edge" style="background:${esc(c.color)};color:${esc(c.fg || '#fff')}">${esc(c.letter)}</span>`) : '';
-  if (!T.conns.length) h += '<div class="pempty"><span>No connections yet.</span><button class="btn small" data-act="add">Add a connection</button></div>';
-  else h += `<div class="prows">${rows.map((x) => `<button class="prow2 ${isOn(x.id) ? 'on' : ''} ${x.id === T.connId ? 'locked' : ''}" data-pick-conn="${esc(x.id)}" title="${esc(x.id === T.connId ? `This task is for ${x.name}` : x.kind === 'web' ? 'Website' : x.kind === 'api' ? 'API' : 'SSH host')}">${chipOf(x)}<span class="nm">${esc(x.name)}</span>${isOn(x.id) ? `<span class="ck">${ICONS.check}</span>` : ''}</button>`).join('')}</div>`;
-  if (T.conns.length > rows.length) h += `<div class="phint">${T.conns.length - rows.length} more: type @ to bring one in</div>`;
+  let h = '';
   if (T.recent.length) {
-    h += `<button class="pfoot" data-act="recent">Recent tasks<span class="chev ${T.showRecent ? 'up' : ''}">${ICONS.chev}</span></button>`;
-    if (T.showRecent) h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="mark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
+    h += `<div class="pfoot static">Recent tasks</div>`;
+    h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="mark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
   }
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
-  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '<span class="faint">No connection picked</span>');
-  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task. Type @ to add a connection';
+  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '<span class="faint" title="The agent finds the connections and apps it needs">Finds what it needs</span>');
+  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task. @ names a connection';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
 function mentionMenu() {
@@ -569,7 +567,6 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
-  if ((b = el('[data-pick-conn]'))) { const id = b.dataset.pickConn; if (id !== T.connId) { if (T.picked.has(id)) T.picked.delete(id); else T.picked.add(id); renderPick(); } $('prompt').focus(); return; }
   if ((b = el('[data-pclose]'))) { call('task-file-close', b.dataset.pclose).then(reload); return; }
   if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
@@ -601,7 +598,6 @@ document.addEventListener('click', async (e) => {
   else if (act === 'hide') { T.pane.open = false; renderTask(); }
   else if (act === 'show') { T.pane.open = true; renderTask(); }
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
-  else if (act === 'recent') { T.showRecent = !T.showRecent; renderPick(); }
   else if (act === 'approval') call('settings', 'approval');
   else if (act === 'add') call('add-conn', {});
   else if (act === 'at') {

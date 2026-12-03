@@ -21,10 +21,10 @@ function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https
 // always there (added at start, never removed, nothing to add) and agents use it without a
 // first-use question; the approval rules for what they do in it (delete…) still apply.
 const APPS = {
-  calendar: { essential: true, name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
-  files: { essential: true, name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
-  sheets: { essential: true, name: 'Sheets', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F8A5B"/><rect x="14" y="15" width="36" height="34" rx="4" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M14 27h36M14 38h36M28 15v34" stroke="#fff" stroke-width="4"/></svg>') },
-  notes: { essential: true, name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
+  calendar: { essential: true, about: 'Your calendar: dates, deadlines and events; scheduled agent work goes in its Agents calendar', name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
+  files: { essential: true, about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
+  sheets: { essential: true, about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F8A5B"/><rect x="14" y="15" width="36" height="34" rx="4" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M14 27h36M14 38h36M28 15v34" stroke="#fff" stroke-width="4"/></svg>') },
+  notes: { essential: true, about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
 };
 const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app].essential);
 function nameFor(kind, spec) {
@@ -181,7 +181,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace', 'about']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];

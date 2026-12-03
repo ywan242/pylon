@@ -1448,6 +1448,11 @@ const TASK_SYSTEM = [
   'help again, save it as a function: <connection folder>/functions/<name>.py (pyl memo prints the folder; first line a comment saying what',
   'it does and its arguments; read PYL_URL from the environment; write output where an --out argument says), then',
   '`pyl memo <conn> add function <name> "pyl call <conn> <name> --out <file>" --tested`. Next time it is one command.',
+  'Find what a task needs with `pyl list`: Pylon\'s apps, and the user\'s connections with a line on what each is for. When there are',
+  'many it shows the most used: `pyl list <words>` (say, `pyl list orders refunds`) finds the ones that fit. Use any the task needs.',
+  'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
+  'a plan, a report) in a note, a file worth keeping in Files, dates and deadlines in Calendar. Then say in a line where you put it. A short',
+  'answer to a question just goes in your reply.',
   'The user\'s notes live in Pylon\'s Notes app: `pyl notes list|read|search|new|edit|append|open|export` (pyl help). When the user asks',
   'for something written up (a summary, a plan, a report), put it in a note. Write notes with pyl notes rather than editing the files:',
   'in a task the note shows beside you as you write.',
@@ -1522,7 +1527,8 @@ function setupPrompt(c) {
     '4. Work out the functions those uses need and test each one with reads only. Do not try anything that changes data (create, edit, cancel, delete, send, pay) unless the user says yes here: ask first, and say what you would test it on.',
     `5. Write what you learn into the memo as you go, not at the end: pyl memo ${id} add before|map|pitfall "<text>", and pyl memo ${id} add function <name> "<how>" --tested (or --untested).`,
     '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
-    `6. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
+    `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl about ${id} "<line>". Later tasks find it by that line.`,
+    `7. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder, and only if it's there.
 function taskFilePath(id, name) {
@@ -1589,8 +1595,8 @@ function taskPrompt(task, text, first) {
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
-  if (picked.length) lines.push(`[The user picked ${picked.length === 1 ? 'this connection' : 'these connections'} for the task: ${picked.map((c) => `“${c.name}” (pyl name: ${c.id}, ${kind(c)})`).join(', ')}. Start with: ${picked.map((c) => `pyl memo ${c.id}`).join(', ')}]`);
-  lines.push('[Any other connection can be used too: pyl list]');
+  if (picked.length) lines.push(`[The user named ${picked.length === 1 ? 'this connection' : 'these connections'} for the task: ${picked.map((c) => `“${c.name}” (pyl name: ${c.id}, ${kind(c)})`).join(', ')}. Start with: ${picked.map((c) => `pyl memo ${c.id}`).join(', ')}]`);
+  lines.push(picked.length ? '[Any other connection or app can be used too: pyl list]' : '[Find the connections and apps this needs: pyl list, or pyl list <words>]');
   return lines.join('\n') + '\n\n' + text;
 }
 function runTask(task, text, first) {
@@ -2151,6 +2157,7 @@ async function pageCommand(t, cmd, arg) {
       setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
       return true;
     }
+    case 'conn-about': { const c = conns.get(String(a.id)); if (!c || c.kind === 'app') return false; conns.update(c.id, { about: String(a.about || '').replace(/\s+/g, ' ').trim().slice(0, 160) }); return true; }
     case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
     // An SSH connection's password: the user types it on the connection's page; kept in the vault.
     case 'conn-ssh-password': {
@@ -2285,7 +2292,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // For a new task: the last few, or those that used this connection.
     case 'tasks-recent': {
-      const id = String(a || '');
+      const id = typeof a === 'string' ? a : ''; // none given arrives as {}
       return conns.tasks.filter((x) => !x.hidden && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
     }

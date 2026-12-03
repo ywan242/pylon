@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const HINT = require('./signin-hint');
 const AWS = require('./aws-sign');
-const { isEssential } = require('./connections');
+const { isEssential, APPS } = require('./connections');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
@@ -17,7 +17,9 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} chara
 
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never need a password.
 
-  pyl list                                   the connections: name, kind, state
+  pyl list [<words>]                         Pylon's apps and the connections, with what each is for;
+                                             with words, the connections that fit them
+  pyl about <conn> ["<what it's for>"]       read or set its one line on what it's for
   pyl memo <conn>                            read a connection's memo: read it before you start
   pyl memo <conn> add before "<fact>"        add something to know first
   pyl memo <conn> add map "<where>"          add where something is: a page, a menu, an endpoint
@@ -1650,9 +1652,55 @@ function makePylon(o) {
     const also = near.length ? `\n\nThe memo already has ${near.length === 1 ? 'a line' : 'lines'} close to this:\n${near.join('\n')}\nIf ${near.length === 1 ? 'it repeats' : 'one repeats'} the new line or is now wrong, remove it: pyl memo ${conn.id} remove "<a few words from it>"` : '';
     return { out: `${replaces ? 'Replaced in' : 'Added to'} ${conn.name}'s memo: ${line}${also}`, code: 0, memo: true };
   }
-  function list() {
-    const rows = conns.list().map((c) => `${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${(c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked').padEnd(15)} ${c.name}${c.kind === 'app' ? ` · Pylon's app: pyl ${c.app}` : c.kind === 'web' ? ' · ' + c.url : c.kind === 'api' ? ' · ' + c.baseUrl : ' · ' + target(c)}`);
-    return { out: rows.length ? `${'connection'.padEnd(22)} kind ${'state'.padEnd(15)} name\n` + rows.join('\n') + '\n\nRead a connection\'s memo before you use it: pyl memo <connection>' : 'No connections yet. The user adds them with + in Pylon.', code: 0 };
+  // What a connection is for, in a line: an app's own, else the one written for it (pyl about, or
+  // its setup task), else what the user said when adding it.
+  const connFor = (c) => (c.kind === 'app' ? (APPS[c.app] && APPS[c.app].about) || '' : c.about || c.usedFor || '');
+  // Every app, and the connections: all of them while they fit on a screen, else the most used and
+  // a search. With words, the connections they fit best: by name and what it's for, then its memo.
+  const LIST_ALL = 30, LIST_SOME = 20;
+  const LIST_STOP = new Set('the and for with from into that this what which who how all any my our your their its to of on in at by an or be is are it me us them get list show find use do make'.split(' '));
+  function list(words) {
+    const all = conns.list();
+    const apps = all.filter((c) => c.kind === 'app'), others = all.filter((c) => c.kind !== 'app');
+    const row = (c) => {
+      const state = c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked';
+      const where = c.kind === 'app' ? `pyl ${c.app}` : c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : target(c);
+      const about = connFor(c);
+      return `${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${about ? `\n${' '.repeat(23)}${about}` : ''}`;
+    };
+    const q = String(words || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LIST_STOP.has(w));
+    let shown = others, note = '';
+    if (q.length) {
+      const score = (c) => {
+        const head = [c.id, c.name, c.url, c.baseUrl, c.host, connFor(c)].join(' ').toLowerCase();
+        // The memo's own words, not its headings ("Before you start", "Map"…), which every memo has.
+        let memo = ''; try { memo = conns.memo(c.id).split('\n').filter((l) => !l.startsWith('#')).join('\n').toLowerCase(); } catch (e) { /* none */ }
+        return q.reduce((s, w) => s + (head.includes(w) ? 3 : memo.includes(w) ? 1 : 0), 0);
+      };
+      const scored = others.map((c) => [c, score(c)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || (b[0].usedAt || 0) - (a[0].usedAt || 0));
+      // A passing mention in a memo doesn't count once something fits by name or what it's for.
+      const best = scored.length ? scored[0][1] : 0;
+      shown = scored.filter((x) => x[1] * 3 >= best).map((x) => x[0]);
+      note = shown.length ? `${shown.length} of ${others.length} connections fit “${words}”.` : `No connection fits “${words}”. Every one: pyl list`;
+    } else if (others.length > LIST_ALL) {
+      shown = others.slice().sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)).slice(0, LIST_SOME);
+      note = `${others.length - LIST_SOME} more connections aren't shown (these are the most used). Find the ones a task needs by what they're for: pyl list <words>`;
+    }
+    const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
+      others.length ? 'Connections:' : 'No connections yet. The user adds them with + in Pylon.', ...shown.map(row)];
+    if (note) out.push('', note);
+    out.push('', 'Read a connection\'s memo before you use it: pyl memo <connection>');
+    return { out: out.join('\n'), code: 0 };
+  }
+  // pyl about <conn> ["<line>"]: what it's for, in one line (read, or set).
+  function about(name, rest, who) {
+    const c = conns.find(name || '');
+    if (!c) return { out: name ? `No connection “${name}”. pyl list shows them.` : 'Say which: pyl about <conn> ["<what it\'s for>"]', code: 64 };
+    const text = rest.join(' ').replace(/\s+/g, ' ').trim();
+    if (!text) return { out: connFor(c) || `${c.name} has no line on what it's for yet. Set one: pyl about ${c.id} "<what it's for>"`, code: 0 };
+    if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps; its line is its own.`, code: 2 };
+    conns.update(c.id, { about: text.slice(0, 160) });
+    return { out: `${c.id}: ${text.slice(0, 160)}`, code: 0 };
   }
 
   /* ---------- Adding connections ---------- */
@@ -1808,7 +1856,8 @@ function makePylon(o) {
     const who = ctx.who || 'An agent';
     const [verb, name, ...rest] = argv;
     if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return { out: HELP, code: 0 };
-    if (verb === 'list' || verb === 'ls') return list();
+    if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '));
+    if (verb === 'about') return about(name, rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };
     // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
     // says when it's done.
