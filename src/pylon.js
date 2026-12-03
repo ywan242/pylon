@@ -1662,11 +1662,12 @@ function makePylon(o) {
   function list(words) {
     const all = conns.list();
     const apps = all.filter((c) => c.kind === 'app'), others = all.filter((c) => c.kind !== 'app');
+    const w = Math.min(32, Math.max(22, ...all.map((c) => c.id.length + 1)));
     const row = (c) => {
       const state = c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked';
       const where = c.kind === 'app' ? `pyl ${c.app}` : c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : target(c);
       const about = connFor(c);
-      return `${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${about ? `\n${' '.repeat(23)}${about}` : ''}`;
+      return `${c.id.padEnd(w)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${about ? `\n${' '.repeat(w + 1)}${about}` : ''}`;
     };
     const q = String(words || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LIST_STOP.has(w));
     let shown = others, note = '';
