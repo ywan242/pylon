@@ -18,7 +18,9 @@ function render() {
   if (!S) return;
   const conns = S.conns;
   const row = (id) => (X ? X.rows.find((r) => r.id === id) : null);
-  let h = `<header class="hhead"><h1>Home</h1><span class="grow"></span>
+  // Home is the shown workspace's: once there are two, it says which, and where its folder is.
+  const ws = S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
+  let h = `<header class="hhead"><h1>${ws ? esc(ws.name) : 'Home'}</h1>${ws ? `<button class="wsfolder" data-act="ws-folder" title="Show in Finder">${esc(ws.folder)}</button>` : ''}<span class="grow"></span>
     <button class="btn small" data-act="add"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Add connection</button>
     <button class="btn small primary" data-act="task">New task<span class="kbd">⌘N</span></button></header>`;
   h += '<div class="hbody">';
@@ -75,6 +77,7 @@ document.addEventListener('click', (e) => {
   if (act === 'add') call('add-conn', {});
   if (act === 'cli') call('settings', 'cli');
   if (act === 'task') call('task-new', '');
+  if (act === 'ws-folder') call('ws-reveal', S.ws.cur);
 });
 let soon = null, lastX = 0;
 // The table's extra facts, again after changes: at most every few seconds while agents work.

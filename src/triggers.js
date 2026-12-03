@@ -171,6 +171,7 @@ class Triggers extends EventEmitter {
     }
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
+  stop() { clearInterval(this.timer); this.timer = null; }
   tick() {
     const now = Date.now();
     for (const t of this.items.values()) {

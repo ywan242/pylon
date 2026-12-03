@@ -38,10 +38,10 @@ function taskRow(t) {
 }
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
-// The workspace switcher: the one shown; its menu switches, adds one (a name, then it's made and
-// shown) or renames the one shown. Each has its own color, by its place in the list.
+// The workspace switcher: the one shown; its pop-up switches, adds one (a name, then it's made and
+// shown), or opens Settings › Workspaces (rename, remove). Each has its own color, by its place.
 const WS_COLORS = ['#3B6FD8', '#1F8A5B', '#7A4E9C', '#B5602B', '#2C6E91', '#9C4E6A', '#5A6B2F', '#4E5A9C'];
-const WSM = { open: false, edit: '', err: '' }; // edit: '' | 'new' | 'rename'
+const WSM = { open: false, edit: '', err: '' }; // edit: '' | 'new'
 const wsColor = (id) => WS_COLORS[Math.max(0, (S.ws.list.findIndex((w) => w.id === id))) % WS_COLORS.length];
 const wsDot = (w) => `<span class="wsdot" style="background:${wsColor(w.id)}">${esc((w.name[0] || '?').toUpperCase())}</span>`;
 const CHECK = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
@@ -55,11 +55,11 @@ function renderWs() {
     h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
     h += '<div class="sep"></div>';
     if (WSM.edit) {
-      h += `<input id="wsName" placeholder="${WSM.edit === 'new' ? 'Name, like Tea shop' : 'New name'}" value="${WSM.edit === 'rename' ? esc(cur.name) : ''}" spellcheck="false" autocomplete="off" aria-label="Workspace name">`;
-      h += WSM.err ? `<div class="err">${esc(WSM.err)}</div>` : `<div class="hint">${WSM.edit === 'new' ? 'It gets its own folder in ~/Pylon, its own apps and tasks. Enter to make it.' : 'Enter to rename. Its folder keeps its name.'}</div>`;
+      h += `<input id="wsName" placeholder="Name, like Tea shop" spellcheck="false" autocomplete="off" aria-label="Workspace name">`;
+      h += WSM.err ? `<div class="err">${esc(WSM.err)}</div>` : `<div class="hint">${WS_HINT}</div>`;
     } else {
-      h += `<button class="wsi dim" id="wsNew" role="menuitem"><span class="wsdot" style="background:none;color:inherit">${ICON.plus}</span><span class="name">New workspace</span></button>`;
-      h += `<button class="wsi dim" id="wsRename" role="menuitem"><span class="wsdot" style="background:none"></span><span class="name">Rename “${esc(cur.name)}”</span></button>`;
+      h += `<button class="wsi dim" id="wsNew" role="menuitem"><span class="wsdot plain">${ICON.plus}</span><span class="name">New workspace</span></button>`;
+      h += `<button class="wsi dim" id="wsManage" role="menuitem"><span class="wsdot plain">${ICON.gear}</span><span class="name">Manage workspaces…</span></button>`;
     }
     h += '</div>';
   }
@@ -67,13 +67,13 @@ function renderWs() {
   const i = $('wsName');
   if (i && document.activeElement !== i) { i.focus(); i.select(); }
 }
+const WS_HINT = 'Its own folder in ~/Pylon, its own apps and tasks. Enter to make it.';
 function wsClose() { WSM.open = false; WSM.edit = ''; WSM.err = ''; renderWs(); }
 async function wsSubmit() {
   const name = (($('wsName') || {}).value || '').trim();
   if (!name) { WSM.err = 'Give it a name.'; renderWs(); return; }
   try {
-    if (WSM.edit === 'new') await api.invoke('ws-new', name);
-    else await api.invoke('ws-rename', { id: S.ws.cur, name });
+    await api.invoke('ws-new', name);
     wsClose();
   } catch (err) { WSM.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderWs(); }
 }
@@ -82,8 +82,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
   else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderWs(); }
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n) { n.className = 'hint'; n.textContent = WSM.edit === 'new' ? 'It gets its own folder in ~/Pylon, its own apps and tasks. Enter to make it.' : 'Enter to rename. Its folder keeps its name.'; } } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open && e.target.id !== 'wsName') wsClose(); });
+document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n) { n.className = 'hint'; n.textContent = WS_HINT; } } });
 document.addEventListener('mousedown', (e) => { if (WSM.open && !e.target.closest('#wsNav')) wsClose(); });
+window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); }); // a click on the page beside it
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
   $('homeNav').innerHTML = `<button class="${rowCls('home')}" data-src="home"><span class="ico">${ICON.house}</span><span class="name">Home</span></button>`;
@@ -347,7 +349,7 @@ document.addEventListener('click', (e) => {
   if (q('#wsBtn')) { WSM.open = !WSM.open; WSM.edit = ''; WSM.err = ''; renderWs(); return; }
   if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
   if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
-  if (q('#wsRename')) { WSM.edit = 'rename'; renderWs(); return; }
+  if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }

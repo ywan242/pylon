@@ -50,6 +50,14 @@ class Workspaces extends EventEmitter {
     this.save();
     return w;
   }
+  // Out of the list (Pylon moves its folder to the Trash); the last one stays.
+  remove(id) {
+    if (!this.get(id)) throw new Error('No such workspace.');
+    if (this.items.length < 2) throw new Error('Pylon keeps at least one workspace.');
+    this.items = this.items.filter((w) => w.id !== id);
+    if (this.current === id) this.current = this.items[0].id;
+    this.save();
+  }
   // A new name only: the folder keeps its name, since tasks' conversations are kept by folder.
   rename(id, name) {
     const w = this.get(id), n = cleanName(name);

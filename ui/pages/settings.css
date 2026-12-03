@@ -93,3 +93,8 @@ h3 .aside { font-weight: 400; color: var(--faint); }
 .arow .w, .arow .c { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arow code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); user-select: text; }
 .arow.bad .r { color: var(--bad); }
+
+/* Workspaces: the name edits in place. */
+.row .field.wsname { width: 240px; max-width: 100%; font-weight: 500; }
+.wsconfirm { display: flex; align-items: center; gap: 8px; padding: 10px 14px 12px 16px; flex-wrap: wrap; }
+.wsconfirm .confirm { flex: 1; min-width: 240px; color: var(--bad); font-size: calc(var(--fs) - 1px); }

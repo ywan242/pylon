@@ -154,6 +154,46 @@ function renderMemos() {
   $('memos').innerHTML = h;
 }
 
+/* ---------- Workspaces ---------- */
+// Separate places for separate work: each has its own folder and apps; connections are shared.
+function renderWorkspaces() {
+  const W = S.ws;
+  let h = head('Workspaces', 'Separate places for separate work. Each has its own folder in ~/Pylon, with its own Files, Notes, Sheets, Calendar and tasks. Connections are shared: a connection’s page says which workspaces it’s in, and a task uses only its own workspace’s.');
+  if (!W) { $('workspaces').innerHTML = h; return; }
+  h += '<div class="group">' + W.list.map((w) => {
+    const cur = w.id === W.cur;
+    const name = `<input class="field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
+    const what = `<span class="mono">${esc(w.folder)}</span> · ${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
+    let r = (cur ? state('ok', 'Shown') : btn('Switch to it', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
+    if (W.list.length > 1) r += btn('Remove…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
+    let out = row(name, what, r);
+    if (S.confirm === 'ws:' + w.id) {
+      const moves = w.only.length ? ` ${w.only.length === 1 ? `${esc(w.only[0])} is` : `${w.only.length} connections (${esc(w.only.slice(0, 4).join(', '))}${w.only.length > 4 ? '…' : ''}) are`} only in it, so ${w.only.length === 1 ? 'it moves' : 'they move'} to ${esc((W.list.find((x) => x.id !== w.id && (cur ? true : x.id === W.cur)) || {}).name || 'another workspace')}.` : '';
+      out += `<div class="sub wsconfirm"><span class="confirm">Remove ${esc(w.name)}? Its folder goes to the Trash with its notes, sheets and files${w.tasks ? `, and its ${w.tasks} task${w.tasks === 1 ? ' leaves' : 's leave'} the list` : ''}.${moves}</span>${btn('Remove', 'ws-remove', { id: w.id }, 'small danger')}${btn('Keep it', 'confirm-cancel', {}, 'small quiet')}</div>`;
+    }
+    return out;
+  }).join('') + row(`<input class="field wsname" id="wsAdd" placeholder="New workspace, like Tea shop" spellcheck="false" aria-label="New workspace">`, '', btn('Add', 'ws-add', {}, 'small')) + '</div>' + msg('ws');
+  $('workspaces').innerHTML = h;
+}
+async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); }
+async function wsRename(input) {
+  const w = S.ws.list.find((x) => x.id === input.dataset.wsName);
+  const name = input.value.trim();
+  if (!w || name === w.name) return;
+  if (!name) { input.value = w.name; return; }
+  try { S.ws = await call('ws-rename', { id: w.id, name }); toast('Renamed'); } catch (e) { input.value = w.name; }
+}
+async function wsAdd() {
+  const i = $('wsAdd'), name = i ? i.value.trim() : '';
+  if (!name) { if (i) i.focus(); return; }
+  try { S.ws = await call('ws-add', name); renderWorkspaces(); toast(`Added ${name}`); } catch (e) { /* shown */ }
+}
+document.addEventListener('keydown', (e) => {
+  if (e.target.dataset && e.target.dataset.wsName !== undefined) { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { const w = S.ws.list.find((x) => x.id === e.target.dataset.wsName); e.target.value = w ? w.name : ''; e.target.blur(); } }
+  if (e.target.id === 'wsAdd' && e.key === 'Enter') wsAdd();
+});
+document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.dataset.wsName !== undefined) wsRename(e.target); });
+
 /* ---------- Command line ---------- */
 function renderCli() {
   const C = S.cli;
@@ -295,7 +335,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderActivity(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderActivity(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -367,6 +407,14 @@ document.addEventListener('click', async (e) => {
       renderAll();
       break;
     case 'confirm': S.confirm = d.key; renderAll(); break;
+    case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
+    case 'ws-reveal': call('ws-reveal', d.id); break;
+    case 'ws-add': wsAdd(); break;
+    case 'ws-remove': {
+      const w = S.ws.list.find((x) => x.id === d.id);
+      try { S.ws = await call('ws-remove', d.id); S.confirm = null; renderWorkspaces(); toast(`Removed ${w ? w.name : 'it'}; its folder is in the Trash`); } catch (e) { S.confirm = null; renderWorkspaces(); }
+      break;
+    }
     case 'confirm-cancel': S.confirm = null; renderAll(); break;
     case 'token-new': S.confirm = null; S.status = Object.assign({}, S.status, await call('token-new')); renderCli(); renderAgents(); toast('New token made'); break;
     case 'clear': S.confirm = null; toast(await call('clear', d.what)); loadPrivacy(); if (d.what === 'activity') loadActivity(); break;
@@ -472,7 +520,9 @@ api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(
 api.on('gate', () => {});
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); } });
 api.on('vault', () => loadVault());
+api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
+api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
 api.on('pyl', () => { clearTimeout(memosTimer); memosTimer = setTimeout(loadMemos, 300); });
 api.on('activity', () => { clearTimeout(actTimer); actTimer = setTimeout(loadActivity, 300); });
 let memosTimer = null, actTimer = null;
@@ -490,7 +540,7 @@ api.on('login', (m) => {
   prefs(await call('prefs'));
   renderAll();
   S.about = await call('about'); renderAbout();
-  loadVault(); loadMemos(); loadCli(); loadActivity(); loadPrivacy();
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadActivity(); loadPrivacy();
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();

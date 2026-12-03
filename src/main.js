@@ -476,11 +476,54 @@ function switchWs(id) {
   if (!workspaces.get(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
   useWs(id);
+  sendPages('ws', null);
   for (const t of tabs.all()) if (WS_PAGES.has(kindOf(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   showSource('home');
   pushState();
   return true;
+}
+// Removing a workspace: its folder (its notes, sheets, files, tasks' files) goes to the Trash, its
+// tasks leave the list, and a connection only in it moves to the workspace shown (or the first).
+// Not while one of its tasks works.
+async function removeWs(id) {
+  const w = workspaces.get(id);
+  if (!w) throw new Error('That workspace isn’t there any more.');
+  if (workspaces.list().length < 2) throw new Error('Pylon keeps at least one workspace.');
+  const mine = conns.tasks.filter((t) => wsOfTask(t) === id);
+  const busy = mine.find((t) => ACTIVE.has(t.status) || (taskRunners.get(t.id) || {}).busy);
+  if (busy) throw new Error(`A task in ${w.name} is still working (“${taskName(busy)}”). Stop it first.`);
+  if (wsNow() === id) {
+    // Removed from Settings: Settings stays in front, now for the workspace left.
+    const back = tabs.active && kindOf(tabs.active) === 'settings' ? tabs.active : null;
+    switchWs(workspaces.list().find((x) => x.id !== id).id);
+    if (back && tabs.get(back.id)) tabs.select(back.id);
+  }
+  const into = wsNow();
+  for (const c of conns.list()) {
+    if (c.kind === 'app' || !wsOf(c).includes(id)) continue;
+    const next = wsOf(c).filter((x) => x !== id);
+    conns.update(c.id, { ws: next.length ? next : [into] });
+  }
+  const B = WS.get(id);
+  if (B) { B.triggers.stop(); try { if (B.files.watcher) B.files.watcher.close(); } catch (e) { /* closed */ } WS.delete(id); }
+  for (const t of mine) taskRunners.delete(t.id);
+  conns.tasks = conns.tasks.filter((t) => !mine.includes(t));
+  conns.saveTasks();
+  const dir = workspaces.dir(id);
+  workspaces.remove(id);
+  if (fs.existsSync(dir)) await shell.trashItem(dir);
+  pushState();
+  sendPages('ws', null);
+  return wsList();
+}
+// For Settings: each workspace with its folder and what's in it.
+function wsList() {
+  return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~'),
+    conns: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).includes(w.id)).length,
+    only: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).length === 1 && wsOf(c)[0] === w.id).map((c) => c.name),
+    tasks: conns.tasks.filter((t) => wsOfTask(t) === w.id).length,
+    busy: conns.tasks.some((t) => wsOfTask(t) === w.id && ACTIVE.has(t.status)) })) };
 }
 function wsView() { return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) }; }
 
@@ -2197,7 +2240,7 @@ async function pageCommand(t, cmd, arg) {
       const agents = [['claude', 'Claude Code', cl], ['codex', 'Codex', cx], ['antigravity', 'Antigravity', ag]]
         .map(([id, name, f]) => ({ id, name, found: !!f.ok, model: models[id] || '', effort: efforts[id] || '', isDefault: settings.get('agent') === id }));
       const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon }));
-      return { rows, agents, apps, activity: pylon.activity(8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })), cli: await cliInfo() };
+      return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })), cli: await cliInfo() };
     }
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
@@ -2230,6 +2273,13 @@ async function pageCommand(t, cmd, arg) {
       setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
       return true;
     }
+    // Workspaces, from Settings.
+    case 'ws-list': return wsList();
+    case 'ws-add': { const w = workspaces.add(String(a || '')); bundle(w.id); pushState(); sendPages('ws', null); return wsList(); }
+    case 'ws-rename': { workspaces.rename(String(a.id || ''), String(a.name || '')); pushState(); sendPages('ws', null); return wsList(); }
+    case 'ws-switch': switchWs(String(a || '')); return wsList();
+    case 'ws-remove': return removeWs(String(a || ''));
+    case 'ws-reveal': { const w = workspaces.get(String(a || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
     // Which workspaces a connection is in: at least one.
     case 'conn-ws': {
       const c = conns.get(String(a.id));
@@ -2721,8 +2771,8 @@ async function command(cmd, arg) {
     case 'open-task': openTask(String(arg)); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
-    case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); return wsView(); }
-    case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); return wsView(); }
+    case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); sendPages('ws', null); return wsView(); }
+    case 'ws-manage': openSettings('workspaces'); return true;
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
       overlay = on; stack();

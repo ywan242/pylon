@@ -230,6 +230,9 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .hhead { -webkit-app-region: drag; } .hhead button, .hhead a { -webkit-app-region: no-drag; }
 .hhead { position: sticky; top: 0; z-index: 2; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 20px 0 24px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .hhead h1 { margin: 0; font-size: var(--fs); font-weight: 600; }
+.hhead h1 { white-space: nowrap; }
+.hhead .wsfolder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: calc(var(--fs) - 1.5px); color: var(--faint); padding: 3px 6px; border-radius: 5px; margin-left: 2px; }
+.hhead .wsfolder:hover { background: var(--hover); color: var(--text); }
 .hbody { padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 24px; max-width: 1120px; }
 .steps { border: 1px solid var(--line); border-radius: 8px; }
 .step { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; }
