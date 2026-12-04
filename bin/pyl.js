@@ -33,10 +33,15 @@ function post(body) {
   const data = JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port: c.livePort || c.port, path: '/pyl', method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token } }, (res) => {
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token, 'X-Pyl-Progress': '1' } }, (res) => {
       let raw = '';
       res.setEncoding('utf8');
-      res.on('data', (d) => { raw += d; });
+      // "# …" lines come first while the command waits on the user; the answer (JSON) comes last.
+      res.on('data', (d) => {
+        raw += d;
+        let nl;
+        while (raw.startsWith('# ') && (nl = raw.indexOf('\n')) >= 0) { process.stderr.write('pyl: ' + raw.slice(2, nl) + '\n'); raw = raw.slice(nl + 1); }
+      });
       res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { resolve({ out: `Pylon answered HTTP ${res.statusCode}.`, code: 1 }); } });
     });
     req.on('error', (e) => { if (/ECONNREFUSED|ECONNRESET/.test(e.code || '')) e.down = true; reject(e); });

@@ -39,3 +39,15 @@ An app that shares also honours `share.lockOf(app, ws, item)` (shared with you t
 `relay/server.js`: plain Node, no packages. `PORT=8787 RELAY_DIR=/var/lib/pylon-relay node
 relay/server.js`, behind HTTPS. Set its address in Settings → Sharing (or `PYLON_RELAY` for a test
 copy).
+
+To set one up on a fresh Ubuntu 24.04 server (with pyl, over an SSH connection):
+
+```
+pyl ssh <server> put relay/server.js /tmp/pylon-relay-server.js
+pyl ssh <server> put relay/setup.sh /tmp/pylon-setup.sh
+pyl ssh <server> -- 'sudo bash /tmp/pylon-setup.sh <host name>'
+```
+
+It installs Node 22 and Caddy (HTTPS from Let's Encrypt, streaming without buffering), runs the
+relay as the `pylon-relay` service with its data in `/var/lib/pylon/relay`, and turns on automatic
+security updates. To update the relay later, run the first and third lines again.

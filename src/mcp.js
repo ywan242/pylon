@@ -66,7 +66,17 @@ function startMcp({ port, tokens: initial, tools, onCall, dev, pyl, proxy }) {
       // The command's caller went away (stopped, killed): what it asked the user is withdrawn.
       const gone = new AbortController();
       res.on('close', () => { if (!res.writableEnded) gone.abort(); });
-      try { return reply(200, await pyl(body, source, gone.signal)); } catch (e) { return reply(200, { out: e.message, code: 1 }); }
+      // A caller that asks for it (X-Pyl-Progress) hears, as "#" lines before the answer, when the
+      // command is waiting on the user, so it doesn't look stuck.
+      let note = null;
+      if (req.headers['x-pyl-progress']) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        note = (line) => { if (!res.writableEnded) res.write('# ' + String(line).replace(/\n/g, ' ') + '\n'); };
+      }
+      let r;
+      try { r = await pyl(body, source, gone.signal, note); } catch (e) { r = { out: e.message, code: 1 }; }
+      if (note) return res.end(JSON.stringify(r));
+      return reply(200, r);
     }
     if (url !== '/mcp') return reply(404, { error: 'Not found' });
     if (req.method === 'GET') return reply(405, { error: 'No event stream; send requests with POST.' }, { Allow: 'POST, DELETE' });

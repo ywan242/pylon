@@ -157,7 +157,9 @@ APIs (Pylon adds the sign-in):
   pyl api <conn> <METHOD> <path> [--json '<body>'] [-H 'Name: value'] [--out <file>]
 
 SSH (over the session the user signed in to):
-  pyl ssh <conn> -- <command>
+  pyl ssh <conn> -- <command>               runs for up to 15 minutes
+  pyl ssh <conn> put <local file> <remote path> [--sudo]   copy a file there (--sudo: as admin)
+  pyl ssh <conn> get <remote path> <local file>            copy a file here
 
 Triggers ("when this happens, do that", on any connection or app; adding one asks the user; it
 shows on that connection's or app's page):
@@ -232,9 +234,12 @@ function signInUrl(url) {
 function classifySsh(cmd, production) {
   if (/(^|\s|;|&&|\|)sudo(\s|$)/.test(cmd)) return 'sudo';
   if (DANGER_CMDS.test(cmd)) return 'danger';
-  const parts = cmd.split(/\|\||&&|;|\|/).map((p) => p.trim().split(/\s+/)[0]).filter(Boolean);
-  const reads = parts.every((p) => READ_CMDS.has(p)) || /^(systemctl\s+status|docker\s+(ps|logs)|git\s+(status|log|diff))/.test(cmd.trim());
-  if (reads && !/>/.test(cmd)) return 'read';
+  // Sending errors along (2>&1) or away (2>/dev/null) doesn't write anything.
+  const plain = cmd.replace(/\s*\d?>&\d|\s*\d?>\s*\/dev\/null/g, '');
+  // A part reads if its command does, or if it only asks a program its version (node -v, caddy version).
+  const parts = plain.split(/\|\||&&|;|\|/).map((p) => p.trim()).filter(Boolean);
+  const reads = parts.every((p) => READ_CMDS.has(p.split(/\s+/)[0]) || /^[\w.+-]+\s+(-v|-V|--version|version)$/.test(p) || /^systemctl\s+(status|is-active|is-enabled|is-failed)\b/.test(p)) || /^(systemctl\s+status|docker\s+(ps|logs)|git\s+(status|log|diff))/.test(cmd.trim());
+  if (reads && !/>/.test(plain)) return 'read';
   return production ? 'danger' : 'change';
 }
 function classifyApi(method, p) {
@@ -307,6 +312,7 @@ function makePylon(o) {
     // A first use that also asks for the action: one card (the action), not two in a row.
     const firstTime = !(conn.usedBy || []).includes(who) && rules.first === 'ask' && !(ctx.setup && ctx.setup === conn.id) && !isEssential(conn);
     if (firstTime && asks) {
+      ctx.asked = true;
       if (ctx.onWait) ctx.onWait('approval');
       const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
       if (ctx.onResume) ctx.onResume();
@@ -315,6 +321,7 @@ function makePylon(o) {
     }
     if (!(await firstUse(conn, who, rules, ctx))) return false;
     if (!asks) return true;
+    ctx.asked = true;
     if (ctx.onWait) ctx.onWait('approval');
     const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
     if (ctx.onResume) ctx.onResume();
@@ -578,7 +585,7 @@ function makePylon(o) {
     const headers = {};
     for (let i = 2; i < argv.length; i++) {
       const a = argv[i];
-      if (a === '--json' || a === '--data' || a === '-d') { body = argv[++i]; if (a === '--json') headers['Content-Type'] = 'application/json'; }
+      if (a === '--json' || a === '--data' || a === '-d') { body = argv[++i]; if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
       else if (a === '-H' || a === '--header') { const h = argv[++i] || ''; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); }
       else if (a === '--out') out = argv[++i];
     }
@@ -673,13 +680,35 @@ function makePylon(o) {
   const sockOf = (conn) => path.join(sshDir, hash(conn.id).slice(0, 12) + '.sock');
   const target = (conn) => (conn.user ? `${conn.user}@${conn.host}` : conn.host);
   const sshBase = (conn) => ['-S', sockOf(conn), '-p', String(conn.port || 22)];
-  const run = (args, ms) => new Promise((resolve) => execFile('/usr/bin/ssh', args, { timeout: ms || 120000, maxBuffer: 20e6 }, (err, stdout, stderr) =>
-    resolve({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: String(stdout || ''), stderr: String(stderr || ''), killed: err && err.killed })));
+  // input: what to send to the command (a file being copied there); raw: keep stdout as bytes.
+  const run = (args, ms, input, raw) => new Promise((resolve) => {
+    const p = execFile('/usr/bin/ssh', args, { timeout: ms || 120000, maxBuffer: 200e6, encoding: raw ? 'buffer' : 'utf8' }, (err, stdout, stderr) =>
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: raw ? stdout : String(stdout || ''), stderr: String(stderr || ''), killed: err && err.killed }));
+    if (input !== undefined) p.stdin.end(input);
+  });
+  const SSH_MS = 15 * 60000;
+  const shq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
   const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', target(conn)], 8000)).code === 0;
 
   async function ssh(conn, argv, who, ctx) {
     const at = argv.indexOf('--');
-    const cmd = (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
+    // put / get: a file copied over the same session (no scp needed: cat on the other side).
+    const copy = at < 0 && ['put', 'get'].includes(argv[0]) ? argv[0] : '';
+    const pos = argv.slice(1).filter((a) => a !== '--sudo');
+    const asAdmin = argv.includes('--sudo');
+    let local = '', remote = '', data;
+    if (copy) {
+      if (pos.length !== 2) throw new Error('pyl ssh <conn> put <local file> <remote path> [--sudo] | get <remote path> <local file>');
+      [local, remote] = copy === 'put' ? pos : [pos[1], pos[0]];
+      local = path.resolve(ctx.cwd || process.cwd(), local);
+      if (copy === 'put') {
+        try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
+        if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
+      }
+    }
+    const cmd = copy === 'put' ? `${asAdmin ? 'sudo ' : ''}tee ${shq(remote)} > /dev/null`
+      : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${shq(remote)}`
+        : (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
     if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
     // Signed in by Pylon itself when the key (or the vault's password) is enough; else the
     // user signs in once, in its terminal tab (already showing what it asks), and agents use that.
@@ -695,14 +724,22 @@ function makePylon(o) {
       if (!ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
     }
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
-    const cls = classifySsh(cmd, conn.production);
-    const card = { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
+    const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
+    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
+      : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
+        : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
-    if (onAgentSsh) onAgentSsh(conn, who, cmd, null);
-    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', cmd]);
-    if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0);
+    const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
+    if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', cmd], SSH_MS, data, copy === 'get');
+    if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0, Object.assign(seen, { output: copy === 'get' ? '' : (r.stdout + r.stderr) }));
+    if (copy) {
+      if (r.code) return { out: (r.stderr.trim() || `Couldn't copy (exit ${r.code}).`) + `\n(exit ${r.code})`, code: 1 };
+      if (copy === 'get') { fs.mkdirSync(path.dirname(local), { recursive: true }); fs.writeFileSync(local, r.stdout); }
+      return { out: copy === 'put' ? `Copied ${data.length} bytes to ${conn.name}:${remote}` : `Copied ${r.stdout.length} bytes to ${local}`, code: 0 };
+    }
     const text = (r.stdout + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '')).trimEnd();
-    return { out: clip(text, 60000) + (r.killed ? '\n(stopped after 2 minutes)' : '') + (r.code ? `\n(exit ${r.code})` : ''), code: r.code ? 1 : 0 };
+    return { out: clip(text, 60000) + (r.killed ? '\n(stopped after 15 minutes)' : '') + (r.code ? `\n(exit ${r.code})` : ''), code: r.code ? 1 : 0 };
   }
 
   /* ---------- Memos and the list ---------- */

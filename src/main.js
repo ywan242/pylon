@@ -1653,12 +1653,15 @@ function openTerminal(conn, info) {
   openTermTab(conn, true);
   return signInCard({ conn, who: info.who, task: info.task, taskId: info.taskId, terminal: true });
 }
-function pylContext(body) {
+function pylContext(body, note) {
   const task = body.task ? conns.task(body.task) : null;
   return {
     who: String(body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
-    onWait: (why) => { if (task) conns.updateTask(task.id, { status: 'needs', waiting: why }); },
+    onWait: (why) => {
+      if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
+      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : 'Waiting for your OK in Pylon…');
+    },
     onResume: () => { const now = task && conns.task(task.id); if (now && now.status === 'needs') conns.updateTask(task.id, { status: 'running', waiting: '' }); },
   };
 }
@@ -3653,10 +3656,20 @@ async function start() {
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
     removeConn: (id) => removeConn(id),
     keyWait: (o) => keyCard(o),
-    onAgentSsh: (c, who, cmd, code) => {
+    onAgentSsh: (c, who, cmd, code, seen) => {
+      const one = cmd.replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 300);
+      // You said Run it, outside a task (a task's page shows it already): see it run, and how it ended.
+      if (seen && seen.asked && !seen.task) {
+        const short = seen.label || (one.length > 140 ? one.slice(0, 140) + '…' : one);
+        if (code === null) seen.note = prompt({ type: 'ack', tone: 'done', from: `${agentName(who)} · ${c.name}`, state: 'Running', title: `Running on ${c.name}…`, detail: short, mono: true, buttons: [{ id: 'ok', label: 'Hide' }] }, () => {});
+        else {
+          if (seen.note) answer(seen.note, null);
+          const last = String(seen.output || '').trim().split('\n').slice(-3).join('\n').slice(-300);
+          prompt({ type: 'ack', tone: code ? 'needs' : 'done', from: `${agentName(who)} · ${c.name}`, state: code ? `Exit ${code}` : '', title: code ? `Failed on ${c.name}` : `Done on ${c.name}`, detail: last || short, mono: true, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: !code }, () => {});
+        }
+      }
       const tm = terms.get(c.id);
       if (!tm || !tm.proc) return;
-      const one = cmd.replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 300);
       if (code === null) tm.say(`\r\n\x1b[38;2;232;87;43m▶ ${agentName(who)}\x1b[0m \x1b[1m${one}\x1b[0m\r\n`);
       else tm.say(`\x1b[2m${code ? `  exit ${code}` : '  done'} · output went to the agent\x1b[0m\r\n`);
     },
@@ -3704,10 +3717,10 @@ async function start() {
   mcp = await startMcp({ port: conf.port, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, tools, onCall: onToolCall, dev: DEV ? dev : null,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
-    pyl: (body, src, signal) => {
+    pyl: (body, src, signal, note) => {
       const scope = { prompts: new Set() };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, null); });
-      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], pylContext(body)));
+      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], pylContext(body, note)));
     },
     // A script's call under pyl run (see pylon.proxy).
     proxy: (key, conn, rq) => cmdScope.run({ prompts: new Set() }, () => pylon.proxy(key, conn, rq)) });
