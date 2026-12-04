@@ -408,7 +408,7 @@ function renderTask() {
   if (paneOpen) {
     const busy = t.status === 'running' ? t.focus : '';
     const on = showList ? FILES : cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.kind === 'file' ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
       + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="faint">${t.files.length}</span></button>` : ''));
   }
 
@@ -620,7 +620,7 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
-  if ((b = el('[data-pclose]'))) { call('task-file-close', b.dataset.pclose).then(reload); return; }
+  if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }

@@ -101,8 +101,9 @@ function render() {
   document.title = c.name;
   const where = c.kind === 'web' ? c.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}${c.port && c.port !== 22 ? ':' + c.port : ''}`;
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off';
-  let h = `<header class="chead">${chipOf(c, 32)}<div class="who"><div class="nm"><h1>${esc(c.name)}</h1><span class="kind">${esc(c.kind)}</span><span class="stt ${st}"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}</span></div>`
-    + `<div class="sub">${esc(where)} · pyl ${esc(c.kind)} ${esc(c.id)}</div>`
+  let h = `<header class="chead">${chipOf(c, 32)}<div class="who"><div class="nm">${c.kind === 'app' ? `<h1>${esc(c.name)}</h1>` : `<input class="cname" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name" title="Click to rename">`}<span class="kind">${esc(c.kind)}</span><span class="stt ${st}"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}</span></div>`
+    + `<div class="namehint">Its pyl name stays ${esc(c.id)}, so agents’ memos and scripts keep working.</div>`
+    + (V.addr ? addrForm(c) : `<div class="sub">${esc(where)} · pyl ${esc(c.kind)} ${esc(c.id)}${c.kind === 'api' || c.kind === 'ssh' ? '<button class="sublink" data-act="edit-addr">Edit</button>' : ''}</div>`)
     // What it's for, in a line: how tasks find it among many (pyl list <words>). Edited in place.
     + `<input class="cabout" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="What it’s for, in a line, so tasks find it" spellcheck="true" aria-label="What it’s for">`
     // The workspaces it's in (one sign-in and one memo, shared by all of them): shown once there are two.
@@ -113,6 +114,25 @@ function render() {
   h += `<div class="danger-zone">${V.confirm ? `<span style="color:var(--bad)">Remove ${esc(c.name)}? Its memo is set aside${c.secretId ? '; its token is deleted' : ''}.</span><button class="btn small danger" data-act="remove">Remove</button><button class="btn small quiet" data-act="confirm-cancel">Keep it</button>` : '<button class="btn small quiet" data-act="confirm">Remove this connection…</button>'}</div>`;
   $('main').innerHTML = h;
 }
+
+// A server's or an API's address, changed in place (a new IP, user or port; a new base URL).
+function addrForm(c) {
+  const f = (name, ph, value, w) => `<input class="field mono" name="${name}" placeholder="${ph}" value="${esc(value)}" spellcheck="false" autocomplete="off"${w ? ` style="flex:0 0 ${w}px"` : ''}>`;
+  return `<form class="inline-form addr" id="addrForm">${c.kind === 'api' ? f('baseUrl', 'https://api.example.com/v1', c.baseUrl)
+    : f('user', 'User', c.user || '', 120) + '<span class="sep">@</span>' + f('host', 'Host', c.host) + '<span class="sep">:</span>' + f('port', '22', String(c.port || 22), 64)}<button class="btn small primary">Save</button><button type="button" class="btn small quiet" data-act="addr-cancel">Cancel</button></form>`;
+}
+// The name: click it to rename; saved when you leave it or press Return, Esc puts it back.
+document.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'cname') return;
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  if (e.key === 'Escape') { e.target.value = V.d.conn.name; e.target.blur(); }
+});
+document.addEventListener('focusout', async (e) => {
+  if (e.target.id !== 'cname') return;
+  const name = e.target.value.replace(/\s+/g, ' ').trim();
+  if (!name || name === V.d.conn.name) { e.target.value = V.d.conn.name; return; }
+  try { V.d = await call('conn-rename', { id: ID, name }); render(); toast('Renamed'); } catch (err) { e.target.value = V.d.conn.name; }
+});
 
 // The line on what it's for: saved when you leave the box or press Return; Esc puts it back.
 document.addEventListener('keydown', (e) => {
@@ -175,6 +195,8 @@ document.addEventListener('click', async (e) => {
     case 'approval-settings': call('settings', 'approval'); break;
     case 'memo-open': call('memo-open', ID); break;
     case 'setup': b.disabled = true; call('conn-setup', ID); break;
+    case 'edit-addr': V.addr = true; render(); setTimeout(() => { const f = document.querySelector('#addrForm input'); if (f) f.focus(); }, 0); break;
+    case 'addr-cancel': V.addr = false; render(); break;
     case 'confirm': V.confirm = true; render(); break;
     case 'confirm-cancel': V.confirm = false; render(); break;
     case 'remove': await call('conn-remove', ID); break;
@@ -189,6 +211,12 @@ document.addEventListener('submit', async (e) => {
     try { const d = await call('conn-ssh-password', { id: ID, username: String(fd.get('username') || ''), password: String(fd.get('password') || '') }); V.d = d; V.test = d.test || ''; V.pwForm = false; toast(d.test || 'Saved to the vault'); } catch (err) { /* shown */ } finally { V.checking = false; render(); }
     return;
   }
+  if (e.target.id === 'addrForm') {
+    const arg = { id: ID };
+    for (const [k, v] of new FormData(e.target).entries()) arg[k] = String(v).trim();
+    try { V.d = await call('conn-address', arg); V.addr = false; render(); toast('Saved'); } catch (err) { /* shown */ }
+    return;
+  }
   if (e.target.id !== 'secretForm') return;
   const fd = new FormData(e.target);
   const arg = { id: ID };
@@ -196,11 +224,11 @@ document.addEventListener('submit', async (e) => {
   try { const d = await call('conn-secret', arg); V.d = d; V.test = d.test || ''; V.replacing = false; render(); toast('Saved to the vault'); } catch (err) { /* shown */ }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && (V.editing || V.replacing || V.confirm || V.pwForm)) { V.editing = false; V.replacing = false; V.confirm = false; V.pwForm = false; render(); }
+  if (e.key === 'Escape' && (V.editing || V.replacing || V.confirm || V.pwForm || V.addr)) { V.editing = false; V.replacing = false; V.confirm = false; V.pwForm = false; V.addr = false; render(); }
 });
 // The memo, the tasks and the state change as agents work.
 let again = null;
-const soon = () => { if (V.editing || V.replacing || V.pwForm) return; clearTimeout(again); again = setTimeout(load, 150); };
+const soon = () => { if (V.editing || V.replacing || V.pwForm || V.addr || (document.activeElement && document.activeElement.id === 'cname')) return; clearTimeout(again); again = setTimeout(load, 150); };
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('triggers', (id) => { if (id === ID) soon(); });
 api.on('tasks', soon);

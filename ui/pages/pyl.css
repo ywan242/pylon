@@ -297,6 +297,16 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .chead .who { flex: 1; min-width: 0; }
 .chead .nm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chead h1 { margin: 0; font-size: calc(var(--fs) + 3px); font-weight: 600; letter-spacing: -0.01em; }
+.chead .cname { field-sizing: content; min-width: 3ch; margin: 0 0 0 -6px; padding: 1px 6px; max-width: 100%; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--strong, var(--text)); font: inherit; font-size: calc(var(--fs) + 3px); font-weight: 600; letter-spacing: -0.01em; outline: none; }
+.chead .cname:hover { border-color: var(--line); }
+.chead .cname:focus { border-color: var(--line); background: var(--soft); }
+.chead .namehint { display: none; color: var(--faint); font-size: calc(var(--fs) - 1px); margin-top: 2px; line-height: 1.55; }
+.chead .who:has(.cname:focus) .namehint { display: block; }
+.chead .who:has(.cname:focus) .sub { display: none; }
+.chead .sublink { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; font-family: -apple-system, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line2, var(--line)); }
+.chead .sublink:hover { color: var(--text); }
+.chead .addr { margin-top: 6px; max-width: 560px; align-items: center; }
+.chead .addr .sep { color: var(--faint); font-family: var(--mono); margin: 0 -4px; }
 .chead .stt { font-size: calc(var(--fs) - 1px); margin-left: 4px; }
 .chead .stt.ok { color: var(--ok); }
 .chead .sub { color: var(--faint); margin-top: 2px; font-family: var(--mono); font-size: calc(var(--fs) - 1px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

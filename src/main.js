@@ -590,12 +590,18 @@ function cleanFrame(a) {
 function taskPages(task) {
   const order = [];
   let last = null;
+  // Pages the user closed in the panel stay closed, until the task uses them again.
+  const closed = task.closedPanes || {};
+  const shut = (key, at) => !!closed[key] && closed[key] >= (at || 0);
+  const lastAt = (re) => { let at = 0; for (const st of task.steps) if (st.kind === 'cmd' && re.test(st.cmd)) at = Math.max(at, st.at || 0); return at; };
+  const used = {};
   for (const s of task.steps) {
     const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD);
     if (!m || (m[1] !== 'web' && m[1] !== 'ssh')) continue;
     const c = conns.find(m[2]);
     if (!c || c.kind !== m[1]) continue;
     if (!order.includes(c)) order.push(c);
+    used[c.id] = Math.max(used[c.id] || 0, s.at || 0);
     last = c;
   }
   const tabOf = (c) => (c.kind === 'web' ? tabs.all().find((x) => x.conn === c.id && x.agentTab && !x.wc.isDestroyed())
@@ -608,45 +614,48 @@ function taskPages(task) {
   };
   for (const c of order) {
     const t = tabOf(c);
-    if (!t) continue;
-    pages.push(page(t, c));
+    if (!t || shut('conn:' + c.id, used[c.id])) continue;
+    pages.push(page(t, c, { key: 'conn:' + c.id }));
     // Pages it opened (a sign-in popup, a new tab), named by their site.
     for (const x of tabs.all()) {
       if (x.paneOf !== t.id || x.wc.isDestroyed()) continue;
       const host = hostOf(x.url).replace(/^www\./, '') || 'New tab';
-      pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id }));
+      pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id, key: 'tab:' + x.id }));
     }
   }
   // Notes it wrote or opened, from its pyl notes commands (so they're found again after a restart),
   // each in its tab, opened quietly when it isn't.
   const rels = [];
+  const noteAt = {};
   if (notes) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       const re = /pyl notes (?:new|add|edit|append|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
       let m;
-      while ((m = re.exec(st.cmd))) { const r = notes.resolve(m[1] || m[2] || m[3]); if (r && !rels.includes(r)) rels.push(r); }
+      while ((m = re.exec(st.cmd))) { const r = notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
   }
   for (const rel of rels) {
+    if (shut('note:' + rel, noteAt[rel])) continue;
     let x = noteTab(rel);
     if (!x) { x = tabs.open(noteUrl(rel), { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ tab: x.id, kind: 'note', conn: '', name: x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: x.title || '' }, look(notesConn())));
+    pages.push(Object.assign({ key: 'note:' + rel, tab: x.id, kind: 'note', conn: '', name: x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: x.title || '' }, look(notesConn())));
   }
   // Calendar, when it used pyl calendar: a copy of Calendar's page of its own, beside it.
   const cc = calConn();
-  if (cc && task.steps.some((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl cal(?:endar)?\b/.test(st.cmd))) {
+  const calAt = lastAt(/(?:^|[\s/])pyl cal(?:endar)?\b/);
+  if (cc && calAt && !shut('cal', calAt)) {
     const url = `browser://calendar/?id=${encodeURIComponent(cc.id)}&for=${encodeURIComponent(task.id)}`;
     let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
     if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ tab: x.id, kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
+    pages.push(Object.assign({ key: 'cal', tab: x.id, kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
   }
   // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
   // folder where what it added went (from the "… → Folder/name" lines pyl printed).
   const fc = filesConn();
   const fsteps = task.steps.filter((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl files\b|--for files\b/.test(st.cmd));
-  if (fc && fsteps.length) {
+  if (fc && fsteps.length && !shut('files', Math.max(...fsteps.map((st) => st.at || 0)))) {
     const dests = [];
     for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
     let at = dests[0] || [];
@@ -654,29 +663,31 @@ function taskPages(task) {
     const base = `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}`;
     let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted || '').startsWith(base));
     if (!x) { x = tabs.open(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''), { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
+    pages.push(Object.assign({ key: 'files', tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
   }
   // Sheets it made, read or changed (from its pyl sheet commands), each in a tab of its own.
   if (sheets) {
     const seen = [];
+    const sheetAt = {};
     const re = /pyl sheets? (?:new|info|read|set|append|clear|insert|delete|fill|sort|format|tab|tabs|find|calc|undo|redo|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const p = sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p && !seen.includes(p)) seen.push(p); }
+      while ((m = re.exec(st.cmd))) { const p = sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
     for (const p of seen) {
+      if (shut('sheet:' + p, sheetAt[p])) continue;
       let x = sheetTab(p);
       if (!x) { x = tabs.open(sheetUrl(p), { activate: false }); x.taskOf = task.id; }
       const sc = sheetsConn();
-      pages.push(Object.assign({ tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
+      pages.push(Object.assign({ key: 'sheet:' + p, tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
     }
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
-    pages.push({ tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
+    pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
   }
   // The one it used last: a note when its last pyl command was about notes.
   const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files)\b/.test(s.cmd));
@@ -2441,6 +2452,47 @@ async function pageCommand(t, cmd, arg) {
       pushState();
       return connView(c.id);
     }
+    // Renaming: a name no other connection has. Its id (the pyl name) stays, so memos and scripts keep working.
+    case 'conn-rename': {
+      const c = conns.get(String(a.id));
+      if (!c || c.kind === 'app') return false;
+      const name = String(a.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!name) throw new Error('Give it a name.');
+      const other = conns.list().find((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase());
+      if (other) throw new Error(`There’s already a connection named ${other.name}.`);
+      conns.update(c.id, { name });
+      pushState();
+      sendPages('tasks', null);
+      return connView(c.id);
+    }
+    // A server's or an API's address: a new host, user or port, or a new base URL. Checked again after.
+    case 'conn-address': {
+      const c = conns.get(String(a.id));
+      if (!c || (c.kind !== 'api' && c.kind !== 'ssh')) return false;
+      if (c.kind === 'api') {
+        const u = String(a.baseUrl || '').trim().replace(/\/+$/, '');
+        if (!/^https?:\/\/[^\s]+$/i.test(u)) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
+        conns.update(c.id, { baseUrl: u });
+      } else {
+        const host = String(a.host || '').trim();
+        if (!/^[a-z0-9._-]+$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
+        const port = Number(a.port || 22);
+        if (!(port > 0 && port < 65536)) throw new Error('The port is a number from 1 to 65535.');
+        const user = String(a.user || '').trim();
+        if (host !== c.host || user !== (c.user || '') || port !== (c.port || 22)) {
+          // The session to the old address ends (before the address changes: its socket is named by it).
+          await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], () => r()));
+          const tm = terms.get(c.id);
+          if (tm && tm.proc) tm.proc.kill('SIGHUP');
+        }
+        conns.update(c.id, { host, user, port });
+      }
+      conns.setState(c.id, { state: '', note: 'Not checked yet' });
+      pushState();
+      const n = conns.get(c.id);
+      if (n.kind === 'ssh') checkSsh(n).catch(() => {}); else connCheck(n).catch(() => {});
+      return connView(c.id);
+    }
     case 'conn-about': { const c = conns.get(String(a.id)); if (!c || c.kind === 'app') return false; conns.update(c.id, { about: String(a.about || '').replace(/\s+/g, ' ').trim().slice(0, 160) }); return true; }
     case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
     // An SSH connection's password: the user types it on the connection's page; kept in the vault.
@@ -2753,6 +2805,17 @@ async function pageCommand(t, cmd, arg) {
       if (!f) return { tab: tabs.open(url, { activate: false }).id };
       if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
       return { tab: f.id };
+    }
+    // Closing a page in a task's panel: the task's own copies (its Calendar, Files, sheets, notes it
+    // opened, popups) close; a connection's tab stays among that connection's tabs, out of the panel.
+    case 'task-pane-close': {
+      const task = conns.task(String(a.task || ''));
+      const x = tabs.get(String(a.tab || ''));
+      if (!task || !a.key) return false;
+      if (!String(a.key).startsWith('tab:')) { task.closedPanes = Object.assign({}, task.closedPanes, { [a.key]: Date.now() }); conns.saveTasks(); }
+      if (x && !a.key.startsWith('conn:') && (x.taskOf === task.id || x.paneOf || kindOf(x) === 'file')) tabs.close(x.id);
+      sendPages('tasks', null);
+      return true;
     }
     case 'task-file-close': { const f = tabs.get(String(a)); if (f && kindOf(f) === 'file') tabs.close(f.id); return true; }
     // The file viewer's own facts: what the file is, and where to load it from.
