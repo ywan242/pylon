@@ -79,11 +79,14 @@ function passkeyScript(touchID) {
 class Tab {
   // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
   // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
-  constructor(mgr, id, adopt) {
+  // `partition`: the cookie store its pages use. Every tab shares one, but a second account of a
+  // site (a connection of its own beside the first) keeps its own; a tab can't change stores.
+  constructor(mgr, id, adopt, partition) {
     this.mgr = mgr;
     this.id = id;
+    this.partition = partition || PARTITION;
     this.view = new WebContentsView(adopt || {
-      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD },
+      webPreferences: { partition: this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD },
     });
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
@@ -300,7 +303,9 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, partitionOf, onSession }) {
+    this.partitionOf = partitionOf || (() => '');
+    this.onSession = onSession || (() => {});
     this.place = place || (() => false);
     this.onPlaced = onPlaced || (() => {});
     this.onClosed = onClosed || (() => {});
@@ -328,12 +333,16 @@ class TabManager {
 
   open(url, opts) {
     const o = opts || {};
-    const t = new Tab(this, 't' + (++this.n), o.adopt);
+    // A page opened from another stays among that one's tabs, and in its cookie store (a popup
+    // Chromium made is already in it).
+    const src = o.src || (o.opener ? this.inherit(o.opener) : '');
+    const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
+    if (!o.adopt) this.onSession(partition);
+    const t = new Tab(this, 't' + (++this.n), o.adopt, partition);
     t.opener = o.adopt ? o.opener : null;
     // Opened from a page that sits somewhere else (beside a task): it goes there too.
     const placed = !!(o.opener && this.place(t, o.opener));
-    // A page opened from another stays among that one's tabs.
-    t.src = o.src || (o.opener ? this.inherit(o.opener) : '');
+    t.src = src;
     const at = o.after ? this.list.indexOf(o.after) + 1 : this.list.length;
     this.list.splice(at > 0 ? at : this.list.length, 0, t);
     this.win.contentView.addChildView(t.view);

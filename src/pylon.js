@@ -179,6 +179,9 @@ Removing one (added by mistake, or a wrong address; the user approves; its memo 
 Adding connections (the user approves each one; an existing one is reported, not added twice;
 an address that doesn't answer isn't added):
   pyl add web <address> [--name <name>] [--for "<what it's used for>"]
+                                            another account of a site there is a connection for
+                                            (a second Gmail): give it a --name of its own; it gets
+                                            its own sign-in, apart from the first.
   pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--for …]
                                             the user adds the token or password on the connection's page.
                                             AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
@@ -1765,6 +1768,8 @@ function makePylon(o) {
     if (kind === 'web') {
       spec.url = where;
       existing = conns.list().find((c) => c.kind === 'web' && sameUrl(c.url, where));
+      // Another account of a site it has: a name of its own makes it a second connection, with its own sign-in.
+      if (existing && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
       detail = urlish(where);
     } else if (kind === 'api') {
       if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
@@ -1802,7 +1807,7 @@ function makePylon(o) {
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. The user can add it to “${wsName(wsOf(ctx))}” from its page in Pylon.`, code: 2 };
-    if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.`, code: 0 };
+    if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.${kind === 'web' ? ` For another account of this site, add it with --name "<a name of its own>": it gets its own sign-in.` : ''}`, code: 0 };
     spec.ws = [wsOf(ctx)];
     // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
     if (kind !== 'ssh') {
@@ -1813,7 +1818,7 @@ function makePylon(o) {
     const ok = await (async () => {
       if (ctx.onWait) ctx.onWait('approval');
       const r = await approveWhy({ kind: 'add', who, host: '', ask: `Add ${spec.name || urlish(where).replace(/^https?:\/\//, '')}?`,
-        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
+        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}${spec.twin ? ` · another account, apart from ${spec.twin.name}` : ''}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
       if (ctx.onResume) ctx.onResume();
       return said(ctx, r);
     })();

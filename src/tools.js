@@ -204,7 +204,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     if (a.json !== undefined) { body = JSON.stringify(a.json); if (!hasType()) headers['Content-Type'] = 'application/json'; }
     else if (typeof body === 'string' && /^\s*[[{]/.test(body) && !hasType()) { try { JSON.parse(body); headers['Content-Type'] = 'application/json'; } catch (e) { /* not JSON */ } }
     const useSession = a.use_browser_session !== false;
-    const ses = session.fromPartition(PARTITION);
+    // The cookies of the tab it's for (another account of a site keeps its own), else the shared ones.
+    const forTab = a.tab_id ? tabs.get(a.tab_id) : null;
+    const ses = session.fromPartition((forTab && forTab.partition) || PARTITION);
     const doFetch = useSession && typeof ses.fetch === 'function' ? ses.fetch.bind(ses) : fetch;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), (a.timeout || 30) * 1000);
@@ -506,6 +508,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     headers: { type: 'object', description: 'Request headers, like {"Authorization": "Bearer …"}.', additionalProperties: { type: 'string' } },
     body: { type: 'string', description: 'Request body. JSON text is sent as application/json unless headers say otherwise.' },
     use_browser_session: { type: 'boolean', description: 'Send the browser’s cookies. Default true.' },
+    tab_id: { type: 'string', description: 'Send the cookies of this tab’s site sign-in, like "t2": for a second account of a site, which keeps its own. Default: the shared sign-ins.' },
     follow_redirects: { type: 'boolean', description: 'Default true.' },
     timeout: { type: 'number', description: 'Seconds. Default 30.' },
     max_chars: { type: 'number', description: 'Longest body to return. Default 20000.' },

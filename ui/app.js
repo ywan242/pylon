@@ -220,7 +220,11 @@ function renderAdd(keep) {
   const v = (id) => (keep && f.querySelector('#' + id) ? f.querySelector('#' + id).value : (A.prefill && A.prefill[id]) || '');
   for (const b of $('kindSeg').children) { const on = b.dataset.kind === A.kind; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
   let h = '';
-  if (A.kind === 'web') h += field('aUrl', 'Address', { mono: true, value: v('aUrl'), ph: 'admin.example.com' });
+  if (A.kind === 'web') {
+    h += field('aUrl', 'Address', { mono: true, value: v('aUrl'), ph: 'admin.example.com' });
+    h += `<div class="twin" id="aTwin" hidden></div>`;
+    h += `<label for="aName" class="twinrow" hidden>Name</label><input id="aName" name="aName" class="field twinrow" hidden value="${esc(v('aName'))}" spellcheck="false" autocomplete="off">`;
+  }
   else if (A.kind === 'api') {
     h += field('aBase', 'Base URL', { mono: true, value: v('aBase'), ph: 'https://api.example.com/v1' });
     h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Key in a header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
@@ -234,16 +238,36 @@ function renderAdd(keep) {
   }
   h += field('aFor', 'Used for', { value: v('aFor'), ph: 'Optional' });
   f.innerHTML = h;
+  if (A.kind === 'web') twinCheck();
   $('addHint').textContent = {
     web: 'Set it up: you sign in once, then an agent learns the site and writes its memo.',
     api: 'The token stays in your vault. Set it up: an agent tries the API and writes its memo.',
     ssh: 'Set it up: you sign in once, then an agent looks around and writes its memo.',
   }[A.kind];
 }
+// A site there is a connection for already: this one is another account. It gets a name of its own
+// and its own sign-in, so the other stays signed in as it was.
+const siteOf = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
+function twinOf(url) {
+  const h = siteOf(String(url || '').trim());
+  if (!h) return null;
+  const all = (S ? S.conns : []).filter((c) => c.kind === 'web' && (c.hosts || []).some((x) => h === x || h.endsWith('.' + x)));
+  return all.find((c) => !c.own) || all[0] || null;
+}
+function twinCheck() {
+  const t = twinOf(($('aUrl') || {}).value);
+  const note = $('aTwin');
+  if (!note) return;
+  note.hidden = !t;
+  for (const x of document.querySelectorAll('.twinrow')) x.hidden = !t;
+  if (!t) return;
+  note.innerHTML = `You already have <b>${esc(t.name)}</b> for this site. This one gets its own sign-in, so it can be another account.`;
+  $('aName').placeholder = `${t.name} 2`;
+}
 function spec() {
   const val = (id) => (($(id) || {}).value || '').trim();
   const s = { kind: A.kind, usedFor: val('aFor') };
-  if (A.kind === 'web') s.url = val('aUrl');
+  if (A.kind === 'web') { s.url = val('aUrl'); if (twinOf(s.url) && val('aName')) s.name = val('aName'); }
   else if (A.kind === 'api') Object.assign(s, { baseUrl: val('aBase'), authType: A.auth, authHeader: val('aHeader'), token: ($('aToken') || {}).value || '', username: val('aUser'), password: ($('aPass') || {}).value || '' });
   else {
     // user@host:port, the user and port optional
@@ -323,10 +347,12 @@ function pickSug(i) {
   if (!s) return;
   $('aUrl').value = s.address;
   SUG.list = []; SUG.i = -1; renderSug();
-  const next = $('aFor'); if (next) next.focus();
+  twinCheck();
+  const next = twinOf(s.address) ? $('aName') : $('aFor'); if (next) next.focus();
 }
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'aUrl') return;
+  twinCheck();
   const q = e.target.value.trim();
   clearTimeout(SUG.timer);
   if (q.length < 2) { SUG.list = []; renderSug(); return; }

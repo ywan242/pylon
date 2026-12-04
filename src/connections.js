@@ -125,8 +125,12 @@ class Connections extends EventEmitter {
   forUrl(url) {
     const h = hostOf(url);
     if (!h) return null;
-    return this.items.find((c) => c.kind === 'web' && (c.hosts || []).some((x) => h === x || h.endsWith('.' + x))) || null;
+    const all = this.items.filter((c) => c.kind === 'web' && (c.hosts || []).some((x) => h === x || h.endsWith('.' + x)));
+    // Another account of a site (its own cookie store) has its own tabs; any other page of the site is the first's.
+    return all.find((c) => !c.partition) || all[0] || null;
   }
+  // The cookie store of a connection's pages: its own for a second account of a site, else the shared one ('').
+  partitionOf(id) { const c = this.get(id); return (c && c.partition) || ''; }
 
   add(spec) {
     const kind = String(spec.kind || '');
@@ -157,8 +161,12 @@ class Connections extends EventEmitter {
     if (kind === 'web') {
       const url = /^[a-z]+:\/\//i.test(spec.url || '') ? spec.url : 'https://' + String(spec.url || '').trim();
       if (!hostOf(url)) throw new Error('Give the website’s address, like admin.example.com.');
+      // A site that has a connection already: this one is another account, with a cookie store of
+      // its own, so signing in here leaves the other signed in as it was.
+      const twin = this.forUrl(url);
       c.url = url;
       c.hosts = [hostOf(url)];
+      if (twin) c.partition = 'persist:conn-' + id;
     } else if (kind === 'api') {
       if (!/^https?:\/\/[^\s]+$/i.test(String(spec.baseUrl || '').trim())) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
       c.baseUrl = String(spec.baseUrl).trim().replace(/\/+$/, '');

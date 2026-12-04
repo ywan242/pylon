@@ -11,7 +11,8 @@ function statusCard(c) {
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off';
   let h = `<section class="sec"><div class="shead"><h2>${c.kind === 'web' ? 'Sign-in' : c.kind === 'api' ? 'Access' : 'Session'}</h2></div><div class="box pad"><div class="state-line"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'Not signed in' : 'Not checked yet'))}</div>`;
   if (c.kind === 'web') {
-    if (c.state === 'needs') h += '<div class="muted">Sign in on its tab. Pylon notices and keeps the session.</div>';
+    if (V.d.twin) h += `<div class="muted">Its own sign-in, apart from <b style="font-weight:600">${esc(V.d.twin)}</b>. Sign in here with the account this connection is for.</div>`;
+    else if (c.state === 'needs') h += '<div class="muted">Sign in on its tab. Pylon notices and keeps the session.</div>';
     if (c.home) h += `<div class="faint" title="Where you land once signed in. Its tab opens here.">Opens ${esc(c.home.replace(/^https?:\/\//, ''))}</div>`;
     h += `<div class="btns"><button class="btn small ${c.state === 'needs' ? 'primary' : ''}" data-act="open">${c.state === 'needs' ? 'Sign in' : 'Open its tab'}</button></div>`;
   } else if (c.kind === 'api') {

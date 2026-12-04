@@ -106,12 +106,26 @@ function param(t, k) { try { return new URL(t.wc.getURL() || t.wanted).searchPar
 const isTask = (t) => !!t && kindOf(t) === 'task' && !!param(t, 'id');
 function connOfTab(t) {
   const k = kindOf(t);
-  if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || conns.forUrl(t.url) || null;
+  if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || ownStore(t) || conns.forUrl(t.url) || null;
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
   if (k === 'note') return notesConn();
   if (k === 'task') return isTask(t) ? null : conns.get(param(t, 'conn'));
   return null;
 }
+// A tab in a connection's own cookie store (a second account of a site) is that connection's.
+const ownStore = (t) => (t.partition && t.partition !== PARTITION ? conns.list().find((c) => c.partition === t.partition) || null : null);
+/* Cookie stores. Pages share one; a second account of a site has its own. Each gets the same set-up
+   (Pylon's own pages, downloads, the user agent, passkeys): eachSession runs a set-up on every store
+   there is and every one made later; readySession makes one ready before its first page. */
+const sessionHooks = [];
+const sessionsReady = new Set();
+function eachSession(fn) { sessionHooks.push(fn); for (const p of sessionsReady) fn(session.fromPartition(p)); }
+function readySession(p) {
+  if (!p || sessionsReady.has(p)) return;
+  sessionsReady.add(p);
+  for (const fn of sessionHooks) fn(session.fromPartition(p));
+}
+const allStores = () => [PARTITION].concat(conns.list().map((c) => c.partition).filter(Boolean));
 const PALETTE = ['#2F5D50', '#2C4A7A', '#7A4E9C', '#9C4E4E', '#3A6B8C', '#8C6A2F', '#4E7A3A', '#5A4E9C', '#3A3A40'];
 function look(c) {
   if (!c) return { letter: '', color: '' };
@@ -217,7 +231,9 @@ function homeFrom(t, c) {
 // else (offline, a slow site, one showing its sign-in at the same address) leaves the status as is.
 async function stillSignedIn(c) {
   if (!c || c.kind !== 'web' || !c.home || c.state !== 'ok') return null;
-  const v = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const part = c.partition || PARTITION;
+  readySession(part);
+  const v = new WebContentsView({ webPreferences: { partition: part, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const wc = v.webContents;
   wc.setAudioMuted(true);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -710,7 +726,7 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id) }, look(c))),
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition }, look(c))),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
@@ -1226,7 +1242,7 @@ function onSignInDone(id, r) {
 async function ensureWebTab(conn) {
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
   if (t) return t;
-  t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && (!x.conn || x.conn === conn.id) && conns.forUrl(x.url) === conn);
+  t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
   if (!t) {
     t = tabs.open(conn.home || conn.url, { activate: !tabs.active, src: conn.id });
     await new Promise((r) => setTimeout(r, 200));
@@ -1358,7 +1374,7 @@ function setUpPasskeys() {
 // Several passkeys for one site: the user picks one, or none. With Pylon passkeys the user has
 // just approved this site with Touch ID, so a single one is used without asking again.
 function setUpPasskeyPicker(touchID) {
-  session.fromPartition(PARTITION).on('select-webauthn-account', (e, d, callback) => {
+  eachSession((ses) => ses.on('select-webauthn-account', (e, d, callback) => {
     e.preventDefault();
     const accounts = (d.accounts || []).slice(0, 4);
     if (!touchID && accounts.length === 1) { callback(accounts[0].credentialId); return; }
@@ -1370,7 +1386,7 @@ function setUpPasskeyPicker(touchID) {
         buttons: accounts.map((a, i) => ({ id: 'a' + i, label: a.displayName || a.name || `Passkey ${i + 1}`, primary: i === 0 })).concat([{ id: 'none', label: 'Cancel' }]),
       }, (choice) => { const m = /^a(\d)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
     } catch (err) { finish(undefined); }
-  });
+  }));
 }
 
 /* Pylon passkeys: kept in the vault, used through each tab's own authenticator (Chromium's
@@ -1682,6 +1698,8 @@ const TASK_SYSTEM = [
   'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
   'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
   'said, and don\'t ask permission for actions: Pylon asks for those itself.',
+  'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
+  'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl help`),',
   'one per command; the user approves each. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
@@ -2309,6 +2327,12 @@ function removeConn(id, keep) {
   if (c.secretId) { try { vault.remove(c.secretId); } catch (e) { /* gone */ } }
   for (const x of tabs.all().slice()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) tabs.close(x.id);
   for (const x of tabs.all()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
+  // Another account's own cookie store: its pages close, and what it kept goes.
+  if (c.partition) {
+    for (const x of tabs.all().slice()) if (x !== keep && x.partition === c.partition) tabs.close(x.id);
+    session.fromPartition(c.partition).clearStorageData().catch(() => {});
+    session.fromPartition(c.partition).clearCache().catch(() => {});
+  }
   conns.remove(id);
   pushState();
   return true;
@@ -2332,7 +2356,9 @@ function connView(id) {
   let memoAt = 0;
   try { memoAt = fs.statSync(conns.memoPath(id)).mtimeMs; } catch (e) { /* none */ }
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
-  return { conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
+  // Another account of a site: the connection whose sign-in it's kept apart from.
+  const first = c.partition ? conns.forUrl(c.url) : null;
+  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     uses: activityFor(id, 5), term: c.kind === 'ssh' ? !!(terms.get(id) && terms.get(id).proc) : undefined,
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p), presets: Object.fromEntries(Object.entries(pylon.PACES[c.kind]).map(([k, v]) => [k, pylon.paceWords(v)])) }; })() };
@@ -2839,7 +2865,7 @@ async function pageCommand(t, cmd, arg) {
       setTimeout(() => { if (clipboard.readText() === v) clipboard.clear(); }, 60 * 1000);
       return true;
     }
-    case 'privacy-info': return { shots: dirSize(file('screenshots')), cache: await session.fromPartition(PARTITION).getCacheSize(), activity: pylon.activity(100000).length };
+    case 'privacy-info': { let cache = 0; for (const p of allStores()) cache += await session.fromPartition(p).getCacheSize(); return { shots: dirSize(file('screenshots')), cache, activity: pylon.activity(100000).length }; }
     case 'clear': return clearData(String(a));
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
@@ -2850,10 +2876,10 @@ async function pageCommand(t, cmd, arg) {
 }
 
 async function clearData(what) {
-  const ses = session.fromPartition(PARTITION);
-  if (what === 'cache') { await ses.clearCache(); return 'Cleared the cache.'; }
-  if (what === 'cookies') { await ses.clearStorageData({ storages: ['cookies'] }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
-  if (what === 'storage') { await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
+  const stores = allStores().map((p) => session.fromPartition(p));
+  if (what === 'cache') { for (const ses of stores) await ses.clearCache(); return 'Cleared the cache.'; }
+  if (what === 'cookies') { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
+  if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
   if (what === 'shots') { fs.rmSync(file('screenshots'), { recursive: true, force: true }); return 'Deleted the screenshots agents took.'; }
   if (what === 'activity') { fs.rmSync(file('activity.jsonl'), { force: true }); return 'Cleared the activity log.'; }
   throw new Error('Nothing called ' + what);
@@ -3013,7 +3039,7 @@ function viewable(p) {
   return new Promise((resolve) => execFile('/usr/bin/sips', ['-s', 'format', 'jpeg', '-Z', '3000', p, '--out', to], { timeout: 60000 }, (err) => resolve(!err && fs.existsSync(to) ? to : '')));
 }
 function serveInternal() {
-  session.fromPartition(PARTITION).protocol.handle('browser', (req) => {
+  eachSession((ses) => ses.protocol.handle('browser', (req) => {
     const u = new URL(req.url);
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;
@@ -3036,7 +3062,7 @@ function serveInternal() {
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
     if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(f).toString());
-  });
+  }));
 }
 
 let saveTimer = null;
@@ -3090,6 +3116,8 @@ async function start() {
   tabs = new TabManager({
     win,
     touchID,
+    partitionOf: (id) => conns.partitionOf(id),
+    onSession: readySession,
     onChange: () => pushState(),
     onActivate: () => { onShown(); layout(); stack(); pushState(); },
     onNavigate: () => { saveSession(); layout(); },
@@ -3138,7 +3166,7 @@ async function start() {
     },
     cancel() { const p = dlWait.pending; if (p) { clearTimeout(p.timer); dlWait.pending = null; p.resolve(null); } },
   };
-  session.fromPartition(PARTITION).on('will-download', (e, item) => {
+  eachSession((ses) => ses.on('will-download', (e, item) => {
     const p = dlWait.pending;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
@@ -3166,7 +3194,7 @@ async function start() {
       try { fs.unlinkSync(f); } catch (err) { /* gone */ }
       p.resolve(state === 'completed' && buf ? { name, url, buf } : { name, url, error: state });
     });
-  });
+  }));
   const keeperRef = {};
   // Tasks' and connections' folders: ~/Pylon (a test copy keeps its own, in its data folder). Each
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
@@ -3305,7 +3333,7 @@ async function start() {
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
   if (urls.length) urls.forEach((u) => tabs.open(u));
   else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
-    for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
+    for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
     const pick = tabs.all()[Math.min(saved.active || 0, tabs.all().length - 1)];
     if (pick) tabs.select(pick.id);
   } else tabs.open(HOME);
@@ -3333,7 +3361,7 @@ app.on('before-quit', () => {
 function plainUserAgent() {
   const plain = (ua) => ua.replace(/ (Electron|Browser|Pylon)\/\S+/g, '');
   app.userAgentFallback = plain(app.userAgentFallback);
-  const ses = session.fromPartition(PARTITION);
-  ses.setUserAgent(plain(ses.getUserAgent()));
+  eachSession((ses) => ses.setUserAgent(plain(ses.getUserAgent())));
+  readySession(PARTITION);
 }
 app.whenReady().then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
