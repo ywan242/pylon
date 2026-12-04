@@ -67,7 +67,7 @@ const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page o
 let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
 const NOTE_W = 360, NOTE_PAD = 16, NOTE_INSET = 12;
-let noteBox = { visible: false, height: 0 };
+let noteBox = { visible: false, height: 0, mode: 'modal' };
 
 const file = (name) => path.join(app.getPath('userData'), name);
 function readJson(name, fallback) { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return fallback; } }
@@ -336,6 +336,7 @@ function onShown() {
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
+  seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
   // A task's page that loaded while another was in front said where its panel goes too early (only
   // the page in front may): ask it again now.
@@ -675,7 +676,7 @@ function taskPages(task) {
 function taskList(keep) {
   const rank = (t) => (t.status === 'needs' ? 1 : 0);
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', updated: t.updated }));
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -786,12 +787,16 @@ function reveal(t) {
   return true;
 }
 const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
+// App-level cards (nothing a task asks: those wait on the task's own page). One that needs an
+// answer is a popup in the middle of the window, over the whole of it dimmed; one that only says
+// how it went (Signed in, Downloaded), or offers to save a password, is a toast at the bottom.
 function placeNote() {
   if (!win || !note) return;
   const [w, h] = win.getContentSize();
-  const top = pageBounds(tabs && tabs.active).y;
-  const nh = Math.min(noteBox.height, h - top - NOTE_INSET * 2);
-  note.setBounds({ x: w - GAP - NOTE_INSET - NOTE_W - NOTE_PAD, y: top + NOTE_INSET - NOTE_PAD, width: NOTE_W + NOTE_PAD * 2, height: Math.max(0, nh) + NOTE_PAD * 2 });
+  if (noteBox.mode === 'modal') { note.setBounds({ x: 0, y: 0, width: w, height: h }); return; }
+  const nh = Math.min(noteBox.height, h - NOTE_INSET * 4);
+  const bw = NOTE_W + NOTE_PAD * 2, bh = Math.max(0, nh) + NOTE_PAD * 2;
+  note.setBounds({ x: Math.round((w - bw) / 2), y: h - bh - 8, width: bw, height: bh });
 }
 // The window's own layer sits under the page, except while something is open over it (adding a
 // connection). The note, when it shows, is always on top.
@@ -836,7 +841,12 @@ function prompt(p, onAnswer, ms) {
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
   if (!ms && p.fade) ms = 30000;
   if (ms) entry.timer = setTimeout(() => answer(id, p.type === 'question' ? 'timeout' : null), ms);
+  // A task's own cards wait on its page (its dock), never over the window: the task gets an
+  // orange dot in the left panel, and a notification when Pylon isn't in front.
+  if (p.task && conns.task(p.task)) return id;
   sendNote('prompt', Object.assign({ id }, p));
+  // Not looking at Pylon: an app-level question gets a notification too.
+  if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
   return id;
 }
 function answer(id, choice, values) {
@@ -846,6 +856,61 @@ function answer(id, choice, values) {
   clearTimeout(e.timer);
   sendNote('prompt-done', id);
   try { e.onAnswer(choice, values); } catch (err) { console.error(err); }
+}
+
+/* ---------- Telling you about tasks: dots, the Dock, notifications ---------- */
+// A task that needs you (a question, an approval, a sign-in, a key) has an orange dot in the left
+// panel; one that finished while you weren't on its page, a blue dot until you open it. When Pylon
+// isn't in front, a notification says so (a click opens the task), and the Dock's badge counts the
+// tasks that need you.
+const taskWas = new Map(); // task id → its status when last seen here
+const awayNow = () => !win || !win.isVisible() || win.isMinimized() || !win.isFocused();
+function taskOnShow(id) {
+  const t = tabs && tabs.active;
+  return !!(t && !awayNow() && kindOf(t) === 'task' && param(t, 'id') === id);
+}
+function notifyAway(title, body, taskId) {
+  if (!awayNow()) return;
+  try {
+    const { Notification } = require('electron');
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) });
+    n.on('click', () => {
+      if (!win) return;
+      win.show(); win.focus();
+      const t = taskId && conns.task(taskId);
+      if (t) { if (t.ws && t.ws !== wsNow() && workspaces.get(t.ws)) switchWs(t.ws); openTask(t.id); }
+    });
+    n.show();
+  } catch (e) { /* no notifications */ }
+}
+function watchTasks() {
+  const list = conns.tasks || [];
+  const first = !taskWas.size;
+  let needs = 0;
+  for (const t of list) {
+    const was = taskWas.get(t.id);
+    taskWas.set(t.id, t.status);
+    if (t.status === 'needs') needs++;
+    if (first || was === t.status || was === undefined) continue;
+    const name = taskName(t);
+    if (t.status === 'needs' && t.waiting !== 'signin') {
+      const q = asks.get(t.id);
+      notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
+      if (app.dock && awayNow()) app.dock.bounce('informational');
+    } else if ((t.status === 'done' || t.status === 'failed') && (was === 'running' || was === 'needs')) {
+      if (!taskOnShow(t.id)) conns.updateTask(t.id, { unseen: true });
+      notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
+    }
+  }
+  if (app.dock) app.dock.setBadge(needs ? String(needs) : '');
+}
+// Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
+function seenTask() {
+  const t = tabs && tabs.active;
+  if (!t || awayNow() || kindOf(t) !== 'task') return;
+  const task = conns.task(param(t, 'id'));
+  if (task && task.unseen) conns.updateTask(task.id, { unseen: false });
 }
 
 const WHY = {
@@ -2808,9 +2873,11 @@ async function confirmOwner(reason) {
 async function noteCommand(cmd, arg) {
   switch (cmd) {
     case 'note-layout':
-      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0) };
+      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0), mode: arg && arg.mode === 'toast' ? 'toast' : 'modal' };
       placeNote();
       stack();
+      // A popup takes the keys (its numbers, return, esc) while it's up.
+      if (noteBox.visible && noteBox.mode === 'modal' && note && !note.webContents.isDestroyed()) note.webContents.focus();
       return true;
     case 'prompt-answer': answer(arg && arg.id, arg && arg.choice, arg && arg.values); return true;
     case 'prefs': return prefs();
@@ -3173,7 +3240,8 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { watchTasks(); pushState(); sendPages('tasks', null); });
+  watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
   SSHKEYS.dropAll(pylon.sshDir);
@@ -3243,7 +3311,7 @@ async function start() {
   } else tabs.open(HOME);
 
   win.on('resize', layout);
-  win.on('focus', () => { checkPath().catch(() => {}); });
+  win.on('focus', () => { checkPath().catch(() => {}); seenTask(); });
   checkPath().catch(() => {});
   win.on('closed', () => app.quit());
   layout();

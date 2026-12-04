@@ -23,6 +23,13 @@ function renderPrompt(p) {
   const note = $('note');
   note.hidden = false;
   note.className = 'prompt ' + (p.tone || 'needs') + (p.type === 'question' ? ' question' : '');
+  // One that needs an answer is a popup in the middle of the window; one that only says how it went,
+  // or offers to save a password, is a toast at the bottom.
+  const toast = !!p.fade || p.type === 'save' || p.tone === 'done';
+  document.body.classList.toggle('modal', !toast);
+  document.body.classList.toggle('toast', toast);
+  // Only saying how it went: one slim line, no buttons; it fades by itself.
+  note.classList.toggle('info', !!p.fade);
   // One plain question, the one thing it's about, and buttons that say what they do. Who asks and
   // where is the small line on top; why it asks is there on hover, not in the way.
   $('nFrom').textContent = p.from || '';
@@ -197,7 +204,8 @@ $('note').addEventListener('mouseenter', () => { if (fadeTimer) clearTimeout(fad
 $('note').addEventListener('mouseleave', () => { const p = shownP()[0]; if (fadeTimer && (!p || (p.fade && p.id === fadeId))) startFade(); });
 
 function hide() {
-  if (shownP().length) { settle(shownP()[0].id, null); return; } // closing a prompt answers “not now”
+  // Closing an approval says no (as its second button does); closing anything else is “not now”.
+  if (shownP().length) { const p = shownP()[0]; settle(p.id, p.type === 'approve' ? 'deny' : null); return; }
   stopFade(); render();
 }
 
@@ -206,8 +214,8 @@ function hide() {
 let sent = null;
 function layout() {
   const note = $('note');
-  const box = { visible: !note.hidden, height: note.hidden ? 0 : Math.ceil(note.getBoundingClientRect().height) };
-  if (sent && sent.visible === box.visible && sent.height === box.height) return;
+  const box = { visible: !note.hidden, height: note.hidden ? 0 : Math.ceil(note.getBoundingClientRect().height), mode: document.body.classList.contains('modal') ? 'modal' : 'toast' };
+  if (sent && sent.visible === box.visible && sent.height === box.height && sent.mode === box.mode) return;
   sent = box;
   api.invoke('note-layout', box);
 }

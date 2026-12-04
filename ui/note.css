@@ -24,8 +24,18 @@ body.small { --fs: 12px; } body.large { --fs: 14.5px; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 button:focus-visible, .qopt:focus-visible { outline: 2px solid color-mix(in srgb, var(--ember) 55%, transparent); outline-offset: 1px; }
 [hidden] { display: none !important; }
-/* Its view leaves 16px around the card: the shadow fades out inside that, or its edges show. */
+/* A toast: its view leaves 16px around the card, so the shadow fades out inside that. A popup: its
+   view is the whole window, dimmed, with the card in the middle. */
 .notebody { padding: 16px; }
+body.modal { padding: 0; height: 100vh; display: grid; place-items: center; background: rgba(12,13,16,0.32); animation: dim 0.16s ease-out; }
+@media (prefers-color-scheme: dark) { body.modal { background: rgba(0,0,0,0.5); } }
+@keyframes dim { from { background: transparent; } }
+body.modal #note { width: 420px; max-width: calc(100vw - 48px); box-shadow: 0 24px 60px -12px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.12); animation: pop 0.18s cubic-bezier(.2,.8,.2,1); }
+body.modal #note[hidden] { display: none; }
+body.modal .nbody { max-height: 60vh; }
+@keyframes pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+body.toast #note { animation: rise 0.22s cubic-bezier(.2,.8,.2,1); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 #note {
   width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
   display: flex; flex-direction: column; overflow: hidden; animation: slidein 0.22s cubic-bezier(.2,.8,.2,1);
@@ -98,3 +108,10 @@ button:focus-visible, .qopt:focus-visible { outline: 2px solid color-mix(in srgb
 .qdesc { color: var(--faint); font-size: calc(var(--fs) - 1px); overflow-wrap: anywhere; }
 .qother { display: flex; align-items: center; gap: 10px; padding: 6px 8px 2px; }
 .qother input { flex: 1; min-width: 0; font-family: -apple-system, system-ui, sans-serif; }
+
+/* A toast that only says how it went: one slim dark line with a tick, like the macOS HUD. */
+#note.info { width: fit-content; max-width: 360px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--btn); color: var(--btn-text); border-color: transparent; border-radius: 10px; }
+#note.info .nhead, #note.info .nfoot, #note.info .pdetail, #note.info .nfade { display: none; }
+#note.info .nbody { padding: 9px 16px 9px 36px; position: relative; color: var(--btn-text); }
+#note.info .nbody::before { content: ''; position: absolute; left: 15px; top: 50%; width: 10px; height: 5px; margin-top: -4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
+#note.info .ptitle { margin: 0; font-size: var(--fs); font-weight: 500; color: var(--btn-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

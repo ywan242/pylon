@@ -31,10 +31,16 @@ const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.ico
 const SHOW = { conns: false, tasks: false };
 const CONN_CAP = 10, TASK_CAP = 8;
 const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
+// One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
+// while it's working, an orange dot when it needs you, a blue dot when a task finished and you
+// haven't opened it yet (red when it failed). Nothing when there's nothing to say.
+const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], done: ['new', 'Finished: not opened yet'], failed: ['bad', 'Failed: not opened yet'] };
+const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" title="${esc(title || CUE[k][1])}"></span>` : '');
 function taskRow(t) {
   const on = S.activeTask === t.id;
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
-  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="mark">${MARK(t.status)}</span><span class="name">${esc(t.title)}</span></button>`;
+  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="mark"><s></s></span><span class="name">${esc(t.title)}</span>${cue(k, title)}</button>`;
 }
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
@@ -95,7 +101,7 @@ function renderSide() {
   if (cur && !shown.includes(cur)) shown = shown.concat([cur]);
   $('conns').innerHTML = c.length ? shown.map((x) => {
     const off = !x.state && x.kind === 'ssh';
-    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.working ? '<span class="caret" title="A task is working with it"></span>' : ''}${x.state === 'needs' ? '<span class="dot needs" title="Needs you to sign in"></span>' : ''}</button>`;
+    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.working ? cue('running', 'A task is working with it') : ''}</button>`;
   }).join('') + (c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
     : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
   const all = S.tasks || [];
@@ -110,7 +116,7 @@ function renderSide() {
   $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose" title="Pages that belong to no connection"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
   // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
   // the user's terminal can then use Pylon).
-  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So Claude Code, Codex and other agents you run in Terminal can use Pylon too"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="dot needs"></span></button>` : '')
+  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So Claude Code, Codex and other agents you run in Terminal can use Pylon too"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
 }
 
