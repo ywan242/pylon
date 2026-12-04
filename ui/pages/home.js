@@ -28,12 +28,17 @@ function render() {
   // What needs you shows in the table's Status column, not as a banner.
   const needs = conns.filter((c) => c.state === 'needs');
 
-  // Getting started, only while something is missing.
+  // Getting started, only while something is missing. The built-in apps are always there, so
+  // they don't count as a connection the user added.
   const noCli = X && X.cli && !X.cli.onPath;
-  if (!conns.length || noCli) {
-    h += `<section class="steps" aria-label="Getting started">
-      <div class="step"><span class="dot ${conns.length ? 'ok' : 'needs'}"></span><span class="grow">Add the websites, APIs and servers agents may use</span><button class="btn small ${conns.length ? '' : 'primary'}" data-act="add">Add a connection</button></div>
-      <div class="step"><span class="dot ${noCli ? 'needs' : 'ok'}"></span><span class="grow">Put <span class="mono">pyl</span> on your PATH, so agents in your terminal can use it</span><button class="btn small" data-act="cli">Set it up</button></div>
+  const added = conns.some((c) => c.kind !== 'app');
+  if (!added || noCli) {
+    const gs = (done, text, act, label) => `<div class="gs-row${done ? ' done' : ''}">
+      <span class="gs-mark" aria-label="${done ? 'Done' : 'To do'}">${done ? '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}</span>
+      <span class="grow">${text}</span>${done ? '' : `<button class="btn small" data-act="${act}">${label}</button>`}</div>`;
+    h += `<section class="gs" aria-label="Getting started">
+      ${gs(added, 'Add the websites, APIs and servers agents may use', 'add', 'Add a connection')}
+      ${gs(!noCli, 'Put <span class="mono">pyl</span> on your PATH, so agents in your terminal can use it', 'cli', 'Set it up')}
     </section>`;
   }
 
