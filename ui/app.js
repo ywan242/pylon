@@ -40,7 +40,7 @@ function taskRow(t) {
   const on = S.activeTask === t.id;
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
-  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="mark"><s></s></span><span class="name">${esc(t.title)}</span>${cue(k, title)}</button>`;
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${cue(k, title)}</button>`;
 }
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
