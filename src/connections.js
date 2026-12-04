@@ -357,6 +357,7 @@ class Connections extends EventEmitter {
     return t;
   }
   task(id) { return this.tasks.find((t) => t.id === id) || null; }
+  removeTask(id) { const n = this.tasks.length; this.tasks = this.tasks.filter((t) => t.id !== id); if (this.tasks.length !== n) this.saveTasks(); }
   updateTask(id, patch) {
     const t = this.task(id);
     if (!t) return null;

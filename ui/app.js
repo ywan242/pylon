@@ -40,8 +40,111 @@ function taskRow(t) {
   const on = S.activeTask === t.id;
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
-  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${cue(k, title)}</button>`;
+  if (RN.kind === 'task' && RN.id === t.id) return renameRow('trow' + (on ? ' on' : ''), '');
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)} ${menuOn('task', t.id) ? 'menu' : ''}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('task', t.id)}</button>`;
 }
+/* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
+   the row itself; removing or deleting asks in the menu. */
+const RM = { kind: '', id: '', confirm: false };
+const RN = { kind: '', id: '', value: '', err: '', fresh: false };
+const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
+const MI = {
+  pen: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/>',
+  go: '<path d="M6 3.5h6.5V10M12.5 3.5L4 12"/>',
+  term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
+  copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
+  again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
+  folder: '<path d="M2 4.5A1 1 0 0 1 3 3.5h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+};
+const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
+const dots = (kind, id) => `<span class="rdots ${menuOn(kind, id) ? 'open' : ''}" role="button" data-rmenu="${kind}" data-rid="${esc(id)}" aria-label="More" title="More"><span>${DOTS}</span></span>`;
+function renameRow(cls, lead) {
+  return `<div class="${cls} renaming">${lead}<input class="rname" id="rnInput" value="${esc(RN.value)}" spellcheck="false" autocomplete="off" aria-label="Name"></div>${RN.err ? `<div class="rerr">${esc(RN.err)}</div>` : ''}`;
+}
+function menuItems() {
+  const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' || act === 'delete' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
+  const sep = '<div class="sep"></div>';
+  if (RM.kind === 'conn') {
+    const c = S.conns.find((x) => x.id === RM.id);
+    if (!c) return '';
+    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? Its sign-in and memo go; tasks that used it stay.</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+    if (c.kind === 'app') return mi('task', 'plus', 'New task with it');
+    const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open its tab']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check now'];
+    return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task with it') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
+  }
+  const t = (S.tasks || []).find((x) => x.id === RM.id);
+  if (!t) return '';
+  if (RM.confirm) return `<div class="conf">Delete <b>${esc(t.title)}</b>? It goes from your tasks with its conversation. Files it made stay in its folder.</div><div class="cb"><button class="r" data-ract="delete-yes">Delete</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  const working = t.status === 'running' || t.status === 'needs';
+  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show its files') + sep + mi('delete', 'trash', 'Delete…');
+}
+function renderRowMenu() {
+  let m = $('rowMenu');
+  const row = RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
+  const html = row ? menuItems() : '';
+  if (!html) { if (m) m.remove(); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
+  m.innerHTML = html;
+  const r = row.closest('.row, .trow').getBoundingClientRect();
+  const h = m.offsetHeight;
+  m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+  m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
+}
+function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; renderSide(); }
+function startRename(kind, id) {
+  const x = kind === 'conn' ? S.conns.find((c) => c.id === id) : (S.tasks || []).find((t) => t.id === id);
+  if (!x) return;
+  RM.kind = ''; RM.id = ''; RM.confirm = false;
+  Object.assign(RN, { kind, id, value: kind === 'conn' ? x.name : x.title, err: '', fresh: true });
+  renderSide();
+}
+async function endRename(save) {
+  if (!RN.kind || RN.busy) return;
+  const { kind, id } = RN;
+  const name = RN.value.replace(/\s+/g, ' ').trim();
+  const was = kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  if (save && name && name !== was) {
+    RN.busy = true;
+    try { await api.invoke(kind === 'conn' ? 'row-conn-rename' : 'row-task-rename', { id, name }); }
+    catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
+    RN.busy = false;
+  }
+  RN.kind = ''; RN.id = ''; RN.err = '';
+  renderSide();
+}
+async function rowAct(act) {
+  const { kind, id } = RM;
+  const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
+  if (act === 'rename') { startRename(kind, id); return; }
+  if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
+  if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
+  closeMenu();
+  if (act === 'task') api.invoke('task-new', c ? c.id : '');
+  else if (act === 'go') api.invoke('row-conn-go', id);
+  else if (act === 'copy') api.invoke('row-copy', id);
+  else if (act === 'remove-yes') api.invoke('row-conn-remove', id);
+  else if (act === 'stop') api.invoke('row-task-stop', id);
+  else if (act === 'again') api.invoke('row-task-again', id);
+  else if (act === 'files') api.invoke('row-task-files', id);
+  else if (act === 'delete-yes') api.invoke('row-task-delete', id);
+}
+document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'rnInput') {
+    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(false); }
+    return;
+  }
+  if (e.key === 'Escape' && RM.kind) { e.stopPropagation(); closeMenu(); }
+}, true);
+document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
+document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('[data-rmenu]')) closeMenu(); });
+window.addEventListener('blur', () => { if (RM.kind) closeMenu(); });
+$('side').addEventListener('scroll', () => { if (RM.kind) closeMenu(); }, true);
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
 // The workspace switcher: the one shown; its pop-up switches, adds one (a name, then it's made and
@@ -101,7 +204,8 @@ function renderSide() {
   if (cur && !shown.includes(cur)) shown = shown.concat([cur]);
   $('conns').innerHTML = c.length ? shown.map((x) => {
     const off = !x.state && x.kind === 'ssh';
-    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.working ? cue('running', 'A task is working with it') : ''}</button>`;
+    if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id), chip(x));
+    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.working ? cue('running', 'A task is working with it') : ''}${dots('conn', x.id)}</button>`;
   }).join('') + (c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
     : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
   const all = S.tasks || [];
@@ -118,6 +222,10 @@ function renderSide() {
   // the user's terminal can then use Pylon).
   $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So Claude Code, Codex and other agents you run in Terminal can use Pylon too"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
+  renderRowMenu();
+  const i = $('rnInput');
+  if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
+  else if (i && document.activeElement !== i) i.focus();
 }
 
 /* ---------- Tabs ---------- */
@@ -378,6 +486,9 @@ $('addOnly').addEventListener('click', () => add(false));
 document.addEventListener('click', (e) => {
   const q = (sel) => e.target.closest(sel);
   let el;
+  if ((el = q('[data-rmenu]'))) { e.stopPropagation(); if (menuOn(el.dataset.rmenu, el.dataset.rid)) closeMenu(); else { RM.kind = el.dataset.rmenu; RM.id = el.dataset.rid; RM.confirm = false; renderSide(); } return; }
+  if ((el = q('[data-ract]'))) { rowAct(el.dataset.ract); return; }
+  if (q('.renaming')) return;
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }

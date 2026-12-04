@@ -2330,6 +2330,68 @@ function keyCard({ conn, who, task, taskId, refused }) {
     show();
   });
 }
+// Renaming a connection: a name no other connection has. Its id (the pyl name) stays.
+function renameConn(id, raw) {
+  const c = conns.get(id);
+  if (!c || c.kind === 'app') return null;
+  const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!name) throw new Error('Give it a name.');
+  const other = conns.list().find((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase());
+  if (other) throw new Error(`There’s already a connection named ${other.name}.`);
+  conns.update(c.id, { name });
+  pushState();
+  sendPages('tasks', null);
+  return c;
+}
+/* ---------- A row's ⋯ menu in the sidebar ---------- */
+// Renaming a task: what the sidebar and its page call it (its prompt stays).
+function renameTask(id, raw) {
+  const t = conns.task(id);
+  if (!t) return null;
+  const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) throw new Error('Give it a name.');
+  t.name = name;
+  conns.saveTasks();
+  pushState();
+  return t;
+}
+// Deleting a task: it stops, its pages close, and it goes from the list with its conversation.
+// The files it made stay in its folder.
+function deleteTask(id) {
+  const t = conns.task(id);
+  if (!t) return false;
+  const r = taskRunners.get(id);
+  if (r && r.busy) r.stop();
+  taskRunners.delete(id);
+  asks.delete(id);
+  const wasOn = tabs.active && ((isTask(tabs.active) && param(tabs.active, 'id') === id) || tabs.active.taskOf === id);
+  for (const x of tabs.all().slice()) if ((isTask(x) && param(x, 'id') === id) || x.taskOf === id || param(x, 'task') === id) tabs.close(x.id);
+  conns.removeTask(id);
+  if (wasOn) showSource('home');
+  pushState();
+  sendPages('tasks', null);
+  return true;
+}
+// Running a task again: a new task with the same prompt, agent and connections.
+function runAgain(id) {
+  const t = conns.task(id);
+  if (!t) return null;
+  const n = conns.addTask({ connId: conns.get(t.connId) ? t.connId : '', prompt: t.prompt, mentions: (t.mentions || []).filter((m) => conns.get(m)), agent: t.agent, ws: wsNow() });
+  runTask(n, n.prompt, true);
+  openTask(n.id);
+  pushState();
+  return n;
+}
+// A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
+async function connGo(id) {
+  const c = conns.get(id);
+  if (!c) return false;
+  if (c.kind === 'web') { const w = await ensureWebTab(c); tabs.select(w.id); }
+  else if (c.kind === 'ssh') openTermTab(c);
+  else if (c.kind === 'api') { await connCheck(c).catch(() => {}); pushState(); }
+  return true;
+}
+
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its token
 // or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
 function removeConn(id, keep) {
@@ -2453,18 +2515,7 @@ async function pageCommand(t, cmd, arg) {
       return connView(c.id);
     }
     // Renaming: a name no other connection has. Its id (the pyl name) stays, so memos and scripts keep working.
-    case 'conn-rename': {
-      const c = conns.get(String(a.id));
-      if (!c || c.kind === 'app') return false;
-      const name = String(a.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-      if (!name) throw new Error('Give it a name.');
-      const other = conns.list().find((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase());
-      if (other) throw new Error(`There’s already a connection named ${other.name}.`);
-      conns.update(c.id, { name });
-      pushState();
-      sendPages('tasks', null);
-      return connView(c.id);
-    }
+    case 'conn-rename': { const c = renameConn(String(a.id), a.name); return c ? connView(c.id) : false; }
     // A server's or an API's address: a new host, user or port, or a new base URL. Checked again after.
     case 'conn-address': {
       const c = conns.get(String(a.id));
@@ -2990,6 +3041,21 @@ async function command(cmd, arg) {
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
     case 'open-task': openTask(String(arg)); return true;
+    case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
+    case 'row-conn-go': return connGo(String(arg));
+    case 'row-conn-remove': {
+      const id = String(arg);
+      const on = srcOf(tabs.active) === id;
+      removeConn(id);
+      if (on) showSource('home');
+      return true;
+    }
+    case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
+    case 'row-task-stop': { const r = taskRunners.get(String(arg)); if (r && r.busy) r.stop(); else conns.updateTask(String(arg), { status: 'stopped' }); return true; }
+    case 'row-task-again': runAgain(String(arg)); return true;
+    case 'row-task-files': { if (!conns.task(String(arg))) return false; shell.openPath(pylon.taskDir(String(arg))); return true; }
+    case 'row-task-delete': return deleteTask(String(arg));
+    case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
     case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); sendPages('ws', null); return wsView(); }
