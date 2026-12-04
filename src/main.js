@@ -2561,8 +2561,7 @@ function connView(id) {
   const first = c.partition ? conns.forUrl(c.url) : null;
   return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
-    uses: activityFor(id, 5), term: c.kind === 'ssh' ? !!(terms.get(id) && terms.get(id).proc) : undefined,
-    pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p), presets: Object.fromEntries(Object.entries(pylon.PACES[c.kind]).map(([k, v]) => [k, pylon.paceWords(v)])) }; })() };
+    pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })() };
 }
 
 async function pageCommand(t, cmd, arg) {
@@ -2993,13 +2992,9 @@ async function pageCommand(t, cmd, arg) {
       const rel = String(a.rel), as = String(a.as);
       if (as === 'copy') { clipboard.writeText(notes.read(rel)); return { copied: true }; }
       const n = notes.get(rel);
-      const ext = { pdf: 'pdf', docx: 'docx', md: 'md', html: 'html' }[as];
+      const ext = ['pdf', 'docx', 'md', 'html'].includes(as) ? as : '';
       if (!ext) throw new Error('Export as PDF, Word, Markdown or a web page.');
-      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${n.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Note'}.${ext}`) });
-      if (r.canceled || !r.filePath) return null;
-      await exportNote(rel, as, r.filePath);
-      shell.showItemInFolder(r.filePath);
-      return { saved: r.filePath };
+      return saveTo(safeName(n.title, 'Note'), ext, (out) => exportNote(rel, as, out));
     }
     // Opened beside the task (a tab in its right panel), exported, or shown in Finder.
     case 'task-file': {

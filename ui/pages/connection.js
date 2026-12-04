@@ -2,7 +2,7 @@
 // A connection's page: its status, its tasks and schedules, its memo, how you sign in, and what agents
 // may do. What agents need (functions, calls, the command line) is in the memo and pyl, not here.
 const ID = params.get('id');
-const V = { d: null, editing: false, confirm: false, replacing: false, checking: false, test: '', allTasks: false };
+const V = { d: null, confirm: false, replacing: false, checking: false, test: '', allTasks: false };
 
 // What agents may do here, in plain words (sudo only on a server).
 const RULES = [['read', 'Read', 'Pages, screenshots, GET requests, read-only commands'], ['change', 'Change things', 'Clicks, forms, POST and PUT, commands that write'],
@@ -200,14 +200,11 @@ document.addEventListener('click', async (e) => {
       try { const d = await call('conn-key', ID); V.d = d; V.test = d.test || ''; if (d.test) toast(d.test); } finally { V.checking = false; render(); }
       break;
     }
-    case 'copy': await call('copy', b.dataset.text); toast('Copied'); break;
-    case 'cli': call('settings', 'cli'); break;
     case 'approval-settings': call('settings', 'approval'); break;
     case 'memo-open': call('memo-open', ID); break;
     case 'setup': b.disabled = true; call('conn-setup', ID); break;
     case 'edit-addr': V.addr = true; render(); setTimeout(() => { const f = document.querySelector('#addrForm input'); if (f) f.focus(); }, 0); break;
     case 'addr-cancel': V.addr = false; render(); break;
-    case 'confirm': V.confirm = true; render(); break;
     case 'confirm-cancel': V.confirm = false; render(); break;
     case 'remove': await call('conn-remove', ID); break;
     default: break;
@@ -238,11 +235,11 @@ document.addEventListener('submit', async (e) => {
   try { const d = await call('conn-secret', arg); V.d = d; V.test = d.test || ''; V.replacing = false; render(); toast('Saved to the vault'); } catch (err) { /* shown */ }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && (V.editing || V.replacing || V.confirm || V.pwForm || V.addr)) { V.editing = false; V.replacing = false; V.confirm = false; V.pwForm = false; V.addr = false; render(); }
+  if (e.key === 'Escape' && (V.replacing || V.confirm || V.pwForm || V.addr)) { V.replacing = false; V.confirm = false; V.pwForm = false; V.addr = false; render(); }
 });
 // The memo, the tasks and the state change as agents work.
 let again = null;
-const soon = () => { if (V.editing || V.replacing || V.pwForm || V.addr || (document.activeElement && document.activeElement.id === 'cname')) return; clearTimeout(again); again = setTimeout(load, 150); };
+const soon = () => { if (V.replacing || V.pwForm || V.addr || (document.activeElement && document.activeElement.id === 'cname')) return; clearTimeout(again); again = setTimeout(load, 150); };
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('triggers', (id) => { if (id === ID) soon(); });
 api.on('tasks', soon);
