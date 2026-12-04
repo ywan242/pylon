@@ -77,7 +77,7 @@ document.addEventListener('click', async (e) => {
   if (t('#new') || (b = t('[data-act="new"]'))) { newSheet(); return; }
   if (t('#import') || t('[data-act="import"]')) { importSheets(); return; }
   if (t('#back')) { closeBook(); return; }
-  if (t('#app')) { call('sheet-app', { file: P.file }); return; }
+  if ((b = t('#export'))) { popMenu(b, SHEET_EXPORT, (as) => exportSheet(P.file, P.editor && P.editor.sheet, as)); return; }
   if (t('#reveal')) { call('sheet-reveal', { file: P.file }); return; }
   if ((b = t('[data-more]'))) {
     e.stopPropagation();

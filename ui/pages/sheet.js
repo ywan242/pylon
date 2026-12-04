@@ -32,6 +32,13 @@ const SE_FUNCS = ('SUM AVERAGE COUNT COUNTA COUNTIF COUNTIFS SUMIF SUMIFS AVERAG
   'XLOOKUP VLOOKUP HLOOKUP INDEX MATCH XMATCH FILTER SORT SORTBY UNIQUE SEQUENCE TEXT TEXTJOIN CONCAT LEFT RIGHT MID LEN TRIM UPPER LOWER PROPER SUBSTITUTE FIND SEARCH VALUE ' +
   'TODAY NOW DATE YEAR MONTH DAY EOMONTH EDATE NETWORKDAYS WEEKDAY PMT FV PV NPV IRR RATE SUMPRODUCT STDEV.S PERCENTILE.INC RANK.EQ LARGE SMALL CHOOSE SWITCH').split(' ');
 
+// Export a spreadsheet: the book as Excel, the sheet on show as CSV, TSV or PDF (Sheets' page and the
+// file viewer both offer it).
+const SHEET_EXPORT = [{ id: 'xlsx', label: 'Excel', hint: '.xlsx' }, { id: 'csv', label: 'CSV', hint: '.csv' }, { id: 'tsv', label: 'TSV', hint: '.tsv' }, { id: 'pdf', label: 'PDF', hint: '.pdf' }];
+async function exportSheet(file, sheet, as) {
+  const r = await call('sheet-export', { file, sheet, as });
+  if (r && r.saved) toast('Exported');
+}
 function mountSheet(root, opt) {
   const E = { file: opt.file, info: null, sheet: opt.sheet || '', cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, maxR: 0, maxC: 0,
     sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 200, cols: 30, cx: [0], flash: new Map(),
@@ -210,7 +217,7 @@ function mountSheet(root, opt) {
     E.ro = !!v.readOnly;
     const roEl = $q('.se-ro');
     roEl.hidden = !v.readOnly;
-    if (v.readOnly) roEl.innerHTML = `<span>${esc(v.readOnly)}</span><span class="grow"></span><button class="btn small" data-ro="copy">Make an editable copy</button><button class="btn small quiet" data-ro="app">Open in its app</button>`;
+    if (v.readOnly) roEl.innerHTML = `<span>${esc(v.readOnly)}</span><span class="grow"></span><button class="btn small" data-ro="copy">Make an editable copy</button>`;
     root.classList.toggle('readonly', E.ro);
     if (!E.sheet || !v.sheets.some((x) => x.name === E.sheet)) E.sheet = v.sheets[0].name;
     tabs();
@@ -514,8 +521,7 @@ function mountSheet(root, opt) {
   $q('.se-ro').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ro]');
     if (!b) return;
-    if (b.dataset.ro === 'app') call('sheet-app', { file: E.file });
-    else { const r = await call('sheet-copy', { file: E.file }); if (r && r.file && opt.onCopy) opt.onCopy(r.file); }
+    { const r = await call('sheet-copy', { file: E.file }); if (r && r.file && opt.onCopy) opt.onCopy(r.file); }
   });
 
   /* ---------- Mouse ---------- */
@@ -870,5 +876,5 @@ function mountSheet(root, opt) {
   });
 
   open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="empty">${esc(e.message || String(e))}</div>`; });
-  return { focus: focusGrid, reload: () => open(), get file() { return E.file; } };
+  return { focus: focusGrid, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

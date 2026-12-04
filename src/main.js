@@ -2276,6 +2276,77 @@ async function exportNote(rel, as, out, store) {
   }
   throw new Error('Export as pdf, docx, md or html.');
 }
+// Export from an app: where to save (Downloads by default), then shown in Finder.
+const safeName = (n, fallback) => String(n || '').replace(/[\\/:*?"<>|]+/g, ' ').trim() || fallback;
+async function saveTo(name, ext, write) {
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${name}.${ext}`) });
+  if (r.canceled || !r.filePath) return null;
+  await write(r.filePath);
+  shell.showItemInFolder(r.filePath);
+  return { saved: r.filePath };
+}
+const runFile = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60000 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).trim())) : res(out))));
+// A sheet as a page to print: its cells as they show, bold and aligned as set, landscape when wide.
+async function sheetPdf(book, sh, out, title) {
+  const rows = SH.textRows(book, sh);
+  const wide = rows.reduce((m, r) => Math.max(m, r.length), 0) > 7;
+  const td = (r, c, s) => {
+    const st = book.styleAt(sh, r, c) || {}, v = book.value(sh, r, c);
+    const css = [st.b && 'font-weight:600', st.i && 'font-style:italic', st.color && `color:${st.color}`, st.fill && `background:${st.fill}`,
+      `text-align:${st.align || (typeof v === 'number' ? 'right' : 'left')}`].filter(Boolean).join(';');
+    return `<td style="${css}">${escHtml(s)}</td>`;
+  };
+  const html = `<!doctype html><meta charset="utf-8"><style>
+    body{font:9.5pt -apple-system,system-ui,sans-serif;color:#111;margin:0}h1{font-size:12pt;margin:0 0 8pt}
+    table{border-collapse:collapse}td{border:0.5pt solid #ccc;padding:2pt 5pt;white-space:nowrap;vertical-align:top}
+    </style><h1>${escHtml(title || sh.name)}</h1><table>${rows.map((row, r) => `<tr>${row.map((x, c) => td(r, c, x)).join('')}</tr>`).join('')}</table>`;
+  const { BrowserWindow } = require('electron');
+  const w = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    fs.writeFileSync(out, await w.webContents.printToPDF({ printBackground: true, landscape: wide, pageSize: 'A4', margins: { marginType: 'default' } }));
+  } finally { w.destroy(); }
+}
+const escHtml = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Your calendars as an .ics file (iCalendar), for Apple Calendar, Google Calendar or Outlook. The
+// Agents calendar (what runs on a schedule) stays out: it isn't entries.
+function calIcs(cal, only) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const utc = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+  const day = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const txt = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  // Lines of at most 75 octets, folded with a space (RFC 5545 3.1).
+  const fold = (line) => {
+    const out = []; let cur = '', n = 0;
+    for (const ch of line) { const b = Buffer.byteLength(ch); if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; } cur += ch; n += b; }
+    out.push(cur);
+    return out.join('\r\n ');
+  };
+  const RULE = { day: 'FREQ=DAILY', weekday: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', week: 'FREQ=WEEKLY', month: 'FREQ=MONTHLY', year: 'FREQ=YEARLY' };
+  const cals = new Map(cal.cals.filter((c) => !c.agents && (!only || c.id === only)).map((c) => [c.id, c]));
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pylon//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${txt(only && cals.get(only) ? cals.get(only).name : 'Pylon')}`];
+  const now = utc(new Date());
+  for (const e of cal.entries) {
+    const c = cals.get(e.cal);
+    const start = CAL.parseLocal(e.start);
+    if (!c || !start) continue;
+    L.push('BEGIN:VEVENT', `UID:${e.id}@pylon`, `DTSTAMP:${now}`, `SUMMARY:${txt(e.title)}`, `CATEGORIES:${txt(c.name)}`);
+    if (e.allDay) {
+      const last = CAL.parseLocal(e.end) || start;
+      const after = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+      L.push(`DTSTART;VALUE=DATE:${day(start)}`, `DTEND;VALUE=DATE:${day(after)}`);
+    } else {
+      const end = CAL.parseLocal(e.end) || new Date(start.getTime() + 3600000);
+      L.push(`DTSTART:${utc(start)}`, `DTEND:${utc(end)}`);
+    }
+    if (RULE[e.repeat]) L.push(`RRULE:${RULE[e.repeat]}`);
+    if (e.notes) L.push(`DESCRIPTION:${txt(e.notes)}`);
+    if (e.remind) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(e.title)}`, `TRIGGER:-PT${e.remind}M`, 'END:VALARM');
+    L.push('END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.map(fold).join('\r\n') + '\r\n';
+}
 async function shotNote(rel, store) {
   const img = await renderNote(rel, async (w) => { await new Promise((r) => setTimeout(r, 150)); return w.webContents.capturePage(); }, store);
   const dir = path.join(app.getPath('userData'), 'screenshots');
@@ -2831,7 +2902,23 @@ async function pageCommand(t, cmd, arg) {
       const b = await sheets.create(`${path.basename(p, path.extname(p))} (copy)`, { from: p, by: 'You' });
       return { file: b.file };
     }
-    case 'sheet-app': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); await sheets.flush(p); const err = await shell.openPath(p); if (err) throw new Error(err); return true; }
+    // Export: the book as Excel, or the sheet on show as CSV, TSV or PDF.
+    case 'sheet-export': {
+      const p = sheetPath(a && a.file), as = String(a.as || '');
+      if (!p) throw new Error('That spreadsheet isn’t there any more.');
+      if (!['xlsx', 'csv', 'tsv', 'pdf'].includes(as)) throw new Error('Export as Excel, CSV, TSV or PDF.');
+      await sheets.flush(p);
+      const book = await sheets.get(p);
+      const sh = book.sheets.find((x) => x.name === a.sheet) || book.sheets[0];
+      const base = safeName(path.basename(p, path.extname(p)), 'Sheet');
+      const name = as === 'xlsx' || book.sheets.length < 2 ? base : `${base} - ${safeName(sh.name, 'Sheet')}`;
+      return saveTo(name, as, (out) => (as === 'pdf' ? sheetPdf(book, sh, out, book.sheets.length < 2 ? base : `${base} · ${sh.name}`) : SH.exportBook(book, out, as, sh.name)));
+    }
+    case 'cal-export': {
+      const c = a && a.cal ? calendar.cal(String(a.cal)) : null;
+      if (a && a.cal && (!c || c.agents)) throw new Error('That calendar isn’t there any more.');
+      return saveTo(c ? safeName(c.name, 'Calendar') : 'Pylon Calendar', 'ics', (out) => fs.writeFileSync(out, calIcs(calendar, c && c.id)));
+    }
     case 'sheet-reveal': { const p = sheetPath(a && a.file); if (p) shell.showItemInFolder(p); return true; }
     case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
     case 'files-history': return files.batches().slice(0, 50);
@@ -2913,13 +3000,21 @@ async function pageCommand(t, cmd, arg) {
       shell.showItemInFolder(r.filePath);
       return { saved: r.filePath };
     }
-    // Opened beside the task (a tab in its right panel), in its own app, or shown in Finder.
+    // Opened beside the task (a tab in its right panel), exported, or shown in Finder.
     case 'task-file': {
       const p = a.sheet ? sheetPath(a.sheet) : a.f ? filesPath(a.f) : taskFilePath(a.id, a.name);
       if (p && sheets && sheets.open.has(p)) await sheets.flush(p);
       if (!p) throw new Error('That file isn’t there any more.');
       if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
-      if (a.act === 'app') { const err = await shell.openPath(p); if (err) throw new Error(err); return true; }
+      // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
+      if (a.act === 'export') {
+        const ext = path.extname(p).slice(1).toLowerCase(), as = String(a.as || '');
+        const base = safeName(path.basename(p, path.extname(p)), 'File');
+        if (as === 'copy' || !as) return saveTo(base, ext, (out) => fs.copyFileSync(p, out));
+        const fmt = { png: 'png', jpg: 'jpeg', heic: 'heic', tiff: 'tiff', pdf: 'pdf' }[as];
+        if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
+        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile('/usr/bin/sips', ['-s', 'format', fmt, p, '--out', out])));
+      }
       // One viewer per task: a file opened replaces the one shown, so the panel's tabs don't pile up.
       const url = fileUrl(a.id, a.name);
       const f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'task') === String(a.id));

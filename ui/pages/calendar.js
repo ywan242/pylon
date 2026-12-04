@@ -60,10 +60,21 @@ function header() {
   Frame.set({ title: $('ttl').textContent, meta: $('yr').textContent, actions: [
     { id: 'nav:-1', icon: 'back', title: 'Back', group: 'nav' }, { id: 'nav:0', label: 'Today', group: 'nav' }, { id: 'nav:1', icon: 'fwd', title: 'Forward', group: 'nav' },
     ...['week', 'month', 'year'].map((v) => ({ id: 'view:' + v, label: v[0].toUpperCase() + v.slice(1), group: 'view', on: C.view === v })),
+    { id: 'export', label: 'Export', menu: calExports().map((x) => ({ id: 'x:' + x.id, label: x.label + (x.hint ? ` (${x.hint})` : '') })) },
     { id: 'new', label: 'New', primary: true },
   ] });
 }
+// Export: all your calendars, or one, as an .ics file (the Agents calendar is what runs, not entries).
+function calExports() {
+  const mine = ((C.data && C.data.cals) || []).filter((c) => !c.agents);
+  return [{ id: '', label: 'All calendars', hint: '.ics' }].concat(mine.length > 1 ? [{ sep: true }].concat(mine.map((c) => ({ id: c.id, label: c.name }))) : []);
+}
+async function calExport(id) {
+  const r = await call('cal-export', { cal: id });
+  if (r && r.saved) toast('Exported');
+}
 Frame.on((id) => {
+  if (id.startsWith('x:')) { calExport(id.slice(2)); return; }
   const [k, v] = id.split(':');
   const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : k === 'new' ? document.querySelector('.chd [data-act="new"]') : null;
   if (b) b.click();
@@ -425,6 +436,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cal]'))) { const c = cal(b.dataset.cal); await call('cal-show', { id: c.id, on: !!c.hidden }); return; }
   if ((b = el('[data-act]'))) {
     if (b.dataset.act === 'new') openSheet();
+    if (b.dataset.act === 'export') popMenu(b, calExports(), calExport);
     if (b.dataset.act === 'newcal') { C.newCal = true; calsRow(); }
     return;
   }

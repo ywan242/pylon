@@ -523,7 +523,7 @@ async function load(book) {
       const names = Object.keys(zip.files);
       const has = (re) => names.some((n) => re.test(n));
       const lost = [has(/^xl\/charts\//) && 'charts', has(/^xl\/media\//) && 'pictures', has(/^xl\/pivotTables\//) && 'pivot tables'].filter(Boolean);
-      if (lost.length) book.readOnly = `This file has ${lost.join(' and ')}, which Pylon can’t keep when saving, so it opens read-only. Make an editable copy to change it (the copy leaves them out), or open it in its own app.`;
+      if (lost.length) book.readOnly = `This file has ${lost.join(' and ')}, which Pylon can’t keep when saving, so it opens read-only. Make an editable copy to change it (the copy leaves them out).`;
     } catch (e) { /* read on */ }
     const ExcelJS = require('exceljs');
     const wb = new ExcelJS.Workbook();
@@ -583,22 +583,27 @@ async function load(book) {
   book.readOnly = `.${ext} files open read-only. Make an editable copy (.xlsx) to change it.`;
 }
 
+// A sheet's cells as text, row by row, as they show (a number with no format at full precision).
+function textRows(book, sh) {
+  const ex = book.extent(sh), rows = [];
+  for (let r = 0; r <= ex.r2; r++) {
+    const row = [];
+    for (let c = 0; c <= ex.c2; c++) {
+      const v = book.value(sh, r, c), st = book.styleAt(sh, r, c);
+      row.push(typeof v === 'number' && !(st && st.z) ? String(Number(v.toPrecision(15))) : display(v, st && st.z));
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+function delimited(book, sh, sep) {
+  const lines = textRows(book, sh).map((row) => row.map((s) => (/["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s)).join(sep));
+  return lines.join('\n') + (lines.length ? '\n' : '');
+}
 async function save(book) {
   const tmp = book.file + '.pyl-saving';
   if (book.ext === 'csv' || book.ext === 'tsv') {
-    const sh = book.sheets[0], ex = book.extent(sh), sep = book.ext === 'tsv' ? '\t' : ',';
-    const lines = [];
-    for (let r = 0; r <= ex.r2; r++) {
-      const row = [];
-      for (let c = 0; c <= ex.c2; c++) {
-        const v = book.value(sh, r, c), st = book.styleAt(sh, r, c);
-        let s = typeof v === 'number' && !(st && st.z) ? String(Number(v.toPrecision(15))) : display(v, st && st.z);
-        if (/[",\n\r\t]/.test(s) || (sep === ';' && s.includes(';'))) s = '"' + s.replace(/"/g, '""') + '"';
-        row.push(s);
-      }
-      lines.push(row.join(sep));
-    }
-    fs.writeFileSync(tmp, lines.join('\n') + (lines.length ? '\n' : ''));
+    fs.writeFileSync(tmp, delimited(book, book.sheets[0], book.ext === 'tsv' ? '\t' : ','));
     fs.renameSync(tmp, book.file);
     return;
   }
@@ -648,6 +653,19 @@ async function save(book) {
   }
   await wb.xlsx.writeFile(tmp);
   fs.renameSync(tmp, book.file);
+}
+
+// Export: the whole book as .xlsx, or one sheet as .csv or .tsv. An .xlsx book is copied as it is
+// (saved first), keeping all it has; any other is written afresh, its cells, formulas and styles.
+async function exportBook(book, out, as, sheetName) {
+  const sh = book.sheets.find((x) => x.name === sheetName) || book.sheets[0];
+  if (as === 'csv' || as === 'tsv') { fs.writeFileSync(out, delimited(book, sh, as === 'tsv' ? '\t' : ',')); return out; }
+  if (as !== 'xlsx') throw new Error('Export as xlsx, csv or tsv.');
+  if (book.ext === 'xlsx') { fs.copyFileSync(book.file, out); return out; }
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(book)), book, { file: out, ext: 'xlsx', xl: null,
+    sheets: book.sheets.map((x) => Object.assign({}, x, { xlId: undefined })) });
+  await save(copy);
+  return out;
 }
 
 /* ---------- Sheets: the app ---------- */
@@ -1104,6 +1122,6 @@ function editText(v, z) {
   return String(v);
 }
 
-module.exports = { Sheets, Book, load, save, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
+module.exports = { Sheets, Book, load, save, exportBook, textRows, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
   moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, clearRange, formatRange, shift, sortRange, fillRange, pasteCells,
   describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };

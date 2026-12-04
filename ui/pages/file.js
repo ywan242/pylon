@@ -1,12 +1,13 @@
 'use strict';
 // A file a task made, shown beside the task: tables for CSV and spreadsheets, Word documents as
-// a page, PDFs in the built-in viewer, pictures, video, and text. Anything else: open it in its app.
+// a page, PDFs in the built-in viewer, pictures, video, and text. Anything else: show it in Finder.
+// Spreadsheets and pictures export to the usual formats.
 const task = params.get('task'), fname = params.get('name');
 // Or a file in Files (?f=its place in Files), opened at the part an answer cited (&loc=page 3).
 const ff = params.get('f'), floc = params.get('loc') || '';
 // Or any spreadsheet by its path (?sheet=): those open in the sheet editor, as do task's and Files'.
 const fsheet = params.get('sheet');
-const fileAct = (act) => call('task-file', fsheet ? { sheet: fsheet, act } : ff ? { f: ff, act } : { id: task, name: fname, act });
+const fileAct = (act, as) => call('task-file', Object.assign(fsheet ? { sheet: fsheet } : ff ? { f: ff } : { id: task, name: fname }, { act, as }));
 const SHEET_EXT = ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'numbers', 'csv', 'tsv'];
 let editor = null;
 let info = null;
@@ -25,12 +26,28 @@ function frame() {
   Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
     { id: 'reload', icon: 'reload', title: 'Load it again' },
     { id: 'reveal', icon: 'finder', title: 'Show in Finder' },
-    { id: 'app', label: 'Open in app' },
+    ...(exportsOf().length ? [{ id: 'export', label: 'Export', menu: exportsOf().map((x) => ({ id: 'x:' + x.id, label: x.hint && x.hint[0] === '.' ? `${x.label} (${x.hint})` : x.hint ? `${x.label}, ${x.hint}` : x.label })) }] : []),
   ] });
+  $('export').hidden = !exportsOf().length;
 }
-Frame.on((id) => { if (id === 'reload') render(); else if (id === 'reveal' || id === 'app') fileAct(id); });
-function empty(text, withApp) {
-  view.innerHTML = `<div class="empty"><div><p>${esc(text)}</p>${withApp ? '<button class="btn" data-open-app>Open in app</button>' : ''}</div></div>`;
+Frame.on((id) => { if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); });
+// What it exports to: a spreadsheet as Excel, CSV, TSV or PDF; a picture as PNG, JPEG, HEIC, TIFF or PDF.
+const PIC_EXPORT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
+function exportsOf() {
+  if (!info || !info.path) return [];
+  if (editor) return SHEET_EXPORT;
+  // Its own format left out (a .jpeg isn't offered as JPEG).
+  const same = { jpeg: 'jpg', heif: 'heic', tif: 'tiff' }[info.ext] || info.ext;
+  if (PIC_EXPORT.includes(info.ext)) return [{ id: 'png', label: 'PNG', hint: '.png' }, { id: 'jpg', label: 'JPEG', hint: '.jpg' }, { id: 'heic', label: 'HEIC', hint: '.heic' }, { id: 'tiff', label: 'TIFF', hint: '.tiff' }, { id: 'pdf', label: 'PDF', hint: '.pdf' }].filter((x) => x.id !== same);
+  return [];
+}
+async function exportAs(as) {
+  if (editor) { exportSheet(info.path, editor.sheet, as); return; }
+  const r = await fileAct('export', as);
+  if (r && r.saved) toast('Exported');
+}
+function empty(text) {
+  view.innerHTML = `<div class="empty"><div><p>${esc(text)}</p><button class="btn" data-reveal>Show in Finder</button></div></div>`;
 }
 function loadScript(src) {
   return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn’t load ' + src)); document.head.appendChild(s); });
@@ -60,7 +77,7 @@ async function render() {
       view.innerHTML = `<div class="pic" id="pic"><img src="${esc(info.raw)}" alt="${esc(info.name)}"></div>`;
       const img = view.querySelector('img');
       img.onload = () => meta(`${img.naturalWidth} × ${img.naturalHeight}`);
-      img.onerror = () => empty('This picture can’t be shown here.', true);
+      img.onerror = () => empty('This picture can’t be shown here.');
       // In Files: what was read from it, under it.
       if (ff) {
         const parts = (await call('files-parts', ff)) || [];
@@ -109,8 +126,8 @@ async function render() {
       const r = await fetch(info.raw);
       const buf = await r.arrayBuffer();
       const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, MAX_TEXT));
-      // Not text after all (zeros in the first few KB): offer its app.
-      if (!TEXT.includes(ext) && bytes.slice(0, 8192).includes(0)) { empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`, true); return; }
+      // Not text after all (zeros in the first few KB).
+      if (!TEXT.includes(ext) && bytes.slice(0, 8192).includes(0)) { empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`); return; }
       let text = new TextDecoder().decode(bytes);
       if (ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as it is */ } }
       const pre = document.createElement('pre');
@@ -118,17 +135,17 @@ async function render() {
       pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (the first 4 MB)' : '');
       view.replaceChildren(pre);
       meta(`${text.split('\n').length.toLocaleString()} lines`);
-    } else empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`, true);
+    } else empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`);
   } catch (e) {
-    empty(`Couldn’t show this file: ${e.message || e}`, true);
+    empty(`Couldn’t show this file: ${e.message || e}`);
   }
 }
 
 document.addEventListener('click', (e) => {
   const el = (s) => e.target.closest(s);
   let b;
-  if ((b = el('[data-open-app]')) || e.target.closest('#app')) { fileAct('app'); return; }
-  if (e.target.closest('#reveal')) { fileAct('reveal'); return; }
+  if ((b = el('#export'))) { popMenu(b, exportsOf(), exportAs); return; }
+  if (el('#reveal') || el('[data-reveal]')) { fileAct('reveal'); return; }
   if (e.target.closest('#reload')) { render(); return; }
   if ((b = el('[data-link]'))) { e.preventDefault(); call('open', { url: b.getAttribute('href') }).catch(() => {}); return; }
   const img = el('#pic img');
@@ -137,7 +154,7 @@ document.addEventListener('click', (e) => {
 // Files: the text Files read from it, one part (page, slide, sheet…) after another.
 async function showParts() {
   const parts = (await call('files-parts', ff)) || [];
-  if (!parts.length) { empty(`No text was found in ${info.name}.`, true); return; }
+  if (!parts.length) { empty(`No text was found in ${info.name}.`); return; }
   const doc = document.createElement('article');
   doc.className = 'doc parts';
   doc.innerHTML = parts.map((p) => `<section class="part${p.loc === floc ? ' cited' : ''}">${p.loc ? `<div class="ploc">${esc(p.loc)}</div>` : ''}<div class="ptext">${esc(p.text)}</div></section>`).join('');
