@@ -29,7 +29,7 @@ const DEFAULTS = {
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
   yourName: '',           // what people you share with see; empty: your Mac's user name
-  shareRelay: '',         // where shared things meet: a relay (relay/server.js)
+  shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
 };
 
 // suggest: an OpenSearch suggestions address, answering ["query", ["suggestion", …]].

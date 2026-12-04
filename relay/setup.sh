@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets up a relay server (Ubuntu 24.04): Node 22, Caddy for HTTPS, the relay as a service, security
 # updates. Safe to run again. Copy server.js to /tmp/pylon-relay-server.js first, then:
-#   sudo bash setup.sh <host name>     (the name Caddy gets a certificate for)
+#   sudo bash setup.sh "<host name>[, <another>]"     (the names Caddy gets certificates for)
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 HOST="${1:?Give the host name}"
@@ -37,7 +37,10 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 UNIT
+# Other sites on this server (the website, app discovery) go in /etc/caddy/sites/, one file each.
+install -d -m 755 /etc/caddy/sites
 cat > /etc/caddy/Caddyfile <<CADDY
+import /etc/caddy/sites/*
 $HOST {
 	reverse_proxy 127.0.0.1:8787 {
 		flush_interval -1

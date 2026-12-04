@@ -171,7 +171,6 @@ function sharePop(anchor, app, ref, title) {
     let h = `<div class="sp-h">Share “${esc(v.title || title || '')}”</div>`;
     if (v.none) {
       if (!v.can) h += `<p class="sp-note">${esc(v.why)}</p>`;
-      else if (!v.relay) h += `<p class="sp-note">Sharing needs a relay. Set one in Settings, under Sharing.</p>`;
       else h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="What they can do"><option value="edit">edit</option><option value="view">view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
     } else {
       const owner = v.role === 'owner';

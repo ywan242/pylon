@@ -198,7 +198,7 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 function renderSharing() {
   let h = head('Sharing', 'Share a sheet or a note with a link. Whoever opens it adds it to their Pylon; you both keep a copy and see each other’s changes.');
   h += '<div class="group">' + row('Your name', 'What people you share with see', `<input class="field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
-    + row('Relay', 'Where shared things meet. It passes changes on sealed: it can’t read them.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.example.com" spellcheck="false" aria-label="Relay address">`)
+    + row('Relay', 'Where shared things meet. It passes changes on sealed: it can’t read them. Empty: Pylon’s own.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
     + row('A link someone sent you', 'Opening it in Pylon adds it too', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }

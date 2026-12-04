@@ -30,6 +30,7 @@ const SH = require('./sheets');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
+const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets']);
 const { makePylon, signInUrl } = require('./pylon');
@@ -897,7 +898,8 @@ function bookFrom(b, v) {
   }
 }
 function startSharing() {
-  share = new Share(path.join(app.getPath('userData'), 'share'), { relay: () => process.env.PYLON_RELAY || settings.get('shareRelay'), me: () => ({ name: settings.get('yourName') }) });
+  // Pylon's own relay unless you name another (Settings › Sharing).
+  share = new Share(path.join(app.getPath('userData'), 'share'), { relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, me: () => ({ name: settings.get('yourName') }) });
   share.register('sheets', {
     label: 'Sheet',
     title: (ws, item) => item.replace(/\.[^.]+$/, ''),
@@ -930,7 +932,7 @@ async function shareCommand(cmd, a) {
   if (cmd === 'share-get') {
     const item = shareRef(a.app, a.ref);
     const s = item && share.find(a.app, wsNow(), item);
-    return s ? share.view(s) : { none: true, can: !!item, why: item ? '' : 'Only a sheet in Sheets can be shared.', relay: !!(process.env.PYLON_RELAY || settings.get('shareRelay')), me: share.name() };
+    return s ? share.view(s) : { none: true, can: !!item, why: item ? '' : 'Only a sheet in Sheets can be shared.', me: share.name() };
   }
   if (cmd === 'share-start') {
     const item = shareRef(a.app, a.ref);
