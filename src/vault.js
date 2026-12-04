@@ -25,7 +25,7 @@ const KINDS = {
 // d: { type, name, id, ac (autocomplete), label, placeholder, tag }
 const AC = {
   username: 'username', 'current-password': 'password', password: 'password', 'new-password': 'new-password', email: 'email',
-  tel: 'tel', 'tel-national': 'tel', name: 'name', 'given-name': 'given-name', 'family-name': 'family-name',
+  tel: 'tel', 'tel-national': 'tel', 'tel-country-code': 'tel-cc', 'tel-area-code': 'tel-area', 'tel-local': 'tel-local', name: 'name', 'given-name': 'given-name', 'family-name': 'family-name',
   'cc-name': 'cc-name', 'cc-number': 'cc-number', 'cc-exp': 'cc-exp', 'cc-exp-month': 'cc-exp-month', 'cc-exp-year': 'cc-exp-year',
   'cc-csc': 'cc-csc', 'street-address': 'line1', 'address-line1': 'line1', 'address-line2': 'line2', 'address-level2': 'city',
   'address-level1': 'region', 'postal-code': 'postal', country: 'country', 'country-name': 'country', organization: 'organization', bday: 'bday',
@@ -46,6 +46,8 @@ function guess(d) {
   if (/exp/.test(hay) && /year|\byy(yy)?\b/.test(hay) && !/mm/.test(hay)) return 'cc-exp-year';
   if (/expir|\bexp\b|exp.?date|mm.?\/?.?yy/.test(hay)) return 'cc-exp';
   if (type === 'email' || /e.?mail/.test(hay)) return 'email';
+  // A phone split in two (AWS: "Country code" and "Number"): the code is its own part.
+  if (/phone|mobile|\btel\b/.test(hay) && /country.?code|dial.?code|calling.?code/.test(hay)) return 'tel-cc';
   if (type === 'tel' || /phone|mobile|\btel\b/.test(hay)) return 'tel';
   if (/user.?name|\blogin\b|user.?id|\buser\b|account.?name/.test(hay)) return 'username';
   if (/first.?name|given.?name|\bfname\b|forename/.test(hay)) return 'given-name';
@@ -79,6 +81,19 @@ function expParts(exp) {
   return { mm, yy: yyyy.slice(-2), yyyy };
 }
 
+// A phone number from a form's parts: "+1 404 555 0100" from a country code box and a number box.
+function phoneOf(by) {
+  const num = (by.tel || [by['tel-area'], by['tel-local']].filter(Boolean).join(' ')).trim();
+  const cc = digits(by['tel-cc']);
+  if (!num) return '';
+  return cc && !num.startsWith('+') ? `+${cc} ${num}` : num;
+}
+// "+1 404 555 0100" → { cc: '1', national: '404 555 0100' }; a number without a + has no code.
+function phoneParts(p) {
+  const m = /^\+(\d{1,3})[\s.-]*(.*)$/.exec(String(p || '').trim());
+  return m ? { cc: m[1], national: m[2] } : { cc: '', national: String(p || '').trim() };
+}
+
 // What someone typed into a form, as vault items worth offering to save.
 function fromForm(fields) {
   const by = {};
@@ -97,9 +112,9 @@ function fromForm(fields) {
   }
   if (by.line1 || (by.postal && by.city)) {
     const name = by.name || [by['given-name'], by['family-name']].filter(Boolean).join(' ');
-    offers.push({ kind: 'address', fields: { name, line1: by.line1 || '', line2: by.line2 || '', city: by.city || '', region: by.region || '', postal: by.postal || '', country: by.country || '', phone: by.tel || '', email: by.email || '' } });
+    offers.push({ kind: 'address', fields: { name, line1: by.line1 || '', line2: by.line2 || '', city: by.city || '', region: by.region || '', postal: by.postal || '', country: by.country || '', phone: phoneOf(by), email: by.email || '' } });
   } else if (!pw && !by['cc-number']) {
-    const id = { first: by['given-name'] || '', last: by['family-name'] || '', email: by.email || '', phone: by.tel || '', birthday: by.bday || '', company: by.organization || '' };
+    const id = { first: by['given-name'] || '', last: by['family-name'] || '', email: by.email || '', phone: phoneOf(by), birthday: by.bday || '', company: by.organization || '' };
     if (!id.first && by.name) { const p = by.name.split(/\s+/); id.first = p.shift(); id.last = p.join(' '); }
     if (Object.values(id).filter(Boolean).length >= 3) offers.push({ kind: 'identity', fields: id });
   }
@@ -110,6 +125,12 @@ function fromForm(fields) {
 function valueFor(item, g, input) {
   const f = item.fields || {};
   const split = (s) => { const p = String(s || '').trim().split(/\s+/); return { first: p.shift() || '', last: p.join(' ') }; };
+  // On a form that splits the phone (input.splitPhone), the code and the number go in their own boxes.
+  const phone = (p) => {
+    if (g === 'tel-cc') return phoneParts(p).cc || null;
+    if (g === 'tel') return input && input.splitPhone ? phoneParts(p).national : p;
+    return undefined;
+  };
   switch (item.kind) {
     case 'login':
       if (g === 'username' || g === 'email') return f.username;
@@ -126,12 +147,16 @@ function valueFor(item, g, input) {
       return null;
     }
     case 'address': {
+      const ph = phone(f.phone);
+      if (ph !== undefined) return ph;
       const map = { line1: f.line1, line2: f.line2, city: f.city, region: f.region, postal: f.postal, country: f.country, tel: f.phone, email: f.email, name: f.name };
       if (g === 'given-name') return split(f.name).first;
       if (g === 'family-name') return split(f.name).last;
       return map[g] === undefined ? null : map[g];
     }
     case 'identity': {
+      const ph = phone(f.phone);
+      if (ph !== undefined) return ph;
       const map = { 'given-name': f.first, 'family-name': f.last, email: f.email, tel: f.phone, bday: f.birthday, organization: f.company, name: [f.first, f.last].filter(Boolean).join(' ') };
       return map[g] === undefined ? null : map[g];
     }

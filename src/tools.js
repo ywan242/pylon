@@ -554,10 +554,11 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
         plan.push({ inp, value: valueFor(item, g, inp) || item.fields[key], key });
       }
     } else {
+      const splitPhone = inputs.some((x) => guess(x) === 'tel-cc');
       for (const inp of inputs) {
         const g = guess(inp);
         if (!g || g === 'new-password' || g === 'otp') continue;
-        const value = valueFor(item, g, inp);
+        const value = valueFor(item, g, Object.assign({}, inp, { splitPhone }));
         if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value[0])) continue;
         if (used.has(g) && g !== 'password') continue;
         used.add(g);
