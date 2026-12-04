@@ -38,14 +38,16 @@ function chrome() {
   const n = S.note;
   document.title = n.title || 'Note';
   const folder = n.rel.includes('/') ? n.rel.split('/').slice(0, -1).join('/') + ' · ' : '';
-  $('meta').textContent = `${folder}${S.saving ? 'Saving…' : S.dirty ? 'Edited' : `Saved · ${n.by === 'You' ? 'edited' : 'edited by ' + n.by} ${ago(n.at)}`}`;
+  $('meta').textContent = n.locked ? `${folder}${n.locked.replace(/ Make a copy.*$/, '')}` : `${folder}${S.saving ? 'Saving…' : S.dirty ? 'Edited' : `Saved · ${n.by === 'You' ? 'edited' : 'edited by ' + n.by} ${ago(n.at)}`}`;
   // Beside a task its name, this and the menus are the panel's bar (docs/PANEL.md); formatting stays here.
   Frame.set({ title: document.title, meta: $('meta').textContent, actions: [
     { id: 'export', label: 'Export', menu: [{ id: 'x:pdf', label: 'PDF' }, { id: 'x:docx', label: 'Word' }, { id: 'x:md', label: 'Markdown' }, { id: 'x:html', label: 'Web page' }, { sep: true }, { id: 'x:copy', label: 'Copy as Markdown' }] },
     { id: 'more', icon: 'more', title: 'More', menu: [{ id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…' }] },
+    { id: 'share', label: 'Share' },
   ] });
 }
 Frame.on(async (id) => {
+  if (id === 'share') { sharePop($('share'), 'notes', REL, document.title); return; }
   if (id.startsWith('x:')) {
     await save();
     const r = await call('note-export', { rel: REL, as: id.slice(2) });
@@ -58,7 +60,12 @@ async function load(force) {
   const n = await call('note-get', REL);
   if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">This note isn’t there any more.</p>'; return; }
   const same = S.note && n.text === S.text;
+  // Someone else's change (an agent, someone it's shared with): their name, in their color.
+  if (S.note && !same && n.by && n.by !== 'You') showWho(n.by);
   S.note = n;
+  // Shared with you to view: read, not written.
+  doc.setAttribute('contenteditable', n.locked ? 'false' : 'true');
+  document.body.classList.toggle('locked', !!n.locked);
   if (force || !same) {
     // Keep the reader's place when the note changes under them.
     const top = $('scroll').scrollTop;
@@ -75,6 +82,16 @@ async function load(force) {
   S.first = false;
 }
 
+let whoT = 0;
+function showWho(by) {
+  const w = $('who');
+  w.textContent = by;
+  w.style.setProperty('--m', whoColor(by));
+  w.hidden = false;
+  w.classList.remove('go'); void w.offsetWidth; w.classList.add('go');
+  clearTimeout(whoT);
+  whoT = setTimeout(() => { w.hidden = true; }, 5000);
+}
 // Saving: shortly after you stop typing, and when you leave the page.
 let saveTimer = null;
 function edited() {
@@ -107,6 +124,7 @@ doc.addEventListener('input', edited);
 doc.addEventListener('click', (e) => {
   const c = e.target.closest('input[type=checkbox]');
   if (c) { c.toggleAttribute('checked', c.checked); edited(); return; }
+  if (e.target.closest('#share')) { sharePop($('share'), 'notes', REL, document.title); return; }
   const a = e.target.closest('a[data-href]');
   if (a && (e.metaKey || e.ctrlKey)) { e.preventDefault(); call('open', { url: a.dataset.href }).catch(() => {}); }
 });
@@ -215,4 +233,6 @@ api.on('notes', (d) => {
   }, 120);
 });
 setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
+// Shared, or not any more: whether it can be written may have changed.
+api.on('share', async () => { const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
 load(true);

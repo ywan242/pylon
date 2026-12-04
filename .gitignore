@@ -3,3 +3,4 @@ node_modules/
 *.log
 .signing/
 dist/
+relay/data/

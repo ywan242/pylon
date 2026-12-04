@@ -12,6 +12,7 @@
 <section class="slist" id="list">
   <header class="shd">
     <h1>Sheets</h1><span class="count" id="count"></span>
+    <div class="segbar" id="filter" role="group" aria-label="Show" hidden></div>
     <span class="grow"></span>
     <button class="btn quiet" id="import" title="Open .xlsx, .csv, .xls, .ods or .numbers files in Sheets">Open…</button>
     <button class="btn primary" id="new">New sheet</button>
@@ -25,6 +26,7 @@
     <span class="bwhere" id="bwhere"></span>
     <span class="grow"></span>
     <button class="btn small quiet" id="reveal">Show in Finder</button>
+    <button class="btn small" id="share" aria-haspopup="dialog" aria-expanded="false" hidden>Share</button>
     <button class="btn small" id="export" aria-haspopup="menu" aria-expanded="false">Export <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
   </header>
   <div class="bhost" id="host"></div>

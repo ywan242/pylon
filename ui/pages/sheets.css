@@ -43,3 +43,7 @@
 .btn.small { height: 26px; font-size: 12.5px; padding: 0 10px; }
 .bhost { flex: 1; min-height: 0; position: relative; }
 .bhost > .se { position: absolute; inset: 0; }
+.shd .segbar { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; margin-left: 10px; }
+.shd .segbar button { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--dim); background: none; border: 0; }
+.shd .segbar button + button { border-left: 1px solid var(--line2); }
+.shd .segbar button.on { background: var(--raise); color: var(--text); font-weight: 500; }

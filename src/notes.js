@@ -84,8 +84,11 @@ class Notes extends EventEmitter {
     this.emit('event', name, { rel, title: s.title, folder: path.dirname(rel) === '.' ? '' : path.dirname(rel), by: by || YOU, task: (cause && cause.task) || '', trigger: (cause && cause.trigger) || '' });
   }
   // Writing: by the user (the editor) or by an agent.
-  write(rel, text, by, cause) {
+  // shared: a change from someone it's shared with, which goes in even when it's locked here.
+  write(rel, text, by, cause, shared) {
     const p = this.full(rel);
+    const lock = !shared && this.lockOf ? this.lockOf(rel) : '';
+    if (lock) throw Object.assign(new Error(lock), { code: 65 });
     const m = this.info(rel);
     const existed = fs.existsSync(p);
     fs.mkdirSync(path.dirname(p), { recursive: true });

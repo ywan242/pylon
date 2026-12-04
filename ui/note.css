@@ -85,6 +85,7 @@ body.corner #note { animation: drop 0.18s cubic-bezier(.2,.8,.2,1); }
 .pcode { display: block; font: calc(var(--fs) - 1px)/1.5 var(--mono); color: var(--text); background: var(--soft); border-radius: 8px; padding: 8px 10px; margin: 4px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; user-select: text; }
 .prows { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 5px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--soft); font-size: calc(var(--fs) - 1px); }
 .prows dt { color: var(--faint); }
+.prows.plain dd { font-family: inherit; font-size: calc(var(--fs) - 1px); }
 .prows dd { margin: 0; color: var(--text); font-family: var(--mono); font-size: calc(var(--fs) - 1.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Waiting for the user to sign in: it notices by itself */
@@ -93,6 +94,8 @@ body.corner #note { animation: drop 0.18s cubic-bezier(.2,.8,.2,1); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .pfields { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
+.pchoice { display: flex; align-items: center; gap: 12px; padding: 0 8px; font-size: calc(var(--fs) - 1px); color: var(--faint); }
+.pchoice select { flex: 1; min-width: 0; height: 26px; border: 1px solid var(--line2); border-radius: 6px; background: transparent; color: var(--text); font: inherit; padding: 0 6px; }
 .pfields input, .qother input { height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 10px; font: calc(var(--fs) - 0.5px) var(--mono); outline: none; }
 .pfields input:focus, .qother input:focus { border-color: color-mix(in srgb, var(--ember) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 16%, transparent); }
 .pfields input::placeholder, .qother input::placeholder { color: var(--faint); font-family: -apple-system, system-ui, sans-serif; }

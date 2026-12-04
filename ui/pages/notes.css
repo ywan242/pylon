@@ -84,3 +84,9 @@
 .notespage .box { border: 1px solid var(--line); border-radius: 8px; }
 .notespage .box.pad { padding: 12px 14px; }
 body.framed .ntool .meta, body.framed .ntool .menuwrap { display: none; }
+/* Who just changed the note, in their color; and a note shared with you to view. */
+.nwho { margin-left: 8px; padding: 1px 7px 2px; border-radius: 4px; background: var(--m); color: #FFFFFF; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.nwho.go { animation: nwho 5s ease-out forwards; }
+@keyframes nwho { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+body.framed #share { display: none; }
+body.locked .fmt { visibility: hidden; }

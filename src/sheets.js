@@ -781,9 +781,12 @@ class Sheets extends EventEmitter {
   }
 
   /* Changes: one operation, saved at once, undoable, shown wherever it's open. */
-  async change(p, by, label, fn) {
+  // o.shared: a change from someone it's shared with, which goes in even when it's locked here.
+  async change(p, by, label, fn, o) {
     const b = await this.get(p);
     if (b.readOnly) throw Object.assign(new Error(b.readOnly), { code: 65 });
+    const lock = this.lockOf ? this.lockOf(b.file) : '';
+    if (lock && !(o && o.shared)) throw Object.assign(new Error(lock), { code: 65 });
     const snap = b.sheets.map((sh) => ({ name: sh.name, xlId: sh.xlId, cells: new Map(sh.cells), colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: sh.merges.slice() }));
     const before = new Map(b.sheets.map((sh) => [sh, new Map(sh.val)]));
     const r = fn(b);

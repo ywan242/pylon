@@ -194,6 +194,21 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.dataset.wsName !== undefined) wsRename(e.target); });
 
+/* ---------- Sharing ---------- */
+function renderSharing() {
+  let h = head('Sharing', 'Share a sheet or a note with a link. Whoever opens it adds it to their Pylon; you both keep a copy and see each other’s changes.');
+  h += '<div class="group">' + row('Your name', 'What people you share with see', `<input class="field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
+    + row('Relay', 'Where shared things meet. It passes changes on sealed: it can’t read them.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.example.com" spellcheck="false" aria-label="Relay address">`)
+    + row('A link someone sent you', 'Opening it in Pylon adds it too', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
+  $('sharing').innerHTML = h;
+}
+document.addEventListener('focusout', async (e) => {
+  const f = e.target.dataset && e.target.dataset.setText;
+  if (!f || e.target.value.trim() === (S.s[f] || '')) return;
+  try { S.s = await call('settings-set', { key: f, value: e.target.value }); toast('Saved'); } catch (err) { e.target.value = S.s[f] || ''; }
+});
+document.addEventListener('keydown', (e) => { if (e.target.dataset && e.target.dataset.setText && e.key === 'Enter') e.target.blur(); });
+
 /* ---------- Command line ---------- */
 function renderCli() {
   const C = S.cli;
@@ -335,7 +350,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderActivity(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderActivity(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -438,6 +453,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Cleared from the clipboard in a minute.'); break;
     case 'vault-delete': S.confirm = null; delete S.revealed[d.id]; await call('vault-remove', d.id); await loadVault(); toast('Deleted'); break;
+    case 'share-paste': await call('share-paste', {}); break;
     case 'never-remove': S.s = await call('settings-set', { key: 'vaultNever', value: S.s.vaultNever.filter((h) => h !== d.host) }); await loadVault(); break;
     default: break;
   }

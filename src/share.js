@@ -1,0 +1,343 @@
+'use strict';
+// Sharing: one mechanism for every app. An app says what can be shared and how to read and write
+// one of its things as a set of named values (Sheets: its cells; Notes: its text); Pylon does the
+// rest: the link, the key, the relay, the card the other person accepts, who's there, and keeping
+// both copies the same.
+//
+// A share is a log of sealed changes on a relay (relay/server.js). The key is in the link's #
+// part, so the relay passes changes on without being able to read them. Each value carries a
+// clock: when two people change the same value, the later change wins on both sides. Each side
+// keeps a full copy and works without the other; they catch up when they meet again.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { EventEmitter } = require('events');
+
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const rand = (n) => b64u(crypto.randomBytes(n));
+const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const HERE_MS = 75000; // seen in this long: here now
+const HI_MS = 30000;
+const RUNTIME = new Set(['conn', 'retry', 'soon', 'dirty', 'chain', 'flushing', 'offline']); // not kept
+
+function seal(key, obj) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
+  return b64u(Buffer.concat([iv, ct, c.getAuthTag()]));
+}
+function open(key, s) {
+  try {
+    const b = Buffer.from(String(s), 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(b.length - 16));
+    return JSON.parse(Buffer.concat([d.update(b.subarray(12, b.length - 16)), d.final()]).toString('utf8'));
+  } catch (e) { return null; }
+}
+// A clock: [counter, who]; the larger wins, ties go by who.
+const later = (a, b) => (!b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// https://relay/s/<id>#<key>[.<write>]
+function parseLink(link) {
+  try {
+    let u = String(link || '').trim();
+    if (/^pylon:/.test(u)) u = new URL(u).searchParams.get('u') || '';
+    const x = new URL(u);
+    const m = /^\/s\/([A-Za-z0-9_-]{16,64})\/?$/.exec(x.pathname);
+    const [key, write] = x.hash.slice(1).split('.');
+    if (!m || !key || Buffer.from(key, 'base64url').length !== 32) return null;
+    return { relay: x.origin, id: m[1], key, write: write || '' };
+  } catch (e) { return null; }
+}
+
+class Share extends EventEmitter {
+  // dir: where shares are kept; relay: () => its address; me: () => {name}
+  constructor(dir, o) {
+    super();
+    this.dir = dir;
+    this.o = o;
+    fs.mkdirSync(dir, { recursive: true });
+    this.apps = new Map(); // app → adapter
+    this.S = new Map(); // id → share
+    this.meFile = path.join(dir, 'me.json');
+    try { this.me = JSON.parse(fs.readFileSync(this.meFile, 'utf8')); } catch (e) { this.me = null; }
+    if (!this.me || !this.me.id) { this.me = { id: rand(9) }; this.saveMe(); }
+    for (const f of fs.readdirSync(dir)) {
+      if (!/^[A-Za-z0-9_-]+\.json$/.test(f) || f === 'me.json') continue;
+      try { const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (s.id) this.S.set(s.id, s); } catch (e) { /* skip */ }
+    }
+  }
+  saveMe() { fs.writeFileSync(this.meFile, JSON.stringify(this.me)); }
+  name() { return (this.o.me && this.o.me().name) || this.me.name || os.userInfo().username.replace(/^./, (c) => c.toUpperCase()); }
+  save(s) {
+    if (!this.S.has(s.id)) return;
+    const t = path.join(this.dir, s.id + '.json.tmp');
+    fs.writeFileSync(t, JSON.stringify(s, (k, v) => (RUNTIME.has(k) ? undefined : v)));
+    fs.renameSync(t, path.join(this.dir, s.id + '.json'));
+  }
+  keyOf(s) { return Buffer.from(s.key, 'base64url'); }
+  link(s, edit) { return `${s.relay}/s/${s.id}#${s.key}${edit && s.write ? '.' + s.write : ''}`; }
+  canEdit(s) { return s.role === 'owner' || !!s.write; }
+
+  /* Apps say what they share. adapter: {
+       label: 'Sheet',                       what one is called
+       read(ws, item) → {key: value}          its values now
+       write(ws, item, values, by)            make it so (all of them)
+       create(ws, title, values, by) → item   a new one, for someone who accepts it
+       title(ws, item) → string
+       exists(ws, item) → bool
+     } and calls changed(app, ws, item, by) when one of its things changes here. */
+  register(app, adapter) { this.apps.set(app, adapter); }
+  find(app, ws, item) { for (const s of this.S.values()) if (s.app === app && s.ws === ws && s.item === item && !s.gone) return s; return null; }
+  // What a list shows next to an item: whose it is and what you can do.
+  badge(app, ws, item) {
+    const s = this.find(app, ws, item);
+    if (!s) return null;
+    return { share: s.id, owner: s.role === 'owner' ? '' : s.from, role: s.role === 'owner' ? 'owner' : s.write ? 'edit' : 'view', people: this.people(s).length };
+  }
+  lockOf(app, ws, item) { const s = this.find(app, ws, item); return s && !this.canEdit(s) ? `${s.from} shared this to view. Make a copy to change it.` : ''; }
+  people(s) {
+    const now = Date.now();
+    return Object.entries(s.people || {}).filter(([id]) => id !== this.me.id)
+      .map(([id, p]) => ({ id, name: p.name, role: p.role, here: now - (p.seen || 0) < HERE_MS && !p.left, left: !!p.left }))
+      .filter((p) => !p.left);
+  }
+  view(s) {
+    return { id: s.id, app: s.app, title: s.title, role: s.role === 'owner' ? 'owner' : s.write ? 'edit' : 'view', from: s.from, me: this.name(),
+      people: this.people(s), edit: s.role === 'owner' ? this.link(s, true) : s.write ? this.link(s, true) : '', viewLink: this.link(s, false), offline: !!s.offline, gone: !!s.gone };
+  }
+
+  async api(s, method, p, body, headers) {
+    const r = await fetch(`${s.relay}/v1/s/${s.id}${p}`, { method, body, headers: Object.assign({ 'content-type': 'text/plain' }, headers || {}) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || `The relay said ${r.status}`), { status: r.status });
+    return j;
+  }
+
+  /* Sharing one of yours. */
+  async start(app, ws, item) {
+    const a = this.apps.get(app);
+    if (!a) throw new Error(`${app} can’t share yet.`);
+    const had = this.find(app, ws, item);
+    if (had) return this.view(had);
+    const relay = String(this.o.relay() || '').replace(/\/+$/, '');
+    if (!relay) throw new Error('Sharing needs a relay. Set one in Settings.');
+    const s = { id: rand(16), app, ws, item, relay, key: rand(32), write: rand(18), owner: rand(18), role: 'owner', from: this.name(),
+      title: a.title(ws, item), label: a.label, state: {}, clock: 0, seq: 0, people: {}, outbox: [], at: Date.now() };
+    await this.api(s, 'PUT', '', JSON.stringify({ write: hash(s.write), owner: hash(s.owner) }), { 'content-type': 'application/json' });
+    this.S.set(s.id, s);
+    // Everything it has, as the first change; then what it's called.
+    this.capture(s, await a.read(ws, item), '');
+    this.save(s);
+    this.connect(s);
+    this.emit('change', s.id);
+    return this.view(s);
+  }
+  async stop(id) {
+    const s = this.S.get(id);
+    if (!s) return false;
+    if (s.role === 'owner') { try { await this.api(s, 'DELETE', '', '', { 'x-owner': s.owner }); } catch (e) { if (e.status !== 410) throw e; } }
+    else this.hi(s, true);
+    this.drop(s);
+    return true;
+  }
+  drop(s) {
+    if (s.conn) s.conn.abort();
+    clearTimeout(s.retry);
+    this.S.delete(s.id);
+    try { fs.unlinkSync(path.join(this.dir, s.id + '.json')); } catch (e) { /* gone */ }
+    this.emit('change', s.id);
+  }
+
+  /* Someone's link: what it is, before adding it. */
+  async peek(link) {
+    const L = parseLink(link);
+    if (!L) throw new Error('That isn’t a Pylon share link.');
+    if (this.S.has(L.id)) return Object.assign(this.view(this.S.get(L.id)), { have: true });
+    const tmp = { relay: L.relay, id: L.id };
+    const key = Buffer.from(L.key, 'base64url');
+    const { log } = await this.api(tmp, 'GET', '/m?after=0');
+    let title = '', from = '', app = '';
+    for (const m of log) { const x = open(key, m.d); if (x && x.title) { title = x.title; from = x.name; app = x.app; } }
+    if (!app) throw new Error('That link doesn’t open: it may have been changed.');
+    const a = this.apps.get(app);
+    return { id: L.id, title, from, app, label: a ? a.label : app, role: L.write ? 'edit' : 'view', can: !!a };
+  }
+  async accept(link, ws) {
+    const L = parseLink(link);
+    if (!L) throw new Error('That isn’t a Pylon share link.');
+    if (this.S.has(L.id)) return this.view(this.S.get(L.id));
+    const info = await this.peek(link);
+    const a = this.apps.get(info.app);
+    if (!a) throw new Error(`This Pylon can’t open a ${info.label} yet. Update Pylon.`);
+    const s = { id: L.id, app: info.app, ws, item: '', relay: L.relay, key: L.key, write: L.write, role: 'guest', from: info.from,
+      title: info.title, label: a.label, state: {}, clock: 0, seq: 0, people: {}, outbox: [], at: Date.now() };
+    const { log } = await this.api(s, 'GET', '/m?after=0');
+    for (const m of log) this.take(s, m, true);
+    s.item = await a.create(ws, info.title, this.values(s), info.from);
+    this.S.set(s.id, s);
+    this.save(s);
+    this.connect(s);
+    this.emit('change', s.id);
+    return this.view(s);
+  }
+
+  /* Keeping both the same. */
+  values(s) { const v = {}; for (const [k, x] of Object.entries(s.state)) if (x.v !== null && x.v !== undefined) v[k] = x.v; return v; }
+  // What changed here since we last looked: sealed and sent.
+  capture(s, now, by) {
+    const ops = [];
+    for (const [k, v] of Object.entries(now)) if (!s.state[k] || !same(s.state[k].v, v)) ops.push([k, v]);
+    for (const k of Object.keys(s.state)) if (!(k in now) && s.state[k].v !== null) ops.push([k, null]);
+    if (!ops.length && s.title === s.sentTitle) return 0;
+    const t = ++s.clock;
+    const out = [];
+    for (const [k, v] of ops) { s.state[k] = { v, t: [t, this.me.id] }; out.push([k, v, [t, this.me.id]]); }
+    const msg = { from: this.me.id, name: this.name(), by, ops: out };
+    if (s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
+    s.outbox.push(seal(this.keyOf(s), msg));
+    this.flush(s);
+    return ops.length;
+  }
+  // by: who made the change here (an agent's name), '' for you.
+  // Changes here are gathered for a moment, then sent. A change of ours that only put someone
+  // else's in finds nothing new, so it isn't sent back.
+  changed(app, ws, item, by) {
+    const s = this.find(app, ws, item);
+    if (!s || !this.canEdit(s)) return;
+    s.dirty = { by: by || '' };
+    clearTimeout(s.soon);
+    s.soon = setTimeout(() => this.inTurn(s, () => this.sync(s)), 200);
+  }
+  // One thing at a time per share: what changed here is always gathered before someone else's
+  // change goes in, so neither is lost.
+  inTurn(s, fn) { s.chain = (s.chain || Promise.resolve()).then(fn).catch((e) => console.error('Sharing:', e.message)); return s.chain; }
+  async sync(s) {
+    clearTimeout(s.soon);
+    if (!s.dirty) return;
+    const { by } = s.dirty;
+    s.dirty = null;
+    const a = this.apps.get(s.app);
+    let now;
+    try { now = await a.read(s.ws, s.item); } catch (e) { return; }
+    const t = a.title(s.ws, s.item);
+    if (s.role === 'owner' && t && t !== s.title) s.title = t;
+    if (this.capture(s, now, by)) this.save(s);
+  }
+  async flush(s) {
+    if (s.flushing || !s.outbox.length || !this.S.has(s.id)) return;
+    s.flushing = true;
+    try {
+      while (s.outbox.length) {
+        await this.api(s, 'POST', '/m', s.outbox[0], { 'x-write': s.write });
+        s.outbox.shift();
+        this.save(s);
+      }
+      s.offline = false;
+    } catch (e) {
+      if (e.status === 410) return this.gone(s);
+      s.offline = true;
+      clearTimeout(s.retry);
+      s.retry = setTimeout(() => this.flush(s), 5000);
+    } finally { s.flushing = false; }
+  }
+  // A change from the log: values whose clock is later than ours win.
+  take(s, m, quiet) {
+    if (m.seq <= s.seq) return null;
+    s.seq = m.seq;
+    const x = open(this.keyOf(s), m.d);
+    if (!x || !Array.isArray(x.ops)) return null;
+    if (x.title && s.role !== 'owner') s.title = x.title;
+    if (x.from !== this.me.id && !quiet && !(s.people[x.from] && !s.people[x.from].left)) this.hi(s); // someone new: say we're here
+    if (x.from !== this.me.id) this.seen(s, x.from, x.name);
+    if (x.from === this.me.id) return null;
+    const keys = [];
+    for (const [k, v, t] of x.ops) {
+      if (!Array.isArray(t)) continue;
+      s.clock = Math.max(s.clock, Number(t[0]) || 0);
+      if (later(t, s.state[k] && s.state[k].t)) { s.state[k] = { v, t }; keys.push(k); }
+    }
+    return keys.length ? { keys, name: x.name, by: x.by } : null;
+  }
+  // Someone's change, put into the app's own thing; by: who, as the app shows it ("Ben · Codex").
+  async apply(s, got) {
+    const a = this.apps.get(s.app);
+    try { await a.write(s.ws, s.item, this.values(s), got.by ? `${got.name} · ${got.by}` : got.name, got.keys); }
+    catch (e) { console.error('Sharing:', e.message); }
+  }
+  seen(s, id, name, role) {
+    if (!id) return;
+    const p = s.people[id] || (s.people[id] = {});
+    p.name = name || p.name || 'Someone';
+    p.seen = Date.now();
+    if (role !== undefined && role !== null) p.role = role;
+    p.left = false;
+  }
+  hi(s, leaving) {
+    const d = seal(this.keyOf(s), { hi: true, from: this.me.id, name: this.name(), role: s.role === 'owner' ? 'owner' : s.write ? 'edit' : 'view', left: !!leaving });
+    this.api(s, 'POST', '/hi', d).catch(() => {});
+  }
+  gone(s) {
+    s.gone = true;
+    this.emit('gone', this.view(s));
+    this.drop(s);
+  }
+  // Listening: the log after what we have, then each change as it comes.
+  async connect(s) {
+    if (s.conn) s.conn.abort();
+    const ctl = new AbortController();
+    s.conn = ctl;
+    const again = () => { if (s.conn === ctl && this.S.has(s.id)) { s.offline = true; this.emit('change', s.id); s.retry = setTimeout(() => this.connect(s), 4000); } };
+    try {
+      const r = await fetch(`${s.relay}/v1/s/${s.id}/live?after=${s.seq}`, { signal: ctl.signal });
+      if (r.status === 410) return this.gone(s);
+      if (!r.ok || !r.body) return again();
+      s.offline = false;
+      this.hi(s);
+      setTimeout(() => { if (s.conn === ctl) this.hi(s); }, 3000);
+      this.flush(s);
+      this.emit('change', s.id);
+      const dec = new TextDecoder();
+      let buf = '';
+      for await (const chunk of r.body) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+          const line = ev.split('\n').find((l) => l.startsWith('data: '));
+          if (!line) continue;
+          let m; try { m = JSON.parse(line.slice(6)); } catch (e) { continue; }
+          if (m.gone) return this.gone(s);
+          if (m.hi) {
+            const h = open(this.keyOf(s), m.hi);
+            if (!h || h.from === this.me.id) continue;
+            const known = s.people[h.from] && !s.people[h.from].left;
+            this.seen(s, h.from, h.name, h.role);
+            if (h.left) s.people[h.from].left = true;
+            else if (!known) this.hi(s); // someone new: say we're here too
+            this.emit('change', s.id);
+            continue;
+          }
+          await this.inTurn(s, async () => {
+            await this.sync(s);
+            const got = this.take(s, m);
+            if (got) await this.apply(s, got);
+            this.save(s);
+          });
+          this.emit('change', s.id);
+        }
+      }
+      again();
+    } catch (e) { if (!ctl.signal.aborted) again(); }
+  }
+  startAll() {
+    for (const s of this.S.values()) { s.outbox = s.outbox || []; this.connect(s); }
+    this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.offline) this.hi(s); this.emit('change', ''); }, HI_MS);
+    this.tick.unref();
+  }
+  list() { return [...this.S.values()].map((s) => this.view(s)); }
+}
+
+module.exports = { Share, parseLink, seal, open };

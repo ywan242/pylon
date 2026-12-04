@@ -45,7 +45,7 @@ function renderPrompt(p) {
   if (p.detail) add(p.mono ? 'code' : 'p', p.mono ? 'pcode' : 'pdetail', p.detail);
   if (p.rows && p.rows.length) {
     const dl = document.createElement('dl');
-    dl.className = 'prows';
+    dl.className = 'prows' + (p.plainRows ? ' plain' : '');
     for (const r of p.rows) { const dt = document.createElement('dt'); dt.textContent = r.label; const dd = document.createElement('dd'); dd.textContent = r.value; dl.append(dt, dd); }
     body.appendChild(dl);
   }
@@ -58,6 +58,20 @@ function renderPrompt(p) {
     const f = document.createElement('form');
     f.className = 'pfields';
     for (const x of p.fields) {
+      // A choice (which workspace): its label and a menu, on one line.
+      if (x.options) {
+        const l = document.createElement('label');
+        l.className = 'pchoice';
+        const t = document.createElement('span');
+        t.textContent = x.label;
+        const sel = document.createElement('select');
+        sel.name = x.name;
+        for (const o of x.options) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; if (o.value === x.value) op.selected = true; sel.appendChild(op); }
+        l.append(t, sel);
+        f.appendChild(l);
+        inputs.push(sel);
+        continue;
+      }
       const i = document.createElement('input');
       i.type = x.secret ? 'password' : 'text';
       i.placeholder = x.label;
@@ -69,7 +83,7 @@ function renderPrompt(p) {
     }
     f.onsubmit = (e) => { e.preventDefault(); const first = (p.buttons || []).find((b) => b.primary); if (first) settle(p.id, first.id, values()); };
     body.appendChild(f);
-    setTimeout(() => inputs[0].focus(), 60);
+    if (inputs[0].tagName === 'INPUT') setTimeout(() => inputs[0].focus(), 60);
   }
   const values = () => Object.fromEntries(inputs.map((i) => [i.name, i.value]));
   const btns = $('nBtns');

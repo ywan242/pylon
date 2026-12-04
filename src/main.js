@@ -29,6 +29,7 @@ const { Files } = require('./files');
 const SH = require('./sheets');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
+const { Share, parseLink } = require('./share');
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets']);
 const { makePylon, signInUrl } = require('./pylon');
@@ -458,7 +459,8 @@ function bundle(id) {
   const here = () => B.id === wsNow();
   WS.set(B.id, B);
   B.notes = new Notes(path.join(dir, 'Notes'));
-  B.notes.on('change', (rel) => { if (here()) { sendPages('notes', { rel }); pushState(); } });
+  B.notes.on('change', (rel) => { if (here()) { sendPages('notes', { rel }); pushState(); } if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
+  B.notes.lockOf = (rel) => (share ? share.lockOf('notes', B.id, rel) : '');
   // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
   // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
   B.triggers = new TRIG.Triggers(path.join(dir, 'Triggers'), {
@@ -471,8 +473,10 @@ function bundle(id) {
   B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
   B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
   const sheetEvt = new Map();
+  B.sheets.lockOf = (file) => (share ? share.lockOf('sheets', B.id, sheetItem(B, file)) : '');
   B.sheets.on('change', (ev) => {
     if (here()) sendPages('sheet', ev);
+    if (share && !ev.error && sheetItem(B, ev.file)) share.changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
     // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
     const c = sheetsConn();
     if (c && !ev.error && Date.now() - (sheetEvt.get(ev.file) || 0) > 30000) { sheetEvt.set(ev.file, Date.now()); B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
@@ -865,6 +869,113 @@ function applyAppearance() {
   pushState();
 }
 const tabBg = (url) => (/^browser:/.test(String(url || '')) ? pageBg() : '#FFFFFF');
+
+/* ---------- Sharing (share.js): Sheets and Notes say what they share; the rest is here ---------- */
+let share = null;
+const shareBy = (by) => (!by || by === 'You' ? '' : by);
+// A sheet is shared by its name in its workspace's Sheets.
+function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
+// A book as named values: each sheet's layout ("s0", "s1"…) and each cell ("c", sheet, cell).
+function sheetValues(b) {
+  const v = {};
+  b.sheets.forEach((sh, i) => {
+    v['s' + i] = { name: sh.name, colW: sh.colW || {}, freeze: sh.freeze || { r: 0, c: 0 }, merges: sh.merges || [] };
+    for (const [k, c] of sh.cells) v[`c\t${sh.name}\t${k}`] = c;
+  });
+  return v;
+}
+function bookFrom(b, v) {
+  const metas = Object.keys(v).filter((k) => /^s\d+$/.test(k)).sort((x, y) => x.slice(1) - y.slice(1)).map((k) => v[k]).filter((m) => m && m.name);
+  if (!metas.length) return;
+  const old = new Map(b.sheets.map((x) => [x.name, x]));
+  b.sheets = metas.map((m) => Object.assign(SH.Book.newSheet(m.name), { xlId: old.has(m.name) ? old.get(m.name).xlId : undefined, colW: m.colW || {}, freeze: m.freeze || { r: 0, c: 0 }, merges: m.merges || [] }));
+  for (const [k, c] of Object.entries(v)) {
+    if (!k.startsWith('c\t') || !c) continue;
+    const [, name, key] = k.split('\t');
+    const sh = b.sheets.find((x) => x.name === name);
+    if (sh) sh.cells.set(Number(key), c);
+  }
+}
+function startSharing() {
+  share = new Share(path.join(app.getPath('userData'), 'share'), { relay: () => process.env.PYLON_RELAY || settings.get('shareRelay'), me: () => ({ name: settings.get('yourName') }) });
+  share.register('sheets', {
+    label: 'Sheet',
+    title: (ws, item) => item.replace(/\.[^.]+$/, ''),
+    exists: (ws, item) => fs.existsSync(path.join(bundle(ws).sheets.dir, item)),
+    read: async (ws, item) => sheetValues(await bundle(ws).sheets.get(path.join(bundle(ws).sheets.dir, item))),
+    write: async (ws, item, v, by) => { const S = bundle(ws).sheets; await S.change(path.join(S.dir, item), by, `Changes from ${by.split(' · ')[0]}`, (b) => { bookFrom(b, v); return { full: true }; }, { shared: true }); },
+    create: async (ws, title, v, by) => { const S = bundle(ws).sheets; const b = await S.create(title, { by }); const item = path.basename(b.file); await S.change(b.file, by, 'Added', (bk) => { bookFrom(bk, v); return { full: true }; }, { shared: true }); b.undoStack = []; return item; },
+  });
+  share.register('notes', {
+    label: 'Note',
+    title: (ws, item) => { try { return bundle(ws).notes.get(item).title; } catch (e) { return path.basename(item, '.md'); } },
+    exists: (ws, item) => { try { bundle(ws).notes.full(item); return fs.existsSync(path.join(bundle(ws).notes.dir, item)); } catch (e) { return false; } },
+    read: (ws, item) => ({ text: bundle(ws).notes.read(item) }),
+    write: (ws, item, v, by) => { bundle(ws).notes.write(item, String(v.text || ''), by, null, true); },
+    create: (ws, title, v, by) => { const N = bundle(ws).notes; const rel = N.create(title, '', '', by); N.write(rel, String(v.text || ''), by, null, true); return rel; },
+  });
+  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); });
+  share.on('gone', (v) => prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'Your copy stays, as yours.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}));
+  share.startAll();
+}
+// What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
+function shareRef(appName, ref) {
+  const B = bundle(wsNow());
+  if (appName === 'sheets') return sheetItem(B, ref);
+  if (appName === 'notes') { try { B.notes.full(ref); return String(ref); } catch (e) { return ''; } }
+  return '';
+}
+async function shareCommand(cmd, a) {
+  a = a || {};
+  if (cmd === 'share-get') {
+    const item = shareRef(a.app, a.ref);
+    const s = item && share.find(a.app, wsNow(), item);
+    return s ? share.view(s) : { none: true, can: !!item, why: item ? '' : 'Only a sheet in Sheets can be shared.', relay: !!(process.env.PYLON_RELAY || settings.get('shareRelay')), me: share.name() };
+  }
+  if (cmd === 'share-start') {
+    const item = shareRef(a.app, a.ref);
+    if (!item) throw new Error('Only a sheet in Sheets can be shared.');
+    if (a.app === 'sheets') { const b = await sheets.get(path.join(sheets.dir, item)); if (b.readOnly) throw new Error(b.readOnly); }
+    return share.start(a.app, wsNow(), item);
+  }
+  if (cmd === 'share-copy') { const s = share.S.get(String(a.id)); if (!s) throw new Error('Not shared any more.'); clipboard.writeText(share.link(s, a.as === 'edit' && share.canEdit(s))); return true; }
+  if (cmd === 'share-stop') return share.stop(String(a.id));
+  if (cmd === 'share-paste') { const link = String(a.link || clipboard.readText() || '').trim(); if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
+  return null;
+}
+function openShared(v) {
+  const s = share.S.get(v.id);
+  if (!s) return;
+  if (s.ws !== wsNow()) switchWs(s.ws);
+  if (s.app === 'sheets') { const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(path.join(bundle(s.ws).sheets.dir, s.item)), 400); }
+  if (s.app === 'notes') openNote(s.item);
+}
+// Someone's link (opened in Pylon, from another app, or pasted): one card, then it's here.
+const linksOffered = new Map();
+async function offerShare(link) {
+  if (!parseLink(link) || Date.now() - (linksOffered.get(link) || 0) < 5000) return;
+  linksOffered.set(link, Date.now());
+  let info;
+  try { info = await share.peek(link); } catch (e) { prompt({ title: 'That link doesn’t open', detail: e.message, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
+  if (info.have) { openShared(info); return; }
+  if (!info.can) { prompt({ from: info.from, title: `This Pylon can’t open a ${info.label} yet`, detail: 'Update Pylon, then open the link again.', tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
+  const wl = workspaces.list();
+  prompt({ from: info.from, title: `Add “${info.title}”?`, plainRows: true, rows: [{ label: 'You can', value: info.role === 'edit' ? 'Edit' : 'View' }],
+    fields: wl.length > 1 ? [{ name: 'ws', label: 'Into', options: wl.map((w) => ({ value: w.id, label: w.name })), value: wsNow() }] : [],
+    buttons: [{ id: 'add', label: 'Add', primary: true }, { id: 'no', label: 'Not now' }] }, async (choice, values) => {
+    if (choice !== 'add') return;
+    try {
+      const v = await share.accept(link, workspaces.get(values && values.ws) ? values.ws : wsNow());
+      // The link's own page, if it was opened here, has done its job.
+      for (const t of tabs.all()) { const L = parseLink(t.wc.getURL()); if (L && L.id === v.id) tabs.close(t.id); }
+      openShared(v);
+    }
+    catch (e) { prompt({ title: 'Couldn’t add it', detail: e.message, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); }
+  });
+}
+// pylon://share?u=… from the relay's page in another browser.
+const linksEarly = [];
+app.on('open-url', (e, url) => { e.preventDefault(); if (share) offerShare(url); else linksEarly.push(url); });
 
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
@@ -2842,7 +2953,8 @@ async function pageCommand(t, cmd, arg) {
     // Notes: the app's pages.
     // Files: the app's page.
     // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
-    case 'sheets-list': return sheets ? { list: sheets.list(), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
     case 'sheets-new': { const b = await sheets.create(String((a && a.name) || 'Untitled sheet'), { by: 'You' }); return { file: b.file }; }
     case 'sheets-import': {
       const r = await dialog.showOpenDialog(win, { title: 'Open spreadsheets in Sheets', buttonLabel: 'Open', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Spreadsheets', extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'numbers'] }] });
@@ -2884,7 +2996,7 @@ async function pageCommand(t, cmd, arg) {
       if (!p) throw new Error('That spreadsheet isn’t there any more.');
       const b = await sheets.get(p);
       const u = b.undoStack[b.undoStack.length - 1], rd = b.redoStack[b.redoStack.length - 1];
-      return { file: p, name: path.basename(p), ext: b.ext, readOnly: b.readOnly, sheets: b.sheets.map((x) => ({ name: x.name })), version: b.version, by: b.by, at: b.at,
+      return { file: p, name: path.basename(p), ext: b.ext, readOnly: b.readOnly || (sheets.lockOf ? sheets.lockOf(p) : ''), sheets: b.sheets.map((x) => ({ name: x.name })), version: b.version, by: b.by, at: b.at,
         undo: u ? `${u.label}${u.by !== 'You' ? ' (' + u.by + ')' : ''}` : '', redo: rd ? rd.label : '', saveError: b.saveError || '', here: path.dirname(p) === sheets.dir };
     }
     case 'sheet-data': {
@@ -2960,8 +3072,8 @@ async function pageCommand(t, cmd, arg) {
       return task.id;
     }
     case 'app-add': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
-    case 'notes-list': return { notes: notes.list(), dir: notes.dir, conn: notesConn() };
-    case 'note-get': { const rel = String(a || ''); try { return notes.get(rel); } catch (e) { return null; } }
+    case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
+    case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
     case 'note-save': { notes.write(String(a.rel), String(a.text), 'You'); return { at: Date.now() }; }
     case 'note-open': openNote(String(a)); return true;
     case 'note-new': { const rel = notes.create(a && a.title ? String(a.title) : 'Untitled', a && a.folder ? String(a.folder) : '', '', 'You'); openNote(rel); return rel; }
@@ -3413,7 +3525,7 @@ async function start() {
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
     onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
-    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); },
+    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && parseLink(t.wc.getURL())) offerShare(t.wc.getURL()); },
     onVisit: (url, title) => {
       settings.visit(url, title);
       if (title === undefined && /^https?:/.test(url)) for (const t of tabs.all()) if (t.wc.getURL() === url && t.wc.getZoomLevel() === 0) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
@@ -3496,6 +3608,10 @@ async function start() {
   fs.mkdirSync(filesRoot, { recursive: true });
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }
+  // Sharing: links from other Pylons (pylon://share in another browser, or opened here).
+  if (app.isPackaged && !process.env.PYLON_DATA_DIR) app.setAsDefaultProtocolClient('pylon');
+  startSharing();
+  for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),

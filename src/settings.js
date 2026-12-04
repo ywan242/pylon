@@ -28,6 +28,8 @@ const DEFAULTS = {
   memoryAgents: true,     // agents may add to memory
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
+  yourName: '',           // what people you share with see; empty: your Mac's user name
+  shareRelay: '',         // where shared things meet: a relay (relay/server.js)
 };
 
 // suggest: an OpenSearch suggestions address, answering ["query", ["suggestion", …]].
@@ -85,6 +87,8 @@ class Settings extends EventEmitter {
       if (ALLOWED[a] && !ALLOWED[a].includes(value)) throw new Error(`${key} can't be ${value}`);
       if (typeof DEFAULTS[a] === 'boolean') value = !!value;
       if (a === 'pageZoom') value = Math.max(50, Math.min(200, Math.round(Number(value) || 100)));
+      if (a === 'yourName') value = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (a === 'shareRelay') { value = String(value || '').trim().replace(/\/+$/, ''); if (value && !/^https?:\/\/[^\s/]+$/.test(value)) throw new Error('A relay is an address like https://relay.example.com'); }
       if (a === 'vaultNever') value = Array.from(new Set((value || []).map(String))).slice(0, 500);
       this.v[a] = value;
     }

@@ -147,3 +147,79 @@ api.on('frame', (d) => {
 });
 api.invoke('framed').then((on) => Frame.mark(on)).catch(() => {});
 document.addEventListener('DOMContentLoaded', () => Frame.mark(Frame.framed));
+
+// Each agent and person in their own color, the same everywhere (a sheet's boxes, a note's chip).
+const WHO_COLORS = ['#7A5AF8', '#E8572B', '#1E6FB8', '#C11574', '#1F8A5B', '#B7791F', '#0E7490', '#B42318'];
+function whoColor(who) { let h = 0; for (const ch of String(who || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return WHO_COLORS[h % WHO_COLORS.length]; }
+
+// Share: one card for every app. app: 'sheets' | 'notes'; ref: the sheet's file or the note's path.
+// Who has it (here now or not), a link anyone can use to edit or view, and stopping or leaving.
+const LINK_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5 7.5l-1.3 1.3a2.4 2.4 0 003.4 3.4L8.5 11M11 8.5l1.3-1.3a2.4 2.4 0 00-3.4-3.4L7.5 5"/></svg>';
+function sharePop(anchor, app, ref, title) {
+  const old = document.querySelector('.spop');
+  if (old) { old.close(); if (old.owner === anchor) return; }
+  const m = document.createElement('section');
+  m.className = 'spop';
+  m.owner = anchor;
+  m.setAttribute('aria-label', 'Share');
+  let as = 'edit', v = null;
+  const person = (name, sub, right, here) => `<div class="sp-p"><span class="sp-av" style="background:${whoColor(name)}">${esc(String(name || '?').slice(0, 1).toUpperCase())}</span><div class="sp-n"><div>${esc(name)}</div>${sub ? `<div class="sp-s${here ? ' here' : ''}">${esc(sub)}</div>` : ''}</div><span class="sp-r">${esc(right)}</span></div>`;
+  const role = (r) => (r === 'owner' ? 'Owner' : r === 'edit' ? 'Can edit' : r === 'view' ? 'Can view' : '');
+  async function draw() {
+    v = await call('share-get', { app, ref }).catch(() => null);
+    if (!v) { m.close(); return; }
+    let h = `<div class="sp-h">Share “${esc(v.title || title || '')}”</div>`;
+    if (v.none) {
+      if (!v.can) h += `<p class="sp-note">${esc(v.why)}</p>`;
+      else if (!v.relay) h += `<p class="sp-note">Sharing needs a relay. Set one in Settings, under Sharing.</p>`;
+      else h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="What they can do"><option value="edit">edit</option><option value="view">view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+    } else {
+      const owner = v.role === 'owner';
+      h += '<div class="sp-ps">';
+      h += owner ? person(v.me + ' (you)', '', 'Owner') : person(v.from, (v.people.find((p) => p.role === 'owner') || {}).here ? 'Here now' : '', 'Owner', true);
+      for (const p of v.people) if (p.role !== 'owner') h += person(p.name, p.here ? 'Here now' : '', role(p.role), true);
+      if (!owner) h += person(v.me + ' (you)', '', role(v.role));
+      h += '</div>';
+      if (v.edit || owner) h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="What they can do"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline · changes wait</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
+    }
+    m.innerHTML = h;
+  }
+  m.close = () => { m.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', key, true); };
+  const away = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) m.close(); };
+  const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); m.close(); } };
+  m.addEventListener('change', (e) => { if (e.target.classList.contains('sp-as')) as = e.target.value; });
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    if (b.dataset.sp === 'copy') {
+      b.disabled = true;
+      try {
+        if (v.none) { v = await call('share-start', { app, ref }); }
+        await call('share-copy', { id: v.id, as });
+        toast(as === 'edit' ? 'Link copied: anyone with it can edit' : 'Link copied: anyone with it can view');
+        await draw();
+      } finally { b.disabled = false; }
+    } else if (b.dataset.sp === 'stop') {
+      const owner = v.role === 'owner';
+      if (!confirm(owner ? `Stop sharing “${v.title}”? Everyone else keeps the copy they have.` : `Leave “${v.title}”? Your copy stays, as yours.`)) return;
+      await call('share-stop', { id: v.id });
+      await draw();
+    }
+  });
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.top = Math.round(r.bottom + 6) + 'px';
+  m.style.left = Math.round(Math.max(8, Math.min(r.right - 340, innerWidth - 348))) + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  document.addEventListener('mousedown', away, true);
+  document.addEventListener('keydown', key, true);
+  sharePop.live = () => { if (m.isConnected) draw(); };
+  draw();
+}
+api.on('share', () => { if (sharePop.live) sharePop.live(); });
+// "· Alex's" after a shared item's name, or a small mark on one you share.
+function shareBadge(sh) {
+  if (!sh) return '';
+  return sh.owner ? `<span class="sbadge">· ${esc(sh.owner)}’s</span>` : `<span class="sbadge mine" title="Shared with ${sh.people} ${sh.people === 1 ? 'person' : 'people'}">Shared</span>`;
+}

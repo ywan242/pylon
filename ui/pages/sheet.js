@@ -41,7 +41,7 @@ async function exportSheet(file, sheet, as) {
 }
 function mountSheet(root, opt) {
   const E = { file: opt.file, info: null, sheet: opt.sheet || '', cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, maxR: 0, maxC: 0,
-    sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 200, cols: 30, cx: [0], flash: new Map(),
+    sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 200, cols: 30, cx: [0], flash: new Map(), marks: new Map(),
     drag: null, ro: false, clip: null, ref: null, findHits: [], findAt: -1, version: 0 };
   root.classList.add('se');
   root.innerHTML = `
@@ -207,6 +207,12 @@ function mountSheet(root, opt) {
     }
     if (E.ref) { const p = box(E.ref.r1, E.ref.c1), q = box(E.ref.r2, E.ref.c2); h += `<div class="se-refbox" style="left:${p.x}px;top:${p.y}px;width:${q.x + q.w - p.x}px;height:${q.y + q.h - p.y}px"></div>`; }
     for (const hk of E.findHits.length ? [E.findHits[E.findAt]].filter(Boolean) : []) { const p = box(Math.floor(hk / SE_KEY), hk % SE_KEY); h += `<div class="se-findbox" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px"></div>`; }
+    // Who just changed what: a box in their color with their name, for a few seconds.
+    for (const [who, m] of E.marks) {
+      if (m.sheet !== E.sheet) continue;
+      const p = box(m.r1, m.c1), q = box(m.r2, m.c2);
+      h += `<div class="se-mark" style="left:${p.x}px;top:${p.y}px;width:${q.x + q.w - p.x}px;height:${q.y + q.h - p.y}px;--m:${whoColor(who)}"><span>${esc(who)}</span></div>`;
+    }
     selL.innerHTML = h;
   }
 
@@ -224,6 +230,8 @@ function mountSheet(root, opt) {
     await load();
     if (opt.onInfo) opt.onInfo(v);
   }
+  // flashBy: who changed it (an agent, someone it's shared with): what changed flashes, and gets a
+  // box with their name.
   async function load(flashBy) {
     const d = await call('sheet-data', { file: E.file, sheet: E.sheet });
     if (!d) return;
@@ -238,6 +246,14 @@ function mountSheet(root, opt) {
       for (const [k, x] of E.cells) { const o = old.get(k); if (!o || o.t !== x.t || o.f !== x.f) E.flash.set(k, until); }
       for (const k of old.keys()) if (!E.cells.has(k)) E.flash.set(k, until);
       setTimeout(draw, 1700);
+      // The box: what they changed themselves, not totals that followed (a formula that didn't change).
+      let r1 = Infinity, c1 = Infinity, r2 = -1, c2 = -1;
+      for (const [k, t] of E.flash) { if (t !== until) continue; const x = E.cells.get(k), o = old.get(k); if (x && x.f && o && o.f === x.f) continue; const r = Math.floor(k / SE_KEY), c = k % SE_KEY; r1 = Math.min(r1, r); c1 = Math.min(c1, c); r2 = Math.max(r2, r); c2 = Math.max(c2, c); }
+      if (typeof flashBy === 'string' && r2 >= 0) {
+        const m = { sheet: E.sheet, r1, c1, r2, c2, until: Date.now() + 4500 };
+        E.marks.delete(flashBy); E.marks.set(flashBy, m);
+        setTimeout(() => { if (E.marks.get(flashBy) === m) { E.marks.delete(flashBy); drawSel(); } }, 4600);
+      }
     }
     E.cols = Math.max(E.cols, E.maxC + 8);
     buildCx();
@@ -868,13 +884,15 @@ function mountSheet(root, opt) {
       if (!v.sheets.some((x) => x.name === E.sheet)) E.sheet = v.sheets[0].name;
       tabs();
       const other = ev.by && ev.by !== 'You';
-      await load(other);
+      await load(other ? ev.by : false);
       const w = $q('.se-who');
       if (other) { w.classList.remove('warn'); w.innerHTML = `<span class="dot"></span>${esc(ev.by)} edited`; clearTimeout(toastT); toastT = setTimeout(() => { w.textContent = ''; }, 6000); }
       if (opt.onInfo) opt.onInfo(v);
     }, 40);
   });
 
+  // Shared, or not any more: whether it can be changed here may have changed.
+  api.on('share', async () => { const v = await call('sheet-open', { file: E.file }).catch(() => null); if (v && !!v.readOnly !== E.ro) open(); });
   open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="empty">${esc(e.message || String(e))}</div>`; });
   return { focus: focusGrid, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
 }
