@@ -2685,6 +2685,7 @@ async function pageCommand(t, cmd, arg) {
       if (n.kind === 'ssh') checkSsh(n).catch(() => {}); else connCheck(n).catch(() => {});
       return connView(c.id);
     }
+    case 'conn-production': { const c = conns.get(String(a.id)); if (!c || c.kind !== 'ssh') return null; conns.update(c.id, { production: !!a.on }); pushState(); return connView(c.id); }
     case 'conn-about': { const c = conns.get(String(a.id)); if (!c || c.kind === 'app') return false; conns.update(c.id, { about: String(a.about || '').replace(/\s+/g, ' ').trim().slice(0, 160) }); return true; }
     case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
     // An SSH connection's password: the user types it on the connection's page; kept in the vault.

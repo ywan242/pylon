@@ -388,3 +388,62 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .resizer:hover, .resizer.drag { background: linear-gradient(to right, transparent 5px, var(--line3) 5px, var(--line3) 6px, transparent 6px); }
 .tp.sizing .pane, .tp.sizing .left { transition: none; }
 .tp.sizing { cursor: col-resize; user-select: none; }
+
+/* A connection's page: a header, then its tasks and memo, with sign-in and what agents may do beside
+   them. Rows of one height in hairline boxes; small caps headings; nothing an agent alone needs. */
+.wrap.conn { padding: 0 0 60px; gap: 0; max-width: none; }
+.wrap.conn .chead { align-items: flex-start; padding: 18px 28px 16px; gap: 12px; }
+.wrap.conn .chead .chip { flex: none; }
+.wrap.conn .chead .who { padding-top: 1px; }
+.wrap.conn .chead h1, .wrap.conn .chead .cname { font-size: calc(var(--fs) + 3px); line-height: 1.35; }
+.chead .ktag { font-size: calc(var(--fs) - 2.5px); line-height: 16px; color: var(--dim); border: 1px solid var(--line2, var(--line)); border-radius: 4px; padding: 0 5px; }
+.chead .ktag.prod { color: var(--bad); border-color: transparent; background: color-mix(in srgb, var(--bad) 11%, transparent); }
+.chead .stt { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; }
+.chead .stt.needs { color: var(--bad); }
+.chead .when { font-size: calc(var(--fs) - 1px); margin-left: -4px; }
+.wrap.conn .chead .cabout { margin-top: 3px; color: var(--dim); max-width: 640px; }
+.wrap.conn .chead .sub { font-family: inherit; font-size: calc(var(--fs) - 1px); margin-top: 1px; }
+.wrap.conn .chead .sublink { margin-left: 0; font-family: inherit; color: var(--dim); }
+.hbtns { display: flex; align-items: center; gap: 8px; flex: none; }
+.btn.small.icon { width: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--dim); }
+.xconfirm { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bad) 6%, transparent); color: var(--bad); }
+.xgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 28px; padding: 22px 28px 0; max-width: 1180px; align-items: start; }
+@media (max-width: 900px) { .xgrid { grid-template-columns: minmax(0, 1fr); } }
+.xmain, .xside { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.xhead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: calc(var(--fs) - 1px); }
+.xhead h2 { margin: 0; font-size: calc(var(--fs) - 2px); font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; }
+.xhead .link, .memorow .link { margin-left: auto; font-size: calc(var(--fs) - 1px); }
+.xbox { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.xrow { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; width: 100%; box-sizing: border-box; text-align: left; font: inherit; color: var(--text); background: none; border: 0; }
+.xrow + .xrow { border-top: 1px solid var(--line); }
+.xrow.task:hover, .xrow.more:hover { background: var(--hover); }
+.xrow .ttl { flex: 1; min-width: 0; }
+.xrow .sub { color: var(--dim); font-size: calc(var(--fs) - 1px); max-width: 40%; }
+.xrow .w { width: 84px; flex: none; text-align: right; color: var(--faint); font-size: calc(var(--fs) - 1px); white-space: nowrap; }
+.xrow .st { font-size: calc(var(--fs) - 1px); color: var(--dim); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.xrow .st.done { color: var(--ok); } .xrow .st.running { color: var(--ember); } .xrow .st.needs { color: var(--bad); } .xrow .st.failed { color: var(--bad); }
+.sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; margin: 0 3px 0 2px; }
+.sdot.done { background: var(--ok); } .sdot.running { background: var(--ember); } .sdot.needs, .sdot.failed { background: var(--bad); }
+.xrow .ic, .memorow .ic { color: var(--dim); display: grid; place-items: center; width: 13px; flex: none; }
+.xrow.trig.off .ttl, .xrow.trig.off .sub { color: var(--faint); }
+.xrow .rd { width: 24px; height: 24px; margin-right: -6px; border-radius: 5px; display: grid; place-items: center; color: var(--faint); flex: none; }
+.xrow .rd:hover { background: var(--hover); color: var(--text); }
+.xrow.more { justify-content: center; color: var(--dim); font-size: calc(var(--fs) - 1px); min-height: 32px; }
+.xrow.kv { min-height: 40px; }
+.xrow.kv .k { width: 66px; flex: none; color: var(--dim); }
+.xrow.kv .v { flex: 1; min-width: 0; }
+.xform { gap: 6px; padding: 6px 8px; }
+.xform .field { flex: 1; min-width: 0; height: 28px; }
+.xrow .segbar button { padding: 2px 9px; font-size: calc(var(--fs) - 1px); }
+.xsel { height: 26px; border: 1px solid var(--line2, var(--line)); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: calc(var(--fs) - 1px); padding: 0 6px; }
+.xnote { margin-top: 6px; font-size: calc(var(--fs) - 1px); color: var(--faint); line-height: 1.5; }
+.xcheck { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: calc(var(--fs) - 1px); color: var(--dim); }
+.xcheck input { margin: 0; }
+.memorow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.memorow .mt { font-weight: 500; }
+.memorow .ms { font-size: calc(var(--fs) - 1px); margin-top: 1px; }
+.xrow .segbar { display: inline-flex; border: 1px solid var(--line2, var(--line)); border-radius: 6px; overflow: hidden; flex: none; }
+.xrow .segbar button { height: 22px; border: 0; border-radius: 0; background: none; color: var(--dim); }
+.xrow .segbar button + button { border-left: 1px solid var(--line2, var(--line)); }
+.xrow .segbar button.on { background: var(--strong); color: var(--bg); }
+.xrow .segbar button:not(.on):hover { background: var(--hover); color: var(--text); }
