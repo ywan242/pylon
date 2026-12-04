@@ -22,7 +22,7 @@ const shownP = () => P.filter((x) => !x.task || x.task !== shownTask);
 function renderPrompt(p) {
   const note = $('note');
   note.hidden = false;
-  note.className = 'prompt ' + (p.tone || 'needs');
+  note.className = 'prompt ' + (p.tone || 'needs') + (p.type === 'question' ? ' question' : '');
   // One plain question, the one thing it's about, and buttons that say what they do. Who asks and
   // where is the small line on top; why it asks is there on hover, not in the way.
   $('nFrom').textContent = p.from || '';
@@ -40,6 +40,8 @@ function renderPrompt(p) {
     body.appendChild(dl);
   }
   if (p.watching) { const w = add('p', 'pwatch', ''); w.append(document.createElement('i'), document.createTextNode(p.watching)); }
+  Q = p.type === 'question' ? { id: p.id, p, sel: 0, on: new Set() } : null;
+  if (Q) renderQuestion(body);
   // Fields to fill in (an API's key): what's typed goes with the answer, straight to the vault.
   const inputs = [];
   if (p.fields && p.fields.length) {
@@ -63,13 +65,93 @@ function renderPrompt(p) {
   const btns = $('nBtns');
   btns.textContent = '';
   for (const b of p.buttons || []) btns.append(button(b.label, () => settle(p.id, b.id, inputs.length && b.primary ? values() : undefined), b.primary));
+  if (Q) {
+    if (p.multi) btns.append(button('Submit', () => submitQ(), true));
+    const skip = button('Skip', () => settle(p.id, null));
+    skip.className = 'quiet';
+    skip.title = 'The agent goes on with its best guess (esc)';
+    btns.append(skip);
+  }
   $('nMeta').textContent = shownP().length > 1 ? `${shownP().length - 1} more` : '';
   const fade = $('nFade');
   fade.hidden = !p.fade;
   layout();
   if (p.fade && !fade.firstChild) startFade(p.id); else if (!p.fade) stopFade();
 }
+// An agent's question (pyl ask): its answers as a list. Click or press a number to answer; with
+// several to pick, numbers tick and Submit (or return) sends them. The last row takes your own words.
+let Q = null;
+function renderQuestion(body) {
+  const { p } = Q;
+  const list = document.createElement('div');
+  list.className = 'qopts';
+  list.setAttribute('role', p.multi ? 'group' : 'listbox');
+  (p.options || []).forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'qopt';
+    b.dataset.i = i;
+    const num = document.createElement('span');
+    num.className = 'qnum';
+    num.textContent = p.multi ? '' : String(i + 1);
+    const txt = document.createElement('span');
+    txt.className = 'qtxt';
+    const l = document.createElement('span'); l.className = 'qlabel'; l.textContent = o.label;
+    txt.appendChild(l);
+    if (o.desc) { const d = document.createElement('span'); d.className = 'qdesc'; d.textContent = o.desc; txt.appendChild(d); }
+    b.append(num, txt);
+    b.onclick = () => pickQ(i);
+    b.onmouseenter = () => { Q.sel = i; markQ(); };
+    list.appendChild(b);
+  });
+  body.appendChild(list);
+  const other = document.createElement('form');
+  other.className = 'qother';
+  const i = document.createElement('input');
+  i.id = 'qOther';
+  i.placeholder = (p.options || []).length ? 'Or type your own answer' : 'Type your answer';
+  i.autocomplete = 'off';
+  other.appendChild(i);
+  other.onsubmit = (e) => { e.preventDefault(); if (i.value.trim()) submitQ(i.value.trim()); else if (p.multi && Q.on.size) submitQ(); };
+  body.appendChild(other);
+  if (!(p.options || []).length) setTimeout(() => i.focus(), 60);
+  markQ();
+}
+function markQ() {
+  for (const b of document.querySelectorAll('.qopt')) {
+    const i = Number(b.dataset.i);
+    b.classList.toggle('sel', i === Q.sel);
+    b.classList.toggle('on', Q.on.has(i));
+    if (Q.p.multi) { b.querySelector('.qnum').textContent = Q.on.has(i) ? '✓' : ''; b.setAttribute('aria-pressed', String(Q.on.has(i))); }
+  }
+}
+function pickQ(i) {
+  if (!Q) return;
+  if (!Q.p.multi) { submitQ(undefined, [i]); return; }
+  if (Q.on.has(i)) Q.on.delete(i); else Q.on.add(i);
+  Q.sel = i;
+  markQ();
+}
+function submitQ(text, picked) {
+  if (!Q) return;
+  const idx = picked || Array.from(Q.on).sort((a, b) => a - b);
+  const typed = text !== undefined ? text : (($('qOther') || {}).value || '').trim();
+  if (!idx.length && !typed) { const i = $('qOther'); if (i) i.focus(); return; }
+  settle(Q.id, 'answer', { picked: idx.map((i) => Q.p.options[i].label), text: typed });
+}
+document.addEventListener('keydown', (e) => {
+  if (!Q || $('note').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = (Q.p.options || []).length;
+  if (e.target && e.target.id === 'qOther') { if (e.key === 'ArrowUp' && n) { e.preventDefault(); e.target.blur(); Q.sel = n - 1; markQ(); } return; }
+  if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); pickQ(Number(e.key) - 1); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
+    e.preventDefault();
+    if (e.key === 'ArrowDown' && Q.sel === n - 1) { $('qOther').focus(); return; }
+    Q.sel = (Q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; markQ();
+  } else if (e.key === 'Enter' && n) { e.preventDefault(); if (Q.p.multi) { if (Q.on.size) submitQ(); else pickQ(Q.sel); } else pickQ(Q.sel); }
+});
+
 function settle(id, choice, values) {
+  if (Q && Q.id === id) Q = null;
   P = P.filter((x) => x.id !== id);
   stopFade();
   api.invoke('prompt-answer', { id, choice, values });
@@ -87,6 +169,7 @@ function render() {
     api.invoke('prompt-answer', { id: x.id, choice: null });
   }
   if (shownP().length) { renderPrompt(shownP()[0]); return; }
+  Q = null;
   note.hidden = true;
   layout();
 }

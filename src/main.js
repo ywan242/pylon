@@ -835,7 +835,7 @@ function prompt(p, onAnswer, ms) {
   // A note that fades closes itself in the note's own time; this is the backstop for when the
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
   if (!ms && p.fade) ms = 30000;
-  if (ms) entry.timer = setTimeout(() => answer(id, null), ms);
+  if (ms) entry.timer = setTimeout(() => answer(id, p.type === 'question' ? 'timeout' : null), ms);
   sendNote('prompt', Object.assign({ id }, p));
   return id;
 }
@@ -902,6 +902,41 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
       sendPages('tasks', null);
     }
   });
+}
+
+// An agent's question (pyl ask): one plain question and a few answers to pick from, as Claude Code
+// asks; the user can always type their own instead. It shows on the task's page while that page is
+// open, else as the card in the corner, and puts the task in "needs you" until it's answered. The
+// same question asked again (the agent's command ran out of time) joins the same wait.
+// Resolves to { picked: [labels], text } or null (skipped, or no answer in time: { none: true }).
+const questions = new Map(); // task id (or who) + question → the promise
+function askUser({ task, who, question, options, multi, ms }) {
+  const key = (task || who || '') + '\n' + question;
+  if (questions.has(key)) return questions.get(key);
+  const opts = (options || []).slice(0, 6);
+  const w = new Promise((resolve) => {
+    const t0 = task && conns.task(task);
+    const wasRunning = t0 && t0.status === 'running';
+    if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'question' });
+    const p = { task: task || '', type: 'question', tone: 'needs', from: `${agentName(who)} asks`, state: '', title: question, options: opts, multi: !!multi,
+      why: 'The agent needs your input to go on.', buttons: [] };
+    const id = prompt(p, (c, values) => {
+      questions.delete(key);
+      if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
+      const now = task && conns.task(task);
+      if (wasRunning && now && now.status === 'needs' && now.waiting === 'question') conns.updateTask(task, { status: 'running', waiting: '' });
+      if (c !== 'answer' || !values) return resolve(c === 'timeout' ? { none: true } : null);
+      const names = new Set(opts.map((o) => o.label));
+      const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
+      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000) });
+    }, ms || approvalWait());
+    if (task && conns.task(task)) {
+      asks.set(task, { id, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why });
+      sendPages('tasks', null);
+    }
+  });
+  questions.set(key, w);
+  return w;
 }
 
 // Offering to save what was typed into a sign-in form, once it worked (see form-sent below).
@@ -1576,6 +1611,12 @@ const TASK_SYSTEM = [
   'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. `pyl web … screenshot` saves an image',
   'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
   'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
+  'When you need the user\'s input to go on, ask rather than guess: a choice between ways that would give different results (which',
+  'account, which date range, keep or replace), or a detail you can\'t find or safely assume. Ask with `pyl ask "<question>" --option',
+  '"<answer>|<what it means>" …` (pyl help): one short question, two to four likely answers with the one you\'d pick first, so the user',
+  'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
+  'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
+  'said, and don\'t ask permission for actions: Pylon asks for those itself.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl help`),',
   'one per command; the user approves each. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
@@ -1612,7 +1653,7 @@ function newRunner(agent, task) {
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit']);
-  const deny = [`Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+  const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
   const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow, deny, writable: [mine, cdir], cmds: CMDS } };
@@ -2651,6 +2692,11 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'task-answer': {
       const q = asks.get(String(a.id));
+      if (q && q.type === 'question') {
+        if (a.choice === 'answer') answer(q.id, 'answer', { picked: a.picked, text: a.text });
+        else if (a.choice === 'skip') answer(q.id, null);
+        return true;
+      }
       if (!q || !['allow', 'deny', 'always'].includes(a.choice)) return true;
       const c = a.choice === 'always' && q.always && conns.get(q.conn);
       if (c) conns.update(c.id, { approval: Object.assign({}, c.approval || {}, { [q.kind]: 'allow' }) });
@@ -3063,7 +3109,7 @@ async function start() {
   try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
-    conns, vault, settings, approve, approveWhy, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
     // show is opened only when that workspace is the one shown.

@@ -271,6 +271,12 @@ function describe(cmd, out) {
     if (act === 'remove') return { icon: 'memo', text: 'Tidied the memo', where: conn };
     return { icon: 'memo', text: 'Read the memo', where: conn };
   }
+  if (verb === 'ask') {
+    const q = [];
+    for (let i = 2; i < w.length && !/^-/.test(w[i]); i++) q.push(w[i]);
+    const a = /^The user (?:chose|picked|wrote): (.*)$/.exec(first);
+    return { icon: 'read', text: a ? `Asked you: ${short(q.join(' '), 60)} → ${short(a[1], 40)}` : /skipped/.test(first) ? `Asked you: ${short(q.join(' '), 70)} (skipped)` : `Asked you: ${short(q.join(' '), 80)}` };
+  }
   if (verb === 'list' || verb === 'ls') return { icon: 'read', text: 'Looked at the connections' };
   if (verb === 'add') return { icon: 'add', text: `Added ${short((w[w.indexOf('--name') + 1] && w.includes('--name')) ? w[w.indexOf('--name') + 1] : w[3], 40)}` };
   if (verb === 'vault') return { icon: 'vault', text: conn === 'use' ? 'Gave a connection something from the vault' : conn === 'import' ? 'Put a file in the vault' : 'Looked in the vault' };
@@ -435,8 +441,29 @@ function renderTask() {
   put($('convo'), h);
 
   // The dock: its question, when it has one; else the reply box.
-  const q = t.status === 'needs' ? t.ask : null;
-  if (!q && t.key) {
+  const q0 = t.status === 'needs' ? t.ask : null;
+  const qq = q0 && q0.type === 'question' ? q0 : null;
+  const q = qq ? null : q0;
+  if (!qq) T.qFor = '';
+  if (qq) {
+    // The agent's question (pyl ask): its answers as a list, as in Claude Code. Click or press a
+    // number; with several to pick, numbers tick and Submit sends. The last row takes your own words.
+    T.opts = null;
+    T.keyFor = '';
+    if (T.qFor !== qq.id) {
+      T.qFor = qq.id;
+      T.q = { sel: 0, on: new Set(), q: qq };
+      const n = qq.options.length;
+      put($('dock'), `<div class="ask question" role="dialog" aria-label="${esc(qq.ask)}">`
+        + `<div class="askfrom"><span class="mark"></span><span>${esc(qq.from || 'The agent asks')}</span></div>`
+        + `<span class="askh">${esc(qq.ask)}</span>`
+        + (n ? `<div class="qopts">${qq.options.map((o, i) => `<button class="qopt" data-qi="${i}"><span class="qnum">${qq.multi ? '' : i + 1}</span><span class="qtxt"><span class="qlabel">${esc(o.label)}</span>${o.desc ? `<span class="qdesc">${esc(o.desc)}</span>` : ''}</span></button>`).join('')}</div>` : '')
+        + `<form class="qother" id="qOtherForm"><input id="qOther" placeholder="${n ? 'Or type your own answer' : 'Type your answer'}" autocomplete="off" spellcheck="true"></form>`
+        + `<div class="opts">${qq.multi ? '<button class="opt primary" data-q="submit">Submit</button>' : ''}<button class="opt quiet" data-q="skip" title="The agent goes on with its best guess (esc)">Skip</button></div></div>`);
+      markQ();
+      if (!n) $('qOther').focus();
+    }
+  } else if (!q && t.key) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
@@ -557,6 +584,32 @@ async function loadTask() {
   loading = true;
   try { T.task = await call('task-get', T.id); renderTask(); } finally { loading = false; if (again) { again = false; loadTask(); } }
 }
+function markQ() {
+  if (!T.q) return;
+  for (const b of document.querySelectorAll('.qopt')) {
+    const i = Number(b.dataset.qi);
+    b.classList.toggle('sel', i === T.q.sel);
+    b.classList.toggle('on', T.q.on.has(i));
+    if (T.q.q.multi) b.querySelector('.qnum').textContent = T.q.on.has(i) ? '✓' : '';
+  }
+}
+function pickQ(i) {
+  if (!T.q) return;
+  if (!T.q.q.multi) { sendQ([i]); return; }
+  if (T.q.on.has(i)) T.q.on.delete(i); else T.q.on.add(i);
+  T.q.sel = i;
+  markQ();
+}
+function sendQ(picked, skip) {
+  if (!T.q) return;
+  const idx = picked || Array.from(T.q.on).sort((a, b) => a - b);
+  const text = (($('qOther') || {}).value || '').trim();
+  if (!skip && !idx.length && !text) { if ($('qOther')) $('qOther').focus(); return; }
+  for (const b of document.querySelectorAll('.ask.question button, .ask.question input')) b.disabled = true;
+  const q = T.q.q;
+  T.q = null;
+  call('task-answer', skip ? { id: T.id, choice: 'skip' } : { id: T.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text });
+}
 function answer(v) {
   if (!T.task || !T.task.ask) return;
   if (v === 'deny') { T.saidNo = true; T.focusReply = true; }
@@ -572,6 +625,8 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
+  if ((b = el('[data-qi]'))) { pickQ(Number(b.dataset.qi)); return; }
+  if ((b = el('[data-q]'))) { sendQ(undefined, b.dataset.q === 'skip'); return; }
   if ((b = el('[data-key]'))) {
     e.preventDefault();
     const f = $('keyForm');
@@ -625,9 +680,29 @@ document.addEventListener('submit', async (e) => {
   T.stick = true;
   await loadTask();
 });
+document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qopt'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim()); } });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
+  // The agent's question: numbers pick (or tick), ↑/↓ move, return answers, esc skips.
+  if (T.q && document.querySelector('.ask.question')) {
+    const n = T.q.q.options.length;
+    if (e.target.id === 'qOther') {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (e.target.value.trim() || T.q.on.size) sendQ(); }
+      else if (e.key === 'ArrowUp' && n) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; markQ(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+      return;
+    }
+    if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); pickQ(Number(e.key) - 1); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
+      e.preventDefault();
+      if (e.key === 'ArrowDown' && T.q.sel === n - 1) { $('qOther').focus(); return; }
+      T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; markQ();
+    } else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
+    else if (e.key === 'Escape') { e.preventDefault(); sendQ(undefined, true); }
+    return;
+  }
   // Answering a question from the keyboard: 1, 2, 3, the arrows and Enter, Esc for no.
   if (!T.opts || /^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
   const n = Number(e.key);

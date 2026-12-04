@@ -1,71 +1,100 @@
-/* The note in the top right: an approval, a sign-in Pylon is waiting for, or saving to the
-   vault. Always dark, light theme or not, so it stands out from the page. */
+/* The card in the top right: an approval, a question from an agent, a sign-in Pylon is waiting for,
+   or saving to the vault. A quiet raised card in the app's own light or dark: who asks on a small
+   line, the question, the one thing it's about, and buttons (or answers) that say what they do. */
 :root {
-  --panel: #16181D; --line: rgba(255,255,255,0.10); --line2: rgba(255,255,255,0.16); --line3: rgba(255,255,255,0.28);
-  --hover: rgba(255,255,255,0.05); --soft: rgba(255,255,255,0.1); --text: #F2F2F0; --strong: #FFFFFF; --dim: #B8B8C0; --faint: #8A8A94;
-  --ember: #FF6B3D; --fs: 13px; --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
-  color-scheme: dark;
+  --card: #FFFFFF; --line: rgba(0,0,0,0.08); --line2: rgba(0,0,0,0.12); --hover: rgba(0,0,0,0.04); --soft: rgba(0,0,0,0.05);
+  --text: #1A1B1E; --strong: #0B0C0E; --dim: #5D6067; --faint: #8E9096;
+  --ember: #E8572B; --risk: #C8371F; --risk-btn: #C8371F; --risk-soft: rgba(200,55,31,0.09);
+  --btn: #18191C; --btn-text: #FFFFFF; --btn-hover: #2E3035;
+  --shadow: 0 6px 16px -6px rgba(16,17,20,0.20), 0 1px 3px rgba(16,17,20,0.08);
+  --fs: 13px; --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --card: #1E1F23; --line: rgba(255,255,255,0.09); --line2: rgba(255,255,255,0.14); --hover: rgba(255,255,255,0.05); --soft: rgba(255,255,255,0.07);
+    --text: #ECECEE; --strong: #FFFFFF; --dim: #A6A7AE; --faint: #7D7E86;
+    --ember: #FF7A4D; --risk: #FF7A66; --risk-btn: #D9442E; --risk-soft: rgba(255,122,102,0.12);
+    --btn: #F2F2F3; --btn-text: #111214; --btn-hover: #FFFFFF;
+    --shadow: 0 6px 16px -6px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.3);
+  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text); font: var(--fs)/1.45 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 body.small { --fs: 12px; } body.large { --fs: 14.5px; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
-button:focus-visible { outline: 2px solid rgba(255,255,255,0.35); outline-offset: 2px; }
+button:focus-visible, .qopt:focus-visible { outline: 2px solid color-mix(in srgb, var(--ember) 55%, transparent); outline-offset: 1px; }
 [hidden] { display: none !important; }
-.mark { width: 7px; height: 16px; border-radius: 1px; background: var(--ember); flex: none; }
-.notebody { padding: 16px; --body: #C8C8D0; --nshadow: rgba(20,20,24,0.32); }
+/* Its view leaves 16px around the card: the shadow fades out inside that, or its edges show. */
+.notebody { padding: 16px; }
 #note {
-  width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-  /* Its view leaves 16px around the card: the shadow has to fade out inside that, or its edges show. */
-  box-shadow: 0 6px 12px -4px var(--nshadow), 0 1px 3px rgba(20,20,24,0.14); display: flex; flex-direction: column; overflow: hidden;
-  animation: slidein 0.26s cubic-bezier(.2,.8,.2,1);
+  width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; overflow: hidden; animation: slidein 0.22s cubic-bezier(.2,.8,.2,1);
 }
-#note.needs { border-color: rgba(255,107,61,0.55); }
-@keyframes slidein { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes slidein { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #note, .nfade span { animation: none !important; } }
 
-.nhead { display: flex; align-items: center; gap: 8px; padding: 10px 8px 0 14px; }
-.nhead .mark { width: 5px; height: 12px; }
-.nfrom { flex: 1; min-width: 0; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nstate { font-size: 12px; font-weight: 500; color: var(--dim); white-space: nowrap; }
-#note.needs .nstate { color: var(--ember); }
-.nclose { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); flex: none; }
-.nclose:hover { background: var(--soft); color: var(--strong); }
+/* Who asks, and where: a small line on top, with a dot that says it waits for you. */
+.nhead { display: flex; align-items: center; gap: 8px; padding: 10px 8px 0 16px; min-height: 34px; }
+.mark { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+#note.needs .mark { background: var(--ember); }
+#note.risky .mark { background: var(--risk); }
+.nfrom { flex: 1; min-width: 0; font-size: calc(var(--fs) - 1px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nstate { font-size: calc(var(--fs) - 2px); font-weight: 600; color: var(--dim); white-space: nowrap; }
+#note.risky .nstate { color: var(--risk); background: var(--risk-soft); padding: 2px 7px; border-radius: 5px; }
+.nclose { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--faint); flex: none; }
+.nclose:hover { background: var(--hover); color: var(--text); }
 
-.nbody { padding: 6px 14px 0; max-height: 300px; overflow-y: auto; font-size: var(--fs); line-height: 1.5; color: var(--body); user-select: text; cursor: auto; }
+.nbody { padding: 2px 16px 0; max-height: 380px; overflow-y: auto; font-size: var(--fs); line-height: 1.5; color: var(--dim); user-select: text; cursor: auto; }
 .nbody:empty { display: none; }
-.nbody.say p:first-child { color: var(--text); }
 
-.nfoot { display: flex; align-items: center; gap: 6px; padding: 12px 12px 12px 14px; }
-.nbtns { display: flex; gap: 6px; }
-.nbtns button { height: 32px; padding: 0 15px; border-radius: 15px; background: var(--soft); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.nbtns button:hover { background: var(--line2); }
-.nbtns button.primary { background: #E8572B; color: #FFFFFF; }
-.nbtns button.primary:hover { filter: brightness(1.08); }
-.nmeta { flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nfoot { display: flex; align-items: center; gap: 8px; padding: 14px 16px 14px; }
+.nfoot:has(.nbtns:empty) { padding-top: 6px; }
+#note.question .nfoot { padding: 8px 16px 12px; }
+.nbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.nbtns:empty { display: none; }
+.nbtns button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); color: var(--text); font-size: calc(var(--fs) - 0.5px); font-weight: 500; white-space: nowrap; }
+.nbtns button:hover { background: var(--hover); }
+.nbtns button.primary { background: var(--btn); border-color: transparent; color: var(--btn-text); }
+.nbtns button.primary:hover { background: var(--btn-hover); }
+#note.risky .nbtns button.primary { background: var(--risk-btn); color: #FFFFFF; }
+#note.risky .nbtns button.primary:hover { filter: brightness(1.06); }
+.nbtns button.quiet { border-color: transparent; color: var(--faint); padding: 0 6px; }
+.nbtns button.quiet:hover { color: var(--text); background: none; }
+.nmeta { flex: 1; min-width: 0; text-align: right; font-size: calc(var(--fs) - 1.5px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.nfade { height: 2px; background: var(--hover); }
-.nfade span { display: block; height: 2px; width: 100%; background: var(--line3); transform-origin: left; animation: drain linear forwards; }
+.nfade { height: 2px; background: transparent; }
+.nfade span { display: block; height: 2px; width: 100%; background: var(--line2); transform-origin: left; animation: drain linear forwards; }
 #note:hover .nfade span { animation-play-state: paused; }
 @keyframes drain { to { transform: scaleX(0); } }
 
-/* Prompts: save to the vault, allow an agent, signed in */
-.ptitle { font-size: calc(var(--fs) + 2px); line-height: 1.35; font-weight: 600; color: var(--strong); margin: 2px 0 6px; overflow-wrap: anywhere; }
-.pdetail { color: var(--dim); margin: 0 0 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pcode { display: block; font: calc(var(--fs) - 0.5px)/1.45 var(--mono); color: var(--strong); background: rgba(255,255,255,0.07); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin: 2px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 92px; overflow: auto; user-select: text; }
-#note.risky { border-color: rgba(255,90,70,0.85); }
-#note.risky .nstate { color: #FF7A66; text-transform: uppercase; letter-spacing: 0.04em; font-size: 11px; font-weight: 700; }
-.prows { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 6px 0 2px; font-size: calc(var(--fs) - 1px); }
+/* What it asks */
+.ptitle { font-size: calc(var(--fs) + 1.5px); line-height: 1.38; font-weight: 600; color: var(--strong); margin: 2px 0 6px; overflow-wrap: anywhere; letter-spacing: -0.005em; }
+.pdetail { color: var(--dim); margin: 0 0 2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pcode { display: block; font: calc(var(--fs) - 1px)/1.5 var(--mono); color: var(--text); background: var(--soft); border-radius: 8px; padding: 8px 10px; margin: 4px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; user-select: text; }
+.prows { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 6px 0 2px; font-size: calc(var(--fs) - 1px); }
 .prows dt { color: var(--faint); }
 .prows dd { margin: 0; color: var(--text); font-family: var(--mono); font-size: calc(var(--fs) - 1.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#note.prompt .nbtns { flex-wrap: wrap; }
 
 /* Waiting for the user to sign in: it notices by itself */
 .pwatch { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.16); border-top-color: var(--ember); flex: none; animation: spin 0.9s linear infinite; }
+.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--ember); flex: none; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .pfields { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
-.pfields input { height: 32px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.07); color: #fff; padding: 0 10px; font: 13px ui-monospace, Menlo, monospace; outline: none; }
-.pfields input:focus { border-color: #E8572B; box-shadow: 0 0 0 3px rgba(232,87,43,0.25); }
-.pfields input::placeholder { color: rgba(255,255,255,0.4); font-family: -apple-system, system-ui, sans-serif; }
+.pfields input, .qother input { height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 10px; font: calc(var(--fs) - 0.5px) var(--mono); outline: none; }
+.pfields input:focus, .qother input:focus { border-color: color-mix(in srgb, var(--ember) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 16%, transparent); }
+.pfields input::placeholder, .qother input::placeholder { color: var(--faint); font-family: -apple-system, system-ui, sans-serif; }
+
+/* An agent's question: its answers as a list, as in Claude Code. A number (or a box, when several
+   can be picked), the answer, and a line on what it means; the last row is your own answer. */
+.qopts { display: flex; flex-direction: column; gap: 2px; margin: 8px -8px 0; }
+.qopt { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 8px; text-align: left; width: 100%; }
+.qopt:hover, .qopt.sel { background: var(--hover); }
+.qnum { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line2); display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--dim); flex: none; margin-top: -1px; font-variant-numeric: tabular-nums; }
+.qopt.sel .qnum { border-color: var(--text); color: var(--text); }
+.qopt.on .qnum { background: var(--btn); border-color: transparent; color: var(--btn-text); }
+.qtxt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.qlabel { color: var(--strong); font-weight: 500; overflow-wrap: anywhere; }
+.qdesc { color: var(--faint); font-size: calc(var(--fs) - 1px); overflow-wrap: anywhere; }
+.qother { display: flex; align-items: center; gap: 10px; padding: 6px 8px 2px; }
+.qother input { flex: 1; min-width: 0; font-family: -apple-system, system-ui, sans-serif; }

@@ -30,6 +30,13 @@ const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you nev
   pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
                                             words from it, or a function's name)
 
+Asking the user (when you need their input to go on; it waits for the answer and prints it):
+  pyl ask "<question>" --option "<answer>|<what it means>" --option "…"
+                                            two to four likely answers, the one you'd pick first;
+                                            the user can always type their own instead
+      … --multi                             they may pick several
+  pyl ask "<question>"                       an open question: they type the answer
+
 Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
 commands rather than writing the files; in a task, the note shows beside it:
   pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
@@ -235,7 +242,7 @@ function classifyApi(method, p) {
 }
 
 function makePylon(o) {
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait } = o;
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -1860,6 +1867,42 @@ function makePylon(o) {
     return { out: `Removed ${c.id} (${c.name}). Its memo was set aside.`, code: 0 };
   }
 
+  // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
+  // It waits for the answer and prints it.
+  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>]" --option "…" [--multi]';
+  async function askCmd(args, who, ctx) {
+    let question = '';
+    const options = [];
+    let multi = false;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      const m = a.match(/^(?:--option|-o)(?:=(.*))?$/);
+      if (m) {
+        const v = m[1] !== undefined ? m[1] : args[++i];
+        if (v === undefined || !String(v).trim()) throw new Error(`--option needs an answer.\n${ASK_USAGE}`);
+        const [label, ...desc] = String(v).split('|');
+        options.push({ label: label.trim().slice(0, 80), desc: desc.join('|').trim().slice(0, 200) });
+      } else if (a === '--multi') multi = true;
+      else if (/^--/.test(a)) throw new Error(`pyl ask doesn't know ${a}.\n${ASK_USAGE}`);
+      else question = question ? question + ' ' + a : a;
+    }
+    question = question.trim().slice(0, 400);
+    if (!question) throw new Error(ASK_USAGE);
+    if (options.length === 1) throw new Error(`One answer isn't a choice: give two to four (the user can always type their own), or none for an open question.\n${ASK_USAGE}`);
+    if (options.length > 4) throw new Error(`Give at most four answers: the most likely ones (the user can always type their own).\n${ASK_USAGE}`);
+    if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
+    if (!askUser) return { out: 'There is no way to ask the user here.', code: 1 };
+    if (ctx.onWait) ctx.onWait('question');
+    const r = await askUser({ task: ctx.task || '', who, question, options, multi });
+    if (ctx.onResume) ctx.onResume();
+    if (r && r.none) return { out: 'No answer from the user yet (the question ran out of time). That isn\'t a no: run the same pyl ask again to keep waiting, or finish and ask in your reply.', code: 6 };
+    if (!r) return { out: 'The user skipped the question. Don\'t ask it again: go on with your best judgment, and say in your reply what you assumed.', code: 0 };
+    const lines = [];
+    if (r.picked.length) lines.push(`The user ${multi ? 'picked' : 'chose'}: ${r.picked.join('; ')}`);
+    if (r.text) lines.push(`${r.picked.length ? 'And wrote' : 'The user wrote'}: ${r.text}`);
+    return { out: lines.join('\n'), code: 0 };
+  }
+
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
   const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   async function command(argv, ctx) {
@@ -1874,6 +1917,12 @@ function makePylon(o) {
         log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 2, result: 'Not in this workspace' });
         return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
       }
+    }
+    if (verb === 'ask') {
+      let r;
+      try { r = await askCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 64 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
     }
     if (verb === 'about') return about(name, rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };
