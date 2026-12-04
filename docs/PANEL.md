@@ -26,7 +26,7 @@ It has three parts, always in this order:
 
    A faint detail follows it, such as a size, a page count or "Signed in". It shrinks first when space is short.
 2. **What the page offers.** These are a few buttons the page names:
-   - plain words ("Open in app"), or an icon from a fixed set,
+   - plain words ("Export"), or an icon from a fixed set,
    - optionally grouped into a segment (‹ Today ›, Week · Month · Year),
    - at most one primary (filled) button ("Add files", "New").
 
