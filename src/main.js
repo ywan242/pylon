@@ -1804,7 +1804,7 @@ async function cliQuick() {
   try {
     const i = await cliInstall();
     if (!i.onPath) throw new Error(`${path.dirname(i.link)} isn't on your PATH.`);
-    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'pyl is on your PATH', detail: `Agents in your terminal can use it now (${i.onPath.replace(os.homedir(), '~')}).`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'Your terminal is connected', detail: 'Agents you run in Terminal, like Claude Code, can use Pylon now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
   } catch (e) { openSettings('cli'); }
   return true;
 }

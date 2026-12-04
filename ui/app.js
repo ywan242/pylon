@@ -108,8 +108,9 @@ function renderSide() {
   const loose = S.looseCount || S.src === 'loose';
   $('elseHead').hidden = !loose;
   $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose" title="Pages that belong to no connection"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
-  // Until pyl is on the PATH, one click above Settings puts it there.
-  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So agents in your terminal can run pyl"><span class="ico">${ICON.ssh}</span><span class="name">Put pyl on PATH</span><span class="dot needs"></span></button>` : '')
+  // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
+  // the user's terminal can then use Pylon).
+  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So Claude Code, Codex and other agents you run in Terminal can use Pylon too"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="dot needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
 }
 
