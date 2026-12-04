@@ -185,6 +185,8 @@ an address that doesn't answer isn't added):
                                             (a second Gmail): give it a --name of its own; it gets
                                             its own sign-in, apart from the first.
   pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--for …]
+                                            --key-later: you'll give it its key yourself (a download
+                                            --for it), so the user isn't asked for one
                                             the user adds the token or password on the connection's page.
                                             AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
                                             signs with an access key; --region/--service if the
@@ -535,10 +537,18 @@ function makePylon(o) {
       if (!target) throw new Error('pyl web <conn> click <ref|"text">');
       if (/^ref_\d+$/.test(target)) args.ref = target;
       else {
-        const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 1 }, { who, task: ctx.taskTitle }));
-        const m = found.match(/\[(ref_\d+)\]/);
-        if (!m) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
-        args.ref = m[1];
+        // Of the matches, the one a person would click: enabled before disabled (a breadcrumb
+        // that says "Create policy" is not the button that does), the exact words, then a control.
+        const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }));
+        const want = target.trim().toLowerCase();
+        const score = (l) => {
+          const m = /^-\s+(\S+)\s+"([^"]*)"/.exec(l.trim()) || [];
+          return (/\[disabled/.test(l) ? 0 : 8) + ((m[2] || '').trim().toLowerCase() === want ? 4 : 0)
+            + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' ? 1 : 0);
+        };
+        const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l)).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
+        if (!best) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
+        args.ref = best.l.match(/\[(ref_\d+)\]/)[1];
       }
       detail = target;
       if (DANGER_WORDS.test(target)) cls = 'danger';
@@ -1766,7 +1776,7 @@ function makePylon(o) {
   function flags(argv) {
     const pos = []; const f = {};
     for (let i = 0; i < argv.length; i++) {
-      const m = argv[i].match(/^--([a-z]+)(?:=(.*))?$/);
+      const m = argv[i].match(/^--([a-z][a-z-]*)(?:=(.*))?$/);
       if (!m) { pos.push(argv[i]); continue; }
       if (!VALUED.has(m[1])) { f[m[1]] = true; continue; }
       const v = m[2] !== undefined ? m[2] : argv[++i];
@@ -1884,8 +1894,12 @@ function makePylon(o) {
       }
       if (works) notes.push(`On the first pyl ssh ${c.id} -- …, the user signs in once in its terminal tab (and accepts the host key); your command waits for that.`);
     }
-    if (kind === 'api' && spec.authType !== 'none' && !c.secretId) {
-      // Its key, asked for now (a card), so the connection is ready when this returns.
+    if (kind === 'api' && spec.authType !== 'none' && !c.secretId && p.f['key-later']) {
+      notes.push(`It has no key yet. Give it one: pyl web <conn> download "<the key's download button>" --for ${c.id} (an AWS key's .csv), or pyl vault import <file> --for ${c.id}.`);
+      works = false;
+    } else if (kind === 'api' && spec.authType !== 'none' && !c.secretId) {
+      // Its key, asked for now (a card), so the connection is ready when this returns. An agent
+      // about to hand it the key itself (--key-later) doesn't need the user asked.
       const k = keyWait ? await askKey(c, who, ctx, false) : { out: 'no way to ask' };
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
