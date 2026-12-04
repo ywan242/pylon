@@ -238,3 +238,6 @@ body.dark .btn.primary { background: #F2F2F0; color: #09090B; }
 .sugi.on, .sugi:hover { background: var(--hover, rgba(0,0,0,0.05)); }
 .sugi .sh { font-weight: 500; white-space: nowrap; }
 .sugi .st { color: var(--faint); font-size: calc(var(--fs) - 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+
+/* A tab with a card waiting for you (Save your password?): the orange dot, as on its row. */
+.tabask { width: 6px; height: 6px; border-radius: 50%; background: var(--ember-hi, var(--ember)); flex: none; margin-left: 2px; }

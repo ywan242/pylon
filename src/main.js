@@ -66,7 +66,7 @@ const signIns = {};
 const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
 let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
-const NOTE_W = 360, NOTE_PAD = 16, NOTE_INSET = 12;
+const NOTE_W = 320, NOTE_PAD = 16, NOTE_INSET = 12;
 let noteBox = { visible: false, height: 0, mode: 'modal' };
 
 const file = (name) => path.join(app.getPath('userData'), name);
@@ -710,7 +710,7 @@ function tabView(t) {
   const c = connOfTab(t);
   const h = t.history();
   const v = { id: t.id, kind: k, conn: c ? c.id : '', connName: c ? c.name : '', loading: t.wc.isLoading(), favicon: t.favicon, url: t.url,
-    back: h.canGoBack(), fwd: h.canGoForward(), busy: Date.now() - t.touched < 2500 || !!(t.agentNote && Date.now() - t.agentNote.at < 2500), error: !!t.error };
+    back: h.canGoBack(), fwd: h.canGoForward(), busy: Date.now() - t.touched < 2500 || !!(t.agentNote && Date.now() - t.agentNote.at < 2500), error: !!t.error, ask: cardsWaiting().tabsOn.has(t.id) };
   Object.assign(v, look(c));
   if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
@@ -734,10 +734,11 @@ function pylState() {
   const cur = act ? tabView(act) : null;
   const activeTask = cur && cur.kind === 'task' ? cur.task : '';
   const working = new Set();
+  const waiting = cardsWaiting();
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition }, look(c))),
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition }, look(c))),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
@@ -823,6 +824,16 @@ function placeNote() {
   if (noteBox.mode === 'modal') { note.setBounds({ x: 0, y: 0, width: w, height: h }); return; }
   const nh = Math.min(noteBox.height, h - NOTE_INSET * 4);
   const bw = NOTE_W + NOTE_PAD * 2, bh = Math.max(0, nh) + NOTE_PAD * 2;
+  // An app's card sits in its page: one that asks in the top right, under the address bar; one
+  // that says how it went, at the bottom in the middle.
+  if ((noteBox.mode === 'corner' || noteBox.mode === 'line') && tabs.active) {
+    const b = pageBounds(tabs.active);
+    // Pylon's own pages have their header at the top (no address bar): below it.
+    const top = b.y < STRIP ? b.y + 40 : b.y - 8;
+    if (noteBox.mode === 'corner') note.setBounds({ x: b.x + b.width - bw + 4, y: top, width: bw, height: Math.min(bh, b.y + b.height - top) });
+    else note.setBounds({ x: Math.round(b.x + (b.width - bw) / 2), y: b.y + b.height - bh - 6, width: bw, height: bh });
+    return;
+  }
   note.setBounds({ x: Math.round((w - bw) / 2), y: h - bh - 8, width: bw, height: bh });
 }
 // The window's own layer sits under the page, except while something is open over it (adding a
@@ -871,6 +882,17 @@ function prompt(p, onAnswer, ms) {
   // A task's own cards wait on its page (its dock), never over the window: the task gets an
   // orange dot in the left panel, and a notification when Pylon isn't in front.
   if (p.task && conns.task(p.task)) return id;
+  // An app's own card (a website's "Save your password?", Sheets' "Saved"): shown in that app's
+  // page, never over the window. One that only says how it went shows only if its page is on show.
+  if (p.tab) {
+    const t = tabs.get(p.tab);
+    if (!t || (p.fade && !cardOnShow(t))) { setImmediate(() => answer(id, null)); return id; }
+    entry.card = Object.assign({ id }, p, { place: p.fade || p.tone === 'done' ? 'line' : 'corner' });
+    syncCards();
+    pushState();
+    if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
+    return id;
+  }
   sendNote('prompt', Object.assign({ id }, p));
   // Not looking at Pylon: an app-level question gets a notification too.
   if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
@@ -881,8 +903,41 @@ function answer(id, choice, values) {
   if (!e) return;
   prompts.delete(id);
   clearTimeout(e.timer);
+  if (e.card) { inNote.delete(id); pushState(); }
   sendNote('prompt-done', id);
   try { e.onAnswer(choice, values); } catch (err) { console.error(err); }
+}
+/* An app's cards: in its page while that page is on show (the note view placed over it), waiting
+   on its tab while it isn't. The tab's connection gets the orange dot meanwhile. Any app can raise
+   one: prompt({ tab, … }) here, or call('notify', …) from one of Pylon's own pages. */
+const inNote = new Set(); // ids of app cards the note view has now
+const cardOnShow = (t) => !!t && tabs.active === t;
+function syncCards() {
+  for (const [id, e] of prompts) {
+    if (!e.card) continue;
+    const t = tabs.get(e.card.tab);
+    if (!t) { answer(id, e.card.type === 'approve' ? 'deny' : null); continue; }
+    const on = cardOnShow(t);
+    if (on && !inNote.has(id)) { inNote.add(id); sendNote('prompt', e.card); }
+    else if (!on && inNote.has(id)) {
+      inNote.delete(id);
+      // Only saying how it went: gone with its page; one that needs you waits for it.
+      if (e.card.place === 'line') answer(id, null); else sendNote('prompt-done', id);
+    }
+  }
+}
+// The tabs with an app card waiting on them, and the connections they belong to.
+function cardsWaiting() {
+  const tabsOn = new Set(), connsOn = new Set();
+  for (const e of prompts.values()) {
+    if (!e.card || e.card.place === 'line') continue;
+    const t = tabs.get(e.card.tab);
+    if (!t || t === tabs.active) continue;
+    tabsOn.add(t.id);
+    const c = connOfTab(t);
+    if (c) connsOn.add(c.id);
+  }
+  return { tabsOn, connsOn };
 }
 
 /* ---------- Telling you about tasks: dots, the Dock, notifications ---------- */
@@ -1034,7 +1089,7 @@ function askUser({ task, who, question, options, multi, ms }) {
 // Offering to save what was typed into a sign-in form, once it worked (see form-sent below).
 const partial = new Map(); // host → { username, at }: the first step of a two-step sign-in
 const offered = new Map(); // host+kind → time, so one form doesn't ask twice
-function offerForm(host, fields, who) {
+function offerForm(host, fields, who, tab) {
   if (!vault.available()) return 'The vault needs the macOS Keychain, which isn’t available.';
   if (settings.get('vaultNever').includes(host)) return `The user turned off saving for ${host}.`;
   const offers = fromForm(fields);
@@ -1054,6 +1109,7 @@ function offerForm(host, fields, who) {
     const rows = KINDS[o.kind].fields.filter(([k]) => o.fields[k]).map(([k, label, secret]) => ({ label, value: secret ? '•'.repeat(Math.min(12, Math.max(6, o.fields[k].length))) : o.fields[k] }));
     const title = c.update ? `Update the saved password for ${host}?` : o.kind === 'login' ? `Save your sign-in for ${host}?` : `Save this ${KINDS[o.kind].name.toLowerCase()} to your vault?`;
     prompt({
+      tab: tab && tabs.get(tab.id) ? tab.id : '',
       type: 'save', tone: 'needs', from: who ? `${agentName(who)} asks · ${host}` : host, state: '', title, rows,
       detail: '',
       why: 'Encrypted with your Keychain. Agents never see it.',
@@ -1112,7 +1168,7 @@ async function checkPending(t, last) {
   let ok = false;
   try { ok = await formWorked(t, p); } finally { p.checking = false; }
   if (pendingForms.get(t.id) !== p) return; // a newer form was sent meanwhile
-  if (ok) { dropPending(t.id); try { offerForm(p.host, p.fields, null); } catch (err) { console.error(err); } } else if (last) dropPending(t.id);
+  if (ok) { dropPending(t.id); try { offerForm(p.host, p.fields, null, t); } catch (err) { console.error(err); } } else if (last) dropPending(t.id);
 }
 ipcMain.on('form-sent', (e, data) => {
   if (!settings || !settings.get('vaultOffer')) return;
@@ -1137,7 +1193,7 @@ async function offerSave(t, refs, who) {
   if (!host) return 'This page isn’t a website, so there’s nothing to save.';
   const fields = await tools.inPage(t, `__cb.values(${JSON.stringify(Array.isArray(refs) ? refs : [])})`);
   if (!fields.length) return 'The fields on this page are empty.';
-  return offerForm(host, fields, who || 'An agent');
+  return offerForm(host, fields, who || 'An agent', t);
 }
 
 /* ---------- Agents ---------- */
@@ -1331,7 +1387,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
   };
   const show = () => {
     const item = saved();
-    id = prompt({ task: taskId || '',
+    id = prompt({ task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
       type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
       title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${conn.name}`,
@@ -1366,7 +1422,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
       if (taskId) signWaits.delete(taskId);
-      if (ok) prompt({ task: taskId || '', type: 'ack', tone: 'done', from: conn.name, state: '', title: `Signed in to ${conn.name}`, detail: `${task ? `“${task}”` : agentName(who)} carries on.`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+      if (ok) prompt({ task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '', type: 'ack', tone: 'done', from: conn.name, state: '', title: `Signed in to ${conn.name}`, detail: `${task ? `“${task}”` : agentName(who)} carries on.`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
     },
   };
 }
@@ -1392,7 +1448,8 @@ function setUpPasskeyPicker(touchID) {
     let done = false;
     const finish = (id) => { if (!done) { done = true; callback(id); } };
     try {
-      prompt({ type: 'approve', tone: 'needs', from: d.relyingPartyId || 'Passkey', state: '',
+      const on = tabs.active && kindOf(tabs.active) === 'web' ? tabs.active.id : '';
+      prompt({ tab: on, type: 'approve', tone: 'needs', from: d.relyingPartyId || 'Passkey', state: '',
         title: `Which passkey for ${d.relyingPartyId}?`, detail: 'Choose the account to sign in with.',
         buttons: accounts.map((a, i) => ({ id: 'a' + i, label: a.displayName || a.name || `Passkey ${i + 1}`, primary: i === 0 })).concat([{ id: 'none', label: 'Cancel' }]),
       }, (choice) => { const m = /^a(\d)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
@@ -1430,7 +1487,7 @@ async function passkeyDone(t, n) {
       else if (use.create && c.rpId === use.rpId) {
         vault.add('passkey', { user: c.userName || use.user || '', credentialId: c.credentialId, userHandle: c.userHandle || '', displayName: c.userDisplayName || '', key: c.privateKey, signCount: String(c.signCount || 0) }, { site: c.rpId, title: c.rpId });
         sendPages('vault', vault.forUser());
-        prompt({ type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'In your vault. Touch ID signs you in next time.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+        prompt({ tab: t.id, type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'In your vault. Touch ID signs you in next time.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
       }
     }
   } catch (e) { console.error('Passkeys:', e.message); }
@@ -1453,7 +1510,7 @@ async function pylonPasskey(t, m) {
   let ok = false;
   try {
     if (systemPreferences.canPromptTouchID()) { await systemPreferences.promptTouchID(create ? `save a passkey for ${site}` : `sign in to ${site} with a passkey`); ok = true; }
-    else ok = await new Promise((res) => prompt({ type: 'approve', tone: 'needs', from: site, state: '',
+    else ok = await new Promise((res) => prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '',
       title: create ? `Save a passkey for ${site}?` : `Sign in to ${site} with your passkey?`, detail: '',
       buttons: [{ id: 'yes', label: create ? 'Save passkey' : 'Sign in', primary: true }, { id: 'no', label: 'Cancel' }] }, (c) => res(c === 'yes'), 2 * 60 * 1000));
   } catch (e) { ok = false; }
@@ -1479,7 +1536,7 @@ function passkeyCard(t, kind) {
     ? [`Use another way to verify`, `On the page, choose a code (an authenticator app) instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key can’t be used here. Once you’re in, add a passkey in the site’s security settings: Pylon saves it, and Touch ID signs you in next time.']
     : kind === 'create-unavailable' ? [`Can’t save a passkey`, 'The vault needs your Mac’s Keychain, which isn’t available.', '']
       : [`Passkey not saved`, 'Touch ID was cancelled. Try again from the site.', ''];
-  prompt({ type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+  prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
 }
 function openTerminal(conn, info) {
   openTermTab(conn, true);
@@ -2491,6 +2548,19 @@ async function pageCommand(t, cmd, arg) {
       const test = await connCheck(conns.get(a.id));
       return Object.assign(connView(a.id), { test });
     }
+    // Any of Pylon's own pages (Sheets, Calendar, Files, Notes, a connection's page) can raise a card
+    // of its own: shown in that page, like a website's. { title, detail, from, tone ('needs' | 'done'),
+    // buttons: [{ id, label, primary }], rows, fade }. Resolves with the button picked (null: closed).
+    case 'notify': {
+      const o = a || {};
+      const str = (v, n) => String(v || '').slice(0, n);
+      const c = connOfTab(t);
+      return new Promise((resolve) => prompt({ tab: t.id, type: 'ack', tone: o.tone === 'done' ? 'done' : 'needs', state: '',
+        from: str(o.from || (c ? c.name : 'Pylon'), 80), title: str(o.title, 200), detail: str(o.detail, 400),
+        rows: Array.isArray(o.rows) ? o.rows.slice(0, 6).map((r) => ({ label: str(r && r.label, 40), value: str(r && r.value, 200) })) : undefined,
+        buttons: (Array.isArray(o.buttons) && o.buttons.length ? o.buttons.slice(0, 3) : [{ id: 'ok', label: 'OK', primary: true }]).map((b) => ({ id: str(b && b.id, 40), label: str(b && b.label, 40), primary: !!(b && b.primary) })),
+        fade: !!o.fade }, (choice) => resolve(choice || null), o.fade ? 30000 : 10 * 60 * 1000));
+    }
     case 'conn-remove': {
       removeConn(String(a), t);
       setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
@@ -3013,7 +3083,7 @@ async function confirmOwner(reason) {
 async function noteCommand(cmd, arg) {
   switch (cmd) {
     case 'note-layout':
-      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0), mode: arg && arg.mode === 'toast' ? 'toast' : 'modal' };
+      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0), mode: arg && ['toast', 'corner', 'line'].includes(arg.mode) ? arg.mode : 'modal' };
       placeNote();
       stack();
       // A popup takes the keys (its numbers, return, esc) while it's up.
@@ -3248,7 +3318,7 @@ async function start() {
     partitionOf: (id) => conns.partitionOf(id),
     onSession: readySession,
     onChange: () => pushState(),
-    onActivate: () => { onShown(); layout(); stack(); pushState(); },
+    onActivate: () => { onShown(); syncCards(); layout(); stack(); pushState(); },
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
     onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
@@ -3273,6 +3343,7 @@ async function start() {
     onPlaced: (t) => { reveal(t); pushState(); },
     // One of those closed (a sign-in popup closes itself when it's done): back to its page.
     onClosed: (t) => {
+      setImmediate(syncCards);
       if (!pane || pane.tab !== t.id || !t.paneOf || !tabs.get(t.paneOf)) return;
       const a = tabs.get(pane.owner);
       pane.tab = t.paneOf;
@@ -3295,7 +3366,7 @@ async function start() {
     },
     cancel() { const p = dlWait.pending; if (p) { clearTimeout(p.timer); dlWait.pending = null; p.resolve(null); } },
   };
-  eachSession((ses) => ses.on('will-download', (e, item) => {
+  eachSession((ses) => ses.on('will-download', (e, item, wc) => {
     const p = dlWait.pending;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
@@ -3307,7 +3378,10 @@ async function start() {
       item.setSavePath(f);
       item.once('done', (ev, state) => {
         if (state !== 'completed') return;
-        prompt({ type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
+        // Said in the page it came from (a popup that closed itself: the page that opened it).
+        const src = tabs.all().find((x) => x.wc === wc);
+        const at = src && (src.wc.isDestroyed() || !tabs.get(src.id) ? src.opener : src);
+        prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
           buttons: [{ id: 'show', label: 'Show in Finder', primary: true }, { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
       });
       return;

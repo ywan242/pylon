@@ -205,7 +205,7 @@ function renderSide() {
   $('conns').innerHTML = c.length ? shown.map((x) => {
     const off = !x.state && x.kind === 'ssh';
     if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id), chip(x));
-    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.working ? cue('running', 'A task is working with it') : ''}${dots('conn', x.id)}</button>`;
+    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you on one of its pages') : x.working ? cue('running', 'A task is working with it') : ''}${dots('conn', x.id)}</button>`;
   }).join('') + (c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
     : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
   const all = S.tasks || [];
@@ -244,7 +244,7 @@ function tabLead(t) {
 }
 function renderTabs() {
   $('tabs').innerHTML = S.tabs.map((t) => `<div class="tabw ${t.id === S.active ? 'on' : ''} ${t.pinned ? 'pin' : ''}" data-id="${esc(t.id)}" data-kind="${esc(t.kind)}" title="${esc(t.title)}">
-    <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="An agent is at work here"></span>' : ''}</button>
+    <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="An agent is at work here"></span>' : ''}${t.ask ? '<span class="tabask" title="Waiting for you"></span>' : ''}</button>
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
   </div>`).join('');
   // The +: a new task, with this connection checked; among pages not connected, a blank page.

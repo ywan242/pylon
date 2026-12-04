@@ -25,9 +25,12 @@ function renderPrompt(p) {
   note.className = 'prompt ' + (p.tone || 'needs') + (p.type === 'question' ? ' question' : '');
   // One that needs an answer is a popup in the middle of the window; one that only says how it went,
   // or offers to save a password, is a toast at the bottom.
-  const toast = !!p.fade || p.type === 'save' || p.tone === 'done';
+  // An app's own card (p.place) sits in its page: 'corner' (top right) or 'line' (bottom middle).
+  const toast = !!p.place || !!p.fade || p.type === 'save' || p.tone === 'done';
+  place = p.place || (toast ? 'toast' : 'modal');
   document.body.classList.toggle('modal', !toast);
   document.body.classList.toggle('toast', toast);
+  document.body.classList.toggle('corner', place === 'corner');
   // Only saying how it went: one slim line, no buttons; it fades by itself.
   note.classList.toggle('info', !!p.fade);
   // One plain question, the one thing it's about, and buttons that say what they do. Who asks and
@@ -212,9 +215,10 @@ function hide() {
 // Measured straight away, not on the next frame: while the note is off screen its layer draws no
 // frames, so it would never get the size it needs to come on screen.
 let sent = null;
+let place = 'toast';
 function layout() {
   const note = $('note');
-  const box = { visible: !note.hidden, height: note.hidden ? 0 : Math.ceil(note.getBoundingClientRect().height), mode: document.body.classList.contains('modal') ? 'modal' : 'toast' };
+  const box = { visible: !note.hidden, height: note.hidden ? 0 : Math.ceil(note.getBoundingClientRect().height), mode: place };
   if (sent && sent.visible === box.visible && sent.height === box.height && sent.mode === box.mode) return;
   sent = box;
   api.invoke('note-layout', box);
