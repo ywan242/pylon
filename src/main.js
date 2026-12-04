@@ -710,7 +710,7 @@ function pylState() {
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
     conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id) }, look(c))),
-    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(),
+    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
 let stateTimer = null;
@@ -1783,12 +1783,30 @@ async function cliInfo() {
 }
 async function cliInstall() {
   const i = await cliInfo();
-  if (i.onPath) return i;
+  if (i.onPath) return checkPath();
   if (i.taken) throw new Error(`There's already a different pyl at ${i.taken}. Use the full path instead, or remove that one first.`);
   fs.mkdirSync(path.dirname(i.link), { recursive: true });
   try { fs.unlinkSync(i.link); } catch (e) { /* none */ }
   fs.symlinkSync(i.bin, i.link);
-  return cliInfo();
+  return checkPath();
+}
+// Whether pyl is on the PATH: the left panel offers to put it there while it isn't. Looked at when
+// Pylon starts, when its window comes to the front (it may have been changed in a terminal), and
+// after installing. True until known, so the offer doesn't flash on.
+let pylOnPath = true;
+async function checkPath() {
+  const i = await cliInfo();
+  if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); }
+  return i;
+}
+// The left panel's one-click version of Settings › Command line: Settings opens if it can't.
+async function cliQuick() {
+  try {
+    const i = await cliInstall();
+    if (!i.onPath) throw new Error(`${path.dirname(i.link)} isn't on your PATH.`);
+    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'pyl is on your PATH', detail: `Agents in your terminal can use it now (${i.onPath.replace(os.homedir(), '~')}).`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+  } catch (e) { openSettings('cli'); }
+  return true;
 }
 
 /* ---------- Pylon's pages ---------- */
@@ -2240,7 +2258,7 @@ async function pageCommand(t, cmd, arg) {
       const agents = [['claude', 'Claude Code', cl], ['codex', 'Codex', cx], ['antigravity', 'Antigravity', ag]]
         .map(([id, name, f]) => ({ id, name, found: !!f.ok, model: models[id] || '', effort: efforts[id] || '', isDefault: settings.get('agent') === id }));
       const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon }));
-      return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })), cli: await cliInfo() };
+      return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })) };
     }
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
@@ -2765,6 +2783,7 @@ async function command(cmd, arg) {
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
     case 'show-src': showSource(String(arg)); return true;
+    case 'cli-quick': return cliQuick();
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
@@ -3178,6 +3197,8 @@ async function start() {
   } else tabs.open(HOME);
 
   win.on('resize', layout);
+  win.on('focus', () => { checkPath().catch(() => {}); });
+  checkPath().catch(() => {});
   win.on('closed', () => app.quit());
   layout();
   stack();

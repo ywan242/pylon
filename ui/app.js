@@ -108,7 +108,9 @@ function renderSide() {
   const loose = S.looseCount || S.src === 'loose';
   $('elseHead').hidden = !loose;
   $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose" title="Pages that belong to no connection"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
-  $('setNav').innerHTML = `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
+  // Until pyl is on the PATH, one click above Settings puts it there.
+  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So agents in your terminal can run pyl"><span class="ico">${ICON.ssh}</span><span class="name">Put pyl on PATH</span><span class="dot needs"></span></button>` : '')
+    + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
 }
 
 /* ---------- Tabs ---------- */
@@ -353,6 +355,7 @@ document.addEventListener('click', (e) => {
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
+  if (q('#pylPath')) { api.invoke('cli-quick'); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }
   if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
