@@ -275,7 +275,7 @@ function explain(s) {
 async function nameTask(text) {
   const c = await findClaude();
   if (!c.ok) return '';
-  const system = 'You name tasks. The user message is a task someone gave an agent; do not do it or answer it. Reply with only a short name for it, 2 to 5 words, sentence case, no quotes, no full stop. Example: "Unread Gmail summary".';
+  const system = 'You name tasks. The user message holds, in <task> tags, a task someone gave an agent; do not do it or answer it. Your whole reply is a short name for it: 2 to 5 words, sentence case, no label, no quotes, no full stop. Examples of whole replies: Unread Gmail summary / Restart staging server.';
   const args = ['-p', '--model', 'haiku', '--output-format', 'text', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   return new Promise((resolve) => {
     let out = '';
@@ -286,11 +286,19 @@ async function nameTask(text) {
     proc.on('error', () => { clearTimeout(timer); resolve(''); });
     proc.on('close', (code) => {
       clearTimeout(timer);
-      const name = out.trim().split('\n').pop().replace(/^["'“]+|["'”.]+$/g, '').trim();
-      resolve(code === 0 && name && name.length <= 60 ? name : '');
+      const name = cleanName(out);
+      resolve(code === 0 && name ? name : '');
     });
-    proc.stdin.end(String(text).slice(0, 4000));
+    proc.stdin.end(`<task>\n${String(text).slice(0, 4000)}\n</task>`);
   });
+}
+// The name in a small model's reply: its last line, without a label ("Naming task: …", "Name:"),
+// quotes, markdown or a full stop. Nothing when what's left doesn't look like a name.
+function cleanName(out) {
+  let n = String(out || '').trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+  n = n.replace(/[*_`#]/g, '').replace(/^[\w ]{0,30}\b(name|naming|title|task)\b[\w ]{0,20}:\s*(?=\S)/i, '');
+  n = n.replace(/["“”'‘’]/g, (q, i) => (/\w/.test(n[i - 1] || '') && /\w/.test(n[i + 1] || '') ? q : '')).replace(/\s+/g, ' ').replace(/[.:]+$/, '').trim();
+  return n && n.length <= 60 && n.split(' ').length <= 8 ? n : '';
 }
 
 // One answer, no tools: a system prompt and the input, for an app's own work (Files sorting and
@@ -326,4 +334,4 @@ function look(system, input, images, o) {
   return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read', cwd: path.dirname(images[0]) }));
 }
 
-module.exports = { Runner, findClaude, nameTask, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain, SYSTEM };
+module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain, SYSTEM };
