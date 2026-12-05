@@ -734,6 +734,11 @@ function tabView(t) {
   }
   return v;
 }
+// Where a connection lives, for the sidebar's grouping: a site's or an API's host; a server's address.
+function siteOf(c) {
+  if (c.kind === 'ssh') return '';
+  try { return new URL(c.kind === 'api' ? c.baseUrl : c.url).hostname.toLowerCase(); } catch (e) { return ''; }
+}
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
@@ -743,7 +748,7 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition }, look(c))),
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c) }, look(c))),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
@@ -858,7 +863,7 @@ function stack() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-function prefs() { return { uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
+function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -3325,6 +3330,7 @@ async function command(cmd, arg) {
     case 'open-task': openTask(String(arg)); return true;
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
+    case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
     case 'row-conn-remove': {
       const id = String(arg);
       const on = srcOf(tabs.active) === id;

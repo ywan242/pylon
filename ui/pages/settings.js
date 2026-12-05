@@ -62,65 +62,59 @@ ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
   return '';
 }
 
-function agentCard(id, a, extra) {
+// One row per agent: its state, and its model and effort. Installing or signing in opens below it,
+// only when it needs that.
+function agentRow(id, a) {
   const name = AGENT[id];
-  const using = S.s.agent === id;
-  let st;
-  if (!a.found) st = state('off', 'Not on this Mac');
-  else if (!a.auth.signedIn) st = state('warn', 'Not signed in');
-  else st = state('ok', 'Ready' + (a.auth.method ? ' · ' + a.auth.method.replace('claude.ai', 'claude.ai account') : ''));
-  const install = id === 'claude' ? 'curl -fsSL https://claude.ai/install.sh | bash' : 'npm install -g @openai/codex';
-  let out = `<div class="group">` + row(`${esc(name)}${using ? ' <span class="state ok" style="margin-left:4px">answers your requests</span>' : ''}`, a.found ? `Version ${esc(a.version)} · <span class="mono">${esc(a.path)}</span>` : 'Not installed. Install it, then press Check again.', st, 'head');
-  if (!a.found && id === 'antigravity') {
-    // The app (the editor) doesn't include the command line tasks need: it's a separate install.
-    const cmd = 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
-    out += `<div class="sub">${a.app ? '<div class="msg">The Antigravity app is installed, but tasks need its command line (agy), a separate install:</div>' : ''}<div class="codebox"><code>${esc(cmd)}</code>${btn('Copy', 'copy', { text: cmd }, 'small')}${btn('Check again', 'check', {}, 'small')}</div><div class="msg">Then run <code>agy</code> once in Terminal to sign in with Google.</div></div>`;
+  const dot = (cls, why) => `<span class="dot ${cls}" title="${esc(why)}"></span>`;
+  let st, line;
+  if (!a.found) { st = dot('off', 'Not on this Mac'); line = 'Not on this Mac'; }
+  else if (!a.auth.signedIn) { st = dot('warn', 'Not signed in'); line = `${esc(a.version)} · not signed in`; }
+  else { st = dot('ok', 'Ready'); line = `${esc(a.version)} · signed in${a.auth.method ? ' with ' + esc(a.auth.method.replace('claude.ai', 'claude.ai')) : ''}`; }
+  const ready = a.found && a.auth.signedIn;
+  let out = `<div class="row agent"><div class="l">${st}<div><div class="t">${esc(name)}</div><div class="d" title="${esc(a.path || '')}">${line}</div></div></div>`
+    + `<div class="r">${a.found ? modelSelects(id) : ''}</div></div>`;
+  const install = id === 'claude' ? 'curl -fsSL https://claude.ai/install.sh | bash' : id === 'codex' ? 'npm install -g @openai/codex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
+  if (!a.found) {
+    out += `<div class="sub">${id === 'antigravity' && a.app ? '<div class="msg">The Antigravity app is installed, but tasks need its command line (agy), a separate install:</div>' : ''}<div class="codebox"><code>${esc(install)}</code>${btn('Copy', 'copy', { text: install }, 'small')}${btn('Check again', 'check', {}, 'small')}</div>${id === 'antigravity' ? '<div class="msg">Then run <code>agy</code> once in Terminal to sign in with Google.</div>' : ''}</div>`;
+  } else if (!ready && id === 'antigravity') {
+    out += `<div class="sub"><div class="msg">Run <code>agy</code> once in Terminal and sign in with Google.</div><div class="codebox">${btn('Copy', 'copy', { text: 'agy' }, 'small')}${btn('Check again', 'check', {}, 'small')}</div></div>`;
+  } else if (!ready || S.login[id] || a.signingIn) {
+    out += (ready ? '' : `<div class="sub"><div class="codebox">${btn('Sign in', 'login', { id }, 'primary small')}<span class="d">So it can run tasks.</span></div></div>`) + signInBlock(id, a);
   }
-  else if (!a.found) out += `<div class="sub"><div class="codebox"><code>${esc(install)}</code>${btn('Copy', 'copy', { text: install }, 'small')}${btn('Check again', 'check', {}, 'small')}</div></div>`;
-  else if (id === 'antigravity') {
-    // agy signs in in its own window (Google, in the browser), the first time it's run.
-    out += row('Sign in', a.auth.signedIn ? 'Signed in with Google.' : 'Run <code>agy</code> once in Terminal and sign in with Google, then press Check again.',
-      a.auth.signedIn ? '' : `${btn('Copy', 'copy', { text: 'agy' }, 'small')}${btn('Check again', 'check', {}, 'small')}`);
-    out += modelRows(id, name);
-  } else {
-    out += row('Sign in', a.auth.signedIn ? `Signed in${a.auth.method ? ' with ' + esc(a.auth.method) : ''}.` : `Not signed in, so it can’t run tasks yet.`,
-      a.auth.signedIn ? btn('Sign in again', 'login', { id }, 'small') : btn('Sign in', 'login', { id }, 'primary small'));
-    out += signInBlock(id, a);
-    out += extra || '';
-    out += modelRows(id, name);
-  }
-  return out + '</div>';
+  return out;
 }
 
 // Model and effort: menus of what the agent offers. "Default" is what its own setup uses (shown).
-function modelRows(id, name) {
+function modelSelects(id) {
   const o = (S.status.options || {})[id] || { models: [], efforts: [] };
   const cur = S.s.models[id] || '';
   const eff = (S.s.efforts || {})[id] || '';
   const listed = o.models.some((m) => m.id === cur);
   const other = !!cur && !listed || S.other === id;
   const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
-  const model = `<select class="field" data-agent-model="${id}">`
+  const model = (other ? `<input class="field mono" style="width:150px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="model name" spellcheck="false" aria-label="Model name">` : '')
+    + `<select class="field" data-agent-model="${id}" aria-label="Model">`
     + opt('', `Default${o.model ? ' · ' + o.model : ''}`, !cur && !other)
     + o.models.map((m) => opt(m.id, m.name, m.id === cur)).join('')
-    + opt('__other', 'Other…', other) + '</select>'
-    + (other ? `<input class="field mono" style="width:170px;margin-left:8px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="model name" spellcheck="false">` : '');
+    + opt('__other', 'Other…', other) + '</select>';
   const m = o.models.find((x) => x.id === (cur || o.model));
-  const levels = (m && m.efforts.length ? m.efforts : o.efforts).concat(eff && !(m && m.efforts.length ? m.efforts : o.efforts).includes(eff) ? [eff] : []);
-  const effort = `<select class="field" data-agent-effort="${id}">` + opt('', `Default${o.effort ? ' · ' + o.effort : ''}`, !eff)
-    + levels.map((l) => opt(l, l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1), l === eff)).join('') + '</select>';
-  return row('Model', `What ${esc(name)} runs tasks with. Default: its own setting.`, model)
-    + row('Effort', 'How hard it thinks. Higher is slower and costs more.', effort);
+  const base = m && m.efforts.length ? m.efforts : o.efforts;
+  // Antigravity's effort is part of its model's name ("… (High)"): no menu of its own.
+  if (!base.length || id === 'antigravity') return model;
+  const levels = base.concat(eff && !base.includes(eff) ? [eff] : []);
+  const name = (l) => (l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1));
+  const effort = `<select class="field" data-agent-effort="${id}" aria-label="Effort" title="How hard it thinks. Higher is slower and costs more.">` + opt('', `Default${o.effort ? ' · ' + name(o.effort) : ''}`, !eff)
+    + levels.map((l) => opt(l, name(l), l === eff)).join('') + '</select>';
+  return model + effort;
 }
 
 function renderAgents() {
   const st = S.status;
-  let h = head('Agents', 'Tasks here run Claude Code or Codex on this Mac, with only the <code>pyl</code> command.');
+  let h = head('Agents', 'Tasks run with the agent you pick, on this Mac.');
   if (!st) { $('agents').innerHTML = h + '<div class="group"><div class="empty">Checking what’s on this Mac…</div></div>'; return; }
-  h += '<div class="group">' + row('Runs new tasks', 'A task can pick another. Memos stay either way.', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent)) + '</div>';
-  h += '<h3>Claude Code</h3>' + agentCard('claude', st.claude, '');
-  h += '<h3>Codex</h3>' + agentCard('codex', st.codex, '');
-  if (st.antigravity) h += '<h3>Antigravity</h3>' + agentCard('antigravity', st.antigravity, '');
+  h += '<div class="group">' + row('Runs new tasks', '', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent))
+    + agentRow('claude', st.claude) + agentRow('codex', st.codex) + (st.antigravity ? agentRow('antigravity', st.antigravity) : '') + '</div>';
   $('agents').innerHTML = h;
   const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;
   $('flagAgents').hidden = !needs;
@@ -143,22 +137,11 @@ function renderApproval() {
     + '</div>';
 }
 
-/* ---------- Memos ---------- */
-function renderMemos() {
-  const M = S.memos;
-  let h = head('Memos', 'What agents learned about each connection: what to know first, a map, functions that worked, and pitfalls. Agents read it before they start.');
-  if (!M) { $('memos').innerHTML = h; return; }
-  if (!M.length) { $('memos').innerHTML = h + '<div class="group"><div class="empty">No connections yet.</div></div>'; return; }
-  h += '<div class="group">' + M.map((m) => row(`${m.icon ? `<span class="chip fav"><img src="${esc(m.icon)}" alt=""></span>` : `<span class="chip" style="background:${esc(m.color)};color:${esc(m.fg || '#fff')}">${esc(m.letter)}</span>`}${esc(m.name)} <span class="fixed" style="font-weight:400">${KIND_LABEL[m.kind] || ''}</span>`,
-    `${m.before} to know first · ${m.functions} function${m.functions === 1 ? '' : 's'} · ${m.pitfalls} pitfall${m.pitfalls === 1 ? '' : 's'}`, btn('Open', 'open-conn', { id: m.id }, 'small quiet'))).join('') + '</div>';
-  $('memos').innerHTML = h;
-}
-
 /* ---------- Workspaces ---------- */
 // Separate places for separate work: each has its own folder and apps; connections are shared.
 function renderWorkspaces() {
   const W = S.ws;
-  let h = head('Workspaces', 'Separate places for separate work. Each has its own folder in ~/Pylon, with its own Files, Notes, Sheets, Calendar and tasks. Connections are shared: a connection’s page says which workspaces it’s in, and a task uses only its own workspace’s.');
+  let h = head('Workspaces', 'Separate places for separate work, each with its own files, notes and tasks. Connections are shared.');
   if (!W) { $('workspaces').innerHTML = h; return; }
   h += '<div class="group">' + W.list.map((w) => {
     const cur = w.id === W.cur;
@@ -196,9 +179,9 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 
 /* ---------- Sharing ---------- */
 function renderSharing() {
-  let h = head('Sharing', 'Share a sheet or a note with a link. Whoever opens it adds it to their Pylon; you both keep a copy and see each other’s changes.');
+  let h = head('Sharing', 'Share a sheet or a note with a link. You both see each other’s changes.');
   h += '<div class="group">' + row('Your name', 'What people you share with see', `<input class="field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
-    + row('Relay', 'Where shared things meet. It passes changes on sealed: it can’t read them. Empty: Pylon’s own.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
+    + row('Relay', 'Where shared things meet, sealed. Empty: Pylon’s own.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
     + row('A link someone sent you', 'Opening it in Pylon adds it too', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }
@@ -210,35 +193,54 @@ document.addEventListener('focusout', async (e) => {
 document.addEventListener('keydown', (e) => { if (e.target.dataset && e.target.dataset.setText && e.key === 'Enter') e.target.blur(); });
 
 /* ---------- Command line ---------- */
+// What pyl does, as a few tags (the parts of pyl help; hover one for its commands), not the syntax.
+const CMD_TAG = { 'Connections and memos': 'Memos', 'Asking the user': 'Asking you', SSH: 'Servers', 'Public pages': 'Any web page', 'Removing a connection': 'Add and remove', 'Adding connections': 'Add and remove', 'The vault': 'Vault' };
 function renderCli() {
   const C = S.cli;
-  let h = head('Command line', 'Any agent can use Pylon through one command, <code>pyl</code>. Nothing to configure.');
+  let h = head('Command line', 'Agents use Pylon through one command, <code>pyl</code>.');
   if (!C) { $('cli').innerHTML = h; return; }
   h += '<div class="group">';
-  if (C.onPath) h += row('<code>pyl</code> is on your PATH', `<span class="mono">${esc(C.onPath)}</span> → <span class="mono">${esc(C.bin)}</span>`, state('ok', 'Ready'));
+  if (C.onPath) h += `<div class="row agent"><div class="l"><span class="dot ok"></span><div><div class="t"><code>pyl</code> is ready</div><div class="d mono" title="${esc(C.bin)}">${esc(C.onPath.replace(/^\/Users\/[^/]+/, '~'))}</div></div></div><div class="r">${btn('Copy path', 'copy', { text: C.bin }, 'small quiet')}</div></div>`;
   else {
-    h += row('Put <code>pyl</code> on your PATH', C.taken ? `There’s already a different <span class="mono">pyl</span> at <span class="mono">${esc(C.taken)}</span>. Use the full path below.` : `Adds a link at <span class="mono">${esc(C.link)}</span>.${C.linkDirOnPath ? '' : ' Add that folder to your PATH.'}`,
-      C.taken ? '' : btn('Add the link', 'cli-install', {}, 'primary small'));
+    h += row('Put <code>pyl</code> on your PATH', C.taken ? `There’s already a different <span class="mono">pyl</span> at <span class="mono">${esc(C.taken)}</span>. Agents can use the full path instead.` : `Adds a link at <span class="mono">${esc(C.link)}</span>.${C.linkDirOnPath ? '' : ' Add that folder to your PATH.'}`,
+      C.taken ? btn('Copy path', 'copy', { text: C.bin }, 'small quiet') : btn('Add the link', 'cli-install', {}, 'primary small'));
   }
-  h += row('Full path', `<span class="mono">${esc(C.bin)}</span>`, btn('Copy', 'copy', { text: C.bin }, 'small quiet'));
-  h += '</div>';
-  h += '<h3>Tell your agents<span class="aside">For CLAUDE.md, AGENTS.md, or your agent’s instructions</span></h3>';
-  h += `<div class="group"><div class="sub" style="background:transparent"><pre class="snippet">${esc(C.snippet)}</pre><div class="codebox">${btn('Copy', 'copy', { text: C.snippet }, 'small')}</div></div></div>`;
-  // From pyl help itself, so it lists what pyl does now.
-  h += '<h3>Commands<span class="aside"><code>pyl help</code> has every option</span></h3><div class="group keys">'
-    + (C.commands || []).map((p) => p.commands.map((c, i) => `<div><code>${esc(c)}</code></div><div style="color:var(--dim)">${i ? '' : esc(p.title)}</div>`).join('')).join('') + '</div>';
+  h += row('Tell your agents', 'A few lines for CLAUDE.md, AGENTS.md or your agent’s instructions.', btn('Copy', 'copy', { text: C.snippet }, 'small'));
+  const tags = [];
+  for (const p of C.commands || []) {
+    const name = CMD_TAG[p.title] || p.title;
+    const t = tags.find((x) => x.name === name);
+    if (t) t.cmds.push(...p.commands); else tags.push({ name, cmds: p.commands.slice() });
+  }
+  h += `<div class="row tags"><div class="l"><div class="d">What it does · <code>pyl help</code> has the rest</div><div class="tagset">${tags.map((t) => `<span class="tag" title="${esc(t.cmds.join('\n'))}">${esc(t.name)}</span>`).join('')}</div></div></div>`;
   const st = S.status;
   if (st) {
-    h += '<h3>MCP<span class="aside">Optional: the older way in, for agents that only take MCP</span></h3><div class="group">'
+    h += `<details class="fold"><summary class="row"><div class="l"><div class="t">MCP</div><div class="d">For agents that only take MCP.</div></div><div class="r"><span class="chev"></span></div></summary>`
       + row('Stdio command', `<span class="mono">${esc(st.bridge)}</span>`, btn('Copy', 'copy', { text: st.bridge }, 'small quiet'))
       + row('Address and token', `<span class="mono">${esc(st.url)}</span>`, btn('Copy both', 'copy', { text: st.httpSetup }, 'small quiet')
         + (S.confirm === 'token' ? `<span class="confirm">pyl keeps working; MCP clients over HTTP need adding again.</span>${btn('New token', 'token-new', {}, 'small danger')}${btn('Cancel', 'confirm-cancel', {}, 'small quiet')}` : btn('New token', 'confirm', { key: 'token' }, 'small quiet')))
-      + '</div>';
+      + '</details>';
   }
+  h += '</div>';
+  const open = $('cli').querySelector('details.fold[open]');
   $('cli').innerHTML = h;
+  if (open) { const d = $('cli').querySelector('details.fold'); if (d) d.open = true; }
   $('flagCli').hidden = !!C.onPath;
 }
-
+/* ---------- Memos ---------- */
+// Memos: one line for them all; each is on its connection's page. "Show all" lists them here.
+function renderMemos() {
+  const M = S.memos;
+  let h = head('Memos', 'What agents learned about each connection. They read it before they start.');
+  if (!M) { $('memos').innerHTML = h; return; }
+  if (!M.length) { $('memos').innerHTML = h + '<div class="group"><div class="empty">No connections yet.</div></div>'; return; }
+  const sum = (k) => M.reduce((n, m) => n + (m[k] || 0), 0);
+  const fn = sum('functions'), pf = sum('pitfalls');
+  h += '<div class="group">' + row(`${M.length} memo${M.length === 1 ? '' : 's'}`, `${fn} function${fn === 1 ? '' : 's'} · ${pf} pitfall${pf === 1 ? '' : 's'} · each is on its connection’s page`, btn(S.memosAll ? 'Hide' : 'Show all', 'memos-all', {}, 'small quiet'));
+  if (S.memosAll) h += M.map((m) => row(`${m.icon ? `<span class="chip fav"><img src="${esc(m.icon)}" alt=""></span>` : `<span class="chip" style="background:${esc(m.color)};color:${esc(m.fg || '#fff')}">${esc(m.letter)}</span>`}${esc(m.name)} <span class="fixed" style="font-weight:400">${KIND_LABEL[m.kind] || ''}</span>`,
+    `${m.before} to know first · ${m.functions} function${m.functions === 1 ? '' : 's'} · ${m.pitfalls} pitfall${m.pitfalls === 1 ? '' : 's'}`, btn('Open', 'open-conn', { id: m.id }, 'small quiet'), 'inner')).join('');
+  $('memos').innerHTML = h + '</div>';
+}
 /* ---------- Vault ---------- */
 const KIND_ORDER = ['login', 'passkey', 'sshkey', 'token', 'card', 'address', 'identity', 'note'];
 const ADDABLE = ['login', 'card', 'address', 'identity', 'note']; // passkeys are made by sites, not typed in
@@ -387,6 +389,7 @@ document.addEventListener('click', async (e) => {
     case 'login-cancel': await call('login-cancel', d.id); break;
     case 'cli-install': { try { S.cli = await call('cli-install'); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
     case 'open-conn': call('open-conn', d.id); break;
+    case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
     case 'connect-add': {
       b.disabled = true; b.textContent = 'Adding…';
       const r = await call('connect-add');

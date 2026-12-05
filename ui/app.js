@@ -51,6 +51,7 @@ const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor
 const MI = {
   pen: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  tick: '<path d="M3.5 8.5l3 3 6-7"/>',
   check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/>',
   go: '<path d="M6 3.5h6.5V10M12.5 3.5L4 12"/>',
   term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
@@ -68,6 +69,12 @@ function renameRow(cls, lead) {
 function menuItems() {
   const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' || act === 'delete' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
+  if (RM.kind === 'sort') {
+    const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
+    const pick = (act, label, on, extra) => `<button class="wsi" role="menuitemradio" aria-checked="${on}" data-ract="${act}"><span class="name">${esc(label)}${extra ? `<span style="color:var(--side-faint)"> · ${esc(extra)}</span>` : ''}</span>${on ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.tick}</svg>` : ''}</button>`;
+    return '<div class="mh">Sort by</div>' + [['added', 'As added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
+      + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind', 'sites, APIs, servers');
+  }
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
@@ -89,7 +96,7 @@ function renderRowMenu() {
   if (!html) { if (m) m.remove(); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   m.innerHTML = html;
-  const r = row.closest('.row, .trow').getBoundingClientRect();
+  const r = (row.closest('.row, .trow') || row).getBoundingClientRect();
   const h = m.offsetHeight;
   m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
@@ -118,6 +125,8 @@ async function endRename(save) {
 }
 async function rowAct(act) {
   const { kind, id } = RM;
+  const [ok, v] = act.split(':');
+  if (kind === 'sort' && v) { S.prefs = await api.invoke('side-order', { [ok]: v }); renderSide(); return; } // the menu stays open: sort and group both
   const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
   if (act === 'rename') { startRename(kind, id); return; }
   if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
@@ -195,19 +204,59 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open
 document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n) { n.className = 'hint'; n.textContent = WS_HINT; } } });
 document.addEventListener('mousedown', (e) => { if (WSM.open && !e.target.closest('#wsNav')) wsClose(); });
 window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); }); // a click on the page beside it
+// The sidebar's connections in the order the user picked (the sort button), and with grouping,
+// each one's group: its provider (AWS, Google…, from its address) or its kind.
+const PROVIDERS = [[/(^|\.)(aws\.amazon\.com|amazonaws\.com)$/, 'AWS'], [/(^|\.)(google\.com|googleapis\.com|gmail\.com)$/, 'Google'], [/(^|\.)(github\.com|githubusercontent\.com)$/, 'GitHub'], [/(^|\.)(microsoft\.com|live\.com|office\.com|azure\.com)$/, 'Microsoft']];
+function providerOf(x) {
+  if (x.kind === 'app') return 'Pylon’s apps';
+  if (x.kind === 'ssh') return 'Servers';
+  const h = x.site || '';
+  for (const [re, name] of PROVIDERS) if (re.test(h)) return name;
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/.test(h) || /\.localhost$/.test(h)) return 'On this Mac';
+  if (/^\d+(\.\d+){3}$/.test(h)) return h;
+  const parts = h.split('.');
+  const base = parts.length > 2 && /^(co|com|org|net|gov|ac)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2] || h;
+  return base ? base[0].toUpperCase() + base.slice(1) : 'Other';
+}
+const KIND_GROUP = { web: 'Websites', api: 'APIs', ssh: 'Servers', app: 'Pylon’s apps' };
+function ordered(list, p) {
+  const by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }), newest: (a, b) => (b.created || 0) - (a.created || 0), used: (a, b) => (b.usedAt || 0) - (a.usedAt || 0) || (b.created || 0) - (a.created || 0) }[p.sideSort];
+  let out = list.map((x, i) => Object.assign({}, x, { i }));
+  if (by) out.sort((a, b) => by(a, b) || a.i - b.i);
+  if (!p.sideGroup || p.sideGroup === 'none') return out;
+  for (const x of out) x.grp = p.sideGroup === 'kind' ? KIND_GROUP[x.kind] || 'Other' : providerOf(x);
+  // A provider with only one connection goes under Other; groups in the order of their first member, apps last.
+  if (p.sideGroup === 'provider') {
+    const n = {};
+    for (const x of out) n[x.grp] = (n[x.grp] || 0) + 1;
+    for (const x of out) if (n[x.grp] === 1 && x.kind !== 'app' && x.kind !== 'ssh') x.grp = 'Other';
+  }
+  const rank = {};
+  out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Pylon’s apps' ? 1e6 : x.grp === 'Other' ? 1e5 : i; });
+  return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
+}
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
   $('homeNav').innerHTML = `<button class="${rowCls('home')}" data-src="home"><span class="ico">${ICON.house}</span><span class="name">Home</span></button>`;
-  const c = S.conns;
-  let shown = SHOW.conns ? c : c.slice(0, CONN_CAP);
+  const c = ordered(S.conns, S.prefs || {});
+  const grouped = (S.prefs || {}).sideGroup && S.prefs.sideGroup !== 'none';
+  let shown = SHOW.conns || grouped ? c : c.slice(0, CONN_CAP); // grouped, every one shows: a group cut short reads as all there is
   const cur = c.find((x) => x.id === S.src);
   if (cur && !shown.includes(cur)) shown = shown.concat([cur]);
+  const sortBtn = $('sortConns');
+  if (sortBtn) sortBtn.classList.toggle('open', RM.kind === 'sort');
+  let lastGrp = null;
   $('conns').innerHTML = c.length ? shown.map((x) => {
+    const head = grouped && x.grp !== lastGrp ? `<div class="sidegrp">${esc(x.grp)}</div>` : '';
+    lastGrp = x.grp;
+    return head + connRow(x);
+  }).join('') + (!grouped && c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
+    : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
+  function connRow(x) {
     const off = !x.state && x.kind === 'ssh';
     if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id), chip(x));
     return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you on one of its pages') : x.working ? cue('running', 'A task is working with it') : ''}${dots('conn', x.id)}</button>`;
-  }).join('') + (c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
-    : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
+  }
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;
   let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);

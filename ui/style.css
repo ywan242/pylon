@@ -44,6 +44,10 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 .lights { height: 52px; flex: none; -webkit-app-region: drag; }
 .sechead { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 10px 0 18px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
 .sechead.gap { margin-top: 14px; }
+.sechead .heads { display: flex; gap: 2px; }
+#sortConns.open { background: var(--side-hover); color: var(--side-text); }
+.sidegrp { padding: 8px 18px 3px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
+.rowmenu .mh { padding: 5px 8px 2px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .plus { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: #555A63; flex: none; }
 .plus:hover { background: var(--hover); color: var(--text); }
 #side .plus { color: var(--side-dim); }
