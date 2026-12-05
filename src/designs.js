@@ -1,11 +1,12 @@
 'use strict';
-// Designs: screens agents make as HTML, for people to look at and give feedback on. Each design is
+// Designs: screens agents make as HTML, for people to look at and ask changes of. Each design is
 // a folder in ~/Pylon/<workspace>/Designs:
-//   design.json   its title, artboards (id, title, width, height, "looks good"), version, who
+//   design.json   its title, artboards (id, title, width, height), version, who
 //   boards/<id>.html   one artboard: a whole HTML page, with its own CSS
-//   notes.json    feedback: each note is on an element or an area of one artboard
+//   changes.json  what people asked to change: each change is on an element or an area of one
+//                 artboard, and is a thread with the agent that works on it
 //   history/<id>.v<n>.html   an artboard as it was before version n changed it
-// Agents write artboards (pyl designs); people add notes and send them to an agent.
+// Agents write artboards (pyl designs); people ask for changes, and each one runs as its own task.
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
@@ -34,8 +35,8 @@ class Designs extends EventEmitter {
     return m;
   }
   saveMeta(item, m) { fs.writeFileSync(path.join(this.full(item), 'design.json'), JSON.stringify(m, null, 2)); }
-  notes(item) { try { const n = JSON.parse(fs.readFileSync(path.join(this.full(item), 'notes.json'), 'utf8')); return Array.isArray(n) ? n : []; } catch (e) { return []; } }
-  saveNotes(item, list) { fs.writeFileSync(path.join(this.full(item), 'notes.json'), JSON.stringify(list, null, 2)); }
+  changes(item) { try { const n = JSON.parse(fs.readFileSync(path.join(this.full(item), 'changes.json'), 'utf8')); return Array.isArray(n) ? n : []; } catch (e) { return []; } }
+  saveChanges(item, list) { fs.writeFileSync(path.join(this.full(item), 'changes.json'), JSON.stringify(list, null, 2)); }
 
   list() {
     let names = [];
@@ -49,9 +50,9 @@ class Designs extends EventEmitter {
   }
   summary(item) {
     const m = this.meta(item);
-    const notes = this.notes(item);
-    return { item, title: m.title || item, boards: m.boards.map((b) => ({ id: b.id, title: b.title, w: b.w, h: b.h || 0, ok: b.ok || null })),
-      version: m.version || 0, by: m.by || '', task: m.task || '', at: m.at || 0, open: notes.filter((x) => x.state === 'open').length, sent: notes.filter((x) => x.state === 'sent').length };
+    const ch = this.changes(item), count = (st) => ch.filter((x) => x.state === st).length;
+    return { item, title: m.title || item, boards: m.boards.map((b) => ({ id: b.id, title: b.title, w: b.w, h: b.h || 0 })),
+      version: m.version || 0, by: m.by || '', task: m.task || '', at: m.at || 0, working: count('working'), needs: count('needs'), queued: count('queued') };
   }
   // A design by its folder name or title, as agents name them.
   resolve(name) {
@@ -110,11 +111,10 @@ class Designs extends EventEmitter {
     }
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, html);
-    delete b.ok; // a changed artboard needs another look
     m.by = by || 'You'; m.at = Date.now();
     if (ctx && ctx.task) m.task = ctx.task;
     this.saveMeta(item, m);
-    this.emit('change', { item, by, board: b.id, what: isNew ? 'added' : 'changed' });
+    this.emit('change', { item, by, board: b.id, v: m.version, task: (ctx && ctx.task) || '', what: isNew ? 'added' : 'changed' });
     return b;
   }
   removeBoard(item, name, by) {
@@ -126,7 +126,6 @@ class Designs extends EventEmitter {
     fs.mkdirSync(hist, { recursive: true });
     try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${m.version}.html`)); } catch (e) { /* gone */ }
     this.saveMeta(item, m);
-    this.saveNotes(item, this.notes(item).filter((n) => n.board !== b.id));
     this.emit('change', { item, by, board: b.id, what: 'removed' });
     return b;
   }
@@ -138,57 +137,70 @@ class Designs extends EventEmitter {
     fs.renameSync(p, path.join(trash, `${item} ${Date.now()}`));
     this.emit('change', { item, by, what: 'deleted' });
   }
-  // "Looks good" on an artboard (or not, with ok false), by someone.
-  setOk(item, id, ok, by) {
-    const m = this.meta(item), b = m.boards.find((x) => x.id === id);
-    if (!b) throw new Error(`No artboard “${id}”.`);
-    if (ok) b.ok = { by: by || 'You', at: Date.now(), v: m.version || 0 }; else delete b.ok;
-    this.saveMeta(item, m);
-    this.emit('change', { item, by, board: id, what: 'reviewed' });
+  // An artboard as it was before version v changed it, written back (or taken out again, if
+  // version v added it).
+  restore(item, id, v, by) {
+    const f = path.join(this.full(item), 'history', `${id}.v${v}.html`);
+    if (fs.existsSync(f)) return this.writeBoard(item, id, fs.readFileSync(f, 'utf8'), {}, by);
+    if (this.boardOf(item, id)) return this.removeBoard(item, id, by);
+    return null;
   }
 
-  // Feedback. A note is on one artboard: an element (its path, tag and words) or an area (x, y,
-  // w, h in the artboard's pixels), or the whole artboard. State: open (not sent yet), sent (to an
-  // agent), done (the agent says it's handled, with its reply).
-  addNote(item, n, by) {
+  // Changes. A change is on one artboard: an element (its path, tag and words), an area (x, y, w, h
+  // in the artboard's pixels), or the whole artboard. It's a thread: msgs from people and from the
+  // agent that works on it (an agent's message lists the artboard versions it made, for Undo).
+  // state: queued (waits its turn on its artboard), working, needs (the agent asked something),
+  // done (the agent finished; reply for more), stopped, failed, resolved (closed by a person).
+  // host: the Pylon that runs it (whoever asked last), task: its task there.
+  addChange(item, c, by, host) {
     const m = this.meta(item);
-    if (!m.boards.some((b) => b.id === n.board)) throw new Error('That artboard isn’t there any more.');
-    const text = String(n.text || '').trim().slice(0, MAX_NOTE);
-    if (!text) throw new Error('Write what to change.');
-    const list = this.notes(item);
+    if (!m.boards.some((b) => b.id === c.board)) throw new Error('That artboard isn’t there any more.');
+    const text = String(c.text || '').trim().slice(0, MAX_NOTE);
+    if (!text) throw new Error('Say what to change.');
+    const list = this.changes(item);
     const num = list.reduce((a, x) => Math.max(a, x.n || 0), 0) + 1;
-    const a = n.anchor || {};
+    const a = c.anchor || {};
     const anchor = a.kind === 'el' ? { kind: 'el', path: String(a.path || '').slice(0, 600), tag: String(a.tag || '').slice(0, 20), label: String(a.label || '').slice(0, 120), x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) }
       : a.kind === 'area' ? { kind: 'area', x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) } : { kind: 'board' };
-    const note = { id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n: num, board: n.board, anchor, text, by: by || 'You', at: Date.now(), v: m.version || 0, state: 'open' };
-    list.push(note);
-    this.saveNotes(item, list);
-    this.emit('change', { item, by, what: 'note' });
-    return note;
+    const ch = { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n: num, board: c.board, anchor, by: by || 'You', at: Date.now(), v: m.version || 0,
+      state: 'queued', host: host || '', task: '', msgs: [{ by: by || 'You', text, at: Date.now() }] };
+    list.push(ch);
+    this.saveChanges(item, list);
+    this.emit('change', { item, by, what: 'change', change: ch.id });
+    return ch;
   }
-  setNote(item, id, patch, by) {
-    const list = this.notes(item);
-    const n = list.find((x) => x.id === id || String(x.n) === String(id).replace(/^#/, ''));
-    if (!n) throw new Error(`No note ${id}.`);
-    if (patch.remove) list.splice(list.indexOf(n), 1);
-    else {
-      if (patch.text !== undefined) n.text = String(patch.text).trim().slice(0, MAX_NOTE);
-      if (patch.state) n.state = patch.state;
-      if (patch.reply !== undefined) n.reply = { text: String(patch.reply).trim().slice(0, MAX_NOTE), by: by || '', at: Date.now() };
-      if (patch.sentTo) n.sentTo = patch.sentTo;
-    }
-    this.saveNotes(item, list);
-    this.emit('change', { item, by, what: 'note' });
-    return n;
+  // A change by its id or number (#3 or 3).
+  changeOf(item, id) {
+    const q = String(id || '').replace(/^#/, '');
+    return this.changes(item).find((x) => x.id === q || String(x.n) === q) || null;
+  }
+  // Changes one change: fn(change) edits it in place; return false from fn to leave it as it was.
+  editChange(item, id, fn, by) {
+    const list = this.changes(item);
+    const q = String(id || '').replace(/^#/, '');
+    const c = list.find((x) => x.id === q || String(x.n) === q);
+    if (!c) throw new Error(`No change ${id}.`);
+    if (fn(c) === false) return c;
+    this.saveChanges(item, list);
+    this.emit('change', { item, by, what: 'change', change: c.id });
+    return c;
+  }
+  removeChange(item, id, by) {
+    const list = this.changes(item);
+    const c = list.find((x) => x.id === id);
+    if (!c) return;
+    list.splice(list.indexOf(c), 1);
+    this.saveChanges(item, list);
+    this.emit('change', { item, by, what: 'change', change: id });
   }
 
   // For sharing: the design as named values, each one changed on its own. meta: the title and
-  // artboards; b:<id>: an artboard's HTML; n:<id>: a note.
+  // artboards; b:<id>: an artboard's HTML; c:<id>: a change.
   values(item) {
     const m = this.meta(item);
     const v = { meta: { title: m.title, boards: m.boards, version: m.version || 0, by: m.by || '', at: m.at || 0 } };
     for (const b of m.boards) { try { v['b:' + b.id] = this.html(item, b.id); } catch (e) { /* missing */ } }
-    for (const n of this.notes(item)) v['n:' + n.id] = n;
+    for (const c of this.changes(item)) v['c:' + c.id] = c;
     return v;
   }
   setValues(item, v, by) {
@@ -207,8 +219,8 @@ class Designs extends EventEmitter {
       }
     }
     this.saveMeta(item, { title: String(meta.title || old.title || item), boards, version: Number(meta.version) || old.version || 0, by: String(meta.by || by || ''), task: old.task || '', at: Number(meta.at) || Date.now() });
-    const notes = Object.keys(v).filter((k) => k.startsWith('n:') && v[k] && typeof v[k] === 'object').map((k) => v[k]).filter((n) => boards.some((b) => b.id === n.board));
-    this.saveNotes(item, notes.sort((a, b) => (a.n || 0) - (b.n || 0)));
+    const ch = Object.keys(v).filter((k) => k.startsWith('c:') && v[k] && typeof v[k] === 'object' && Array.isArray(v[k].msgs)).map((k) => v[k]).filter((c) => boards.some((b) => b.id === c.board));
+    this.saveChanges(item, ch.sort((a, b) => (a.n || 0) - (b.n || 0)));
     this.emit('change', { item, by, what: 'shared', shared: true });
   }
 }

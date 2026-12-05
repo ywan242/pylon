@@ -20,10 +20,11 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} chara
 // Each app's own commands: pyl <app> help (or pyl help <app>). pyl help itself lists the apps in a
 // line each (from APPS), so it stays short however many apps there are.
 const APP_HELP = {
-  designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and give feedback on).
+  designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and ask changes of).
 A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
-the design shows beside it, and the user's notes come back to you.
-  pyl designs list                           every design: its artboards, version, notes waiting
+the design shows beside it. When the user points at a part and asks for a change, that change comes to
+an agent as a task of its own; the agent's last words are its reply in the change's thread.
+  pyl designs list                           every design: its artboards, version, changes in progress
   pyl designs new "<title>"                  a new design (then add artboards with write)
   pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>]
                                              add an artboard, or replace it all (the old one is kept
@@ -31,13 +32,15 @@ the design shows beside it, and the user's notes come back to you.
                                              1280 for a desktop page); --height: fixed, else as tall
                                              as its content. --title "<new name>" renames it
   pyl designs read <design> [<artboard>] [--out <file>]
-                                             its artboards and notes; with an artboard, its HTML
+                                             its artboards; with an artboard, its HTML
   pyl designs shot <design> [<artboard>]     a picture of each artboard: read the PNGs it prints.
                                              Look before you say it's ready
-  pyl designs notes <design> [--all]         the user's notes: what each is on (an element's path and
-                                             words, or an area x,y,w,h in the artboard's pixels)
-  pyl designs done <design> <n> --reply "<what you changed>"
-                                             mark note n handled; the user sees your reply
+  pyl designs changes <design> [<n>] [--all] the changes asked for: what each is on (an element's path
+                                             and words, or an area x,y,w,h in the artboard's pixels)
+                                             and its thread. --all: resolved ones too
+  pyl designs reply <design> <n> "<text>" [--ask]
+                                             say something in change n's thread. --ask: a question;
+                                             the change waits on the user's answer
   pyl designs open <design>                  show it (beside the task)
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                asks the user; it goes to Designs' trash
@@ -1391,14 +1394,14 @@ function makePylon(o) {
 
   /* ---------- Designs: pyl designs ---------- */
   // Screens agents make as HTML pages (designs.js); the user reviews them and sends notes back.
-  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | notes <design> [--all] | done <design> <n> --reply "…" | open <design> | remove <design> "<artboard>" | delete <design>';
+  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | changes <design> [<n>] [--all] | reply <design> <n> "<text>" [--ask] | open <design> | remove <design> "<artboard>" | delete <design>';
   async function designsCmd(argv, who, ctx) {
     const D = o.designs && o.designs(ctx);
     if (!D) return { out: 'Designs isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
     const store = D.store, conn = D.conn;
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
-    const flags = new Set(['--all']);
+    const flags = new Set(['--all', '--ask']);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1])));
     const fileText = (f) => fs.readFileSync(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), 'utf8');
     const find = () => {
@@ -1413,17 +1416,18 @@ function makePylon(o) {
     const ago = (t) => { const x = (Date.now() - t) / 1000; return x < 60 ? 'now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
     const where = (m, n) => {
       const b = m.boards.find((x) => x.id === n.board), bt = b ? b.title : n.board, a = n.anchor || {};
-      if (a.kind === 'el') return `${bt} › <${a.tag}>${a.label ? ` “${a.label}”` : ''} at ${a.x},${a.y} ${a.w}×${a.h}  (${a.path})`;
+      if (a.kind === 'el') return `${bt} › <${a.tag}>${a.label ? ` ${a.label}` : ''} at ${a.x},${a.y} ${a.w}×${a.h}  (${a.path})`;
       if (a.kind === 'area') return `${bt} › the area at ${a.x},${a.y}, ${a.w}×${a.h}`;
       return `${bt} (the whole artboard)`;
     };
-    const boards = (m) => m.boards.map((b) => `  ${b.title}  [${b.id}] · ${b.w}px wide${b.h ? `, ${b.h}px tall` : ''}${b.ok ? ` · looks good to ${b.ok.by}` : ''}`).join('\n') || '  (no artboards yet)';
+    const boards = (m) => m.boards.map((b) => `  ${b.title}  [${b.id}] · ${b.w}px wide${b.h ? `, ${b.h}px tall` : ''}`).join('\n') || '  (no artboards yet)';
+    const STATES = { queued: 'waiting its turn', working: 'being worked on', needs: 'waiting on the user', done: 'done', stopped: 'stopped', failed: 'failed', resolved: 'resolved' };
     try {
       if (sub === 'list' || sub === 'ls') {
         if (!(await read())) return no;
         const all = store.list();
         if (!all.length) return { out: `No designs yet. Folder: ${store.dir}`, code: 0 };
-        return { out: `${all.length} design${all.length === 1 ? '' : 's'}, newest first:\n` + all.map((d) => `${d.title}  · v${d.version}, ${d.by || 'You'}, ${ago(d.at)} · ${d.boards.length} artboard${d.boards.length === 1 ? '' : 's'}${d.open + d.sent ? ` · ${d.open + d.sent} note${d.open + d.sent === 1 ? '' : 's'} waiting` : ''}`).join('\n'), code: 0 };
+        return { out: `${all.length} design${all.length === 1 ? '' : 's'}, newest first:\n` + all.map((d) => `${d.title}  · v${d.version}, ${d.by || 'You'}, ${ago(d.at)} · ${d.boards.length} artboard${d.boards.length === 1 ? '' : 's'}${d.working + d.queued ? ` · ${d.working + d.queued} change${d.working + d.queued === 1 ? '' : 's'} in progress` : ''}`).join('\n'), code: 0 };
       }
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl designs new "<title>"', code: 64 };
@@ -1456,8 +1460,8 @@ function makePylon(o) {
           if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.html(it, b.id)); return { out: `Saved ${b.title}'s HTML to ${p}`, code: 0 }; }
           return { out: `${m.title} › ${b.title} (${b.w}px wide)\n\n${clip(store.html(it, b.id), 60000)}`, code: 0 };
         }
-        const notes = store.notes(it).filter((n) => n.state !== 'done');
-        return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${notes.length ? `\n${notes.length} note${notes.length === 1 ? '' : 's'} waiting: pyl designs notes "${m.title}"` : ''}`, code: 0 };
+        const open = store.changes(it).filter((c) => c.state !== 'resolved');
+        return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${open.length ? `\n${open.length} open change${open.length === 1 ? '' : 's'}: pyl designs changes "${m.title}"` : ''}`, code: 0 };
       }
       if (sub === 'shot' || sub === 'screenshot') {
         const it = find();
@@ -1465,20 +1469,24 @@ function makePylon(o) {
         const shots = await D.shot(it, pos[1]);
         return { out: shots.map((x) => `${x.board.title}: ${x.file}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
       }
-      if (sub === 'notes') {
+      if (sub === 'changes' || sub === 'notes') {
         const it = find();
         if (!(await read())) return no;
         const m = store.meta(it);
-        const all = store.notes(it).filter((n) => rest.includes('--all') || n.state !== 'done');
-        if (!all.length) return { out: `No notes waiting on ${m.title}.`, code: 0 };
-        return { out: `Notes on ${m.title} (v${m.version || 0}):\n` + all.map((n) => `#${n.n} [${n.state === 'open' ? 'not sent yet' : n.state === 'sent' ? 'for you' : 'done'}] ${n.by}, on v${n.v}: ${n.text}\n    on ${where(m, n)}${n.reply ? `\n    reply: ${n.reply.text}` : ''}`).join('\n'), code: 0 };
+        const one = pos[1] ? store.changeOf(it, pos[1]) : null;
+        if (pos[1] && !one) return { out: `No change ${pos[1]} on ${m.title}.`, code: 64 };
+        const all = one ? [one] : store.changes(it).filter((c) => rest.includes('--all') || c.state !== 'resolved');
+        if (!all.length) return { out: `No open changes on ${m.title}.`, code: 0 };
+        return { out: `Changes on ${m.title} (v${m.version || 0}):\n` + all.map((c) => `#${c.n} [${STATES[c.state] || c.state}] asked by ${c.by} on v${c.v}\n    on ${where(m, c)}\n` +
+          c.msgs.map((x) => `    ${x.note ? '·' : x.by + ':'} ${String(x.text).replace(/\n/g, '\n      ')}${x.undone ? ' (undone)' : ''}`).join('\n')).join('\n'), code: 0 };
       }
-      if (sub === 'done' || sub === 'reply') {
+      if (sub === 'reply' || sub === 'done') {
         const it = find();
-        if (!pos[1]) return { out: 'pyl designs done <design> <n> --reply "<what you changed>"', code: 64 };
+        const text = pos[2] !== undefined ? pos[2] : valueOf(rest, '--reply');
+        if (!pos[1] || !text) return { out: 'pyl designs reply <design> <n> "<text>" [--ask]', code: 64 };
         locked(it);
-        const n = store.setNote(it, pos[1], { state: 'done', reply: valueOf(rest, '--reply') || '' }, who);
-        return { out: `Note #${n.n} is marked done.`, code: 0 };
+        const c = D.reply(it, pos[1], text, rest.includes('--ask'), who, ctx);
+        return { out: rest.includes('--ask') ? `Asked in change #${c.n}. Stop here: the user's answer comes back to you.` : `Replied in change #${c.n}.`, code: 0 };
       }
       if (sub === 'open' || sub === 'show') {
         const it = find();
@@ -1514,7 +1522,7 @@ function makePylon(o) {
     if (c.kind === 'app' && c.app === 'notes') return { events: ['note.created', 'note.changed', 'note.deleted'], keys: 'folder, title, by' };
     if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
     if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
-    if (c.kind === 'app' && c.app === 'designs') return { events: ['design.note'], keys: 'design, by' };
+    if (c.kind === 'app' && c.app === 'designs') return { events: ['design.change'], keys: 'design, by' };
     if (c.kind === 'web') return { events: ['signed_out'], keys: '' };
     return { events: [], keys: '' };
   }

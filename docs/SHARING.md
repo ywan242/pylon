@@ -19,7 +19,7 @@ share.register('sheets', {
 share.changed('sheets', ws, item, by);
 ```
 
-Sheets' values are each sheet's layout and each cell; Notes' is its text; Designs' are its list of artboards, each artboard's page, and each note. Pick values so two
+Sheets' values are each sheet's layout and each cell; Notes' is its text; Designs' are its list of artboards, each artboard's page, and each change. Pick values so two
 people's changes rarely touch the same one: when they do, the later change wins on both sides.
 
 An app that shares also honours `share.lockOf(app, ws, item)` (shared with you to view) and shows

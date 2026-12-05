@@ -1,6 +1,6 @@
 'use strict';
 // Designs, the app's own page: every design as a card with its first artboard. Agents make and
-// change designs (pyl designs); a design opens in a tab of its own for looking and notes.
+// change designs (pyl designs); a design opens in a tab of its own, to look at and ask changes of.
 const D = { list: [], dir: '', conn: null, filter: 'all', q: '', trig: null };
 const theirs = (d) => !!(d.share && d.share.owner);
 const boardSrc = (d, b) => `browser://design/board?d=${encodeURIComponent(d.item)}&b=${encodeURIComponent(b.id)}&v=${d.version}`;
@@ -16,8 +16,8 @@ function thumb(d) {
 function card(d) {
   const n = d.boards.length;
   const bits = [`${n} artboard${n === 1 ? '' : 's'}`];
-  if (d.open) bits.push(`<span class="open">${d.open} note${d.open === 1 ? '' : 's'} to send</span>`);
-  else if (d.sent) bits.push(`${d.sent} with the agent`);
+  if (d.needs) bits.push(`<span class="needs">${d.needs} need${d.needs === 1 ? 's' : ''} you</span>`);
+  if (d.working) bits.push(`<span class="open">${d.working} working</span>`);
   return `<div class="dcard" data-item="${esc(d.item)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
     <button class="more" data-more="${esc(d.item)}" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button>
     <div class="t"><span class="nm">${esc(d.title)}</span>${shareBadge(d.share)}</div>
@@ -33,7 +33,7 @@ function render() {
     <div class="sub"><button class="link mono" data-act="folder" title="Show in Finder">${esc(D.dir.replace(/^\/Users\/[^/]+/, '~'))}</button></div></div>
     <label class="search"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="q" type="search" placeholder="Search designs" value="${esc(D.q)}" aria-label="Search designs"></label></header>`;
   if (!D.list.length) {
-    h += `<div class="dempty"><b>No designs yet.</b><span>Ask an agent to design a screen, and it shows up here for you to look at and leave notes on.</span></div>`;
+    h += `<div class="dempty"><b>No designs yet.</b><span>Ask an agent to design a screen, and it shows up here for you to look at and ask changes of.</span></div>`;
   } else {
     if (counts.shared) h += `<div class="nbar"><div class="segbar" role="group" aria-label="Show">${[['all', 'All'], ['shared', 'Shared']].map(([k, l]) => `<button class="${D.filter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="faint">${counts[k]}</span></button>`).join('')}</div></div>`;
     h += shown.length ? `<div class="dgrid">${shown.map(card).join('')}</div>` : '<p class="faint">No matches.</p>';

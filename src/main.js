@@ -495,10 +495,12 @@ function bundle(id) {
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
   B.designs.on('change', (ev) => {
-    if (here()) { sendPages('designs', ev); if (ev.what !== 'note' && ev.what !== 'reviewed') pushState(); }
+    if (here()) { sendPages('designs', ev); if (ev.what !== 'change') pushState(); }
     if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
+    if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) changeEdited(B.designs, ev);
+    if (ev.shared) pumpChanges(B.designs, ev.item);
     const c = designsConn();
-    if (c && ev.what === 'note') B.triggers.event(c.id, 'design.note', { design: ev.item, by: ev.by || '' });
+    if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.triggers.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
   });
   B.triggers.start();
   return B;
@@ -705,7 +707,7 @@ function taskPages(task) {
   // Designs it made or worked on (from its pyl designs commands), each in a tab of its own.
   if (designs) {
     const seen = [], at = {};
-    const re = /pyl designs (?:new|add|write|board|open|show|shot|read|notes|done|reply|ok)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+    const re = /pyl designs (?:new|add|write|board|open|show|shot|read|changes|notes|done|reply)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
@@ -1992,9 +1994,9 @@ const TASK_SYSTEM = [
   'and reads them, citing file and page. When the user asks about their files, school forms, bills, contracts and the like, look there first.',
   'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl sheet help), never by',
   'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
-  'When the user asks for a design (a screen, a page, a layout, a mockup), make it in Pylon\'s Designs app: `pyl designs new|write|shot|notes|done`',
+  'When the user asks for a design (a screen, a page, a layout, a mockup), make it in Pylon\'s Designs app: `pyl designs new|write|shot|changes|reply`',
   '(pyl designs help). Each artboard is one HTML page with its own CSS; look at it with pyl designs shot and fix what looks wrong before you say',
-  'it\'s ready. The user reviews it beside you and sends notes back; handle each one and mark it done with a reply.',
+  'it\'s ready. The user then points at parts of it and asks for changes; each change comes to an agent as a task of its own.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
   '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
@@ -2600,28 +2602,158 @@ async function shotDesign(item, id, store) {
   }
   return out;
 }
-// Notes sent to an agent: to the task that made the design if it's still there, else a new task.
-function sendDesignNotes(item, extra) {
-  const m = designs.meta(item);
-  const open = designs.notes(item).filter((n) => n.state === 'open');
-  const more = String(extra || '').trim();
-  if (!open.length && !more) throw new Error('There are no notes to send.');
-  const where = (n) => { const b = m.boards.find((x) => x.id === n.board); const bt = b ? b.title : n.board; const a = n.anchor || {}; return a.kind === 'el' ? `${a.label || a.tag} in ${bt}` : a.kind === 'area' ? `an area of ${bt}` : bt; };
-  const lines = open.map((n) => `${n.n}. On ${where(n)}: ${n.text}`);
-  const text = `Feedback on the design “${m.title}”${lines.length ? ` (${lines.length} note${lines.length === 1 ? '' : 's'})` : ''}:\n${lines.join('\n')}${more ? `${lines.length ? '\n' : ''}${more}` : ''}\n\n` +
-    `pyl designs notes "${m.title}" shows each note with the element or area it's on; pyl designs shot "${m.title}" shows the artboards. ` +
-    `Change the artboards with pyl designs write, then mark each note handled: pyl designs done "${m.title}" <n> --reply "<what you changed>".`;
-  let task = m.task && conns.task(m.task);
-  if (task && wsOfTask(task) === wsNow()) runTask(task, text, false);
-  else {
-    task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
-    runTask(task, text, true);
-    const mm = designs.meta(item);
-    mm.task = task.id;
-    designs.saveMeta(item, mm);
+// Changes: each one runs as its own task, in this Pylon (the one whose person asked last). Changes
+// on one artboard take turns, so two agents never rewrite the same page at once; changes on
+// different artboards run side by side. A change's status follows its task.
+let hostIdV = '';
+function hostId() {
+  if (hostIdV) return hostIdV;
+  const f = path.join(app.getPath('userData'), 'designs-host');
+  try { hostIdV = fs.readFileSync(f, 'utf8').trim(); } catch (e) { /* first run */ }
+  if (!hostIdV) { hostIdV = crypto.randomBytes(6).toString('hex'); try { fs.writeFileSync(f, hostIdV); } catch (e) { /* kept for this run only */ } }
+  return hostIdV;
+}
+const changeRuns = new Map(); // task id → { store, item, id }
+const me = () => settings.get('yourName') || 'You';
+function changeWhere(m, c) {
+  const b = m.boards.find((x) => x.id === c.board), bt = b ? b.title : c.board, a = c.anchor || {};
+  return a.kind === 'el' ? `${a.label || a.tag} on the artboard “${bt}”` : a.kind === 'area' ? `an area of the artboard “${bt}”` : `the artboard “${bt}”`;
+}
+function changePrompt(m, c, first) {
+  const last = [...c.msgs].reverse().find((x) => !x.agent && !x.note) || c.msgs[0];
+  const b = m.boards.find((x) => x.id === c.board), bt = b ? b.title : c.board;
+  const how = `pyl designs changes "${m.title}" ${c.n} shows exactly where it is; pyl designs read "${m.title}" "${bt}" gives the artboard's HTML and ` +
+    `pyl designs shot "${m.title}" "${bt}" shows it. Make the change with pyl designs write, touching only what this asks, and check it with a shot. ` +
+    `Then end with one or two short sentences saying what you changed: the person sees that as your reply. If you need them to decide something ` +
+    `first, ask: pyl designs reply "${m.title}" ${c.n} "<question>" --ask, and stop there.`;
+  if (!first) return `${last.by} replied on change #${c.n} (${changeWhere(m, c)}) of the design “${m.title}”:\n${last.text}\n\n${how}`;
+  const earlier = c.msgs.slice(0, -1).filter((x) => !x.note);
+  const thread = earlier.length ? `\n\nThe thread so far:\n${earlier.map((x) => `${x.by}: ${x.text}`).join('\n')}\n\nNow ${last.by} says:\n${last.text}` : `\n${last.text}`;
+  return `Change #${c.n} on the design “${m.title}”, asked by ${c.by}, on ${changeWhere(m, c)}:${thread}\n\n${how}`;
+}
+// Starts the changes whose turn it is, for one design.
+function pumpChanges(store, item) {
+  if (!store.exists(item) || store.lockOf && store.lockOf(item)) return;
+  const all = store.changes(item);
+  const busy = new Set(all.filter((c) => c.state === 'working').map((c) => c.board));
+  for (const c of all) {
+    if (c.state !== 'queued' || c.host !== hostId() || busy.has(c.board)) continue;
+    busy.add(c.board);
+    try { startChange(store, item, c); } catch (e) { store.editChange(item, c.id, (x) => { x.state = 'failed'; x.msgs.push({ note: true, text: `Couldn’t start: ${e.message}`, at: Date.now() }); }); }
   }
-  for (const n of open) designs.setNote(item, n.id, { state: 'sent', sentTo: task.id }, 'You');
-  return task.id;
+}
+function startChange(store, item, c) {
+  const m = store.meta(item);
+  let task = c.task && conns.task(c.task);
+  const runner = task && taskRunners.get(task.id);
+  if (task && (wsOfTask(task) !== wsNow() || (runner && runner.busy))) task = null;
+  const first = !task;
+  const text = changePrompt(m, c, first);
+  const short = String(c.msgs[0].text).replace(/\s+/g, ' ').slice(0, 40);
+  if (first) task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
+  store.editChange(item, c.id, (x) => { x.state = 'working'; x.task = task.id; x.run = { v: m.version || 0, edits: [], at: Date.now() }; });
+  changeRuns.set(task.id, { store, item, id: c.id });
+  if (first) conns.updateTask(task.id, { name: `${m.title} #${c.n}: ${short}` });
+  runTask(task, text, first);
+}
+// An artboard an agent wrote while working on a change: kept on the change, for Undo.
+function changeEdited(store, ev) {
+  const r = changeRuns.get(ev.task);
+  if (!r || r.store !== store || r.item !== ev.item) return;
+  try {
+    store.editChange(ev.item, r.id, (c) => {
+      if (!c.run) return false;
+      if (c.run.edits.some((e) => e.board === ev.board)) return false; // the first write holds the version before the run
+      c.run.edits.push({ board: ev.board, v: ev.v, added: ev.what === 'added' });
+    });
+  } catch (e) { /* gone */ }
+}
+// A change's status follows its task's: working, needs you, then done (the agent's last words are its
+// reply, unless it replied itself) or stopped.
+function syncChanges() {
+  if (!changeRuns.size && !syncChanges.scanned && designs) {
+    syncChanges.scanned = true;
+    for (const d of designs.list()) for (const c of designs.changes(d.item)) {
+      if (c.host === hostId() && c.task && (c.state === 'working' || c.state === 'needs') && c.run) changeRuns.set(c.task, { store: designs, item: d.item, id: c.id });
+    }
+  }
+  for (const [tid, r] of changeRuns) {
+    const t = conns.task(tid);
+    let c;
+    try { c = r.store.changeOf(r.item, r.id); } catch (e) { c = null; }
+    if (!c || c.task !== tid || !c.run) { changeRuns.delete(tid); continue; }
+    let st = !t ? 'stopped' : t.status === 'running' ? 'working' : t.status;
+    // Still going, or waiting on the person (a permission, a question card) in the task.
+    if (st === 'working' || st === 'needs') { if (c.state !== st) r.store.editChange(r.item, r.id, (x) => { x.state = st; }); continue; }
+    changeRuns.delete(tid);
+    const asked = c.run.stop;
+    r.store.editChange(r.item, r.id, (x) => {
+      const run = x.run;
+      if (asked && st !== 'done') st = 'stopped';
+      delete x.run;
+      let msg = run.reply !== undefined ? x.msgs[run.reply] : null;
+      if (!msg && st === 'done' && t && String(t.answer || '').trim()) {
+        msg = { by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: String(t.answer).trim().slice(0, 4000), at: Date.now() };
+        x.msgs.push(msg);
+      }
+      if (run.edits.length) {
+        if (!msg) { msg = { by: AGENT_LABEL[(t || {}).agent] || 'Agent', agent: true, text: 'Changed the artboard.', at: Date.now() }; x.msgs.push(msg); }
+        msg.edits = run.edits;
+      }
+      if (st === 'failed') x.msgs.push({ note: true, text: `It stopped with an error${t && t.error ? `: ${String(t.error).slice(0, 300)}` : '.'}`, at: Date.now() });
+      if (st === 'stopped') x.msgs.push({ note: true, text: 'Stopped.', at: Date.now() });
+      x.state = st === 'done' ? (run.ask ? 'needs' : 'done') : st === 'failed' ? 'failed' : 'stopped';
+      if (x.pending) { delete x.pending; if (st === 'done') { x.state = 'queued'; x.host = hostId(); } }
+    });
+    pumpChanges(r.store, r.item);
+  }
+}
+// An agent's reply in a change's thread (pyl designs reply). In the run working on that change it's
+// the run's reply, and --ask leaves the change waiting on the person.
+function agentReply(store, item, id, text, ask, who, ctx) {
+  text = String(text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Write the reply.');
+  const r = ctx && ctx.task && changeRuns.get(ctx.task);
+  return store.editChange(item, id, (c) => {
+    c.msgs.push({ by: agentName(who), agent: true, text, at: Date.now() });
+    if (r && r.id === c.id && c.run) { c.run.reply = c.msgs.length - 1; if (ask) c.run.ask = true; }
+    else if (ask && c.state !== 'working') c.state = 'needs';
+  }, who);
+}
+// The page and pyl ask for these.
+function askChange(item, board, anchor, text) {
+  const c = designs.addChange(item, { board, anchor, text }, me(), hostId());
+  pumpChanges(designs, item);
+  return c;
+}
+function replyChange(item, id, text) {
+  text = String(text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Write a reply.');
+  const c = designs.editChange(item, id, (x) => {
+    x.msgs.push({ by: me(), text, at: Date.now() });
+    if (x.state !== 'working') { x.state = 'queued'; x.host = hostId(); }
+    else x.pending = true;
+  }, me());
+  pumpChanges(designs, item);
+  return c;
+}
+function stopChange(item, id) {
+  const c = designs.changeOf(item, id);
+  if (!c) return;
+  if (c.state === 'working' && c.task) {
+    designs.editChange(item, c.id, (x) => { if (!x.run) return false; x.run.stop = true; }, me());
+    const r = taskRunners.get(c.task);
+    if (r && r.busy) r.stop(); else conns.updateTask(c.task, { status: 'stopped' });
+  }
+  else if (c.state === 'queued') designs.editChange(item, c.id, (x) => { x.state = 'stopped'; x.msgs.push({ note: true, text: 'Stopped before it started.', at: Date.now() }); }, me());
+}
+function undoChange(item, id, k) {
+  const c = designs.changeOf(item, id);
+  const msg = c && c.msgs[k];
+  if (!msg || !msg.edits || msg.undone) throw new Error('Nothing to undo there.');
+  if (designs.changes(item).some((x) => x.state === 'working' && msg.edits.some((e) => e.board === x.board))) throw new Error('Wait until the change on that artboard is done.');
+  for (const e of msg.edits) designs.restore(item, e.board, e.v, me());
+  designs.editChange(item, c.id, (x) => { x.msgs[k].undone = { by: me(), at: Date.now() }; x.msgs.push({ note: true, text: `${me()} undid this.`, at: Date.now() }); }, me());
 }
 
 // A note as a page of its own, for exports and screenshots.
@@ -3375,12 +3507,15 @@ async function pageCommand(t, cmd, arg) {
       const item = String(a || '');
       if (!designs.exists(item)) return null;
       const d = designs.summary(item), t = d.task && conns.task(d.task);
-      return Object.assign(d, { notes: designs.notes(item), locked: designs.lockOf ? designs.lockOf(item) : '', taskName: t ? taskName(t) : '', me: settings.get('yourName') || '' });
+      const ch = designs.changes(item).map((c) => Object.assign(c, { mine: c.host === hostId() && !!(c.task && conns.task(c.task)) }));
+      return Object.assign(d, { changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
     }
-    case 'design-note-add': return designs.addNote(String(a.item), { board: String(a.board), anchor: a.anchor, text: a.text }, settings.get('yourName') || 'You');
-    case 'design-note-set': return designs.setNote(String(a.item), String(a.id), a.remove ? { remove: true } : { text: a.text }, settings.get('yourName') || 'You');
-    case 'design-ok': designs.setOk(String(a.item), String(a.board), !!a.ok, settings.get('yourName') || 'You'); return true;
-    case 'design-send': { const id = sendDesignNotes(String(a.item), a.text); return { task: id, name: taskName(conns.task(id)) }; }
+    case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text);
+    case 'design-change-reply': return replyChange(String(a.item), String(a.id), a.text);
+    case 'design-change-stop': stopChange(String(a.item), String(a.id)); return true;
+    case 'design-change-resolve': return designs.editChange(String(a.item), String(a.id), (x) => { if (x.state === 'working' || x.state === 'queued') return false; x.state = a.open ? 'done' : 'resolved'; }, me());
+    case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
+    case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
     case 'design-open': openDesign(String(a)); return true;
     case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
     case 'designs-folder': shell.openPath(designs.dir); return true;
@@ -3939,7 +4074,8 @@ async function start() {
       made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
-    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs) } : null; },
+    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs),
+      reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
@@ -4002,7 +4138,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { watchTasks(); pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { watchTasks(); syncChanges(); pushState(); sendPages('tasks', null); });
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
