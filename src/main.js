@@ -3054,6 +3054,7 @@ async function pageCommand(t, cmd, arg) {
       Menu.buildFromTemplate([
         { label: r.expand ? 'Exit expand' : 'Expand', accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false, click: () => act('expand') },
         { label: 'Open in new window', enabled: !!r.tab, click: () => act('window') },
+        { label: 'Open as a tab', enabled: !!r.tab, click: () => act('tab') },
       ]).popup({ window: win, x: Math.round(b.x + (Number(r.x) || 0) * z), y: Math.round(b.y + ((Number(r.y) || 0) + (Number(r.height) || 0) + 4) * z) });
       return true;
     }

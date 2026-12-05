@@ -166,7 +166,7 @@ function buildTask() {
     <button class="cat ptoggle" id="ptoggle" data-act="show" hidden>${ICONS.split}</button>
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel" title="Drag to resize"></div>
     <div class="pane" id="pane">
-      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span></div>
+      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span><button class="cat" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout" title="Panel layout">${ICONS.expand}</button></div>
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
       <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div><div class="paway" id="paway" hidden></div></div>
     </div>
@@ -572,6 +572,9 @@ function renderTask() {
   tg.title = paneOpen ? 'Hide the panel' : 'Show the panel';
   tg.setAttribute('aria-label', tg.title);
   tg.classList.toggle('on', paneOpen);
+  // The panel's layout button, in its own bar: Expand, Open in new window, Open as a tab.
+  const lb = $('playout');
+  if (lb.dataset.x !== String(T.expand)) { lb.dataset.x = String(T.expand); lb.innerHTML = T.expand ? ICONS.shrink : ICONS.expand; lb.classList.toggle('on', T.expand); }
   $('pfiles').hidden = !showList;
   // A page opened in a window of its own: said here, with a way to it and back.
   if (cur) cur.away = (t.away || []).includes(cur.tab);
@@ -643,16 +646,15 @@ const BAR_ICONS = {
 };
 // The bar's three parts, the same for every page: where you are (back, then the address, the
 // folder path or the page's name, and a faint detail), what the page offers (its own buttons and
-// menus), and, last, opening it as a tab of its own.
+// menus).
 function barHtml(cur, listCount) {
   if (listCount >= 0) return `<div class="bwhere"><span class="btitle">Files</span><span class="bmeta">${listCount}</span></div>`;
   if (!cur) return '';
-  const out = `<button class="tool" data-act="playout" aria-haspopup="menu" aria-label="Layout" title="${T.expand ? 'Exit expand' : 'Expand'} or open in a window">${T.expand ? ICONS.shrink : ICONS.expand}</button><button class="tool" data-act="tab" aria-label="Open in a tab" title="Open in a tab">${ICONS.out}</button>`;
   if (cur.kind === 'web') {
     let addr = cur.url || '';
     try { const u = new URL(addr); addr = `<span class="host">${esc(u.host)}</span>${esc((u.pathname === '/' ? '' : u.pathname) + u.search)}`; } catch (e) { addr = esc(addr); }
     return `<button class="tool" data-nav="back" ${cur.back ? '' : 'disabled'} aria-label="Back" title="Back">${ICONS.back}</button><button class="tool" data-nav="reload" aria-label="Reload" title="Reload">${ICONS.reload}</button>
-      <div class="addr"><span class="u">${addr}</span></div>${out}`;
+      <div class="addr"><span class="u">${addr}</span></div>`;
   }
   const f = cur.frame || { title: cur.title || cur.name };
   let h = f.back ? `<button class="tool" data-fr="back" aria-label="Back" title="Back">${ICONS.back}</button>` : '';
@@ -666,7 +668,7 @@ function barHtml(cur, listCount) {
     h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
   }
   if (group) h += '</span>';
-  return h + out;
+  return h;
 }
 // Where the page beside it goes, in this page's own coordinates.
 function sendPane() {
@@ -772,6 +774,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
+  else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }
   else if (act === 'fmin') { T.fopen = false; renderTask(); }
   else if (act === 'fexit') call('float-exit');
@@ -847,6 +850,7 @@ api.on('pane', (p) => {
   if (p && p.act === 'expand') { setExpand(!T.expand); return; }
   if (p && p.act === 'expand-off') { setExpand(false); return; }
   if (p && p.act === 'window') { if (T.cur) call('pane-away', T.cur.tab); return; }
+  if (p && p.act === 'tab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); return; }
   if (p && p.again) { T.pane.sent = ''; sendPane(); return; }
   if (T.task && p && p.tab) { T.pane.pick = p.tab; reload(); }
 });
