@@ -1,6 +1,8 @@
 // Pylon updates itself from the GitHub releases install.sh installs from. A newer release is
 // downloaded in the background; a card says it's ready, and Restart (or quitting later) swaps the
 // app for it. Only an installed Pylon does this: one built from a checkout runs that checkout.
+// It keeps looking while one waits: a newer release replaces the one waiting, so a Pylon left
+// running through several releases restarts straight into the newest.
 const { app, net } = require('electron');
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
@@ -27,7 +29,7 @@ function setUp({ prompt, feed }) {
   let staged = '', swapOnQuit = false, asked = '';
 
   async function check() {
-    if (!installed || state.checking || state.ready) return state;
+    if (!installed || state.checking) return state;
     state.checking = true; state.error = '';
     try {
       const r = await net.fetch(url, { headers: { accept: 'application/vnd.github+json' } });
@@ -35,7 +37,7 @@ function setUp({ prompt, feed }) {
       const rel = await r.json();
       state.latest = String(rel.tag_name || '').replace(/^v/, '');
       const asset = (rel.assets || []).find((a) => a.name === ASSET);
-      if (state.latest && asset && newer(state.latest, state.version)) await fetchUpdate(asset.browser_download_url);
+      if (state.latest && asset && newer(state.latest, state.ready || state.version)) await fetchUpdate(asset.browser_download_url);
     } catch (e) { state.error = e.message; }
     state.checking = false;
     return state;
@@ -43,15 +45,18 @@ function setUp({ prompt, feed }) {
 
   async function fetchUpdate(buildUrl) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
-    const r = await net.fetch(buildUrl);
-    if (!r.ok) throw new Error(`The download failed (${r.status}).`);
-    fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
-    fs.mkdirSync(path.join(dir, 'x'));
-    await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
-    const next = path.join(dir, 'x', 'Pylon.app');
-    if (!fs.existsSync(path.join(next, 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
-    fs.rmSync(path.join(dir, 'pylon.tar.xz'), { force: true });
-    staged = next;
+    try {
+      const r = await net.fetch(buildUrl);
+      if (!r.ok) throw new Error(`The download failed (${r.status}).`);
+      fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
+      fs.mkdirSync(path.join(dir, 'x'));
+      await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
+      if (!fs.existsSync(path.join(dir, 'x', 'Pylon.app', 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
+      fs.rmSync(path.join(dir, 'pylon.tar.xz'), { force: true });
+    } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; } // the one waiting, if any, stays
+    // A newer one takes the place of the one waiting.
+    if (staged) fs.rmSync(path.dirname(path.dirname(staged)), { recursive: true, force: true });
+    staged = path.join(dir, 'x', 'Pylon.app');
     state.ready = state.latest;
     swapOnQuit = true; // "Later" still gets it, the next time Pylon quits
     offer();
@@ -88,6 +93,11 @@ function setUp({ prompt, feed }) {
   app.on('will-quit', () => { if (swapOnQuit) swap(false); });
 
   if (installed) {
+    // Downloads left by an earlier run that quit before swapping (killed, or it crashed). Not from
+    // a second Pylon with its own data folder: the main one may have one waiting.
+    if (!process.env.PYLON_DATA_DIR) try {
+      for (const n of fs.readdirSync(app.getPath('temp'))) if (n.startsWith('pylon-update-')) fs.rmSync(path.join(app.getPath('temp'), n), { recursive: true, force: true });
+    } catch (e) { /* nothing to clear */ }
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
   }
