@@ -27,12 +27,13 @@ let updater = null;
 const { Notes } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
+const { Designs } = require('./designs');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs']);
 const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
@@ -63,7 +64,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Pylon's own pages: browser://connection, task, term, settings, home.
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
-let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets;
+let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs;
 const signIns = {};
 const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
 let overlay = false;
@@ -112,6 +113,7 @@ function connOfTab(t) {
   if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || ownStore(t) || conns.forUrl(t.url) || null;
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
   if (k === 'note') return notesConn();
+  if (k === 'design') return designsConn();
   if (k === 'task') return isTask(t) ? null : conns.get(param(t, 'conn'));
   return null;
 }
@@ -331,7 +333,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets']);
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -340,6 +342,7 @@ function srcOf(t) {
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
   if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
+  if (k === 'design') { const c = designsConn(); return c ? c.id : 'home'; }
   const c = connOfTab(t);
   return c ? c.id : 'loose';
 }
@@ -489,13 +492,21 @@ function bundle(id) {
   B.files.on('progress', (b) => { if (here()) sendPages('files', { progress: b }); });
   B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.triggers.event(c.id, name, data); });
   B.calendar.on('change', () => { if (here()) sendPages('calendar', null); });
+  B.designs = new Designs(path.join(dir, 'Designs'));
+  B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
+  B.designs.on('change', (ev) => {
+    if (here()) { sendPages('designs', ev); if (ev.what !== 'note' && ev.what !== 'reviewed') pushState(); }
+    if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
+    const c = designsConn();
+    if (c && ev.what === 'note') B.triggers.event(c.id, 'design.note', { design: ev.item, by: ev.by || '' });
+  });
   B.triggers.start();
   return B;
 }
-function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; }
+function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
-const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar']);
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design']);
 function switchWs(id) {
   if (!workspaces.get(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
@@ -691,18 +702,37 @@ function taskPages(task) {
       pages.push(Object.assign({ key: 'sheet:' + p, tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
     }
   }
+  // Designs it made or worked on (from its pyl designs commands), each in a tab of its own.
+  if (designs) {
+    const seen = [], at = {};
+    const re = /pyl designs (?:new|add|write|board|open|show|shot|read|notes|done|reply|ok)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+    for (const st of task.steps) {
+      if (st.kind !== 'cmd') continue;
+      let m;
+      while ((m = re.exec(st.cmd))) { const it = designs.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+    }
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === task.id && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const it of seen) {
+      if (!designs.exists(it) || shut('design:' + it, at[it])) continue;
+      let x = designTab(it);
+      if (!x) { x = tabs.open(designUrl(it), { activate: false }); x.taskOf = task.id; }
+      const dc = designsConn();
+      pages.push(Object.assign({ key: 'design:' + it, tab: x.id, kind: 'design', conn: '', name: (() => { try { return designs.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
+    }
+  }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
     pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
   }
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files)\b/.test(s.cmd));
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs)\b/.test(s.cmd));
+  const designFocus = lastCmd && /pyl designs\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'design');
   const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'sheet');
   const noteFocus = lastCmd && /pyl notes\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'note');
   const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastCmd.cmd) && pages.find((p) => p.kind === 'app');
   const filesFocus = lastCmd && (/pyl files\b/.test(lastCmd.cmd) || /--for files\b/.test(lastCmd.cmd)) && pages.find((p) => p.kind === 'files');
-  const f = sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
+  const f = designFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   return { pages, focus: f ? f.tab : '' };
 }
@@ -725,6 +755,7 @@ function tabView(t) {
   else if (k === 'memo') v.title = 'Memo';
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
+  else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
   else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
   else if (k === 'home') v.title = 'Home';
@@ -994,7 +1025,15 @@ function startSharing() {
     write: (ws, item, v, by) => { bundle(ws).notes.write(item, String(v.text || ''), by, null, true); },
     create: (ws, title, v, by) => { const N = bundle(ws).notes; const rel = N.create(title, '', '', by); N.write(rel, String(v.text || ''), by, null, true); return rel; },
   });
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); });
+  share.register('designs', {
+    label: 'Design',
+    title: (ws, item) => { try { return bundle(ws).designs.meta(item).title; } catch (e) { return item; } },
+    exists: (ws, item) => bundle(ws).designs.exists(item),
+    read: (ws, item) => bundle(ws).designs.values(item),
+    write: (ws, item, v, by) => { bundle(ws).designs.setValues(item, v, by); },
+    create: (ws, title, v, by) => { const D = bundle(ws).designs; const item = D.create(title, by); D.setValues(item, v, by); return item; },
+  });
+  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
   share.on('gone', (v) => prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}));
   share.startAll();
 }
@@ -1003,6 +1042,7 @@ function shareRef(appName, ref) {
   const B = bundle(wsNow());
   if (appName === 'sheets') return sheetItem(B, ref);
   if (appName === 'notes') { try { B.notes.full(ref); return String(ref); } catch (e) { return ''; } }
+  if (appName === 'designs') return B.designs.exists(ref) ? String(ref) : '';
   return '';
 }
 async function shareCommand(cmd, a) {
@@ -1010,11 +1050,11 @@ async function shareCommand(cmd, a) {
   if (cmd === 'share-get') {
     const item = shareRef(a.app, a.ref);
     const s = item && share.find(a.app, wsNow(), item);
-    return s ? share.view(s) : { none: true, can: !!item, why: item ? '' : 'Only a sheet in Sheets can be shared.', me: share.name() };
+    return s ? share.view(s) : { none: true, can: !!item, why: item ? '' : 'This can’t be shared.', me: share.name() };
   }
   if (cmd === 'share-start') {
     const item = shareRef(a.app, a.ref);
-    if (!item) throw new Error('Only a sheet in Sheets can be shared.');
+    if (!item) throw new Error('This can’t be shared.');
     if (a.app === 'sheets') { const b = await sheets.get(path.join(sheets.dir, item)); if (b.readOnly) throw new Error(b.readOnly); }
     return share.start(a.app, wsNow(), item);
   }
@@ -1029,6 +1069,7 @@ function openShared(v) {
   if (s.ws !== wsNow()) switchWs(s.ws);
   if (s.app === 'sheets') { const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(path.join(bundle(s.ws).sheets.dir, s.item)), 400); }
   if (s.app === 'notes') openNote(s.item);
+  if (s.app === 'designs') openDesign(s.item);
 }
 // Someone's link (opened in Pylon, from another app, or pasted): one card, then it's here.
 const linksOffered = new Map();
@@ -1951,6 +1992,9 @@ const TASK_SYSTEM = [
   'and reads them, citing file and page. When the user asks about their files, school forms, bills, contracts and the like, look there first.',
   'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl sheet help), never by',
   'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
+  'When the user asks for a design (a screen, a page, a layout, a mockup), make it in Pylon\'s Designs app: `pyl designs new|write|shot|notes|done`',
+  '(pyl designs help). Each artboard is one HTML page with its own CSS; look at it with pyl designs shot and fix what looks wrong before you say',
+  'it\'s ready. The user reviews it beside you and sends notes back; handle each one and mark it done with a reply.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
   '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
@@ -2504,6 +2548,82 @@ function openNote(rel, o) {
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
   return t;
 }
+/* ---------- Designs ---------- */
+// A design opens in a tab of its own (browser://design/?d=<folder>); its artboards are served at
+// browser://design/board?d=…&b=… with no scripts and nothing from the network.
+const designsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'designs') || null;
+const designUrl = (item) => `browser://design/?d=${encodeURIComponent(item)}`;
+const designTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item);
+function openDesign(item, o) {
+  o = o || {};
+  let t = designTab(item);
+  if (!t) t = tabs.open(designUrl(item), { activate: !o.quiet && !o.task });
+  else if (!o.quiet && !o.task) tabs.select(t.id);
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  return t;
+}
+const BOARD_CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
+function boardResponse(store, item, id) {
+  let html;
+  try { html = store.html(item, id); } catch (e) { return new Response('Not found', { status: 404 }); }
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } });
+}
+function withCsp(html) {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${BOARD_CSP}">`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + meta) : meta + html;
+}
+// A picture of an artboard (or each one), at its own width and as tall as its content.
+async function shotDesign(item, id, store) {
+  const S = store || designs;
+  const m = S.meta(item);
+  const list = id ? [S.boardOf(item, id)].filter(Boolean) : m.boards;
+  if (!list.length) throw new Error(id ? `No artboard “${id}”. pyl designs read “${m.title}” lists them.` : 'It has no artboards yet.');
+  const { BrowserWindow } = require('electron');
+  const dir = path.join(app.getPath('userData'), 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = [];
+  for (const b of list) {
+    // The page's own scripts don't run (its CSP says so); Pylon only measures its height, from a short
+    // window so the page isn't stretched to fill it.
+    const w = new BrowserWindow({ show: false, width: b.w, height: b.h || 100, useContentSize: true, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
+    try {
+      w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }));
+      await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(withCsp(S.html(item, b.id))));
+      const h = b.h || Math.min(8000, Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => 900)));
+      w.setContentSize(b.w, h);
+      await new Promise((r) => setTimeout(r, 200));
+      const img = await w.webContents.capturePage({ x: 0, y: 0, width: b.w, height: h });
+      const f = path.join(dir, `design-${b.id}-${Date.now()}.png`);
+      fs.writeFileSync(f, img.toPNG());
+      out.push({ board: b, file: f });
+    } finally { w.destroy(); }
+  }
+  return out;
+}
+// Notes sent to an agent: to the task that made the design if it's still there, else a new task.
+function sendDesignNotes(item, extra) {
+  const m = designs.meta(item);
+  const open = designs.notes(item).filter((n) => n.state === 'open');
+  const more = String(extra || '').trim();
+  if (!open.length && !more) throw new Error('There are no notes to send.');
+  const where = (n) => { const b = m.boards.find((x) => x.id === n.board); const bt = b ? b.title : n.board; const a = n.anchor || {}; return a.kind === 'el' ? `${a.label || a.tag} in ${bt}` : a.kind === 'area' ? `an area of ${bt}` : bt; };
+  const lines = open.map((n) => `${n.n}. On ${where(n)}: ${n.text}`);
+  const text = `Feedback on the design “${m.title}”${lines.length ? ` (${lines.length} note${lines.length === 1 ? '' : 's'})` : ''}:\n${lines.join('\n')}${more ? `${lines.length ? '\n' : ''}${more}` : ''}\n\n` +
+    `pyl designs notes "${m.title}" shows each note with the element or area it's on; pyl designs shot "${m.title}" shows the artboards. ` +
+    `Change the artboards with pyl designs write, then mark each note handled: pyl designs done "${m.title}" <n> --reply "<what you changed>".`;
+  let task = m.task && conns.task(m.task);
+  if (task && wsOfTask(task) === wsNow()) runTask(task, text, false);
+  else {
+    task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
+    runTask(task, text, true);
+    const mm = designs.meta(item);
+    mm.task = task.id;
+    designs.saveMeta(item, mm);
+  }
+  for (const n of open) designs.setNote(item, n.id, { state: 'sent', sentTo: task.id }, 'You');
+  return task.id;
+}
+
 // A note as a page of its own, for exports and screenshots.
 const NOTE_CSS = `body{margin:0;background:#fff;color:#16171A;font:15px/1.65 -apple-system,"Inter",system-ui,sans-serif}
 main{max-width:720px;margin:0 auto;padding:48px 32px}h1{font-size:30px;line-height:1.2;margin:0 0 18px}h2{font-size:20px;margin:28px 0 8px}h3{font-size:17px;margin:22px 0 6px}
@@ -2845,7 +2965,7 @@ async function pageCommand(t, cmd, arg) {
         const asks = [['read', 'reading'], ['change', 'changes'], ['danger', 'risky'], ['sudo', 'sudo']].filter(([k]) => (c.kind === 'ssh' || k !== 'sudo') && ap[k] === 'ask').map(([, w]) => w);
         const last = activityFor(c.id, 1)[0];
         return { id: c.id, fns: n('functions'), places: n('map'), facts: n('before'), pitfalls: n('pitfalls'), asks, lastAt: last ? last.at : 0,
-          where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
+          where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'designs' && designs ? ((n) => `${n} design${n === 1 ? '' : 's'}`)(designs.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
       });
       const [cl, cx, ag] = await Promise.all([findClaude(), findCodex(), findAgy()]);
       const models = settings.get('models') || {}, efforts = settings.get('efforts') || {};
@@ -3249,6 +3369,22 @@ async function pageCommand(t, cmd, arg) {
     case 'note-delete': { const rel = String(a); const nt = noteTab(rel); notes.remove(rel); if (nt) closeTab(nt.id); return true; }
     case 'note-reveal': shell.showItemInFolder(notes.full(String(a))); return true;
     case 'notes-folder': shell.openPath(notes.dir); return true;
+    // Designs' pages.
+    case 'designs-list': return { list: designs.list().map((d) => Object.assign(d, { share: share ? share.badge('designs', wsNow(), d.item) : null })), dir: designs.dir, conn: designsConn() };
+    case 'design-get': {
+      const item = String(a || '');
+      if (!designs.exists(item)) return null;
+      const d = designs.summary(item), t = d.task && conns.task(d.task);
+      return Object.assign(d, { notes: designs.notes(item), locked: designs.lockOf ? designs.lockOf(item) : '', taskName: t ? taskName(t) : '', me: settings.get('yourName') || '' });
+    }
+    case 'design-note-add': return designs.addNote(String(a.item), { board: String(a.board), anchor: a.anchor, text: a.text }, settings.get('yourName') || 'You');
+    case 'design-note-set': return designs.setNote(String(a.item), String(a.id), a.remove ? { remove: true } : { text: a.text }, settings.get('yourName') || 'You');
+    case 'design-ok': designs.setOk(String(a.item), String(a.board), !!a.ok, settings.get('yourName') || 'You'); return true;
+    case 'design-send': { const id = sendDesignNotes(String(a.item), a.text); return { task: id, name: taskName(conns.task(id)) }; }
+    case 'design-open': openDesign(String(a)); return true;
+    case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
+    case 'designs-folder': shell.openPath(designs.dir); return true;
+    case 'design-delete': { const item = String(a); const t = designTab(item); designs.remove(item, 'You'); if (t) closeTab(t.id); return true; }
     // Calendar's page.
     case 'cal-state': return calState(a || {});
     case 'cal-parse': return CAL.parseText(String(a || ''));
@@ -3630,6 +3766,9 @@ function serveInternal() {
       const type = /\.mjs$/.test(f) ? 'text/javascript' : /\.css$/.test(f) ? 'text/css' : /\.svg$/.test(f) ? 'image/svg+xml' : /\.wasm$/.test(f) ? 'application/wasm' : 'application/octet-stream';
       return new Response(fs.readFileSync(f), { headers: { 'content-type': type } });
     }
+    // A design's artboard: same origin as the design's page (which reads it to place notes), with
+    // no scripts and nothing from the network.
+    if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
     const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
@@ -3800,6 +3939,7 @@ async function start() {
       made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
+    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {

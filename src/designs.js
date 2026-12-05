@@ -1,0 +1,217 @@
+'use strict';
+// Designs: screens agents make as HTML, for people to look at and give feedback on. Each design is
+// a folder in ~/Pylon/<workspace>/Designs:
+//   design.json   its title, artboards (id, title, width, height, "looks good"), version, who
+//   boards/<id>.html   one artboard: a whole HTML page, with its own CSS
+//   notes.json    feedback: each note is on an element or an area of one artboard
+//   history/<id>.v<n>.html   an artboard as it was before version n changed it
+// Agents write artboards (pyl designs); people add notes and send them to an agent.
+const fs = require('fs');
+const path = require('path');
+const { EventEmitter } = require('events');
+
+const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+const folderName = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled design';
+const MAX_HTML = 2 * 1024 * 1024;
+const MAX_NOTE = 4000;
+
+class Designs extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.dir = dir;
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  // A design's folder, never outside Designs.
+  full(item) {
+    const p = path.resolve(this.dir, String(item || ''));
+    if (path.dirname(p) !== this.dir || path.basename(p).startsWith('.')) throw new Error(`Not a design: ${item}`);
+    return p;
+  }
+  exists(item) { try { return fs.existsSync(path.join(this.full(item), 'design.json')); } catch (e) { return false; } }
+  meta(item) {
+    const m = JSON.parse(fs.readFileSync(path.join(this.full(item), 'design.json'), 'utf8'));
+    if (!Array.isArray(m.boards)) m.boards = [];
+    return m;
+  }
+  saveMeta(item, m) { fs.writeFileSync(path.join(this.full(item), 'design.json'), JSON.stringify(m, null, 2)); }
+  notes(item) { try { const n = JSON.parse(fs.readFileSync(path.join(this.full(item), 'notes.json'), 'utf8')); return Array.isArray(n) ? n : []; } catch (e) { return []; } }
+  saveNotes(item, list) { fs.writeFileSync(path.join(this.full(item), 'notes.json'), JSON.stringify(list, null, 2)); }
+
+  list() {
+    let names = [];
+    try { names = fs.readdirSync(this.dir, { withFileTypes: true }); } catch (e) { return []; }
+    const out = [];
+    for (const n of names) {
+      if (!n.isDirectory() || n.name.startsWith('.') || !this.exists(n.name)) continue;
+      try { out.push(this.summary(n.name)); } catch (e) { /* a broken one */ }
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+  summary(item) {
+    const m = this.meta(item);
+    const notes = this.notes(item);
+    return { item, title: m.title || item, boards: m.boards.map((b) => ({ id: b.id, title: b.title, w: b.w, h: b.h || 0, ok: b.ok || null })),
+      version: m.version || 0, by: m.by || '', task: m.task || '', at: m.at || 0, open: notes.filter((x) => x.state === 'open').length, sent: notes.filter((x) => x.state === 'sent').length };
+  }
+  // A design by its folder name or title, as agents name them.
+  resolve(name) {
+    const q = String(name || '').trim();
+    if (!q) return null;
+    if (this.exists(q)) return q;
+    const all = this.list(), low = q.toLowerCase();
+    const hit = all.find((d) => d.title.toLowerCase() === low) || all.find((d) => d.item.toLowerCase() === low) || all.find((d) => d.title.toLowerCase().startsWith(low));
+    return hit ? hit.item : null;
+  }
+  create(title, by, ctx) {
+    const base = folderName(title);
+    let item = base;
+    for (let n = 2; fs.existsSync(path.join(this.dir, item)); n++) item = `${base} ${n}`;
+    const p = path.join(this.dir, item);
+    fs.mkdirSync(path.join(p, 'boards'), { recursive: true });
+    this.saveMeta(item, { title: String(title || base).trim() || base, boards: [], version: 0, by: by || 'You', task: (ctx && ctx.task) || '', at: Date.now() });
+    this.emit('change', { item, by, what: 'created' });
+    return item;
+  }
+  // An artboard by its id or title.
+  boardOf(item, name) {
+    const m = this.meta(item), q = String(name || '').trim().toLowerCase();
+    return m.boards.find((b) => b.id === q) || m.boards.find((b) => b.title.toLowerCase() === q) || m.boards.find((b) => b.id === slug(q)) || null;
+  }
+  boardFile(item, id) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(String(id))) throw new Error(`Not an artboard: ${id}`);
+    return path.join(this.full(item), 'boards', id + '.html');
+  }
+  html(item, id) { return fs.readFileSync(this.boardFile(item, id), 'utf8'); }
+  // Add an artboard, or replace one: its whole HTML. o: title, w, h (h 0: as tall as its content).
+  writeBoard(item, name, html, o, by, ctx) {
+    o = o || {};
+    html = String(html || '');
+    if (!html.trim()) throw new Error('The artboard’s HTML is empty.');
+    if (Buffer.byteLength(html) > MAX_HTML) throw new Error('That artboard is over 2 MB. Put pictures in smaller files, or simplify it.');
+    const m = this.meta(item);
+    let b = this.boardOf(item, name);
+    const isNew = !b;
+    if (!b) {
+      const title = String(o.title || name || 'Artboard').trim().slice(0, 80);
+      let id = slug(title) || 'artboard';
+      for (let n = 2; m.boards.some((x) => x.id === id); n++) id = `${slug(title) || 'artboard'}-${n}`;
+      b = { id, title, w: 480, h: 0 };
+      m.boards.push(b);
+    } else b = m.boards.find((x) => x.id === b.id);
+    if (o.title) b.title = String(o.title).trim().slice(0, 80);
+    if (o.w) b.w = Math.max(200, Math.min(4000, Math.round(Number(o.w)) || 480));
+    if (o.h !== undefined && o.h !== null && o.h !== '') b.h = Math.max(0, Math.min(8000, Math.round(Number(o.h)) || 0));
+    const f = this.boardFile(item, b.id);
+    m.version = (m.version || 0) + 1;
+    if (!isNew && fs.existsSync(f)) {
+      const hist = path.join(this.full(item), 'history');
+      fs.mkdirSync(hist, { recursive: true });
+      fs.copyFileSync(f, path.join(hist, `${b.id}.v${m.version}.html`));
+    }
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, html);
+    delete b.ok; // a changed artboard needs another look
+    m.by = by || 'You'; m.at = Date.now();
+    if (ctx && ctx.task) m.task = ctx.task;
+    this.saveMeta(item, m);
+    this.emit('change', { item, by, board: b.id, what: isNew ? 'added' : 'changed' });
+    return b;
+  }
+  removeBoard(item, name, by) {
+    const m = this.meta(item), b = this.boardOf(item, name);
+    if (!b) throw new Error(`No artboard “${name}”.`);
+    m.boards = m.boards.filter((x) => x.id !== b.id);
+    m.version = (m.version || 0) + 1; m.by = by || 'You'; m.at = Date.now();
+    const hist = path.join(this.full(item), 'history');
+    fs.mkdirSync(hist, { recursive: true });
+    try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${m.version}.html`)); } catch (e) { /* gone */ }
+    this.saveMeta(item, m);
+    this.saveNotes(item, this.notes(item).filter((n) => n.board !== b.id));
+    this.emit('change', { item, by, board: b.id, what: 'removed' });
+    return b;
+  }
+  // The whole design goes to Designs/.trash.
+  remove(item, by) {
+    const p = this.full(item);
+    const trash = path.join(this.dir, '.trash');
+    fs.mkdirSync(trash, { recursive: true });
+    fs.renameSync(p, path.join(trash, `${item} ${Date.now()}`));
+    this.emit('change', { item, by, what: 'deleted' });
+  }
+  // "Looks good" on an artboard (or not, with ok false), by someone.
+  setOk(item, id, ok, by) {
+    const m = this.meta(item), b = m.boards.find((x) => x.id === id);
+    if (!b) throw new Error(`No artboard “${id}”.`);
+    if (ok) b.ok = { by: by || 'You', at: Date.now(), v: m.version || 0 }; else delete b.ok;
+    this.saveMeta(item, m);
+    this.emit('change', { item, by, board: id, what: 'reviewed' });
+  }
+
+  // Feedback. A note is on one artboard: an element (its path, tag and words) or an area (x, y,
+  // w, h in the artboard's pixels), or the whole artboard. State: open (not sent yet), sent (to an
+  // agent), done (the agent says it's handled, with its reply).
+  addNote(item, n, by) {
+    const m = this.meta(item);
+    if (!m.boards.some((b) => b.id === n.board)) throw new Error('That artboard isn’t there any more.');
+    const text = String(n.text || '').trim().slice(0, MAX_NOTE);
+    if (!text) throw new Error('Write what to change.');
+    const list = this.notes(item);
+    const num = list.reduce((a, x) => Math.max(a, x.n || 0), 0) + 1;
+    const a = n.anchor || {};
+    const anchor = a.kind === 'el' ? { kind: 'el', path: String(a.path || '').slice(0, 600), tag: String(a.tag || '').slice(0, 20), label: String(a.label || '').slice(0, 120), x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) }
+      : a.kind === 'area' ? { kind: 'area', x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) } : { kind: 'board' };
+    const note = { id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n: num, board: n.board, anchor, text, by: by || 'You', at: Date.now(), v: m.version || 0, state: 'open' };
+    list.push(note);
+    this.saveNotes(item, list);
+    this.emit('change', { item, by, what: 'note' });
+    return note;
+  }
+  setNote(item, id, patch, by) {
+    const list = this.notes(item);
+    const n = list.find((x) => x.id === id || String(x.n) === String(id).replace(/^#/, ''));
+    if (!n) throw new Error(`No note ${id}.`);
+    if (patch.remove) list.splice(list.indexOf(n), 1);
+    else {
+      if (patch.text !== undefined) n.text = String(patch.text).trim().slice(0, MAX_NOTE);
+      if (patch.state) n.state = patch.state;
+      if (patch.reply !== undefined) n.reply = { text: String(patch.reply).trim().slice(0, MAX_NOTE), by: by || '', at: Date.now() };
+      if (patch.sentTo) n.sentTo = patch.sentTo;
+    }
+    this.saveNotes(item, list);
+    this.emit('change', { item, by, what: 'note' });
+    return n;
+  }
+
+  // For sharing: the design as named values, each one changed on its own. meta: the title and
+  // artboards; b:<id>: an artboard's HTML; n:<id>: a note.
+  values(item) {
+    const m = this.meta(item);
+    const v = { meta: { title: m.title, boards: m.boards, version: m.version || 0, by: m.by || '', at: m.at || 0 } };
+    for (const b of m.boards) { try { v['b:' + b.id] = this.html(item, b.id); } catch (e) { /* missing */ } }
+    for (const n of this.notes(item)) v['n:' + n.id] = n;
+    return v;
+  }
+  setValues(item, v, by) {
+    const p = this.full(item);
+    fs.mkdirSync(path.join(p, 'boards'), { recursive: true });
+    const old = (() => { try { return this.meta(item); } catch (e) { return { boards: [] }; } })();
+    const meta = v.meta && typeof v.meta === 'object' ? v.meta : old;
+    const boards = (Array.isArray(meta.boards) ? meta.boards : []).filter((b) => b && /^[a-z0-9][a-z0-9-]*$/.test(String(b.id)));
+    for (const b of boards) {
+      const html = v['b:' + b.id];
+      if (typeof html === 'string' && Buffer.byteLength(html) <= MAX_HTML) {
+        const f = this.boardFile(item, b.id);
+        let cur = null;
+        try { cur = fs.readFileSync(f, 'utf8'); } catch (e) { /* new */ }
+        if (cur !== html) fs.writeFileSync(f, html);
+      }
+    }
+    this.saveMeta(item, { title: String(meta.title || old.title || item), boards, version: Number(meta.version) || old.version || 0, by: String(meta.by || by || ''), task: old.task || '', at: Number(meta.at) || Date.now() });
+    const notes = Object.keys(v).filter((k) => k.startsWith('n:') && v[k] && typeof v[k] === 'object').map((k) => v[k]).filter((n) => boards.some((b) => b.id === n.board));
+    this.saveNotes(item, notes.sort((a, b) => (a.n || 0) - (b.n || 0)));
+    this.emit('change', { item, by, what: 'shared', shared: true });
+  }
+}
+function num0(x) { const n = Math.round(Number(x)); return Number.isFinite(n) ? Math.max(-10000, Math.min(20000, n)) : 0; }
+
+module.exports = { Designs, slug };

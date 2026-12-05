@@ -20,6 +20,33 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} chara
 // Each app's own commands: pyl <app> help (or pyl help <app>). pyl help itself lists the apps in a
 // line each (from APPS), so it stays short however many apps there are.
 const APP_HELP = {
+  designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and give feedback on).
+A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
+the design shows beside it, and the user's notes come back to you.
+  pyl designs list                           every design: its artboards, version, notes waiting
+  pyl designs new "<title>"                  a new design (then add artboards with write)
+  pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>]
+                                             add an artboard, or replace it all (the old one is kept
+                                             in its history). --width: the page's width (default 480;
+                                             1280 for a desktop page); --height: fixed, else as tall
+                                             as its content. --title "<new name>" renames it
+  pyl designs read <design> [<artboard>] [--out <file>]
+                                             its artboards and notes; with an artboard, its HTML
+  pyl designs shot <design> [<artboard>]     a picture of each artboard: read the PNGs it prints.
+                                             Look before you say it's ready
+  pyl designs notes <design> [--all]         the user's notes: what each is on (an element's path and
+                                             words, or an area x,y,w,h in the artboard's pixels)
+  pyl designs done <design> <n> --reply "<what you changed>"
+                                             mark note n handled; the user sees your reply
+  pyl designs open <design>                  show it (beside the task)
+  pyl designs remove <design> "<artboard>"   remove an artboard
+  pyl designs delete <design>                asks the user; it goes to Designs' trash
+
+How to write an artboard: a complete page (<!doctype html>, <style> in its head). Scripts don't run and
+nothing loads from the network: no CDNs, web fonts or remote images. Use system fonts
+(-apple-system, "Inter", system-ui), inline SVG for icons, and data: URLs for small pictures. Lay it out
+with flex and grid so it holds at its width. Use real words and plausible data, never lorem ipsum.
+`,
   notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
 commands rather than writing the files; in a task, the note shows beside it:
   pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
@@ -1362,6 +1389,122 @@ function makePylon(o) {
     } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : 1 }; }
   }
 
+  /* ---------- Designs: pyl designs ---------- */
+  // Screens agents make as HTML pages (designs.js); the user reviews them and sends notes back.
+  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | notes <design> [--all] | done <design> <n> --reply "…" | open <design> | remove <design> "<artboard>" | delete <design>';
+  async function designsCmd(argv, who, ctx) {
+    const D = o.designs && o.designs(ctx);
+    if (!D) return { out: 'Designs isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
+    const store = D.store, conn = D.conn;
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const flags = new Set(['--all']);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1])));
+    const fileText = (f) => fs.readFileSync(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), 'utf8');
+    const find = () => {
+      const it = store.resolve(pos[0]);
+      if (!it) throw Object.assign(new Error(`No design “${pos[0] || ''}”. pyl designs list shows them.`), { code: 64 });
+      return it;
+    };
+    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} look at your designs?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your designs?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const no = { out: 'The user said no.', code: 2 };
+    const locked = (it) => { const l = store.lockOf ? store.lockOf(it) : ''; if (l) throw Object.assign(new Error(l), { code: 2 }); };
+    const ago = (t) => { const x = (Date.now() - t) / 1000; return x < 60 ? 'now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
+    const where = (m, n) => {
+      const b = m.boards.find((x) => x.id === n.board), bt = b ? b.title : n.board, a = n.anchor || {};
+      if (a.kind === 'el') return `${bt} › <${a.tag}>${a.label ? ` “${a.label}”` : ''} at ${a.x},${a.y} ${a.w}×${a.h}  (${a.path})`;
+      if (a.kind === 'area') return `${bt} › the area at ${a.x},${a.y}, ${a.w}×${a.h}`;
+      return `${bt} (the whole artboard)`;
+    };
+    const boards = (m) => m.boards.map((b) => `  ${b.title}  [${b.id}] · ${b.w}px wide${b.h ? `, ${b.h}px tall` : ''}${b.ok ? ` · looks good to ${b.ok.by}` : ''}`).join('\n') || '  (no artboards yet)';
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        if (!(await read())) return no;
+        const all = store.list();
+        if (!all.length) return { out: `No designs yet. Folder: ${store.dir}`, code: 0 };
+        return { out: `${all.length} design${all.length === 1 ? '' : 's'}, newest first:\n` + all.map((d) => `${d.title}  · v${d.version}, ${d.by || 'You'}, ${ago(d.at)} · ${d.boards.length} artboard${d.boards.length === 1 ? '' : 's'}${d.open + d.sent ? ` · ${d.open + d.sent} note${d.open + d.sent === 1 ? '' : 's'} waiting` : ''}`).join('\n'), code: 0 };
+      }
+      if (sub === 'new' || sub === 'add') {
+        if (!pos[0]) return { out: 'pyl designs new "<title>"', code: 64 };
+        if (!(await change(`New design: ${pos[0]}`))) return no;
+        const it = store.create(pos[0], who, ctx);
+        D.open(it, ctx);
+        return { out: `Added the design “${store.meta(it).title}”. Add artboards: pyl designs write "${store.meta(it).title}" "<artboard>" --file <page.html> [--width 480]`, code: 0 };
+      }
+      if (sub === 'write' || sub === 'board') {
+        const it = find();
+        if (!pos[1]) return { out: 'pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] [--title "<new name>"]', code: 64 };
+        const f = valueOf(rest, '--file'), h = valueOf(rest, '--html');
+        if (f === undefined && h === undefined) return { out: 'Give the page: --file <page.html>', code: 64 };
+        const html = f !== undefined ? fileText(f) : String(h);
+        locked(it);
+        const exists = !!store.boardOf(it, pos[1]);
+        if (!(await change(`${exists ? 'Change' : 'Add'} the artboard “${pos[1]}” in ${store.meta(it).title}`))) return no;
+        const b = store.writeBoard(it, pos[1], html, { title: valueOf(rest, '--title'), w: valueOf(rest, '--width'), h: valueOf(rest, '--height') }, who, ctx);
+        D.open(it, ctx);
+        return { out: `${exists ? 'Saved' : 'Added'} the artboard “${b.title}” (${b.w}px wide) in ${store.meta(it).title}, v${store.meta(it).version}. Look at it: pyl designs shot "${store.meta(it).title}" "${b.title}"`, code: 0 };
+      }
+      if (sub === 'read' || sub === 'info') {
+        const it = find();
+        if (!(await read())) return no;
+        const m = store.meta(it);
+        if (pos[1]) {
+          const b = store.boardOf(it, pos[1]);
+          if (!b) return { out: `No artboard “${pos[1]}” in ${m.title}. Its artboards:\n${boards(m)}`, code: 64 };
+          const out = valueOf(rest, '--out');
+          if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.html(it, b.id)); return { out: `Saved ${b.title}'s HTML to ${p}`, code: 0 }; }
+          return { out: `${m.title} › ${b.title} (${b.w}px wide)\n\n${clip(store.html(it, b.id), 60000)}`, code: 0 };
+        }
+        const notes = store.notes(it).filter((n) => n.state !== 'done');
+        return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${notes.length ? `\n${notes.length} note${notes.length === 1 ? '' : 's'} waiting: pyl designs notes "${m.title}"` : ''}`, code: 0 };
+      }
+      if (sub === 'shot' || sub === 'screenshot') {
+        const it = find();
+        if (!(await read())) return no;
+        const shots = await D.shot(it, pos[1]);
+        return { out: shots.map((x) => `${x.board.title}: ${x.file}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
+      }
+      if (sub === 'notes') {
+        const it = find();
+        if (!(await read())) return no;
+        const m = store.meta(it);
+        const all = store.notes(it).filter((n) => rest.includes('--all') || n.state !== 'done');
+        if (!all.length) return { out: `No notes waiting on ${m.title}.`, code: 0 };
+        return { out: `Notes on ${m.title} (v${m.version || 0}):\n` + all.map((n) => `#${n.n} [${n.state === 'open' ? 'not sent yet' : n.state === 'sent' ? 'for you' : 'done'}] ${n.by}, on v${n.v}: ${n.text}\n    on ${where(m, n)}${n.reply ? `\n    reply: ${n.reply.text}` : ''}`).join('\n'), code: 0 };
+      }
+      if (sub === 'done' || sub === 'reply') {
+        const it = find();
+        if (!pos[1]) return { out: 'pyl designs done <design> <n> --reply "<what you changed>"', code: 64 };
+        locked(it);
+        const n = store.setNote(it, pos[1], { state: 'done', reply: valueOf(rest, '--reply') || '' }, who);
+        return { out: `Note #${n.n} is marked done.`, code: 0 };
+      }
+      if (sub === 'open' || sub === 'show') {
+        const it = find();
+        if (!(await read())) return no;
+        D.open(it, ctx);
+        return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
+      }
+      if (sub === 'remove' || sub === 'rm') {
+        const it = find();
+        if (!pos[1]) return { out: 'pyl designs remove <design> "<artboard>"', code: 64 };
+        locked(it);
+        if (!(await change(`Remove the artboard “${pos[1]}” from ${store.meta(it).title}`))) return no;
+        const b = store.removeBoard(it, pos[1], who);
+        return { out: `Removed the artboard “${b.title}” (kept in its history).`, code: 0 };
+      }
+      if (sub === 'delete') {
+        const it = find();
+        const m = store.meta(it);
+        if (!(await allowed(conn, 'danger', who, { ask: `Delete the design “${m.title}”?`, what: `${m.boards.length} artboard${m.boards.length === 1 ? '' : 's'} go to Designs' trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        store.remove(it, who);
+        return { out: `Deleted ${m.title} (kept in ${path.join(store.dir, '.trash')}).`, code: 0 };
+      }
+      return { out: DESIGNS_USAGE, code: 64 };
+    } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : e.code === 2 ? 2 : 1 }; }
+  }
+
   /* ---------- Triggers: pyl on, pyl triggers ---------- */
   // "When this happens, do that", for any connection or app (see triggers.js). Adding one always
   // asks the user; turning one off or removing it never does.
@@ -1371,6 +1514,7 @@ function makePylon(o) {
     if (c.kind === 'app' && c.app === 'notes') return { events: ['note.created', 'note.changed', 'note.deleted'], keys: 'folder, title, by' };
     if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
     if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
+    if (c.kind === 'app' && c.app === 'designs') return { events: ['design.note'], keys: 'design, by' };
     if (c.kind === 'web') return { events: ['signed_out'], keys: '' };
     return { events: [], keys: '' };
   }
@@ -2304,6 +2448,11 @@ function makePylon(o) {
       let r;
       try { r = await calendarCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: 'calendar', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'designs' || verb === 'design') {
+      const r = await designsCmd(argv.slice(1), who, ctx);
+      log({ who, task: ctx.task || '', conn: ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
     if (verb === 'notes') {
