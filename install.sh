@@ -36,6 +36,11 @@ esac
 mkdir "$TMP/x" && tar -xJf "$TMP/pylon.tar.xz" -C "$TMP/x" || fail "The download isn't a Pylon build."
 [ -x "$TMP/x/Pylon.app/Contents/MacOS/Pylon" ] || fail "The download isn't a Pylon build."
 
+# An update the running Pylon downloaded is swapped in as it quits: clear it first, or it could
+# put an older Pylon back over this one. (Pylon keeps it in its temp folder, which is $TMPDIR.)
+UPDATES=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)}
+rm -rf "${UPDATES%/}"/pylon-update-* 2>/dev/null || true
+
 # Pylon open: close it first (it keeps its sign-ins and tasks; a running task picks up again).
 if pgrep -f "$APP/Contents/MacOS/Pylon" >/dev/null 2>&1; then
   say "Closing Pylon to update it…"
