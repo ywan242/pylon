@@ -119,6 +119,7 @@ Websites (each connection has its own tab, which the user can watch):
   pyl web <conn> find "<words>"              elements matching, with refs
   pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
   pyl web <conn> type <ref> "<text>" [--clear] [--submit]   --clear replaces what the field holds
+  pyl web <conn> select <ref> "<option>"    pick an option in a dropdown (a <select>)
   pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
   pyl web <conn> scroll [down|up]
   pyl web <conn> screenshot [--full]         saves a PNG and prints its path: read that file to see it
@@ -182,7 +183,7 @@ shows on that connection's or app's page):
   pyl triggers [<conn>]                      the triggers, and what <conn> can be triggered by
   pyl triggers off|on|remove|run <id>
 
-Removing one (added by mistake, or a wrong address; the user approves; its memo is set aside):
+Removing a connection (added by mistake, or a wrong address; the user approves; its memo is set aside):
   pyl remove <conn>
 
 Adding connections (the user approves each one; an existing one is reported, not added twice;
@@ -2197,4 +2198,47 @@ function makePylon(o) {
   return { command, proxy, callCmd, runEnd, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
-module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP };
+// The commands at a glance, read from HELP (so the list in Settings can't fall behind it): each
+// part of the help, with its commands folded into one line per command (pyl web <conn> open | read …).
+function commandList(help = HELP) {
+  const parts = [];
+  let part = { title: 'Connections and memos', forms: [] }, blank = false;
+  const lines = help.split('\n');
+  for (let i = 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) { blank = true; continue; }
+    // A part starts at a heading after a blank line; its next unindented lines go on with it.
+    if (/^\S/.test(l)) {
+      if (blank) { if (part.forms.length) parts.push(part); part = { title: l.split(/ \(|:/)[0].trim(), forms: [] }; }
+      blank = false;
+      continue;
+    }
+    blank = false;
+    const m = /^  pyl (.+?)(?:\s{2,}|$)/.exec(l);
+    if (!m) continue;
+    // Options and optional parts ([…], --x …) are for pyl help; here, the commands.
+    let c = m[1].trim();
+    for (let k = 0; k < 5; k++) c = c.replace(/\s*\[[^[\]]*\]/g, ' ').trim();
+    c = c.replace(/\s--[a-z][\s\S]*$/, '');
+    const t = c.split(/\s+/).reduce((a, w) => { if (a.length && (w === '|' || a[a.length - 1].endsWith('|'))) a[a.length - 1] += w; else a.push(w); return a; }, []);
+    // The command and its connection (or other object), then the word that picks what it does.
+    const n = t[1] && /^</.test(t[1]) ? 2 : 1;
+    const stem = t.slice(0, n).join(' ');
+    const sub = t[n] === '--' ? t.slice(n).join(' ') : t[n] && /^[a-z][a-z|-]*$/.test(t[n]) ? t[n] : '';
+    let f = part.forms.find((x) => x.stem === stem);
+    if (!f) part.forms.push(f = { stem, subs: [], bare: null });
+    if (!sub) { if (!f.bare) f.bare = t.slice(n).join(' '); continue; }
+    for (const w of sub.split('|')) if (!f.subs.includes(w)) f.subs.push(w);
+  }
+  if (part.forms.length) parts.push(part);
+  // pyl memo <conn> [add | remove]: alone it does something too; pyl ssh <conn> -- <command> | put | get.
+  const line = (f) => {
+    const subs = f.subs.join(' | ');
+    if (!subs) return `pyl ${f.stem}${f.bare ? ' ' + f.bare : ''}`;
+    if (f.bare === null) return `pyl ${f.stem} ${subs}`;
+    return f.bare ? `pyl ${f.stem} ${f.bare} | ${subs}` : `pyl ${f.stem} [${subs}]`;
+  };
+  return parts.map((p) => ({ title: p.title, commands: p.forms.map(line) }));
+}
+
+module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, commandList };

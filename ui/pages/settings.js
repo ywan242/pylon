@@ -224,24 +224,9 @@ function renderCli() {
   h += '</div>';
   h += '<h3>Tell your agents<span class="aside">For CLAUDE.md, AGENTS.md, or your agent’s instructions</span></h3>';
   h += `<div class="group"><div class="sub" style="background:transparent"><pre class="snippet">${esc(C.snippet)}</pre><div class="codebox">${btn('Copy', 'copy', { text: C.snippet }, 'small')}</div></div></div>`;
-  h += '<h3>Commands<span class="aside"><code>pyl help</code> has every option</span></h3><div class="group keys">' + [
-    ['pyl list | about &lt;conn&gt; | remove &lt;conn&gt;', 'The connections and whether they’re ready'],
-    ['pyl add web | api | ssh …', 'Save a website, API or server as a connection'],
-    ['pyl memo &lt;conn&gt; [add | remove …]', 'What agents learned about it: before, map, function, pitfall'],
-    ['pyl web &lt;conn&gt; open | read | text | find | click | type | key | scroll | wait | screenshot', 'A website, in its own tab here'],
-    ['pyl web &lt;conn&gt; guide &lt;ref&gt; "&lt;what to do&gt;" …', 'Show you the steps that are yours on the page, and wait'],
-    ['pyl web &lt;conn&gt; download | keep …', 'A file or a secret from the page, into the vault or Files'],
-    ['pyl web &lt;conn&gt; requests | request | fetch …', 'The API calls the page makes, to use them directly'],
-    ['pyl api &lt;conn&gt; &lt;METHOD&gt; &lt;path&gt;', 'An API, with the sign-in added'],
-    ['pyl ssh &lt;conn&gt; -- &lt;command&gt; | put | get …', 'A server, over your session; copy files there and back'],
-    ['pyl run | call &lt;conn&gt; …', 'Scripts and saved functions that use connections'],
-    ['pyl on &lt;conn&gt; "&lt;when&gt;" do task "…" · pyl triggers', 'Start a task when something happens'],
-    ['pyl limit &lt;conn&gt; …', 'How fast agents may use a connection'],
-    ['pyl browse &lt;url&gt;', 'Any public page: its text, links or a picture'],
-    ['pyl notes | files | sheet | calendar …', 'Pylon’s apps'],
-    ['pyl ask "&lt;question&gt;"', 'Ask you, with answers to pick'],
-    ['pyl vault list | import | use …', 'What’s in the vault (names only), and which connection uses it'],
-  ].map(([a, b]) => `<div><code>${a}</code></div><div style="color:var(--dim)">${b}</div>`).join('') + '</div>';
+  // From pyl help itself, so it lists what pyl does now.
+  h += '<h3>Commands<span class="aside"><code>pyl help</code> has every option</span></h3><div class="group keys">'
+    + (C.commands || []).map((p) => p.commands.map((c, i) => `<div><code>${esc(c)}</code></div><div style="color:var(--dim)">${i ? '' : esc(p.title)}</div>`).join('')).join('') + '</div>';
   const st = S.status;
   if (st) {
     h += '<h3>MCP<span class="aside">Optional: the older way in, for agents that only take MCP</span></h3><div class="group">'

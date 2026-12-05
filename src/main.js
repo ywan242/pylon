@@ -33,7 +33,7 @@ const { Share, parseLink } = require('./share');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets']);
-const { makePylon, signInUrl } = require('./pylon');
+const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const { makeKeeper } = require('./vault-keep');
@@ -2091,7 +2091,7 @@ async function cliInfo() {
   let onPath = '';
   for (const d of pathDirs) { const f = path.join(d, 'pyl'); try { if (fs.realpathSync(f) === fs.realpathSync(target)) { onPath = f; break; } } catch (e) { /* none */ } }
   const taken = onPath ? '' : pathDirs.map((d) => path.join(d, 'pyl')).find((f) => fs.existsSync(f)) || '';
-  return { bin: target, onPath, link: path.join(linkDir, 'pyl'), linkDirOnPath: pathDirs.includes(linkDir), taken, snippet: AGENT_SNIPPET, data: app.getPath('userData') };
+  return { bin: target, onPath, link: path.join(linkDir, 'pyl'), linkDirOnPath: pathDirs.includes(linkDir), taken, snippet: AGENT_SNIPPET, data: app.getPath('userData'), commands: commandList() };
 }
 async function cliInstall() {
   const i = await cliInfo();
