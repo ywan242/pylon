@@ -1,0 +1,247 @@
+# Apps
+
+An app made for Pylon is a folder with an `app.json` that describes it. Pylon reads that file and
+does the rest, the same way it does for Notes, Sheets, Calendar and Files:
+
+- the `pyl` commands and their help,
+- triggers, on events or a schedule,
+- approval cards,
+- the panel's bar,
+- the Share card,
+- notifications,
+- the entry under Pylon's apps.
+
+The app owns only its page (what it shows) and its functions (what it does).
+
+This is the spec for the framework, for review. Nothing here is built yet.
+
+## A folder
+
+```
+~/Pylon/<workspace>/Apps/standup/
+  app.json          what it is, what it uses, what it can do
+  page/             what it shows: index.html and its own CSS, JS and libraries (no CDNs)
+  functions.js      what it does: data, connections, events
+  icon.svg          optional; else a letter on a color
+  data/             its own data, kept by Pylon; functions read and write it
+  assets/           big files the page loads (models, textures, sound); not in git
+```
+
+An app lives in one workspace, like a note or a sheet. Its code is kept in git, so the builder's
+changes can be undone.
+
+## app.json
+
+```json
+{
+  "name": "Team standup",
+  "cmd": "standup",
+  "about": "Daily standup: each person's update, next to their open Linear issues",
+  "uses": { "linear": { "kind": "api", "like": "api.linear.app", "access": "read" } },
+  "functions": {
+    "day":    { "about": "a day's updates and open issues", "args": { "date": "date?" }, "does": "read" },
+    "update": { "about": "add or replace your update", "args": { "text": "text", "date": "date?" }, "does": "change" },
+    "remind": { "about": "remind whoever hasn't posted today", "does": "read" }
+  },
+  "events": { "update.added": "someone posted their update (keys: date, by)" },
+  "schedule": { "remind": "every weekday 9:00" },
+  "share": { "label": "Standup" },
+  "needs": []
+}
+```
+
+| Field | What it says | What Pylon does with it |
+| --- | --- | --- |
+| `name`, `about` | its name; one line on what it's for | sidebar, `pyl list`, search |
+| `cmd` | its pyl name: a short lowercase word | `pyl standup …` |
+| `uses` | the connections it needs, each with a role name, the `kind` (`web`, `api`, `ssh`), a host it's `like`, and `access`: `read` or `write` | when the app is added, the user picks which of their connections fills each role (Pylon offers the ones `like` matches) |
+| `functions` | each one's `about`, `args` and `does`: `read`, `change` or `danger` | `pyl standup <function>`, its help, the approval card |
+| `events` | `<thing>.<what>` and the keys it carries | `pyl triggers add standup "update.added" …` |
+| `schedule` | functions to run on their own, at a time, in the words `pyl triggers` takes | a trigger for each, made when the app is added; the user can pause or change them like any trigger |
+| `share` | what one shared item is called | the Share card (see Sharing) |
+| `needs` | extra powers its page needs (see Heavy apps) | loosens the page's rules for those only |
+
+### Arguments
+
+Types: `text`, `number`, `boolean`, `date` (`YYYY-MM-DD`), `list` (of text), `json`, `file` (bytes).
+A `?` makes one optional (`"date?"`). The function gives the default itself.
+
+From `pyl`: `--date 2026-12-05`, `--text "…"`, a `file` as `--png @shot.png`, a `list` repeated
+(`--tag a --tag b`), and `json` as a string or `@file.json`.
+
+### What a function gives back
+
+- **Nothing:** `pyl` prints `Done.`
+- **A string:** printed as it is.
+- **Anything else:** JSON. `pylon.call` gets the value itself.
+- **An error:** a thrown `Error` is the error both show, with its message. `pyl` exits 1.
+
+`does` follows Settings › Approval. A `read` function runs freely. A `change` or `danger` function
+asks first when Settings, or the connection's own page, says to. Adding an app asks the user once,
+showing what it uses and its schedule.
+
+## What Pylon makes from it
+
+- **pyl.** `pyl standup update --text "…"`, and `pyl standup help` built from `functions`, in the
+  same shape as `pyl notes help`. An agent uses the app the way it uses Notes.
+- **Triggers.** Its events and schedule show in `pyl triggers`, on its page, and in the Calendar's
+  Agents calendar. Other triggers can run on its events.
+- **Settings › Command line** lists it with the other apps.
+- **The panel.** Beside a task it gets the tabs row and the bar like any page (docs/PANEL.md). It
+  never draws a header of its own there.
+- **Sharing**, when it says `share`.
+- **Notifications.** macOS notifications. Each app has an on/off switch on its page under Pylon's
+  apps.
+- **Sidebar.** Under Pylon's apps, with its icon.
+
+## The page
+
+`page/index.html` loads as `browser://app/<cmd>/`. It gets `page.css` (Pylon's colors, fonts and dark
+mode as CSS variables) and one object, `pylon`:
+
+```js
+await pylon.call('day', { date: '2026-12-05' })               // one of its functions
+await pylon.call('save', { png: await canvas.convertToBlob() }) // a file arg: a Blob or ArrayBuffer
+pylon.data('shots/front.png')                                  // a URL for a file in data/, to show it
+pylon.asset('model.glb')                                       // a URL for a file in assets/
+pylon.frame.set({ title: 'Standup', meta: 'Fri, Dec 5', actions: [{ id: 'today', label: 'Today' }] })
+pylon.frame.on((id) => { … })                                  // a bar button was pressed
+pylon.on('update.added', (e) => { … })                         // its events, as they happen
+pylon.on('item.changed', ({ item, by }) => { … })              // a shared item changed (anyone's edit)
+pylon.on('open', ({ item }) => { … })                          // opened from a notification or a link
+pylon.toast('Saved')
+pylon.share(button, item)                                      // the Share card for one item
+```
+
+**By default** the page can:
+- run its own scripts (from `page/`, with no outside scripts and no `eval`),
+- draw with canvas and WebGL,
+- load its `data/` and `assets/` through the URLs above.
+
+It can't reach the network, connections, the vault or other apps: all of that goes through its
+functions. `needs` adds more.
+
+## The functions
+
+`functions.js` exports one function per entry in `app.json`. Each one gets its arguments and `ctx`:
+
+```js
+exports.day = async ({ date = today() }, ctx) => {
+  const updates = await ctx.items.get(date) || {};
+  const r = await ctx.conn('linear').post('/graphql', { query: OPEN_ISSUES });
+  return { updates, issues: r.data.issues.nodes };
+};
+exports.update = async ({ text, date = today() }, ctx) => {
+  await ctx.items.set(date, { [ctx.by.name]: text });   // merged: each person's own value
+  ctx.emit('update.added', { date, by: ctx.by.name });
+};
+exports.remind = async (args, ctx) => {
+  const day = await ctx.items.get(today()) || {};
+  if (!day[ctx.me]) ctx.notify('Standup', 'Post your update', { item: today() });
+};
+```
+
+| `ctx.` | |
+| --- | --- |
+| `conn(role)` | the connection filling that role in `uses`: `.get/.post/.put/.patch/.delete(path, body)`. Its address and sign-in come from the connection, so the path is enough. It answers with the parsed JSON (or text), and throws an `Error` with `.status` and `.body` when the site says no. Only `change` and `danger` functions can call a `write` connection |
+| `items` | its items, kept by Pylon: `get(id)`, `set(id, values)` (merged with what's there), `list()`, `remove(id)`. Values are named, and these are what's shared |
+| `data` | its `data/` folder, for files that aren't shared: `read(file, fallback)`, `write(file, value)` (a string, bytes, or a value kept as JSON), `list(folder)`, `remove(file)` |
+| `emit(event, values)` | sends one of its events: to triggers, and to open pages |
+| `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
+| `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
+| `me` | the name of the person on this Mac (Settings › Your name) |
+
+Functions run in a process of their own, one per app, with nothing from Node beyond `ctx`. Bytes
+travel in calls of up to 50 MB. Bigger files go in `assets/`.
+
+## Sharing
+
+An app shares items, not itself. An item is whatever `ctx.items` keeps under one id: a day's
+standup, one review, one board. `pylon.share(button, item)` opens the Share card for it.
+
+- **The other person gets the app too.** Accepting a shared item adds the app's folder (page and
+  functions; not `data/` or `assets/`) to their workspace, if they don't have it.
+- **It runs on their Mac,** with their own connections. When they add it, they pick which of their
+  connections fill its roles, and their approvals apply. A role they can't fill means its
+  functions fail for them with a clear error, and the rest still works.
+- **Changes travel as named values,** like Sheets (docs/SHARING.md). When anyone's `set` changes an
+  item, every open page gets `item.changed`.
+- **The app's code:** the person who shared it gets updates when they open it. A guest's copy
+  updates when the owner's app changes.
+
+## Heavy apps
+
+The page is a Chromium page: WebGL, WebGPU, WASM, workers, audio and gamepads all work there, at full
+frame rate. An app asks for the powers it needs, and the page gets only those:
+
+| `needs` | allows |
+| --- | --- |
+| `wasm` | WebAssembly (Draco and meshopt decoders, physics engines) |
+| `workers` | Web Workers, `blob:` ones too |
+| `webgpu` | WebGPU |
+| `net` | fetching public web addresses (no cookies, no connections) |
+| `audio` | sound without a click first |
+| `pointer-lock`, `fullscreen`, `gamepad` | what a game needs |
+| `keys` | ⌘W, the arrows and the like go to the app while it has focus (⌘Q and ⌘, stay Pylon's) |
+| `commands` | functions may run programs (a Blender command line); asks the user each time |
+
+- **Assets** are the user's files: the builder asks for them, and the user drops them on the app's
+  page or names a path. They're streamed with range requests. Loaders that fetch a whole file
+  still work, but should show progress.
+- **Room.** Expand and Open in new window give it the whole window or a second screen.
+- **Frames.** A hidden page gets no animation frames, so a game pauses when it's not shown. Aim for
+  60 fps at the normal window size, unless the design says otherwise.
+- **Heavy work** goes in the page's workers or WASM. Functions are for data and connections. A page
+  saving a picture sends the bytes once; that's fine.
+
+## Look
+
+- **Use `page.css`.** Its variables give Pylon's colors, type and dark mode. No colors of an app's
+  own for text or surfaces.
+- **Width.** It works from 480px wide (beside a task) up to the whole window.
+- **The bar.** Beside a task, the page's name, actions and menus go in the bar (`pylon.frame`). It
+  shows no header of its own.
+- **Dense and plain.** Copy follows Pylon's: clear, short, sentence case, verbs on buttons, no line
+  that isn't needed.
+
+## Building one (the app builder)
+
+The builder is an agent. Before it designs anything, it reads this file and a template app, then
+asks about each part an app can have:
+
+1. **What it's for**, in a line, and who uses it: just you, or people you share it with.
+2. **Which connections** it uses, and whether it only reads or also changes things.
+3. **What it keeps,** and what one item is. Is that what gets shared?
+4. **What agents should be able to do with it.** These become its functions and `pyl` commands.
+5. **What happens on its own:** a schedule, events, notifications.
+6. **How heavy it is:** a list or a form, or a 3D scene or a game. That sets its `needs`, and any
+   files you'll provide.
+
+It writes the answers as the design (spec and screens), then builds.
+
+### Testing
+
+The tester gets this file, the design and the running app, and checks:
+
+- it does what the design says, screen by screen;
+- `pyl <cmd> help` matches its functions, and each function works from `pyl`, with good and bad
+  arguments;
+- `change` and `danger` functions ask, and it calls nothing outside `uses`;
+- it uses the bar beside a task, and has no header of its own there;
+- it works at 480px and full width, and in dark mode;
+- its events fire, and its schedule is set;
+- shared: a change made as a second person shows on the first one's open page;
+- for heavy apps: it draws, holds its frame rate, and its controls respond.
+
+## Not in the first version
+
+- an app store, or apps across workspaces
+- apps calling other apps' functions directly (agents can, through `pyl`)
+- a guest changing a shared app's code
+
+## Open question
+
+- **How strict the function sandbox is.** Node's permission model limits files to the app's folder,
+  but not the network. v1 plan: functions get no network beyond `ctx.conn`, enforced by running them
+  with network calls blocked except through Pylon. Is that too strict for apps that read a public
+  feed? (`net` in the page covers some of that.)
