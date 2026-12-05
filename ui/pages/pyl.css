@@ -431,13 +431,22 @@ button.phead:hover { background: var(--hover); border-radius: 10px; }
 .pawayb { display: flex; gap: 8px; }
 body.float { margin: 0; overflow: hidden; background: var(--bg); }
 body.float #main { display: block; }
-.fcard { width: 340px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; }
-.fhead { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0 12px; color: var(--dim); font-size: calc(var(--fs) - 1px); }
-.fsay { padding: 6px 12px 0; max-height: 150px; overflow-y: auto; font-size: calc(var(--fs) - 0.5px); line-height: 1.5; color: var(--text); }
-.fsay p { margin: 0 0 6px; }
-.fplan { padding: 4px 12px 6px; color: var(--dim); font-size: calc(var(--fs) - 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcard { width: 400px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+.fhead { display: flex; align-items: center; gap: 8px; height: 32px; flex: none; padding: 0 4px 0 12px; background: var(--soft); border-bottom: 1px solid var(--line); font-size: calc(var(--fs) - 1.5px); }
+.fst { flex: none; color: var(--text); font-weight: 500; }
+.fttl { flex: 1; min-width: 0; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fhead .tool { width: 24px; height: 24px; }
+.fsay { padding: 8px 12px 4px; max-height: 160px; overflow-y: auto; font-size: calc(var(--fs) - 1.5px); line-height: 1.45; color: var(--text); }
+.fsay p { margin: 0 0 4px; }
+.fsay code { font-size: 0.88em; }
+.fsay ul, .fsay ol { margin: 0 0 4px; padding-left: 18px; }
+.fplan { padding: 2px 12px 6px; color: var(--dim); font-size: calc(var(--fs) - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fplan[hidden] { display: none; }
 body.float .dock { max-width: none; padding: 4px 8px 8px; }
+body.float .bar2 { min-height: 36px; padding: 4px 4px 4px 10px; border-radius: 6px; box-shadow: none; }
+body.float .bar2:focus-within { box-shadow: none; }
+body.float .bar2 textarea { font-size: calc(var(--fs) - 1px); line-height: 20px; height: 20px; margin: 4px 0; }
+body.float .send, body.float .stopb { width: 26px; height: 26px; }
 .fpill { display: inline-flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line2); border-radius: 17px; background: var(--bg); color: var(--dim); white-space: nowrap; font-size: calc(var(--fs) - 1px); cursor: pointer; }
 .fpill:hover { color: var(--text); }
 .fdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }

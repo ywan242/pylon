@@ -845,7 +845,7 @@ function placeFloat() {
   const w = Math.round(floatSize.w), h = Math.round(floatSize.h);
   if (!w || !h) { floatView.setVisible(false); return; }
   setBounds(floatView, { x: Math.round(b.x + (r.x + r.width) * z - w - 14), y: Math.round(b.y + (r.y + r.height) * z - h - 14), width: w, height: h });
-  if (typeof floatView.setBorderRadius === 'function') floatView.setBorderRadius(h <= 44 ? Math.floor(h / 2) : 12);
+  if (typeof floatView.setBorderRadius === 'function') floatView.setBorderRadius(h <= 44 ? Math.floor(h / 2) : 8);
   if (!floatView.getVisible()) floatView.setVisible(true);
 }
 // "Open in new window": a page beside a task goes into a window of its own (a second screen); the

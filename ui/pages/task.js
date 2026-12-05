@@ -454,7 +454,7 @@ function renderFloat() {
   const now = plan.find((x) => x.state === 'run');
   const dot = `<span class="fdot ${esc(t.status)}"></span>`;
   if (!T.fopen) { put($('fbox'), `${dot}${esc([st, plan.length ? `Plan ${done} of ${plan.length}` : ''].filter(Boolean).join(' · '))}`); sizeFloat(); return; }
-  put($('fhead'), `${dot}<span class="grow">${esc(st)}</span><button class="tool" data-act="fmin" aria-label="Minimize" title="Minimize">${ICONS.min}</button><button class="tool" data-act="fexit" aria-label="Exit expand" title="Exit expand">${ICONS.shrink}</button>`);
+  put($('fhead'), `${dot}<span class="fst">${esc(st)}</span><span class="fttl">${esc(t.name || t.prompt.split('\n')[0])}</span><button class="tool" data-act="fmin" aria-label="Minimize" title="Minimize">${ICONS.min}</button>`);
   const said = [...t.steps].reverse().find((x) => x.kind === 'text' && !x.sub);
   put($('fsay'), t.error ? `<div class="err">${esc(t.error)}</div>` : said ? md(said.text) : `<span class="faint">${esc(t.prompt.split('\n')[0])}</span>`);
   put($('fplan'), plan.length ? `Plan · ${done} of ${plan.length}${now ? ` · ${esc(now.text)}` : ''}` : '');
