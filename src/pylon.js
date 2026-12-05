@@ -3,6 +3,8 @@
 // in for them (cookies, tokens, SSH sessions it keeps), asks the user where the approval rules say
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { execFile } = require('child_process');
+const GUIDE = require('./page-guide');
+const { PAGE_LIB } = require('./page-lib');
 const fs = require('fs');
 const path = require('path');
 const HINT = require('./signin-hint');
@@ -128,6 +130,11 @@ Websites (each connection has its own tab, which the user can watch):
                                             adds the cookies and tokens. Page through with a script.
   --out <file>: relative to your working folder (the task's own); a connection's folder (pyl memo prints it) keeps scripts.
   pyl web <conn> back | forward | reload
+  pyl web <conn> guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "…"]
+                                            a step only the user should take (agree to terms, type
+                                            their own details, pay): shows them where on the page,
+                                            numbered, and waits until they've done it. Use it instead
+                                            of telling them in words; one page's steps at a time
 
 Scripts: code that uses a connection directly. Pylon signs every call; the script never
 sees a cookie, token or key:
@@ -498,8 +505,69 @@ function makePylon(o) {
     return { out: `${head}\n\n${s.length > 20000 ? s.slice(0, 20000) + '\n… (first 20000 chars; --out <file> for all of it)' : s}`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
   }
 
+  // A control by its ref, or by its words: of the matches, the one a person would click: enabled
+  // before disabled (a breadcrumb that says "Create policy" is not the button that does), the
+  // exact words, then a control.
+  async function refFor(conn, tab, target, who, ctx) {
+    if (/^ref_\d+$/.test(target)) return target;
+    const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }));
+    const want = target.trim().toLowerCase();
+    const score = (l) => {
+      const m = /^-\s+(\S+)\s+"([^"]*)"/.exec(l.trim()) || [];
+      return (/\[disabled/.test(l) ? 0 : 8) + ((m[2] || '').trim().toLowerCase() === want ? 4 : 0)
+        + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' ? 1 : 0);
+    };
+    const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l)).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
+    if (!best) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
+    return best.l.match(/\[(ref_\d+)\]/)[1];
+  }
+
+  // Steps only the user should take on a page (agree to terms, type their own details, pay):
+  // shown on the page itself (each control outlined and numbered, a note saying what to do), and
+  // waited for, so the agent carries on once they're done, without the user coming back to say so.
+  async function guideUser(conn, argv, who, ctx) {
+    const USAGE = `pyl web ${conn.id} guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "<title>"]`;
+    const title = valueOf(argv, '--title') || '';
+    const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
+    if (!rest.length || rest.length % 2) throw new Error(USAGE);
+    const tab = await ensureWebTab(conn);
+    const steps = [];
+    for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
+    showTab(tab);
+    const run = (code) => tab.evalIsolated(PAGE_LIB + '\n' + code, 'pylon-tools');
+    const first = await run(GUIDE.start({ steps, title, who: who || 'An agent', why: ctx.taskTitle || '' }));
+    if (!first || first.missing.length) {
+      try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
+      const which = first ? first.missing.map((i) => `${rest[i * 2]} (“${steps[i].say}”)`).join(', ') : 'any of them';
+      return { out: `Not on the page: ${which}. Read it again (pyl web ${conn.id} read --interactive), then guide with the refs it gives.`, code: 1 };
+    }
+    if (ctx.onWait) ctx.onWait('guide');
+    const until = Date.now() + waitMs();
+    let last = first, end = '';
+    while (Date.now() < until && !end) {
+      await sleep(700);
+      if (tab.wc.isDestroyed()) { end = 'gone'; break; }
+      let st;
+      try { st = await tab.evalIsolated(GUIDE.state(), 'pylon-tools'); } catch (e) { continue; } // loading
+      if (!st) end = 'moved';
+      else if (st.closed) end = 'closed';
+      else if (st.done.every(Boolean)) end = 'done';
+      else last = st;
+    }
+    if (ctx.onResume) ctx.onResume();
+    const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${d[i] ? ' ✓' : ''}`).join('\n');
+    // The last step often moves the page on (Submit): the page going with only that step left counts.
+    if (end === 'moved' && last.done.slice(0, -1).every(Boolean)) end = 'done';
+    if (end === 'done') return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 };
+    if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
+    if (end === 'moved' || end === 'gone') return { out: `The page changed before all the steps were done:\n${list(last.done)}\nRead the page again, then guide what's left.`, code: 4 };
+    try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
+    return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
+  }
+
   async function web(conn, argv, who, ctx) {
     const action = argv[0] || 'open';
+    if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
     if (action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
     if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
@@ -535,21 +603,7 @@ function makePylon(o) {
     else if (action === 'click') {
       const target = rest.join(' ');
       if (!target) throw new Error('pyl web <conn> click <ref|"text">');
-      if (/^ref_\d+$/.test(target)) args.ref = target;
-      else {
-        // Of the matches, the one a person would click: enabled before disabled (a breadcrumb
-        // that says "Create policy" is not the button that does), the exact words, then a control.
-        const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }));
-        const want = target.trim().toLowerCase();
-        const score = (l) => {
-          const m = /^-\s+(\S+)\s+"([^"]*)"/.exec(l.trim()) || [];
-          return (/\[disabled/.test(l) ? 0 : 8) + ((m[2] || '').trim().toLowerCase() === want ? 4 : 0)
-            + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' ? 1 : 0);
-        };
-        const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l)).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
-        if (!best) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
-        args.ref = best.l.match(/\[(ref_\d+)\]/)[1];
-      }
+      args.ref = await refFor(conn, tab, target, who, ctx);
       detail = target;
       if (DANGER_WORDS.test(target)) cls = 'danger';
     }

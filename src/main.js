@@ -1662,7 +1662,7 @@ function pylContext(body, note) {
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: () => { const now = task && conns.task(task.id); if (now && now.status === 'needs') conns.updateTask(task.id, { status: 'running', waiting: '' }); },
   };
@@ -1892,6 +1892,9 @@ const TASK_SYSTEM = [
   '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
   'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
   'when it is in the vault; else the user adds it on the server\'s page. Every vault save asks the user.',
+  'A step on a page that only the user should take (tick an agreement, type their own details, pay, press the final Submit) you hand them with',
+  '`pyl web <conn> guide <ref|"words"> "<what to do>" …`, not in a message: it marks each control on the page, numbered, and waits until they have',
+  'done them all, then you carry on. Read the page first for refs; one page\'s steps per guide.',
   'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
   'not work and why, and never report it as done. Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');

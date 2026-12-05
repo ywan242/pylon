@@ -483,7 +483,7 @@ function lib() {
     vaulted.add(el);
     return String(v).trim();
   };
-  window.__cb = { tree, find, point, spotsOf, stillOn, at, select, setValue, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)) };
+  window.__cb = { tree, find, point, spotsOf, stillOn, at, select, setValue, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }
 
 module.exports = { PAGE_LIB: '(' + lib.toString() + ')();' };
