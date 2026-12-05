@@ -11,7 +11,7 @@ function memoWord(r) {
   const bits = [r.places && `${r.places} place${r.places === 1 ? '' : 's'}`, r.facts && 'notes'].filter(Boolean);
   return bits.length ? bits.join(' · ') : '';
 }
-const asksWord = (r) => (!r ? '' : !r.asks.length ? 'Nothing' : r.asks.length === 1 ? r.asks[0][0].toUpperCase() + r.asks[0].slice(1) : r.asks.map((a, i) => (i ? a : a[0].toUpperCase() + a.slice(1))).join(', '));
+const asksWord = (r) => (!r ? '' : !r.asks.length ? 'Task’s mode' : r.asks.length === 1 ? r.asks[0][0].toUpperCase() + r.asks[0].slice(1) : r.asks.map((a, i) => (i ? a : a[0].toUpperCase() + a.slice(1))).join(', '));
 const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd'; };
 
 function render() {

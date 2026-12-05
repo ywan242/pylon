@@ -52,11 +52,10 @@ function buildNew() {
         <div id="menu" class="mentions" hidden></div>
       </div>
       <div class="under">
-        <span class="it">${ICONS.computer}This computer</span>
         <span class="it" id="selLabel"></span>
         <span class="sp"></span>
-        <label class="it agentsel">${ICONS.chev}<select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select></label>
-        <button class="it dim" data-act="approval" title="Settings › Approval">Asks before risky steps</button>
+        <label class="it agentsel"><select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select><span class="dim" id="agentHow"></span></label>
+        <span class="modewrap" id="modeNew"></span>
       </div>
     </div>
   </div>`;
@@ -65,9 +64,36 @@ function buildNew() {
   p.addEventListener('keydown', onKey);
   p.addEventListener('click', mentionMenu);
   $('run').addEventListener('click', run);
+  $('agent').addEventListener('change', agentHow);
+  T.mode = R.mode || 'risky';
+  agentHow();
+  put($('modeNew'), modePicker(T.mode));
   renderPick();
   sendable();
   p.focus();
+}
+// Under the box: the agent's model and effort, as Settings › Agents has them.
+function agentHow() {
+  const R = T.ready || {}, a = $('agent').value;
+  const eff = (R.efforts || {})[a] || '';
+  $('agentHow').textContent = [((R.models || {})[a] || ''), eff ? eff[0].toUpperCase() + eff.slice(1) : ''].filter(Boolean).join(' ');
+}
+// The mode: what the agent asks you before. A new task starts in Settings › Approval's; each task
+// keeps its own, and its reply box can change it.
+const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Ask before risky steps', 'Delete, pay, send, sudo, production.'], ['changes', 'Ask before changes', 'Anything that clicks, writes or sends.']];
+function modePicker(mode) {
+  const cur = MODES.find((m) => m[0] === mode) || MODES[1];
+  return `<button class="it modebtn" data-act="mode" aria-haspopup="menu" aria-expanded="${T.modeOpen ? 'true' : 'false'}" title="What the agent asks you before">${esc(cur[1])}${ICONS.chev}</button>`
+    + (T.modeOpen ? `<div class="modemenu" role="menu">${MODES.map(([k, n, d]) => `<button role="menuitemradio" aria-checked="${k === cur[0]}" data-mode="${k}"><span class="mt"><span>${esc(n)}</span><span class="md">${esc(d)}</span></span>${k === cur[0] ? ICONS.check : '<i></i>'}</button>`).join('')}<button class="mset" data-act="approval">Approval settings</button></div>` : '');
+}
+function setMode(mode) {
+  T.modeOpen = false;
+  if (T.task) { T.task.mode = mode; call('task-mode', { id: T.task.id, mode }); renderTask(); }
+  else { T.mode = mode; put($('modeNew'), modePicker(mode)); }
+}
+function toggleMode() {
+  T.modeOpen = !T.modeOpen;
+  if (T.task) renderTask(); else put($('modeNew'), modePicker(T.mode));
 }
 const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim()); };
 const isOn = (id) => id === T.connId || T.picked.has(id);
@@ -82,7 +108,7 @@ function renderPick() {
   }
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
-  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '<span class="faint">Finds what it needs</span>');
+  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
   $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
@@ -140,13 +166,14 @@ function onKey(e) {
   }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); }
 }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && T.modeOpen) { e.preventDefault(); toggleMode(); } });
 document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pick(Number(b.dataset.pick)); } });
 async function run() {
   const text = $('prompt').value.trim();
   if (!text) { $('prompt').focus(); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode });
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
     await loadTask();
@@ -422,7 +449,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText';
     const hint = T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), `<form class="bar2" id="reply"><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`);
+    put($('dock'), `<form class="bar2" id="reply"><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
+      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
     if (r.value !== keep) { r.value = keep; grow(r); }
@@ -740,6 +768,8 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
+  if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
+  if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
@@ -782,7 +812,8 @@ document.addEventListener('click', async (e) => {
   else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
   else if (act === 'show') { T.pane.open = true; renderTask(); }
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
-  else if (act === 'approval') call('settings', 'approval');
+  else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
+  else if (act === 'mode') toggleMode();
   else if (act === 'add') call('add-conn', {});
   else if (act === 'at') {
     const p = $('prompt');

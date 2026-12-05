@@ -568,7 +568,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       }
     }
     if (!plan.length) throw new ToolError('Couldn’t tell which fields on this page the item goes into. Read the page and pass fields, like {"username": "ref_4", "password": "ref_5"}.');
-    if (settings && settings.get('allow').vault !== 'allow' && !(ctx && ctx.user)) { // the user's own click needs no card
+    if (settings && !(ctx && ctx.user)) { // filling in from the vault always asks; the user's own click needs no card
       const ok = await approve({ kind: 'vault', who: ctx.who, host: '', ask: `Fill in your ${KINDS[item.kind].name.toLowerCase()} “${item.title}”?`, what: `On ${host || 'this page'}`, yes: 'Fill in', no: 'Don’t fill' });
       if (!ok) throw new ToolError('The user said no to filling that. Ask them how they would like to go on.');
     }
@@ -645,7 +645,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     vault_list: ['List vault', READ], vault_fill: ['Fill from vault', ACT], vault_offer_save: ['Offer to save', MOVE],
     memory_read: ['Read memory', READ], memory_add: ['Remember', MOVE], memory_forget: ['Forget memory', ACT],
   };
-  // What the user can make agents ask about first (Settings › Permissions).
+  // What asks first in the mode "Ask before changes" (Settings › Approval).
   const ASKS = { click: 'act', type: 'act', key: 'act', set_value: 'act', javascript: 'script', http_request: 'script' };
   // Tools that may be used while the browser's own page is showing: they don't touch it.
   const ANY_PAGE = new Set(['tabs_list', 'tab_new', 'tab_select', 'tab_close', 'navigate', 'http_request', 'wait', 'memory_read', 'memory_add', 'memory_forget', 'vault_list']);
@@ -668,7 +668,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
           if (t && t.isNewTab() && name !== 'screenshot') throw new ToolError(`${t.id} is a new tab with nothing on it yet. Open a website with navigate first.`);
         }
         const cat = ASKS[name];
-        if (cat && !c.gate && settings && approve && settings.get('allow')[cat] === 'ask') {
+        if (cat && !c.gate && settings && approve && settings.get('mode') === 'changes') {
           const t = tabs.active;
           const where = t ? hostOf(t.url) : '';
           const words = { click: ['Click', 'Don’t click'], type: ['Type it', 'Don’t type'], key: ['Press', 'Don’t press'], set_value: ['Change it', 'Don’t change'], javascript: ['Run it', 'Don’t run'], http_request: ['Send', 'Don’t send'] }[name] || [];

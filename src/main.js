@@ -1230,12 +1230,8 @@ function seenTask() {
 }
 
 const WHY = {
-  vault: 'Set in Settings › Approval',
+  vault: 'The vault always asks',
   trigger: 'Triggers always ask',
-  first: 'Set in Settings › Approval',
-  read: 'Set in Settings › Approval', change: 'Set in Settings › Approval',
-  danger: 'Set in Settings › Approval', sudo: 'Set in Settings › Approval',
-  act: 'Set in Settings › Approval', script: 'Set in Settings › Approval',
   add: 'Adding a connection always asks',
   remove: 'Removing a connection always asks',
   'vault-keep': 'The vault always asks',
@@ -1244,9 +1240,21 @@ const WHY = {
 const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
 // A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
 const signWaits = new Map(); // task id → { id: the card's prompt id, fill: a saved sign-in to fill }
-// What "Yes, and don't ask again" sets: reads and changes on that connection, never deleting,
-// paying, sending, sudo, the vault or a first use.
-const ALWAYS = { read: 'reading', change: 'changes' };
+// What "Always allow … here" sets: changes on that connection go ahead (unless it asks before
+// changes itself), never deleting, paying, sending, sudo or the vault.
+const ALWAYS = { change: 'changes' };
+const MODES = { auto: 'Auto', risky: 'Ask before risky steps', changes: 'Ask before changes' };
+const modeOf = (t) => (t && MODES[t.mode] ? t.mode : settings.get('mode'));
+// Why a card asks: the vault, a trigger… always do; an action asks because of the task's mode,
+// or the connection's own "Ask before".
+function whyOf(kind, task, conn) {
+  if (WHY[kind]) return WHY[kind];
+  const c = conn && conns.get(conn);
+  const m = modeOf(task && conns.task(task));
+  const modeAsks = m === 'changes' || (m === 'risky' && (kind === 'danger' || kind === 'sudo'));
+  if (!modeAsks && c && c.askBefore) return `${c.name} asks before ${c.askBefore === 'changes' ? 'changes' : 'risky steps'}`;
+  return MODES[m];
+}
 // An approval card: `ask` is the question in a few words ("Run on prod-web-1?"), `what` the one
 // thing it's about (a command, a file, an address; `mono` shows it as code), `yes`/`no` the
 // buttons' words ("Run it" / "Don't run"). Older callers give a title ("run a command on …").
@@ -1265,7 +1273,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
       type: 'approve', tone: risky ? 'needs risky' : 'needs', from: `${name} asks${host && host !== 'Pylon' ? ' · ' + host : ''}`, state: risky ? 'Risky' : '',
       title: q, detail: what !== undefined ? what : detail || '', mono: !!mono,
       buttons: [{ id: 'allow', label: yes || 'Allow', primary: true }, { id: 'deny', label: no || 'Don’t allow' }],
-      why: WHY[kind] || WHY.act,
+      why: whyOf(kind, task, conn),
     };
     const t0 = task && conns.task(task);
     const wasRunning = t0 && t0.status === 'running';
@@ -1278,7 +1286,8 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
-      const always = conn && ALWAYS[kind] && conns.get(conn) ? `Always allow ${ALWAYS[kind]} here` : '';
+      const cc = conn && conns.get(conn);
+      const always = cc && ALWAYS[kind] && cc.askBefore !== 'changes' ? `Always allow ${ALWAYS[kind]} here` : '';
       asks.set(task, { id, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, from: p.from, risky });
       sendPages('tasks', null);
     }
@@ -2102,7 +2111,7 @@ async function runTrigger(t, events, why, ws) {
   const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
   if (t.do.kind === 'task') {
     const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
-    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), ws: ws || wsNow() });
+    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
     runTask(task, prompt, true);
     return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
   }
@@ -2650,7 +2659,7 @@ function startChange(store, item, c) {
   const first = !task;
   const text = changePrompt(m, c, first);
   const short = String(c.msgs[0].text).replace(/\s+/g, ' ').slice(0, 40);
-  if (first) task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
+  if (first) task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
   store.editChange(item, c.id, (x) => { x.state = 'working'; x.task = task.id; x.run = { v: m.version || 0, edits: [], at: Date.now() }; });
   changeRuns.set(task.id, { store, item, id: c.id });
   if (first) conns.updateTask(task.id, { name: `${m.title} #${c.n}: ${short}` });
@@ -3018,7 +3027,7 @@ function deleteTask(id) {
 function runAgain(id) {
   const t = conns.task(id);
   if (!t) return null;
-  const n = conns.addTask({ connId: conns.get(t.connId) ? t.connId : '', prompt: t.prompt, mentions: (t.mentions || []).filter((m) => conns.get(m)), agent: t.agent, ws: wsNow() });
+  const n = conns.addTask({ connId: conns.get(t.connId) ? t.connId : '', prompt: t.prompt, mentions: (t.mentions || []).filter((m) => conns.get(m)), agent: t.agent, mode: modeOf(t), ws: wsNow() });
   runTask(n, n.prompt, true);
   openTask(n.id);
   pushState();
@@ -3055,7 +3064,7 @@ function removeConn(id, keep) {
 // Set it up: a task like any other, whose prompt is written for the user.
 function setUp(c) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
-  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), ws: wsNow(),
+  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow(),
     prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.` });
   runTask(task, task.prompt, true);
   openTask(task.id);
@@ -3073,7 +3082,7 @@ function connView(id) {
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
   // Another account of a site: the connection whose sign-in it's kept apart from.
   const first = c.partition ? conns.forUrl(c.url) : null;
-  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, gate: settings.get('gate'),
+  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, mode: settings.get('mode'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })() };
 }
@@ -3089,12 +3098,10 @@ async function pageCommand(t, cmd, arg) {
     // Home's table and panels: per connection what its memo knows, what agents must ask about,
     // and when it was last used; recent pyl activity; the agents and their settings.
     case 'home-extra': {
-      const gate = settings.get('gate') || {};
       const rows = conns.list().filter(inNow).map((c) => {
         const m = conns.memoParts(c.id);
         const n = (k) => (m[k] || []).length;
-        const ap = Object.assign({}, gate, c.approval || {});
-        const asks = [['read', 'reading'], ['change', 'changes'], ['danger', 'risky'], ['sudo', 'sudo']].filter(([k]) => (c.kind === 'ssh' || k !== 'sudo') && ap[k] === 'ask').map(([, w]) => w);
+        const asks = c.askBefore === 'changes' ? ['changes'] : c.askBefore === 'risky' ? ['risky steps'] : [];
         const last = activityFor(c.id, 1)[0];
         return { id: c.id, fns: n('functions'), places: n('map'), facts: n('before'), pitfalls: n('pitfalls'), asks, lastAt: last ? last.at : 0,
           where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'designs' && designs ? ((n) => `${n} design${n === 1 ? '' : 's'}`)(designs.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
@@ -3116,11 +3123,11 @@ async function pageCommand(t, cmd, arg) {
       conns.update(a.id, { pace: a.value });
       return connView(a.id);
     }
-    case 'conn-approval': {
-      const c = conns.get(a.id);
-      const ap = Object.assign({}, c.approval || {});
-      if (a.value === 'default') delete ap[a.key]; else if (['allow', 'ask'].includes(a.value) && ['read', 'change', 'danger', 'sudo'].includes(a.key)) ap[a.key] = a.value;
-      conns.update(a.id, { approval: ap });
+    // A connection's own "Ask before": '' (the task's mode), risky or changes. Choosing one
+    // clears its "Always allow … here".
+    case 'conn-ask': {
+      if (!['', 'risky', 'changes'].includes(a.value)) return connView(a.id);
+      conns.update(a.id, { askBefore: a.value, always: {} });
       return connView(a.id);
     }
     case 'conn-secret': {
@@ -3258,9 +3265,15 @@ async function pageCommand(t, cmd, arg) {
       const connId = conns.get(a.connId) && inNow(conns.get(a.connId)) ? a.connId : '';
       // The connections checked on the new task's page, and those named with @.
       const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, ws: wsNow() });
+      const mode = MODES[a.mode] ? a.mode : settings.get('mode');
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow() });
       runTask(task, text, true);
       return task;
+    }
+    // A task's mode, changed from its reply box: the next action it takes goes by it.
+    case 'task-mode': {
+      if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
+      return true;
     }
     case 'task-get': {
       const task = conns.task(String(a));
@@ -3271,7 +3284,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && run.cmd.match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, { name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, { mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         files: taskFiles(task),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
@@ -3487,7 +3500,7 @@ async function pageCommand(t, cmd, arg) {
     case 'files-task': {
       const c = filesConn();
       const text = `From my files (Pylon's Files app): ${String(a || '').trim()}`;
-      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent'), ws: wsNow() });
+      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
       runTask(task, text, true);
       openPage(`browser://task/?id=${encodeURIComponent(task.id)}`);
       return task.id;
@@ -3617,13 +3630,13 @@ async function pageCommand(t, cmd, arg) {
       }
       if (!q || !['allow', 'deny', 'always'].includes(a.choice)) return true;
       const c = a.choice === 'always' && q.always && conns.get(q.conn);
-      if (c) conns.update(c.id, { approval: Object.assign({}, c.approval || {}, { [q.kind]: 'allow' }) });
+      if (c) conns.update(c.id, { always: Object.assign({}, c.always || {}, { [q.kind]: true }) });
       answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
       return true;
     }
     case 'agents-ready': {
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
-      return { agent: settings.get('agent'), claude: c.ok, codex: x.ok, antigravity: g.ok };
+      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok };
     }
     // Terminals
     case 'term-start': {
@@ -4195,7 +4208,7 @@ async function start() {
   settings.on('change', (key) => {
     if (['theme', 'uiText'].includes(key)) applyAppearance();
     else sendPages('settings', settings.all);
-    if (key === 'gate') sendPages('gate', settings.get('gate'));
+    if (key === 'gate' || key === 'mode') sendPages('gate', settings.get('gate'));
     if (key === 'pageZoom') for (const t of tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
   });
   nativeTheme.on('updated', () => { win.setBackgroundColor(frameBg()); for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); send('prefs', prefs()); sendNote('prefs', prefs()); });

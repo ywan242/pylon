@@ -18,10 +18,12 @@ const DEFAULTS = {
   agent: 'claude',        // which agent answers your requests: claude | codex | antigravity
   models: { claude: '', codex: '', antigravity: '' },
   efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
-  allow: { act: 'allow', script: 'allow', vault: 'ask' }, // what agents may do without asking
-  // Pylon's approval rules: reading, changing, risky (delete, refund, pay, send), sudo, an
-  // agent's first use of a connection; and how long an agent waits for you (minutes, 0 = no limit).
-  gate: { read: 'allow', change: 'allow', danger: 'ask', sudo: 'ask', first: 'ask', wait: 30 },
+  // What agents ask you before, in a new task (each task keeps its own): auto (nothing but what
+  // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
+  // clicks, writes or sends).
+  mode: 'risky',
+  // How long an agent waits for you (minutes, 0 = no limit).
+  gate: { wait: 30 },
   vaultOffer: true,       // offer to save what you type into forms
   sheetsAdded: false,     // Sheets was added once (it's how spreadsheets open)
   vaultNever: [],         // sites never to offer on
@@ -48,6 +50,7 @@ const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
   sideSort: ['added', 'name', 'newest', 'used'], sideGroup: ['none', 'provider', 'kind'],
+  mode: ['auto', 'risky', 'changes'],
 };
 
 class Settings extends EventEmitter {
@@ -61,8 +64,8 @@ class Settings extends EventEmitter {
     this.v = Object.assign({}, DEFAULTS, saved);
     this.v.models = Object.assign({}, DEFAULTS.models, saved.models || {});
     this.v.efforts = Object.assign({}, DEFAULTS.efforts, saved.efforts || {});
-    this.v.allow = Object.assign({}, DEFAULTS.allow, saved.allow || {});
-    this.v.gate = Object.assign({}, DEFAULTS.gate, saved.gate || {});
+    this.v.gate = { wait: saved.gate && saved.gate.wait !== undefined ? saved.gate.wait : DEFAULTS.gate.wait };
+    delete this.v.allow; // the rules before modes
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
@@ -75,13 +78,13 @@ class Settings extends EventEmitter {
   get all() { return JSON.parse(JSON.stringify(this.v)); }
   get(k) { return this.v[k]; }
 
-  // One change at a time, by key; nested keys as "allow.act" or "models.codex".
+  // One change at a time, by key; nested keys as "gate.wait" or "models.codex".
   set(key, value) {
     const [a, b] = String(key).split('.');
     if (!(a in DEFAULTS)) throw new Error('No setting ' + key);
     if (b) {
       if (typeof DEFAULTS[a] !== 'object' || Array.isArray(DEFAULTS[a])) throw new Error('No setting ' + key);
-      if ((a === 'allow' || (a === 'gate' && b !== 'wait')) && !['allow', 'ask'].includes(value)) throw new Error('Allow or ask');
+      if (a === 'gate' && b !== 'wait') throw new Error('No setting ' + key);
       if (a === 'gate' && b === 'wait') value = Math.max(0, Math.min(1440, Number(value) || 0));
       if (a === 'models') value = String(value || '').trim().slice(0, 80);
       if (a === 'efforts' && !['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value)) throw new Error('No effort ' + value);

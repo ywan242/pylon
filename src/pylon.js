@@ -11,6 +11,8 @@ const HINT = require('./signin-hint');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs } = require('./connections');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
+// What each mode asks before (see allowed).
+const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
 
@@ -416,43 +418,23 @@ function makePylon(o) {
   };
   const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
 
-  // The approval rules, the connection's own over the global ones; and an agent's first use, which
-  // counts only once the user has allowed it (other commands meanwhile wait for the same answer).
-  const firstAsks = new Map();
-  async function firstUse(conn, who, rules, ctx) {
-    // The setup task of a connection the user just added doesn't ask to use it.
-    if ((conn.usedBy || []).includes(who) || rules.first !== 'ask' || (ctx.setup && ctx.setup === conn.id) || isEssential(conn)) { conns.markUsed(conn.id, who); return true; }
-    const key = conn.id + '\n' + who;
-    if (!firstAsks.has(key)) {
-      if (ctx.onWait) ctx.onWait('approval');
-      firstAsks.set(key, approveWhy({ kind: 'first', who, host: '', ask: `Use ${conn.name}?`, what: 'You won’t be asked again.', yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task })
-        .then((r) => { firstAsks.delete(key); const ok = said(ctx, r); if (ok) conns.markUsed(conn.id, who); return ok; }));
-    }
-    const ok = await firstAsks.get(key);
-    if (ctx.onResume) ctx.onResume();
-    return ok;
-  }
-  // card: { ask, what, mono, yes, no }: the approval card's words (see approve in main.js).
+  // What asks first: the task's mode (Settings › Approval for a new one, or for an agent that
+  // isn't in a task), and a connection's own "Ask before", which is only ever stricter. "Always
+  // allow … here" on a card lets that kind of action go ahead on that connection.
   async function allowed(conn, cls, who, card, ctx) {
-    const rules = Object.assign({}, settings.get('gate'), conn.approval || {});
-    const asks = (rules[cls] || 'allow') === 'ask';
-    // A first use that also asks for the action: one card (the action), not two in a row.
-    const firstTime = !(conn.usedBy || []).includes(who) && rules.first === 'ask' && !(ctx.setup && ctx.setup === conn.id) && !isEssential(conn);
-    if (firstTime && asks) {
-      ctx.asked = true;
-      if (ctx.onWait) ctx.onWait('approval');
-      const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
-      if (ctx.onResume) ctx.onResume();
-      if (ok) conns.markUsed(conn.id, who);
-      return ok;
-    }
-    if (!(await firstUse(conn, who, rules, ctx))) return false;
-    if (!asks) return true;
+    const t = ctx.task && conns.task(ctx.task);
+    if (!asksFirst(t && t.mode, conn, cls)) return true;
     ctx.asked = true;
     if (ctx.onWait) ctx.onWait('approval');
     const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
     if (ctx.onResume) ctx.onResume();
     return ok;
+  }
+  function asksFirst(mode, conn, cls) {
+    const m = MODE_ASKS[mode] || MODE_ASKS[settings.get('mode')] || MODE_ASKS.risky;
+    const own = MODE_ASKS[conn.askBefore] || [];
+    if (!m.includes(cls) && !own.includes(cls)) return false;
+    return !(conn.always && conn.always[cls] && !own.includes(cls));
   }
 
   /* ---------- Websites ---------- */

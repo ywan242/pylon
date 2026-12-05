@@ -20,8 +20,8 @@ const hostOf = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'http
 // ending: admin.example.com → pyl web admin-example.
 function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).host.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } }
 // Pylon's own apps: their names and icons (a rounded square, like a site's). An essential app is
-// always there (added at start, never removed, nothing to add) and agents use it without a
-// first-use question; the approval rules for what they do in it (delete…) still apply.
+// always there (added at start, never removed, nothing to add); the task's mode still decides
+// what agents ask before in it (deleting…).
 const APPS = {
   calendar: { essential: true, cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agent work on a schedule (pyl triggers)', name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
   files: { essential: true, cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
@@ -197,7 +197,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'approval', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace', 'about', 'ws']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'pace', 'about', 'ws']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];
@@ -357,7 +357,7 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
     return t;

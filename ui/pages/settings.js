@@ -123,15 +123,11 @@ function renderAgents() {
 /* ---------- Approval ---------- */
 function renderApproval() {
   const g = S.s.gate;
-  const ga = (k) => seg('gate.' + k, [['allow', 'Go ahead'], ['ask', 'Ask']], g[k]);
-  $('approval').innerHTML = head('Approval')
+  $('approval').innerHTML = head('Approval', 'What agents ask you before. Risky steps are delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
     + '<div class="group">'
-    + row('Reading', 'Pages, screenshots, GET requests, <code>ls</code>.', ga('read'))
-    + row('Changing', 'Clicks, forms, POST and PUT, commands that write.', ga('change'))
-    + row('Risky', 'Delete, pay, refund, send, <code>rm</code>.', ga('danger'))
-    + row('sudo and production servers', '', ga('sudo'))
-    + row('First use of a connection', 'Once per agent and connection.', ga('first'))
+    + row('Mode for new tasks', 'You can change it in each task.', seg('mode', [['auto', 'Auto'], ['risky', 'Ask before risky steps'], ['changes', 'Ask before changes']], S.s.mode))
     + row('Signing in, codes, CAPTCHAs', 'Agents never see these.', '<span class="fixed">Always you</span>')
+    + row('Filling in from your vault, adding or removing connections, triggers', '', '<span class="fixed">Always asks</span>')
     + '</div><div class="group" style="margin-top:12px">'
     + row('How long agents wait', '', seg('gate.wait', [[5, '5 min'], [30, '30 min'], [120, '2 hours'], [0, 'Until I answer']], g.wait))
     + '</div>';

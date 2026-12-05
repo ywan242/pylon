@@ -76,8 +76,9 @@ From `pyl`: `--date 2026-12-05`, `--text "…"`, a `file` as `--png @shot.png`, 
 - **Anything else:** JSON. `pylon.call` gets the value itself.
 - **An error:** a thrown `Error` is the error both show, with its message. `pyl` exits 1.
 
-`does` follows Settings › Approval. A `read` function runs freely. A `change` or `danger` function
-asks first when Settings, or the connection's own page, says to. Adding an app asks the user once,
+`does` follows the task's mode (Settings › Approval). A `read` function runs freely. A `danger`
+function asks first unless the mode is Auto; a `change` function asks in Ask before changes, or
+when the connection's own page says to. Adding an app asks the user once,
 showing what it uses and its schedule.
 
 ## What Pylon makes from it

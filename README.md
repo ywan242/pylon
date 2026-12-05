@@ -43,9 +43,11 @@ Macs only. Tasks need [Claude Code](https://claude.com/claude-code) or
 
 ## Approval
 
-Every action is reading, changing, risky (delete, refund, pay, send) or sudo. Settings › Approval
-says which go ahead and which ask, and a connection can change that. An agent's first use of a
-connection asks too (not for the built-in apps). While a question waits, the command waits.
+Each task has a mode, picked under its box: **Auto** (goes ahead), **Ask before risky steps**
+(delete, pay, refund, send, sudo, changes on production servers) or **Ask before changes**
+(anything that clicks, writes or sends). Settings › Approval has the mode new tasks start in. A
+connection can ask before more, never less. Sign-ins are always yours; the vault, adding or
+removing a connection and triggers always ask. While a question waits, the command waits.
 
 ## Using `pyl` from your own agent
 

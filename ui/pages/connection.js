@@ -4,9 +4,8 @@
 const ID = params.get('id');
 const V = { d: null, confirm: false, replacing: false, checking: false, test: '', allTasks: false };
 
-// What agents may do here, in plain words (sudo only on a server).
-const RULES = [['read', 'Read', 'Pages, screenshots, GET requests, read-only commands'], ['change', 'Change things', 'Clicks, forms, POST and PUT, commands that write'],
-  ['sudo', 'Use sudo', 'sudo and production changes'], ['danger', 'Do risky things', 'Deleting, refunds, payments, sending']];
+// What agents ask before here, besides the task's mode: only ever more.
+const ASK_BEFORE = [['', 'Task’s mode'], ['risky', 'Risky steps'], ['changes', 'Changes']];
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const CLOCK = '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
@@ -45,24 +44,18 @@ function signSection(c) {
   return `<section>${head(c.kind === 'api' ? 'Access' : 'Sign-in')}<div class="xbox">${rows}</div>${hint ? `<div class="xnote">${hint}</div>` : ''}</section>`;
 }
 
-// What agents may do here without asking, and how fast. The one in your defaults is marked on.
+// What agents ask before here (stricter than the task's mode, never looser), and how fast.
 function agentsSection(c) {
-  const own = c.approval || {}, gate = V.d.gate || {};
-  const rules = RULES.filter(([k]) => c.kind === 'ssh' || k !== 'sudo');
-  const eff = (k) => (own[k] && own[k] !== 'default' ? own[k] : gate[k] === 'ask' ? 'ask' : 'allow');
-  let h = rules.map(([k, name, what]) => `<div class="xrow" title="${esc(what)}"><span class="grow">${name}</span><div class="segbar">${[['allow', 'Go ahead'], ['ask', 'Ask']].map(([x, l]) => {
-    const isDefault = (gate[k] === 'ask' ? 'ask' : 'allow') === x;
-    return `<button class="${eff(k) === x ? 'on' : ''}" data-rule="${k}" data-v="${isDefault ? 'default' : x}"${isDefault ? ' title="Your default"' : ''}>${l}</button>`;
-  }).join('')}</div></div>`).join('');
+  const always = Object.keys(c.always || {}).filter((k) => c.always[k]);
+  let h = `<div class="xrow" title="Stricter than the task’s mode, never looser"><span class="grow">Ask before</span><select class="xsel" id="askBefore" aria-label="Ask before">${ASK_BEFORE.map(([k, l]) => `<option value="${k}"${(c.askBefore || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
   const p = V.d.pace;
   if (p) {
     const names = [['careful', 'Careful'], ['normal', 'Normal'], ['fast', 'Fast'], ['off', 'No limit']].concat(p.name === 'custom' ? [['custom', 'Set by an agent']] : []);
     h += `<div class="xrow"><span class="grow" title="How fast scripts may call it">Speed</span><select class="xsel" id="pace" title="${esc(cap(p.words))}" aria-label="Speed">${names.map(([k, l]) => `<option value="${k}"${p.name === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
   }
-  const same = rules.every(([k]) => !own[k] || own[k] === 'default') && (!p || p.name === 'normal');
-  const note = `${same ? 'Same as your defaults.' : 'Overrides your defaults.'}`;
-  const prod = c.kind === 'ssh' ? `<label class="xcheck"><input type="checkbox" id="prod"${c.production ? ' checked' : ''}>Production server: changes always ask</label>` : '';
-  return `<section>${head('Agents may', '<button class="link" data-act="approval-settings">Defaults</button>')}<div class="xbox">${h}</div><div class="xnote">${note}</div>${prod}</section>`;
+  const note = always.length ? `Changes here go ahead: you chose Always allow.` : c.askBefore ? 'Asks before more than the task’s mode.' : 'Follows the task’s mode.';
+  const prod = c.kind === 'ssh' ? `<label class="xcheck"><input type="checkbox" id="prod"${c.production ? ' checked' : ''}>Production server: changes count as risky</label>` : '';
+  return `<section>${head('Agents', '<button class="link" data-act="approval-settings">Approval settings</button>')}<div class="xbox">${h}</div><div class="xnote">${note}</div>${prod}</section>`;
 }
 
 // Its tasks, with what runs on a schedule (its triggers) on top.
@@ -141,8 +134,6 @@ document.addEventListener('focusout', async (e) => {
 async function load() { V.d = await call('conn-get', ID); V.trig = await call('triggers-list', ID); render(); }
 
 document.addEventListener('click', async (e) => {
-  const r = e.target.closest('[data-rule]');
-  if (r) { V.d = await call('conn-approval', { id: ID, key: r.dataset.rule, value: r.dataset.v }); render(); return; }
   const wx = e.target.closest('[data-wsx]');
   if (wx) {
     const w = V.d.ws.find((x) => x.id === wx.dataset.wsx);
@@ -211,6 +202,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'askBefore') { V.d = await call('conn-ask', { id: ID, value: e.target.value }); render(); return; }
   if (e.target.id === 'pace' && e.target.value !== 'custom') { V.d = await call('conn-pace', { id: ID, value: e.target.value }); render(); }
   if (e.target.id === 'prod') { V.d = await call('conn-production', { id: ID, on: e.target.checked }); render(); toast(e.target.checked ? 'Changes here always ask' : 'Not a production server'); }
 });
