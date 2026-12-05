@@ -527,6 +527,9 @@ api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
 api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
 api.on('pyl', () => { clearTimeout(memosTimer); memosTimer = setTimeout(loadMemos, 300); });
+// pyl put on the PATH (or taken off) elsewhere, like the left panel's Connect your terminal: the
+// Command line section and its dot follow.
+api.on('pyl', (st) => { if (st && typeof st.pylOnPath === 'boolean' && S.cli && !!S.cli.onPath !== st.pylOnPath) loadCli(); });
 let memosTimer = null;
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
