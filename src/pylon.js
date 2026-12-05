@@ -38,6 +38,11 @@ an agent as a task of its own; the agent's last words are its reply in the chang
   pyl designs shot <design> [<artboard>]     pictures of each artboard, a screen at a time down
                                              the page: read the PNGs it prints. Look before you
                                              say it's ready
+  pyl designs export <design> [<artboard>] --as png|jpg|webp|pdf|svg|html [--out <file|folder>] [--scale 2]
+                                             save it out: pictures (--scale: pixels per CSS px,
+                                             default 2), a PDF with a page per artboard, SVG, or the
+                                             HTML. Several artboards as pictures, SVG or HTML: a
+                                             folder with a file each
   pyl designs changes <design> [<n>] [--all] the changes asked for: what each is on (an element's path
                                              and words, or an area x,y,w,h in the artboard's pixels)
                                              and its thread. --all: resolved ones too
@@ -1393,7 +1398,7 @@ function makePylon(o) {
 
   /* ---------- Designs: pyl designs ---------- */
   // Screens agents make as HTML pages (designs.js); the user reviews them and sends notes back.
-  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | changes <design> [<n>] [--all] | reply <design> <n> "<text>" [--ask] | open <design> | remove <design> "<artboard>" | delete <design>';
+  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | export <design> [<artboard>] --as png|jpg|webp|pdf|svg|html [--out <file|folder>] [--scale 2] | changes <design> [<n>] [--all] | reply <design> <n> "<text>" [--ask] | open <design> | remove <design> "<artboard>" | delete <design>';
   async function designsCmd(argv, who, ctx) {
     const D = o.designs && o.designs(ctx);
     if (!D) return { out: 'Designs isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
@@ -1468,6 +1473,20 @@ function makePylon(o) {
         if (!(await read())) return no;
         const shots = await D.shot(it, pos[1]);
         return { out: shots.map((x) => `${x.board.title}${x.parts > 1 ? ` (${x.part} of ${x.parts}: ${x.y}–${x.y + x.h}px of ${x.full})` : ''}: ${seeable(x.file, ctx)}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
+      }
+      if (sub === 'export') {
+        const it = find();
+        const as = String(valueOf(rest, '--as') || 'png').toLowerCase().replace(/^jpeg$/, 'jpg');
+        if (!['png', 'jpg', 'webp', 'pdf', 'svg', 'html'].includes(as)) return { out: 'pyl designs export <design> [<artboard>] --as png|jpg|webp|pdf|svg|html [--out <file|folder>] [--scale 2]', code: 64 };
+        const m = store.meta(it), b = pos[1] ? store.boardOf(it, pos[1]) : null;
+        if (pos[1] && !b) return { out: `No artboard “${pos[1]}” in ${m.title}. Its artboards:\n${boards(m)}`, code: 64 };
+        const scale = valueOf(rest, '--scale') === undefined ? undefined : Number(valueOf(rest, '--scale'));
+        if (scale !== undefined && !(scale >= 0.5 && scale <= 8)) return { out: '--scale is a number from 0.5 to 8 (pixels per CSS pixel).', code: 64 };
+        if (!(await read())) return no;
+        const name = (b && m.boards.length > 1 ? `${m.title} · ${b.title}` : m.title).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Design';
+        const p = outPath(valueOf(rest, '--out') || name, ctx);
+        const files = await D.exportTo(it, { as, board: b ? b.id : '', out: p, scale });
+        return { out: files.length > 1 ? `Exported ${m.title} to ${p}/, a file per artboard:\n${files.map((f) => '  ' + path.basename(f)).join('\n')}` : `Exported ${b ? b.title : m.title} to ${files[0]}`, code: 0, file: files[0] };
       }
       if (sub === 'changes' || sub === 'notes') {
         const it = find();

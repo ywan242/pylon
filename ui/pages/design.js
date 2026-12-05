@@ -86,6 +86,19 @@ function lastLine(c) {
   return m.agent ? `<b>${esc(m.by)}:</b> ${esc(m.text)}` : esc(m.text);
 }
 
+// Export: pictures (at twice the size, sharp on a Retina screen), a PDF with a page per artboard,
+// SVG to edit in a drawing app, or the pages' HTML.
+const EXPORTS = [
+  { id: 'png', label: 'PNG', hint: 'Picture' }, { id: 'jpg', label: 'JPEG', hint: 'Smaller picture' }, { id: 'webp', label: 'WebP', hint: 'For the web' },
+  { sep: true }, { id: 'pdf', label: 'PDF', hint: 'A page per artboard' }, { id: 'svg', label: 'SVG', hint: 'For Figma, Illustrator' }, { id: 'html', label: 'HTML', hint: 'The pages' },
+];
+async function exportAs(as) {
+  if (!S.d || !S.d.boards || !S.d.boards.length) { toast('Add an artboard first'); return; }
+  const r = await call('design-export', { item: ITEM, as });
+  if (r && r.error) toast(r.error);
+  else if (r && r.saved) toast(r.files && r.files.length > 1 ? `Exported ${r.files.length} files` : 'Exported');
+}
+
 // The header: back to all designs, the name, who changed it last.
 function header() {
   const d = S.d;
@@ -93,7 +106,7 @@ function header() {
   $('name').textContent = d.title;
   const meta = d.by ? `Edited by ${d.by === 'You' || d.by === d.me ? 'you' : d.by} · ${ago(d.at)}` : '';
   $('meta').textContent = meta;
-  Frame.set({ title: d.title, meta, actions: [{ id: 'share', label: 'Share' }] });
+  Frame.set({ title: d.title, meta, actions: [{ id: 'export', label: 'Export', menu: EXPORTS.map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }, { id: 'share', label: 'Share' }] });
   $('lock').hidden = !locked();
   $('lock').textContent = d.locked || '';
   $('tools').hidden = locked();
@@ -535,6 +548,7 @@ window.addEventListener('resize', () => { if (S.fit) layout(); });
 
 document.addEventListener('click', async (e) => {
   const t = e.target;
+  if (t.closest('#export')) { popMenu($('export'), EXPORTS, exportAs); return; }
   if (t.closest('#share')) { sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
   const z = t.closest('[data-zoom]');
   if (z) {
@@ -608,7 +622,7 @@ document.addEventListener('keydown', (e) => {
   else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setMode('ask'); }
 });
 
-Frame.on((id) => { if (id === 'share') sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); });
+Frame.on((id) => { if (id.startsWith('x:')) { exportAs(id.slice(2)); return; } if (id === 'share') sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); });
 
 async function load() {
   const d = await call('design-get', ITEM).catch(() => null);

@@ -28,6 +28,7 @@ const { Notes } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
 const { Designs } = require('./designs');
+const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
@@ -3631,6 +3632,23 @@ async function pageCommand(t, cmd, arg) {
     case 'design-open': openDesign(String(a)); return true;
     case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
     case 'designs-folder': shell.openPath(designs.dir); return true;
+    // A design out as pictures, a PDF, SVG or HTML. One file (a PDF, or one artboard) to save; several
+    // artboards as pictures, SVG or HTML go in a folder, a file each.
+    case 'design-export': {
+      const item = String(a.item || ''), as = DX.formatOf(a.as);
+      if (!as || !designs.exists(item)) return null;
+      const m = designs.meta(item), b = a.board ? designs.boardOf(item, String(a.board)) : null;
+      const n = b ? 1 : m.boards.length;
+      if (!n) return { error: `${m.title} has no artboards yet.` };
+      const name = safeName(b && m.boards.length > 1 ? `${m.title} · ${b.title}` : m.title, 'Design'), o = { as, board: b ? b.id : '', csp: withCsp };
+      if (as === 'pdf' || n === 1) return saveTo(name, DX.FORMATS[as].ext, (out) => DX.exportDesign(designs, item, Object.assign(o, { out })));
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${name} (${DX.FORMATS[as].label})`), buttonLabel: 'Export',
+        message: `A folder with each artboard as its own ${DX.FORMATS[as].label} file`, properties: ['createDirectory'] });
+      if (r.canceled || !r.filePath) return null;
+      const files = await DX.exportDesign(designs, item, Object.assign(o, { out: r.filePath }));
+      shell.showItemInFolder(files[0] || r.filePath);
+      return { saved: r.filePath, files };
+    }
     case 'design-delete': { const item = String(a); const t = designTab(item); designs.remove(item, 'You'); if (t) closeTab(t.id); return true; }
     // Calendar's page.
     case 'cal-state': return calState(a || {});
@@ -4187,6 +4205,7 @@ async function start() {
     files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
     designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs),
+      exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
