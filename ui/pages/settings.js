@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null, confirm: null,
-  memos: null, cli: null, activity: null, privacy: null, about: null, msg: {},
+  memos: null, cli: null, privacy: null, about: null, msg: {},
 };
 
 function toast(text) {
@@ -224,9 +224,23 @@ function renderCli() {
   h += '</div>';
   h += '<h3>Tell your agents<span class="aside">For CLAUDE.md, AGENTS.md, or your agent’s instructions</span></h3>';
   h += `<div class="group"><div class="sub" style="background:transparent"><pre class="snippet">${esc(C.snippet)}</pre><div class="codebox">${btn('Copy', 'copy', { text: C.snippet }, 'small')}</div></div></div>`;
-  h += '<h3>Commands</h3><div class="group keys">' + [
-    ['pyl list', 'The connections and whether they’re ready'], ['pyl memo &lt;conn&gt;', 'Read a connection’s memo'], ['pyl memo &lt;conn&gt; add function &lt;name&gt; "&lt;how&gt;"', 'Add to it (also: pitfall, before)'],
-    ['pyl web &lt;conn&gt; open | read | click | type | screenshot', 'A website, in its own tab here'], ['pyl api &lt;conn&gt; GET /path', 'An API, with the sign-in added'], ['pyl ssh &lt;conn&gt; -- &lt;command&gt;', 'A server, over your session'], ['pyl vault list', 'What’s in the vault, names only'],
+  h += '<h3>Commands<span class="aside"><code>pyl help</code> has every option</span></h3><div class="group keys">' + [
+    ['pyl list | about &lt;conn&gt; | remove &lt;conn&gt;', 'The connections and whether they’re ready'],
+    ['pyl add web | api | ssh …', 'Save a website, API or server as a connection'],
+    ['pyl memo &lt;conn&gt; [add | remove …]', 'What agents learned about it: before, map, function, pitfall'],
+    ['pyl web &lt;conn&gt; open | read | text | find | click | type | key | scroll | wait | screenshot', 'A website, in its own tab here'],
+    ['pyl web &lt;conn&gt; guide &lt;ref&gt; "&lt;what to do&gt;" …', 'Show you the steps that are yours on the page, and wait'],
+    ['pyl web &lt;conn&gt; download | keep …', 'A file or a secret from the page, into the vault or Files'],
+    ['pyl web &lt;conn&gt; requests | request | fetch …', 'The API calls the page makes, to use them directly'],
+    ['pyl api &lt;conn&gt; &lt;METHOD&gt; &lt;path&gt;', 'An API, with the sign-in added'],
+    ['pyl ssh &lt;conn&gt; -- &lt;command&gt; | put | get …', 'A server, over your session; copy files there and back'],
+    ['pyl run | call &lt;conn&gt; …', 'Scripts and saved functions that use connections'],
+    ['pyl on &lt;conn&gt; "&lt;when&gt;" do task "…" · pyl triggers', 'Start a task when something happens'],
+    ['pyl limit &lt;conn&gt; …', 'How fast agents may use a connection'],
+    ['pyl browse &lt;url&gt;', 'Any public page: its text, links or a picture'],
+    ['pyl notes | files | sheet | calendar …', 'Pylon’s apps'],
+    ['pyl ask "&lt;question&gt;"', 'Ask you, with answers to pick'],
+    ['pyl vault list | import | use …', 'What’s in the vault (names only), and which connection uses it'],
   ].map(([a, b]) => `<div><code>${a}</code></div><div style="color:var(--dim)">${b}</div>`).join('') + '</div>';
   const st = S.status;
   if (st) {
@@ -300,16 +314,6 @@ function renderVault() {
   $('vault').innerHTML = h;
 }
 
-/* ---------- Activity ---------- */
-function renderActivity() {
-  const A = S.activity;
-  let h = head('Activity', 'Every <code>pyl</code> command, by any agent. Kept on this Mac.');
-  if (!A) { $('activity').innerHTML = h; return; }
-  if (!A.length) { $('activity').innerHTML = h + '<div class="group"><div class="empty">Nothing yet.</div></div>'; return; }
-  h += `<div class="group act">${A.slice(0, 150).map((e) => `<div class="arow ${e.code ? 'bad' : ''}"><span class="t">${esc(ago(e.at))}</span><span class="w">${esc(e.who)}</span><span class="c">${esc(e.connName)}</span><code title="${esc(e.cmd)}\n${esc(e.result)}">${esc(e.cmd)}</code><span class="r" title="${esc(e.result)}">${e.code === 2 ? 'denied' : e.code === 3 ? 'no sign-in' : e.code ? 'failed' : 'ok'}</span></div>`).join('')}</div>`;
-  $('activity').innerHTML = h;
-}
-
 /* ---------- Privacy ---------- */
 function renderPrivacy() {
   const P = S.privacy;
@@ -350,7 +354,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderActivity(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -358,7 +362,6 @@ async function loadStatus() { S.status = await call('status'); renderAgents(); r
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
 async function loadCli() { S.cli = await call('cli-info'); renderCli(); }
-async function loadActivity() { S.activity = await call('activity', 300); renderActivity(); }
 async function loadPrivacy() { S.privacy = await call('privacy-info'); renderPrivacy(); }
 
 /* ---------- Doing things ---------- */
@@ -432,7 +435,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'confirm-cancel': S.confirm = null; renderAll(); break;
     case 'token-new': S.confirm = null; S.status = Object.assign({}, S.status, await call('token-new')); renderCli(); renderAgents(); toast('New token made'); break;
-    case 'clear': S.confirm = null; toast(await call('clear', d.what)); loadPrivacy(); if (d.what === 'activity') loadActivity(); break;
+    case 'clear': S.confirm = null; toast(await call('clear', d.what)); loadPrivacy(); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault
     case 'vault-new': S.edit = { kind: d.kind }; renderVault(); setTimeout(() => { const f = document.querySelector('[data-vault-form] input'); if (f) f.focus(); }, 0); break;
@@ -540,8 +543,7 @@ api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
 api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
 api.on('pyl', () => { clearTimeout(memosTimer); memosTimer = setTimeout(loadMemos, 300); });
-api.on('activity', () => { clearTimeout(actTimer); actTimer = setTimeout(loadActivity, 300); });
-let memosTimer = null, actTimer = null;
+let memosTimer = null;
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
   if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
@@ -556,7 +558,7 @@ api.on('login', (m) => {
   prefs(await call('prefs'));
   renderAll();
   S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadActivity(); loadPrivacy();
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy();
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();
