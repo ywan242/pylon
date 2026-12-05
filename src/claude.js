@@ -146,12 +146,12 @@ class Runner extends EventEmitter {
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
     const args = this.pyl
-      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
         // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
         // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
-        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk', '--append-system-prompt', this.pyl.system]
-      : ['-p', '--output-format', 'stream-json', '--verbose',
+        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk', ...(this.pyl.settings ? ['--settings', JSON.stringify(this.pyl.settings)] : []), '--append-system-prompt', this.pyl.system]
+      : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
         '--mcp-config', JSON.stringify(config), '--strict-mcp-config',
         '--allowedTools', 'mcp__browser', '--permission-mode', 'dontAsk',
         '--append-system-prompt', SYSTEM];
@@ -206,8 +206,36 @@ class Runner extends EventEmitter {
     }
   }
 
+  // What the agent is doing between steps, as it streams: thinking, writing words, or writing a
+  // tool call (a long command, such as a whole artboard's HTML). An item kind 'live' at most every
+  // 400 ms: { doing: 'think' | 'text' | 'tool' | '', name, chars, input (a tool's input so far) }.
+  onStream(e, parent) {
+    if (parent) return; // a subagent's: its step shows it
+    const L = this.live || (this.live = { doing: '', chars: 0, input: '', name: '' });
+    if (e.type === 'content_block_start') {
+      const b = e.content_block || {};
+      Object.assign(L, { doing: b.type === 'thinking' || b.type === 'redacted_thinking' ? 'think' : b.type === 'tool_use' ? 'tool' : b.type === 'text' ? 'text' : '', name: b.name || '', chars: 0, input: '', since: Date.now() });
+      this.liveOut(true);
+    } else if (e.type === 'content_block_delta' && e.delta) {
+      const d = e.delta;
+      if (d.type === 'input_json_delta') { L.input += d.partial_json || ''; L.chars = L.input.length; }
+      else if (d.type === 'text_delta') L.chars += (d.text || '').length;
+      else if (d.type === 'thinking_delta') L.chars += (d.thinking || '').length;
+      this.liveOut(false);
+    } else if (e.type === 'message_stop') {
+      L.doing = ''; this.liveOut(true);
+    }
+  }
+  liveOut(now) {
+    const L = this.live;
+    const send = () => { this.liveT = null; this.liveAt = Date.now(); this.emit('item', { kind: 'live', doing: L.doing, name: L.name, chars: L.chars, input: L.doing === 'tool' ? L.input : '', since: L.since }); };
+    if (now) { clearTimeout(this.liveT); send(); return; }
+    if (!this.liveT) this.liveT = setTimeout(send, Math.max(0, 400 - (Date.now() - (this.liveAt || 0))));
+  }
+
   onEvent(ev) {
     if (ev.session_id) this.sessionId = ev.session_id;
+    if (ev.type === 'stream_event' && ev.event) { this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
     if (ev.type === 'system' && ev.subtype === 'init') {
       const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });

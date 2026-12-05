@@ -95,6 +95,17 @@ function toggleMode() {
   T.modeOpen = !T.modeOpen;
   if (T.task) renderTask(); else put($('modeNew'), modePicker(T.mode));
 }
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function liveText(t) {
+  const L = t.live;
+  if (!t.steps.length && !L) return 'Starting…';
+  if (!L) {
+    const last = Math.max(T.liveIdle || 0, ...t.steps.map((x) => x.at || 0));
+    return last && Date.now() - last > 3000 ? `Working · ${clock(Date.now() - last)}` : 'Working…';
+  }
+  const took = Date.now() - (L.since || Date.now());
+  return [L.label, L.kb, took > 2000 ? clock(took) : ''].filter(Boolean).join(' · ');
+}
 const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim()); };
 const isOn = (id) => id === T.connId || T.picked.has(id);
 // A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
@@ -632,7 +643,7 @@ function renderTask() {
     // The sign-in itself is the card in the dock; here, only while there's no card.
     if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
   } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
-  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span>${t.steps.length ? 'Working…' : 'Starting…'}</div>`;
+  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // What it made: the files in the task's folder, under its answer once it has finished (not at
   // the bottom while it works, when they're half made and the conversation is still growing).
@@ -874,6 +885,14 @@ document.addEventListener('keydown', (e) => {
 let soon = null;
 const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
+// What the agent is doing right now, and for how long: so a long step (writing a whole page)
+// doesn't look stuck. The line ticks every second.
+api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (!m.live) T.liveIdle = Date.now(); tickLive(); } });
+setInterval(tickLive, 1000);
+function tickLive() {
+  if (!T.task || T.task.status !== 'running') return;
+  for (const el of document.querySelectorAll('.livetxt')) el.textContent = liveText(T.task);
+}
 api.on('pyl', reload);
 // The agent moved on to another of its pages: show that one.
 api.on('pane', (p) => {

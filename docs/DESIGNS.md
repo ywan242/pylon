@@ -32,7 +32,8 @@ edit artboards here.
 
 ## For agents
 
-`pyl designs` (see `pyl designs --help`): `new`, `write` (adds or replaces an artboard), `read`,
+`pyl designs` (see `pyl designs --help`): `new`, `write` (adds or replaces an artboard), `read`
+(an artboard's HTML only, so `read > page.html`, edit, `write --file page.html` round-trips),
 `shot` (a PNG of each artboard), `changes [<n>]`, `reply <n> "<text>" [--ask]`, `open`, `remove`,
 `delete`. Artboards are complete pages with no scripts and nothing from the network: system
 fonts, inline SVG, `data:` images.

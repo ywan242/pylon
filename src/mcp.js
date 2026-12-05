@@ -3,6 +3,8 @@
 // Plain JSON responses (no SSE stream), which the spec allows and Claude Code accepts.
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const VERSION = '0.1.0';
 const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are looking at. ' +
@@ -15,7 +17,7 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
   'everything and per site, shared by every agent: read it with memory_read at the start of a task, and add durable facts ' +
   'that would help next time with memory_add.';
 
-function startMcp({ port, tokens: initial, tools, onCall, dev, pyl, proxy }) {
+function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy }) {
   let tokens = Object.assign({}, initial);
   const sessions = new Map(); // session id → client name
   const seen = new Map();     // client name → last time it called
@@ -138,7 +140,18 @@ function startMcp({ port, tokens: initial, tools, onCall, dev, pyl, proxy }) {
         if (e.code === 'EADDRINUSE' && tries++ < 20) { p += 1; attempt(); } else reject(e);
       });
       server.requestTimeout = 0; server.headersTimeout = 60000;
-      server.listen(p, '127.0.0.1', () => resolve({ port: p, server, seen, setTokens: (t) => { tokens = Object.assign({}, t); } }));
+      server.listen(p, '127.0.0.1', () => {
+        // The same server on a Unix socket too: a task's sandbox lets the agent reach this one
+        // path and nothing else on the machine.
+        if (sock) {
+          try { fs.mkdirSync(path.dirname(sock), { recursive: true, mode: 0o700 }); fs.rmSync(sock, { force: true }); } catch (e) { /* listen says */ }
+          const s2 = http.createServer(server.listeners('request')[0]);
+          s2.requestTimeout = 0; s2.headersTimeout = 60000;
+          s2.on('error', (e) => console.error('pyl socket:', e.message));
+          s2.listen(sock, () => { try { fs.chmodSync(sock, 0o600); } catch (e) { /* fine */ } });
+        }
+        resolve({ port: p, sock, server, seen, setTokens: (t) => { tokens = Object.assign({}, t); } });
+      });
     };
     attempt();
   });

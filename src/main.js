@@ -1973,12 +1973,13 @@ const TASK_SYSTEM = [
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
-  'Clean up your working files when done, by name (rm a.txt b.json): rm with a wildcard is refused here.',
+  'Clean up your working files when done.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
-  'Pylon\'s own data folder (~/Library/Application Support/Pylon: the vault, sign-ins) is closed to you on purpose: any command that names it',
-  'is refused. That is not the user\'s setting, so never ask them to change permissions for it. What `pyl web … download` saves is in your task',
-  'folder (or the workspace\'s Downloads folder). Never retry a refused command as it was.',
+  'Your shell commands run in a sandbox: they write only in your task folder, the connection folders and /tmp, and Pylon\'s own data folder',
+  '(~/Library/Application Support/Pylon: the vault, sign-ins) and other workspaces\' folders are closed to them on purpose. That is not the user\'s',
+  'setting, so never ask them to change it. In the sandbox curl can\'t check https certificates: fetch with python3 (urllib or requests), WebFetch',
+  'or pyl browse instead. Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was.',
   'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
   'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
   'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
@@ -2039,7 +2040,8 @@ const TASK_SYSTEM = [
 ].join(' ');
 const taskRunners = new Map(); // task id → runner
 function newRunner(agent, task) {
-  const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent };
+  // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
+  const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: conf.token }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
   // The task's own folder (its files, shown on its page) and the connections' folders (scripts and
   // files kept between tasks): the agent works in the first and may write in both, and run scripts
@@ -2065,7 +2067,20 @@ function newRunner(agent, task) {
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
-  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow, deny, writable: [mine, cdir], cmds: CMDS } };
+  // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
+  // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
+  // sessions, and writes only in the task's workspace, the connection folders and temp; so any
+  // ordinary command may run, not only the ones named above (those stay, should a Mac not sandbox:
+  // then it doesn't run at all). pyl runs inside it too, and reaches Pylon by its socket only.
+  const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
+  const closed = [data, pylon.sshDir, ...others].map(real);
+  const settingsJson = {
+    sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
+      filesystem: { denyRead: closed, denyWrite: closed, allowWrite: [real(mine), real(cdir), real(dir), '/private/tmp', real(os.tmpdir())] },
+      network: { allowedDomains: ['*'], allowUnixSockets: conf.sock ? [conf.sock] : [] } },
+    permissions: { allow: ['WebFetch(domain:*)'] },
+  };
+  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {
@@ -2190,11 +2205,85 @@ function subReport(t) {
   const ind = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
   return (Number.isFinite(ind) && ind > 0 ? lines.map((l) => l.slice(ind)) : lines).join('\n').trim();
 }
+// What a task's agent is doing between steps (see the runner's 'live' items): a short line for
+// its page ("Drawing an artboard · 14 KB"), and an artboard it's writing, drawn on its design as
+// it comes. The page gets 'tasklive' events; a design's page 'designlive'.
+const taskLive = new Map(); // task id → { doing, label, kb, since }
+const designDrafts = new Map(); // design folder → { board, html, task, w, n }
+// A string field of a JSON object still being written: what of its value has come so far.
+function partialField(json, key) {
+  const m = new RegExp('"' + key + '"\\s*:\\s*"').exec(json);
+  if (!m) return '';
+  let out = '', i = m.index + m[0].length;
+  const ESC = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/' };
+  while (i < json.length) {
+    const ch = json[i];
+    if (ch === '"') break;
+    if (ch === '\\') {
+      const nx = json[i + 1];
+      if (nx === undefined) break;
+      if (nx === 'u') { if (i + 6 > json.length) break; out += String.fromCharCode(parseInt(json.slice(i + 2, i + 6), 16)); i += 6; continue; }
+      out += ESC[nx] !== undefined ? ESC[nx] : nx; i += 2; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+const unq = (x) => String(x || '').replace(/^(["'])([\s\S]*)\1$/, '$2');
+function onLive(id, it, keepDraft) {
+  const kb = (n) => (n >= 1024 ? `${Math.round(n / 1024)} KB` : '');
+  let label = 'Working', draft = null;
+  if (it.doing === 'think') label = 'Thinking';
+  else if (it.doing === 'text') label = 'Writing';
+  else if (it.doing === 'tool') {
+    const cmd = it.name === 'Bash' ? partialField(it.input, 'command') : '';
+    const w = cmd.match(/^\s*pyl\s+designs\s+(?:write|board)\s+("[^"]*"|'[^']*'|\S+)\s+("[^"]*"|'[^']*'|\S+)/);
+    if (w) {
+      const B = bundle(wsOfTask(conns.task(id)) || wsNow());
+      const item = B.designs && B.designs.resolve(unq(w[1]));
+      const board = unq(w[2]);
+      const exists = item && B.designs.boardOf(item, board);
+      label = `${exists ? 'Redrawing' : 'Drawing'} ${board}`;
+      const at = cmd.search(/<!doctype|<html|<head|<style|<body/i);
+      const width = (cmd.match(/--width\s+(\d+)/) || [])[1];
+      if (item && at >= 0) draft = { item, board: exists ? exists.id : board, title: exists ? exists.title : board, html: cmd.slice(at).replace(/\n[A-Z_]*EOF'?\s*$/, ''), w: Number(width) || (exists ? exists.w : 1280), exists: !!exists };
+    } else if ((it.name === 'Write' || it.name === 'Edit') && /\.html?$/i.test(partialField(it.input, 'file_path'))) {
+      // A page it's writing to a file, to give to pyl designs write next: drawn on the design open
+      // beside the task (or the last one it made), as the artboard of that name if there is one.
+      const file = path.basename(partialField(it.input, 'file_path')).replace(/\.html?$/i, '');
+      const B = bundle(wsOfTask(conns.task(id)) || wsNow());
+      const tab = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === id);
+      const item = (tab && param(tab, 'd')) || (B.designs && (B.designs.list().filter((d) => d.task === id).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || {}).item);
+      const html = it.name === 'Write' ? partialField(it.input, 'content') : '';
+      const m = item && B.designs.meta(item);
+      const near = m && m.boards.find((b) => b.id === file || b.title.toLowerCase() === file.toLowerCase());
+      label = it.name === 'Edit' ? `Editing ${file}` : near ? `Redrawing ${near.title}` : `Drawing ${file}`;
+      if (item && html) draft = { item, board: near ? near.id : file, title: near ? near.title : file, html, w: near ? near.w : 1280, exists: !!near };
+    } else if (it.name === 'Bash' && cmd) label = it.chars > 2048 ? 'Writing a command' : 'Running a command';
+    else label = it.name ? `Using ${it.name}` : 'Working';
+  }
+  const kbs = it.doing === 'tool' || it.doing === 'text' ? kb(it.chars) : '';
+  const live = it.doing ? { doing: it.doing, label, kb: kbs, since: it.since || Date.now() } : null;
+  if (live) taskLive.set(id, live); else taskLive.delete(id);
+  sendPages('tasklive', { id, live });
+  // The artboard it's writing, on its design.
+  if (!keepDraft) for (const [item, d] of designDrafts) if (d.task === id && (!draft || draft.item !== item)) { designDrafts.delete(item); sendPages('designlive', { item, draft: null }); }
+  if (draft) {
+    const old = designDrafts.get(draft.item);
+    const n = (old && old.board === draft.board ? old.n : 0) + 1;
+    designDrafts.set(draft.item, Object.assign(draft, { task: id, n }));
+    sendPages('designlive', { item: draft.item, draft: { board: draft.board, title: draft.title, w: draft.w, n, exists: draft.exists, kb: kbs, body: /<body[\s>]/i.test(draft.html), who: AGENT_LABEL[(conns.task(id) || {}).agent] || 'The agent' } });
+  }
+}
 function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
   r.on('item', (it) => {
     const t = conns.task(id);
     if (!t) return;
+    if (it.kind === 'live') { onLive(id, it); return; }
+    // A step came: the live line goes. A drawn artboard stays until the design has the real one
+    // (its page drops it on the next version) or the task ends.
+    if (['tool', 'text', 'result', 'end'].includes(it.kind) && (taskLive.has(id) || [...designDrafts.values()].some((d) => d.task === id))) onLive(id, { doing: '' }, it.kind !== 'end');
     const steps = t.steps.slice();
     if (it.kind === 'session') {
       if (it.id && t.session !== it.id) conns.updateTask(id, { session: it.id });
@@ -2576,6 +2665,8 @@ function openDesign(item, o) {
 const BOARD_CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
 function boardResponse(store, item, id) {
   let html;
+  // An artboard an agent is writing right now (see onLive): what of it has come so far.
+  if (id === '__draft') { const d = designDrafts.get(item) && store === bundle(wsOfTask(conns.task(designDrafts.get(item).task)) || wsNow()).designs ? designDrafts.get(item) : null; return new Response(d ? d.html : '', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } }); }
   try { html = store.html(item, id); } catch (e) { return new Response('Not found', { status: 404 }); }
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } });
 }
@@ -2594,19 +2685,27 @@ async function shotDesign(item, id, store) {
   fs.mkdirSync(dir, { recursive: true });
   const out = [];
   for (const b of list) {
-    // The page's own scripts don't run (its CSP says so); Pylon only measures its height, from a short
-    // window so the page isn't stretched to fill it.
-    const w = new BrowserWindow({ show: false, width: b.w, height: b.h || 100, useContentSize: true, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
+    // The page's own scripts don't run (its CSP says so). It's shown in a window the size of a
+    // screen (a phone's for a narrow artboard), so sections sized to the screen look as they would,
+    // and pictured a screen at a time down the page: pictures a model can read, not one very tall
+    // one. A fixed height (b.h) is one picture of that height.
+    const vh = b.h || (b.w <= 500 ? 844 : 900);
+    const w = new BrowserWindow({ show: false, width: b.w, height: vh, useContentSize: true, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
     try {
       w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }));
       await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(withCsp(S.html(item, b.id))));
-      const h = b.h || Math.min(8000, Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => 900)));
-      w.setContentSize(b.w, h);
-      await new Promise((r) => setTimeout(r, 200));
-      const img = await w.webContents.capturePage({ x: 0, y: 0, width: b.w, height: h });
-      const f = path.join(dir, `design-${b.id}-${Date.now()}.png`);
-      fs.writeFileSync(f, img.toPNG());
-      out.push({ board: b, file: f });
+      await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
+      const full = b.h || Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => vh));
+      const parts = Math.min(12, Math.ceil(full / vh));
+      for (let i = 0; i < parts; i++) {
+        const y = Math.min(i * vh, Math.max(0, full - vh));
+        await w.webContents.executeJavaScript(`window.scrollTo(0, ${y}); 1`).catch(() => 0);
+        await new Promise((r) => setTimeout(r, i ? 120 : 250));
+        const img = await w.webContents.capturePage({ x: 0, y: 0, width: b.w, height: Math.min(vh, full) });
+        const f = path.join(dir, `design-${b.id}-${Date.now()}${parts > 1 ? '-' + (i + 1) : ''}.png`);
+        fs.writeFileSync(f, img.getSize().width > b.w ? img.resize({ width: b.w, quality: 'best' }).toPNG() : img.toPNG());
+        out.push({ board: b, file: f, part: i + 1, parts, y, h: Math.min(vh, full), full });
+      }
     } finally { w.destroy(); }
   }
   return out;
@@ -3284,7 +3383,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && run.cmd.match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, { mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         files: taskFiles(task),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
@@ -4174,7 +4273,10 @@ async function start() {
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(calTick, 30000);
 
-  mcp = await startMcp({ port: conf.port, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, tools, onCall: onToolCall, dev: DEV ? dev : null,
+  // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
+  // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
+  const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
+  mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, tools, onCall: onToolCall, dev: DEV ? dev : null,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: (body, src, signal, note) => {
@@ -4185,7 +4287,7 @@ async function start() {
     // A script's call under pyl run (see pylon.proxy).
     proxy: (key, conn, rq) => cmdScope.run({ prompts: new Set() }, () => pylon.proxy(key, conn, rq)) });
   // For pyl and the stdio bridge: where Pylon is listening, and its tools for when it's closed.
-  conf.livePort = mcp.port;
+  conf.livePort = mcp.port; conf.sock = mcp.sock;
   writeJson('connect.json', conf);
   writeJson('tools.json', { version: VERSION, instructions: INSTRUCTIONS, tools: tools.list });
   const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');

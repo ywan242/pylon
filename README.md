@@ -58,7 +58,9 @@ Settings › Command line puts `pyl` on your PATH and has a paragraph to paste i
 
 - Pylon's local server listens on `127.0.0.1` only, needs a token, and turns away requests from
   web pages.
-- Tasks run Claude Code allowed only `pyl` (and Read, for screenshots), or Codex in its sandbox.
+- Tasks run Claude Code in macOS's sandbox: commands can't read Pylon's data (the vault, cookies,
+  settings), write only in the task's folder, the connection folders and temp, and reach Pylon only
+  through `pyl`'s own socket. Codex runs in its sandbox.
 - Tokens are added to requests and blanked out of responses; website sessions are cookies in
   Pylon's own browser profile; SSH goes over a control socket only you can open.
 - Every `pyl` command is logged (Settings › Activity), with who ran it.

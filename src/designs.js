@@ -69,7 +69,13 @@ class Designs extends EventEmitter {
     for (let n = 2; fs.existsSync(path.join(this.dir, item)); n++) item = `${base} ${n}`;
     const p = path.join(this.dir, item);
     fs.mkdirSync(path.join(p, 'boards'), { recursive: true });
-    this.saveMeta(item, { title: String(title || base).trim() || base, boards: [], version: 0, by: by || 'You', task: (ctx && ctx.task) || '', at: Date.now() });
+    // Titles are how agents name designs, so no two share one: a second "Landing page" is
+    // "Landing page 2".
+    const want = String(title || base).trim() || base;
+    const taken = new Set(this.list().map((d) => d.title.toLowerCase()));
+    let t = want;
+    for (let n = 2; taken.has(t.toLowerCase()); n++) t = `${want} ${n}`;
+    this.saveMeta(item, { title: t, boards: [], version: 0, by: by || 'You', task: (ctx && ctx.task) || '', at: Date.now() });
     this.emit('change', { item, by, what: 'created' });
     return item;
   }

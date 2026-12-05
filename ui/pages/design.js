@@ -103,11 +103,13 @@ function header() {
 // changes; changes are drawn over them.
 function boards() {
   const d = S.d;
+  // The agent wrote the design since it began drawing: the real artboard takes the draft's place.
+  if (S.live && d.version > (S.liveV || 0)) S.live = null;
   const sig = d.version + '|' + d.boards.map((b) => `${b.id}:${b.w}:${b.h}:${b.title}`).join(',');
   if (sig === S.sig) return;
   S.sig = sig;
   S.h = {};
-  if (!d.boards.length) { stage.innerHTML = '<div class="dmissing">No artboards yet. An agent adds them with pyl designs write.</div>'; layout(); return; }
+  if (!d.boards.length) { stage.innerHTML = S.live ? '' : '<div class="dmissing">No artboards yet. Ask an agent in a task to draw one.</div>'; drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
     <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}"></iframe>
@@ -128,7 +130,61 @@ function boards() {
       marks();
     });
   }
+  drawDraft();
   layout();
+}
+
+// An artboard an agent is writing right now, drawn as its HTML comes in: a new one after the
+// others, or over the one it's redrawing. Each refresh loads behind the last and takes its place
+// once it has loaded, so it doesn't flash.
+function drawDraft() {
+  const D = S.live;
+  const old = stage.querySelector('[data-draft]');
+  for (const b of stage.querySelectorAll('.board.redraw')) if (!D || b.dataset.b !== D.board) { b.classList.remove('redraw'); const x = b.querySelector('.dlive'); if (x) x.remove(); const n = b.querySelector('.bt .dnote'); if (n) n.remove(); }
+  if (!D) { if (old) { old.remove(); layout(); } S.draftN = 0; return; }
+  const note = `<span class="dnote"><i></i>${esc(D.who)} is ${D.body ? 'drawing' : 'writing the styles'}${D.kb ? ' · ' + esc(D.kb) : ''}</span>`;
+  let frame;
+  const on = D.exists && boardEl(D.board);
+  if (on) {
+    if (old) old.remove();
+    on.classList.add('redraw');
+    const bt = on.querySelector('.bt');
+    if (bt.querySelector('.dnote')) bt.querySelector('.dnote').outerHTML = note; else bt.insertAdjacentHTML('beforeend', note);
+    frame = on.querySelector('.bframe');
+  } else {
+    let sec = old;
+    if (!sec || sec.dataset.draft !== D.board) {
+      if (sec) sec.remove();
+      const miss = stage.querySelector('.dmissing');
+      if (miss) miss.remove();
+      stage.insertAdjacentHTML('beforeend', `<section class="board draftb" data-draft="${esc(D.board)}"><div class="bt"><b>${esc(D.title || D.board)}</b>${note}</div><div class="bframe" style="width:${D.w}px;height:600px"></div></section>`);
+      sec = stage.querySelector('[data-draft]');
+      S.draftN = 0;
+      layout();
+    } else sec.querySelector('.bt .dnote').outerHTML = note;
+    frame = sec.querySelector('.bframe');
+  }
+  if (S.draftLoading || S.draftN === D.n) return;
+  S.draftLoading = true;
+  const n = D.n;
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-same-origin');
+  f.tabIndex = -1;
+  f.className = 'dlive';
+  f.src = `board?d=${encodeURIComponent(ITEM)}&b=__draft&n=${n}`;
+  f.addEventListener('load', () => {
+    S.draftLoading = false;
+    if (!f.isConnected) { drawDraft(); return; }
+    let h = 0;
+    try { h = f.contentDocument.documentElement.scrollHeight; } catch (e) { h = 0; }
+    for (const x of frame.querySelectorAll('iframe.dlive')) if (x !== f) x.remove();
+    f.classList.add('in');
+    if (!on) frame.style.height = Math.max(600, Math.min(h, 20000)) + 'px';
+    S.draftN = n;
+    layout();
+    if (S.live && S.live.n !== n) setTimeout(drawDraft, 250);
+  });
+  frame.appendChild(f);
 }
 // The canvas: the stage is moved and scaled, not scrolled, so it pans freely in any direction.
 // S.px, S.py: where the stage's top left sits in the canvas, in screen pixels.
@@ -580,6 +636,12 @@ async function load() {
 }
 let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+api.on('designlive', (m) => {
+  if (!m || m.item !== ITEM) return;
+  if (m.draft && (!S.live || S.live.n > m.draft.n || S.live.board !== m.draft.board)) S.liveV = S.d ? S.d.version : 0;
+  S.live = m.draft;
+  drawDraft();
+});
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
 api.on('share', later);
 api.on('tasks', later);

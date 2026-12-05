@@ -167,6 +167,13 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 .tfoot .btn { height: 30px; gap: 5px; }
 
 .dlock { padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--dim); background: var(--raise); }
+/* An artboard an agent is drawing right now (drawDraft). */
+.bframe iframe.dlive { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.bframe iframe.dlive.in { opacity: 1; }
+.draftb .bframe { overflow: hidden; }
+.dnote { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+.dnote i { width: 7px; height: 7px; border-radius: 50%; background: var(--ember); animation: dpulse 1.2s ease-in-out infinite; }
+@keyframes dpulse { 50% { opacity: 0.25; } }
 .dmissing { padding: 60px; text-align: center; color: var(--faint); }
 @media (max-width: 760px) {
   .dtools button kbd { display: none; }

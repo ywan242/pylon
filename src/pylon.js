@@ -35,8 +35,9 @@ an agent as a task of its own; the agent's last words are its reply in the chang
                                              as its content. --title "<new name>" renames it
   pyl designs read <design> [<artboard>] [--out <file>]
                                              its artboards; with an artboard, its HTML
-  pyl designs shot <design> [<artboard>]     a picture of each artboard: read the PNGs it prints.
-                                             Look before you say it's ready
+  pyl designs shot <design> [<artboard>]     pictures of each artboard, a screen at a time down
+                                             the page: read the PNGs it prints. Look before you
+                                             say it's ready
   pyl designs changes <design> [<n>] [--all] the changes asked for: what each is on (an element's path
                                              and words, or an area x,y,w,h in the artboard's pixels)
                                              and its thread. --all: resolved ones too
@@ -51,6 +52,10 @@ How to write an artboard: a complete page (<!doctype html>, <style> in its head)
 nothing loads from the network: no CDNs, web fonts or remote images. Use system fonts
 (-apple-system, "Inter", system-ui), inline SVG for icons, and data: URLs for small pictures. Lay it out
 with flex and grid so it holds at its width. Use real words and plausible data, never lorem ipsum.
+
+The user watches the design beside the task as you draw it. Write the page's file in one go (your
+Write tool), then pyl designs write it; for a big page, write a first full version early (layout,
+headings, real copy), then look at it with shot and improve it with more writes.
 `,
   notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
 commands rather than writing the files; in a task, the note shows beside it:
@@ -400,6 +405,18 @@ function makePylon(o) {
     if (inData) throw new Error(`--out can't write into Pylon's own data folder. Give a file name (it goes in your working folder) or another path.`);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     return p;
+  }
+  // A picture Pylon saved in its own data folder (screenshots), which agents can't read: a copy in
+  // the task's folder (Shots), or out of a task in Pylon's files (Screenshots). The path to print.
+  function seeable(file, ctx) {
+    if (!file) return file;
+    try {
+      const dir = ctx && ctx.task ? path.join(taskDir(ctx.task), 'Shots') : path.join(filesRoot, 'Screenshots');
+      fs.mkdirSync(dir, { recursive: true });
+      const to = path.join(dir, path.basename(file));
+      fs.copyFileSync(file, to);
+      return to;
+    } catch (e) { return file; }
   }
   const valueOf = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   // SSH session sockets. Unix sockets allow only ~100 characters of path, so they live in a short
@@ -752,7 +769,7 @@ function makePylon(o) {
       fs.writeFileSync(p, out_body(out_text(r)));
       return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}`, code: 0, file: p };
     }
-    if (action === 'screenshot') { const m = out.match(/saved to (\S+\.(png|jpe?g))/i); if (m) file = m[1]; out = file ? `Screenshot saved: ${file}\nRead that file to see it.` : out; }
+    if (action === 'screenshot') { const m = out.match(/saved to (\S+\.(png|jpe?g))/i); if (m) file = m[1]; out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
     return { out, code: r.isError ? 1 : 0, file };
   }
 
@@ -1352,7 +1369,7 @@ function makePylon(o) {
         const rel = find();
         if (!(await read())) return no;
         const f = await o.notesUi.shot(rel, store);
-        return { out: `Screenshot of ${rel}: ${f} (read that file to see it)`, code: 0, file: f };
+        return { out: `Screenshot of ${rel}: ${seeable(f, ctx)} (read that file to see it)`, code: 0, file: f };
       }
       if (sub === 'export') {
         const rel = find();
@@ -1440,7 +1457,8 @@ function makePylon(o) {
           if (!b) return { out: `No artboard “${pos[1]}” in ${m.title}. Its artboards:\n${boards(m)}`, code: 64 };
           const out = valueOf(rest, '--out');
           if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.html(it, b.id)); return { out: `Saved ${b.title}'s HTML to ${p}`, code: 0 }; }
-          return { out: `${m.title} › ${b.title} (${b.w}px wide)\n\n${clip(store.html(it, b.id), 60000)}`, code: 0 };
+          // Only the page, whole, like cat: read > file, edit, write --file must give back the same page.
+          return { out: store.html(it, b.id), code: 0 };
         }
         const open = store.changes(it).filter((c) => c.state !== 'resolved');
         return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${open.length ? `\n${open.length} open change${open.length === 1 ? '' : 's'}: pyl designs changes "${m.title}"` : ''}`, code: 0 };
@@ -1449,7 +1467,7 @@ function makePylon(o) {
         const it = find();
         if (!(await read())) return no;
         const shots = await D.shot(it, pos[1]);
-        return { out: shots.map((x) => `${x.board.title}: ${x.file}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
+        return { out: shots.map((x) => `${x.board.title}${x.parts > 1 ? ` (${x.part} of ${x.parts}: ${x.y}–${x.y + x.h}px of ${x.full})` : ''}: ${seeable(x.file, ctx)}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
       }
       if (sub === 'changes' || sub === 'notes') {
         const it = find();
@@ -2053,7 +2071,7 @@ function makePylon(o) {
     }
     if (rest.includes('--screenshot')) {
       const s = await b.shot(url);
-      return { out: `Screenshot of ${s.title || s.url}: ${s.file} (read that file to see it)`, code: 0, file: s.file };
+      return { out: `Screenshot of ${s.title || s.url}: ${seeable(s.file, ctx)} (read that file to see it)`, code: 0, file: s.file };
     }
     const pg = await b.page(url);
     if (!pg) return { out: `Couldn’t load ${url}.`, code: 1 };

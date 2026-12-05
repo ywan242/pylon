@@ -14,7 +14,12 @@ const DATA = process.env.PYLON_DATA_DIR || (process.platform === 'darwin'
   : process.platform === 'win32' ? path.join(process.env.APPDATA || os.homedir(), 'Pylon')
     : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Pylon'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const conf = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'connect.json'), 'utf8')); } catch (e) { return null; } };
+// Where Pylon listens: PYL_CONNECT when Pylon gave it (its tasks run in a sandbox that can't read
+// Pylon's data folder), else Pylon's connect.json.
+const conf = () => {
+  if (process.env.PYL_CONNECT) { try { return JSON.parse(process.env.PYL_CONNECT); } catch (e) { /* the file, then */ } }
+  try { return JSON.parse(fs.readFileSync(path.join(DATA, 'connect.json'), 'utf8')); } catch (e) { return null; }
+};
 
 // Who is asking: the agent says so, or we guess from the parent process.
 function agent() {
@@ -32,8 +37,10 @@ function post(body) {
   if (!c || !c.token) return Promise.reject(Object.assign(new Error('not set up'), { down: true }));
   const data = JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: c.livePort || c.port, path: '/pyl', method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token, 'X-Pyl-Progress': '1' } }, (res) => {
+    // The socket when there is one: inside a task's sandbox it's the only way to Pylon.
+    const at = c.sock && fs.existsSync(c.sock) ? { socketPath: c.sock } : { host: '127.0.0.1', port: c.livePort || c.port };
+    const req = http.request(Object.assign(at, { path: '/pyl', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token, 'X-Pyl-Progress': '1' } }), (res) => {
       let raw = '';
       res.setEncoding('utf8');
       // "# …" lines come first while the command waits on the user; the answer (JSON) comes last.
@@ -44,7 +51,7 @@ function post(body) {
       });
       res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { resolve({ out: `Pylon answered HTTP ${res.statusCode}.`, code: 1 }); } });
     });
-    req.on('error', (e) => { if (/ECONNREFUSED|ECONNRESET/.test(e.code || '')) e.down = true; reject(e); });
+    req.on('error', (e) => { if (/ECONNREFUSED|ECONNRESET|ENOENT/.test(e.code || '')) e.down = true; reject(e); });
     req.end(data);
   });
 }
