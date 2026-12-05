@@ -1866,14 +1866,14 @@ const TASK_SYSTEM = [
   'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
   'a plan, a report) in a note, a file worth keeping in Files, dates and deadlines in Calendar. Then say in a line where you put it. A short',
   'answer to a question just goes in your reply.',
-  'The user\'s notes live in Pylon\'s Notes app: `pyl notes list|read|search|new|edit|append|open|export` (pyl help). When the user asks',
+  'The user\'s notes live in Pylon\'s Notes app: `pyl notes list|read|search|new|edit|append|open|export` (pyl notes help). When the user asks',
   'for something written up (a summary, a plan, a report), put it in a note. Write notes with pyl notes rather than editing the files:',
   'in a task the note shows beside you as you write.',
-  'The user\'s documents (PDFs, Word, slides, spreadsheets) are in Pylon\'s Files app: `pyl files search|ask|read|list|path` (pyl help) finds',
+  'The user\'s documents (PDFs, Word, slides, spreadsheets) are in Pylon\'s Files app: `pyl files search|ask|read|list|path` (pyl files help) finds',
   'and reads them, citing file and page. When the user asks about their files, school forms, bills, contracts and the like, look there first.',
-  'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl help), never by',
+  'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl sheet help), never by',
   'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
-  'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove`. Something the user wants an agent to do at a',
+  'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help). Something the user wants an agent to do at a',
   'time ("every Monday morning, summarise my to-dos") goes in its Agents calendar: `pyl calendar add "…" --cal agents`.',
   'When the user wants something done on a schedule or whenever something changes, add a trigger with `pyl on` (pyl help), never cron,',
   'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',
@@ -2084,7 +2084,7 @@ function wireTask(id, r) {
 /* ---------- The command line ---------- */
 const AGENT_SNIPPET = `## Websites, APIs and servers behind a sign-in
 
-Use the \`pyl\` command for them (\`pyl help\` lists it all). It keeps the sign-ins: never ask for passwords, tokens or keys.
+Use the \`pyl\` command for them (\`pyl help\` lists it all; each app's own commands: \`pyl <app> help\`). It keeps the sign-ins: never ask for passwords, tokens or keys.
 - Read a connection's memo before you use it: \`pyl memo <connection>\`. Add what you learn as you go, and fix what's out of date.
 - When pyl needs the user (to sign in or approve), the command waits, then carries on.`;
 async function cliInfo() {

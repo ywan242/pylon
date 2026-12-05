@@ -17,29 +17,10 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').t
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} characters of ${s.length}; use --out to save it all)` : s);
 
-const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never need a password.
-
-  pyl list [<words>]                         Pylon's apps and the connections, with what each is for;
-                                             with words, the connections that fit them
-  pyl about <conn> ["<what it's for>"]       read or set its one line on what it's for
-  pyl memo <conn>                            read a connection's memo: read it before you start
-  pyl memo <conn> add before "<fact>"        add something to know first
-  pyl memo <conn> add map "<where>"          add where something is: a page, a menu, an endpoint
-  pyl memo <conn> add function <name> "<how>" [--tested|--untested]
-                                            add a way of doing something; say if you tried it
-  pyl memo <conn> add pitfall "<what>"       add something that went wrong, and how to avoid it
-      … add … --replaces "<words>"          the new line takes the place of an out-of-date one
-  pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
-                                            words from it, or a function's name)
-
-Asking the user (when you need their input to go on; it waits for the answer and prints it):
-  pyl ask "<question>" --option "<answer>|<what it means>" --option "…"
-                                            two to four likely answers, the one you'd pick first;
-                                            the user can always type their own instead
-      … --multi                             they may pick several
-  pyl ask "<question>"                       an open question: they type the answer
-
-Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
+// Each app's own commands: pyl <app> help (or pyl help <app>). pyl help itself lists the apps in a
+// line each (from APPS), so it stays short however many apps there are.
+const APP_HELP = {
+  notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
 commands rather than writing the files; in a task, the note shows beside it:
   pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
   pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path)
@@ -53,8 +34,8 @@ commands rather than writing the files; in a task, the note shows beside it:
   pyl notes shot <note>                      a screenshot: read the PNG it prints
   pyl notes export <note> --as pdf|docx|md|html [--out <file>]
   pyl notes delete <note>                    asks the user; it goes to the notes' trash
-
-Files (the user's files, in Pylon's Files app: real files in folders on this Mac, read and indexed;
+`,
+  files: `Files (the user's files, in Pylon's Files app: real files in folders on this Mac, read and indexed;
 added files are named and sorted into folders by the agent):
   pyl files [list [<folder>]]                what's in a folder, with what each file is
   pyl files tree                             every folder, with what's in it
@@ -66,8 +47,8 @@ added files are named and sorted into folders by the agent):
   pyl files move <file> <folder> [--name <new name>]
   pyl files pin|unpin <folder>               a pinned folder is left as it is
   pyl files history                          recent sorts
-
-Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you
+`,
+  sheets: `Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you
 edit; in a task the sheet shows beside it). <sheet> is a sheet's name in Sheets or a path to any
 .xlsx/.csv; <range> is like A1:D20, B:B, 3:5 or 'Q1 Sales'!A1:C9. Edit sheets with these commands
 rather than writing the file. Put totals and anything worked out in formulas, so the user's edits
@@ -90,8 +71,8 @@ flow through; each change prints what its formulas now say and any formula error
   pyl sheet calc <sheet> "=AVERAGE(C2:C90)"  work a formula out without writing it
   pyl sheet undo|redo <sheet>                the last change (yours or the user's)
   pyl sheet open <sheet>                     show it (beside the task)
-
-Calendar (the user's calendar, in Pylon's Calendar app; their entries are in calendars like
+`,
+  calendar: `Calendar (the user's calendar, in Pylon's Calendar app; their entries are in calendars like
 Personal, Work, School; Agents holds what agents do at a time, and adding there asks the user):
   pyl calendar [list] [--from 2026-12-07] [--to 2026-12-14]   entries and agents' runs, with ids
   pyl calendar add "<what and when>" [--cal <calendar>]       e.g. "Dentist Thursday 3pm", "Spring
@@ -102,6 +83,33 @@ Personal, Work, School; Agents holds what agents do at a time, and adding there 
   pyl calendar change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …]
   pyl calendar remove <id> [<id> …]          several at once: one question to the user
   pyl calendar calendars                     the calendars
+`,
+};
+
+const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never need a password.
+
+  pyl list [<words>]                         Pylon's apps and the connections, with what each is for;
+                                             with words, the connections that fit them
+  pyl about <conn> ["<what it's for>"]       read or set its one line on what it's for
+  pyl memo <conn>                            read a connection's memo: read it before you start
+  pyl memo <conn> add before "<fact>"        add something to know first
+  pyl memo <conn> add map "<where>"          add where something is: a page, a menu, an endpoint
+  pyl memo <conn> add function <name> "<how>" [--tested|--untested]
+                                            add a way of doing something; say if you tried it
+  pyl memo <conn> add pitfall "<what>"       add something that went wrong, and how to avoid it
+      … add … --replaces "<words>"          the new line takes the place of an out-of-date one
+  pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
+                                            words from it, or a function's name)
+
+Asking the user (when you need their input to go on; it waits for the answer and prints it):
+  pyl ask "<question>" --option "<answer>|<what it means>" --option "…"
+                                            two to four likely answers, the one you'd pick first;
+                                            the user can always type their own instead
+      … --multi                             they may pick several
+  pyl ask "<question>"                       an open question: they type the answer
+
+Pylon's apps (each has its own commands: pyl <app> help):
+${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Public pages (no connection needed: a browser of Pylon's own, apart from the user's sign-ins;
 use it when your own web fetch is turned away, a 403, or a page needs a real browser):
@@ -2019,6 +2027,10 @@ function makePylon(o) {
   async function command(argv, ctx) {
     const who = ctx.who || 'An agent';
     const [verb, name, ...rest] = argv;
+    // pyl help, pyl help <app>, pyl <app> help: an app's commands are in its own help.
+    const appOf = (w) => Object.keys(APPS).find((k) => APPS[k].cmd && (APPS[k].cmd === w || k === w || (w === 'cal' && k === 'calendar')));
+    if ((verb === 'help' || verb === '--help' || verb === '-h') && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
+    if (appOf(verb) && /^(help|--help|-h)$/.test(name || '')) return { out: APP_HELP[appOf(verb)], code: 0 };
     if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return { out: HELP, code: 0 };
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
@@ -2107,7 +2119,7 @@ function makePylon(o) {
     const conn = conns.find(name);
     if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
-    if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${conn.app} … (see pyl help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
+    if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${(APPS[conn.app] || {}).cmd || conn.app} … (pyl ${(APPS[conn.app] || {}).cmd || conn.app} help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
     let r;
     try {
       r = verb === 'memo' ? memo(conn, rest, who) : verb === 'web' ? await web(conn, rest, who, ctx) : verb === 'api' ? await api(conn, rest, who, ctx) : await ssh(conn, rest, who, ctx);
@@ -2241,4 +2253,4 @@ function commandList(help = HELP) {
   return parts.map((p) => ({ title: p.title, commands: p.forms.map(line) }));
 }
 
-module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, commandList };
+module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, commandList };
