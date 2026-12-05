@@ -408,6 +408,13 @@ function lib() {
     const main = document.querySelector('main, [role=main], article');
     const body = document.body ? document.body.innerText : '';
     let s = main && main.innerText.length > 200 ? main.innerText : body;
+    // An open dialog (a sign-up offer, a confirmation, a cookie banner) sits over the page and
+    // often outside its main part: it goes first, so it isn't missed.
+    const open = Array.from(document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]'))
+      .filter((d) => sized(d) && !hidden(d, getComputedStyle(d)) && !Array.from(document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')).some((o) => o !== d && o.contains(d)))
+      .map((d) => d.innerText.trim()).filter(Boolean);
+    // (Said once: taken out of the page's text below it.)
+    if (open.length) s = open.map((t) => '[Dialog open over the page]\n' + t).join('\n\n') + '\n\n[The page]\n' + open.reduce((a, t) => a.replace(t, ''), s);
     s = s.replace(/\n{3,}/g, '\n\n').trim();
     return s.length > max ? s.slice(0, max) + '\n… (cut at ' + max + ' characters)' : s;
   }

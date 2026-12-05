@@ -794,7 +794,13 @@ const radii = new WeakMap();
 const round = (t, r) => { if (typeof t.view.setBorderRadius === 'function' && radii.get(t.view) !== r) { radii.set(t.view, r); t.view.setBorderRadius(r); } };
 function setBounds(view, b) {
   const o = view.getBounds();
-  if (o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) view.setBounds(b);
+  if (o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) {
+    view.setBounds(b);
+    // A page that hasn't been on screen never learns its size: an agent's tab opened in the
+    // background was 0×0, so its editors, tables and layout-sized parts drew nothing to read or
+    // click. Shown and hidden again at once, it takes the size; nothing flashes.
+    if (typeof view.getVisible === 'function' && !view.getVisible() && b.width && b.height) { view.setVisible(true); view.setVisible(false); }
+  }
 }
 function placePane() {
   const p = paneNow();
@@ -3732,7 +3738,7 @@ async function start() {
     pyl: (body, src, signal, note) => {
       const scope = { prompts: new Set() };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, null); });
-      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], pylContext(body, note)));
+      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], Object.assign(pylContext(body, note), { signal })));
     },
     // A script's call under pyl run (see pylon.proxy).
     proxy: (key, conn, rq) => cmdScope.run({ prompts: new Set() }, () => pylon.proxy(key, conn, rq)) });

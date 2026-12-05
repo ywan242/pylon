@@ -358,8 +358,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       POINTER.click(t, p.x, p.y);
       await clickAt(t, p.x, p.y, {});
       desc = p.desc;
-      if (a.clear) await page(t, `__cb.select(${JSON.stringify(a.ref)})`);
-    } else if (a.clear) await pressKey(t, 'cmd+a');
+      // Selected by the page and then by the keys themselves: code editors (Ace, Monaco, CodeMirror)
+      // keep their text outside the field that has focus, so only ⌘A and Delete empty them.
+      if (a.clear) { await page(t, `__cb.select(${JSON.stringify(a.ref)})`); await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
+    } else if (a.clear) { await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
     // Typed a few letters at a time, so it can be watched (about a second, however long).
     const text = String(a.text);
     await POINTER.field(t);

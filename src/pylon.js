@@ -171,6 +171,8 @@ sees a cookie, token or key:
 
 APIs (Pylon adds the sign-in):
   pyl api <conn> <METHOD> <path> [--json '<body>'] [-H 'Name: value'] [--out <file>]
+                                            --json @body.json (or --data @body.xml): the body from a file;
+                                            a "slow down" from the API is waited out and sent again
 
 SSH (over the session the user signed in to):
   pyl ssh <conn> -- <command>               runs for up to 15 minutes
@@ -494,7 +496,7 @@ function makePylon(o) {
     const headers = {};
     if (base) for (const [k, v] of Object.entries(base.headers || {})) if (!SKIP_HEADER.test(k)) headers[k] = v;
     argv.forEach((a, i) => { if ((a === '-H' || a === '--header') && argv[i + 1]) { const h = argv[i + 1]; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); } });
-    let body = valueOf(argv, '--json') || valueOf(argv, '--data');
+    let body = bodyArg(valueOf(argv, '--json') || valueOf(argv, '--data'), ctx);
     if (valueOf(argv, '--json') !== undefined && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['content-type'] = 'application/json';
     if (body === undefined && base && base.post && !positional[0]) body = base.post;
     const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' ? 'danger' : 'change';
@@ -555,6 +557,7 @@ function makePylon(o) {
     let last = first, end = '';
     while (Date.now() < until && !end) {
       await sleep(700);
+      if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
       if (tab.wc.isDestroyed()) { end = 'gone'; break; }
       let st;
       try { st = await tab.evalIsolated(GUIDE.state(), 'pylon-tools'); } catch (e) { continue; } // loading
@@ -569,6 +572,7 @@ function makePylon(o) {
     if (end === 'moved' && last.done.slice(0, -1).every(Boolean)) end = 'done';
     if (end === 'done') return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 };
     if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
+    if (end === 'stopped') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: 'Stopped.', code: 130 }; }
     if (end === 'moved' || end === 'gone') return { out: `The page changed before all the steps were done:\n${list(last.done)}\nRead the page again, then guide what's left.`, code: 4 };
     try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
     return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
@@ -658,7 +662,7 @@ function makePylon(o) {
     const headers = {};
     for (let i = 2; i < argv.length; i++) {
       const a = argv[i];
-      if (a === '--json' || a === '--data' || a === '-d') { body = argv[++i]; if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
+      if (a === '--json' || a === '--data' || a === '-d') { body = bodyArg(argv[++i], ctx); if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
       else if (a === '-H' || a === '--header') { const h = argv[++i] || ''; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); }
       else if (a === '--out') out = argv[++i];
     }
@@ -715,17 +719,41 @@ function makePylon(o) {
     }
     return secret;
   }
+  // A request body as given, or @<file>: read from that file (relative to the caller's folder), so a
+  // long JSON or XML body needn't be squeezed through shell quoting.
+  const bodyArg = (v, ctx) => {
+    if (typeof v !== 'string' || !v.startsWith('@') || v.length < 2) return v;
+    const c = ctx || {};
+    const f = path.resolve(c.task && !(c.cwd && path.isAbsolute(c.cwd)) ? taskDir(c.task) : c.cwd || process.cwd(), v.slice(1).replace(/^~(?=$|\/)/, require('os').homedir()));
+    let real = f;
+    try { real = fs.realpathSync(f); } catch (e) { /* reported below */ }
+    // Never Pylon's own data (its vault, sign-ins, settings) into a request.
+    if (real === dataDir || real.startsWith(fs.realpathSync(dataDir) + path.sep) || real.startsWith(dataDir + path.sep)) throw new Error(`A body can't come from Pylon's own data folder.`);
+    try { return fs.readFileSync(real, 'utf8'); } catch (e) { throw new Error(`Couldn't read the body from ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+  };
+  const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
+    || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
   async function send(conn, req, who, ctx, again) {
     const { method, url, body, out, p } = req;
-    const headers = Object.assign({}, req.headers);
     const a = conn.auth || {};
-    const secret = signApi(conn, method, url, headers, body);
+    let secret = null;
     const t0 = Date.now();
-    let res, buf;
-    try {
-      res = await fetch(url, { method, headers, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
-      buf = Buffer.from(await res.arrayBuffer());
-    } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
+    let res, buf, waited = 0;
+    // A "slow down" (429, a 503 with Retry-After, or AWS's throttling, which comes as a 400) is
+    // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
+    for (let i = 0; ; i++) {
+      const h = Object.assign({}, req.headers);
+      secret = signApi(conn, method, url, h, body);
+      try {
+        res = await fetch(url, { method, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
+        buf = Buffer.from(await res.arrayBuffer());
+      } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
+      if (i >= 4 || !throttled(res, buf)) break;
+      const ra = Number(res.headers.get('retry-after'));
+      const wait = ra > 0 ? Math.min(ra * 1000, 60000) : 2000 * 2 ** i;
+      waited += wait;
+      await sleep(wait);
+    }
     const ms = Date.now() - t0;
     if (res.status === 401 || res.status === 403) {
       conns.setState(conn.id, { state: 'needs', note: `Token refused (${res.status})` });
@@ -744,6 +772,7 @@ function makePylon(o) {
     // Never echo the secret back, even if the API does.
     if (secret) for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4) text = text.split(String(v)).join('••••');
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
+    if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
     if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
