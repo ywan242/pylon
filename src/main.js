@@ -1940,7 +1940,7 @@ function newRunner(agent, task) {
   const CMDS = ['pyl', 'node', 'npm', 'npx', 'python3', 'python', 'pip', 'pip3', 'uv', 'jq', 'curl', 'wget', 'git', 'cd', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc',
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
-  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit', 'Task', 'Agent']);
+  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
@@ -2113,6 +2113,27 @@ function wireTask(id, r) {
       const said = [...steps].reverse().find((x) => x.sub === it.id && x.kind === 'text');
       steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: Date.now() - (steps[i].at || Date.now()) });
       conns.updateTask(id, { steps });
+    } else if (it.kind === 'plan') {
+      // The agent's plan: t.plan, the list as it is now, and one step kind 'plan' where it was made
+      // (moved to the end when a later message starts a new list).
+      let plan = (t.plan || []).slice();
+      const STATES = { pending: 'todo', in_progress: 'run', completed: 'done' };
+      if (it.op === 'set') plan = it.items.filter((x) => x.text && x.state !== 'deleted').map((x) => ({ id: x.id, text: x.text, state: STATES[x.state] || 'todo' }));
+      else if (it.op === 'add') plan.push({ id: it.id, text: it.text, state: 'todo' });
+      else if (it.op === 'update') {
+        const k = plan.findIndex((x) => x.id === it.id);
+        if (k < 0) return;
+        if (it.state === 'deleted') plan.splice(k, 1);
+        else plan[k] = Object.assign({}, plan[k], it.text ? { text: it.text } : {}, STATES[it.state] ? { state: STATES[it.state] } : {});
+      }
+      const at = steps.findIndex((x) => x.kind === 'plan');
+      const lastYou = steps.map((x) => x.kind).lastIndexOf('you');
+      const fresh = it.op === 'set' || it.op === 'add';
+      if (at < 0) steps.push({ kind: 'plan', at: Date.now() });
+      else if (fresh && at < lastYou) { steps.splice(at, 1); steps.push({ kind: 'plan', at: Date.now() }); }
+      // A new list after the old one was all done: the old items go.
+      if (it.op === 'add' && plan.slice(0, -1).length && plan.slice(0, -1).every((x) => x.state === 'done') && at >= 0 && at < lastYou) plan = plan.slice(-1);
+      conns.updateTask(id, { steps, plan });
     } else if (it.kind === 'text' && it.parent) {
       // A subagent's own words: inside its step, never the task's answer.
       steps.push({ kind: 'text', text: it.text, at: Date.now(), sub: it.parent });

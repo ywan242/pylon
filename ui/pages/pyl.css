@@ -234,6 +234,26 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .aans { margin-top: 8px; padding: 8px 10px; background: var(--soft); border-radius: 8px; }
 .aanl { color: var(--faint); font-size: calc(var(--fs) - 1.5px); margin-bottom: 2px; }
 @media (prefers-reduced-motion: reduce) { .aspin, .adot { animation: none; } }
+.plandock { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 28px; flex: none; }
+.side2 .plandock { max-width: none; padding: 0 18px; }
+.plandock:empty { display: none; }
+.plan { border: 1px solid var(--line2); border-radius: 10px; margin: 4px 0; min-width: 0; }
+.plan.pinned { margin: 0 0 8px; padding: 8px 12px 6px; max-height: 38vh; overflow-y: auto; }
+.phead { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; color: var(--dim); font-size: calc(var(--fs) - 1px); }
+button.phead { padding: 8px 12px; }
+button.phead:hover { background: var(--hover); border-radius: 10px; }
+.popen > .phead .schev { transform: rotate(90deg); }
+.plan:not(.pinned) .plist { border-top: 1px solid var(--line); padding: 6px 12px 8px; }
+.plan.pinned .plist { padding-top: 4px; }
+.pitem { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; color: var(--text); min-width: 0; }
+.pitem.done .ptx { color: var(--faint); }
+.pitem.todo .ptx { color: var(--dim); }
+.ptx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.psub { color: var(--faint); font-size: calc(var(--fs) - 1px); }
+.pmk { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 1.5px dashed var(--line2); display: grid; place-items: center; font-size: 9px; font-weight: 600; }
+.pmk.done { border: 1.5px solid var(--faint); color: var(--faint); }
+.pmk.run { border: 2px solid var(--line2); border-top-color: var(--ember); animation: aspin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .pmk.run { animation: none; } }
 
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .keyfields input { height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.07); color: #fff; padding: 0 11px; font: 13px var(--mono); outline: none; }

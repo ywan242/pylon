@@ -154,6 +154,7 @@ function buildTask() {
     <div class="left" id="left">
       <div class="thead"><span class="ttl" id="ttl"></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
+      <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
     </div>
     <button class="cat ptoggle" id="ptoggle" data-act="show" hidden>${ICONS.split}</button>
@@ -345,6 +346,20 @@ function agentHtml(a, i, t) {
   return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">${icon}`
     + `<span class="atx"><span class="att">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
 }
+// The agent's plan (t.plan): while it works, pinned above the reply box; after, folded where it was made.
+function planHtml(t, pinned) {
+  const plan = t.plan || [];
+  if (!plan.length) return '';
+  const done = plan.filter((x) => x.state === 'done').length;
+  const all = done === plan.length;
+  const open = pinned || T.groups.has('plan');
+  const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
+  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run"></span>' : '<span class="pmk"></span>');
+  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}`}`;
+  const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
+  if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
+  return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
+}
 // The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
 function stepsHtml(t) {
   const items = [];
@@ -353,6 +368,7 @@ function stepsHtml(t) {
   const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
   t.steps.forEach((s, i) => {
     if (s.sub) return; // a subagent's step: drawn inside its card
+    if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
     const read = s.cmd.match(/^read (\S+)$/);
     if (read && (s.image || IS_SHOT.test(read[1]))) return;
@@ -365,7 +381,11 @@ function stepsHtml(t) {
   });
   let html = '';
   for (let j = 0; j < items.length;) {
-    if (!items[j].cmd) { html += items[j].s.kind === 'agent' ? agentHtml(items[j].s, items[j].i, t) : stepHtml(items[j].s, items[j].i, t, 1); j++; continue; }
+    if (!items[j].cmd) {
+      const s = items[j].s;
+      html += s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
+      j++; continue;
+    }
     const run = [];
     while (j < items.length && items[j].cmd) run.push(items[j++]);
     const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
@@ -463,6 +483,7 @@ function renderTask() {
     h += `<div class="quiet small">${esc(bits.join(' · '))}</div>`;
   }
   put($('convo'), h);
+  put($('plandock'), working ? planHtml(t, true) : '');
 
   // The dock: its question, when it has one; else the reply box.
   const q0 = t.status === 'needs' ? t.ask : null;
@@ -665,6 +686,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }

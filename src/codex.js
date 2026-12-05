@@ -121,7 +121,11 @@ class CodexRunner extends EventEmitter {
   onEvent(ev, started) {
     const item = ev.item || {};
     if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id }); }
-    else if (ev.type === 'item.started' && item.type === 'mcp_tool_call') {
+    else if (item.type === 'todo_list' && Array.isArray(item.items)) {
+      // Codex's plan: the whole list each time; the first not done is the one it's on.
+      const now = item.items.findIndex((x) => !x.completed);
+      this.emit('item', { kind: 'plan', op: 'set', items: item.items.map((x, i) => ({ id: String(i + 1), text: String(x.text || ''), state: x.completed ? 'completed' : i === now && ev.type !== 'item.completed' ? 'in_progress' : 'pending' })) });
+    } else if (ev.type === 'item.started' && item.type === 'mcp_tool_call') {
       this.emit('item', { kind: 'tool', id: item.id, name: String(item.tool || ''), input: item.arguments || {} });
     } else if (ev.type === 'item.started' && item.type === 'command_execution') {
       this.emit('item', { kind: 'tool', id: item.id, name: 'shell', input: { command: item.command }, command: String(item.command || '') });

@@ -114,6 +114,9 @@ function addCommand(url, token) {
 }
 
 // One conversation at a time. Follow-ups resume the same Claude Code session.
+// Tools for the agent's own plan: drawn as the task's plan, not as steps.
+const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
+
 class Runner extends EventEmitter {
   // pyl: { system, env } runs it for a Pylon task instead: no MCP, only the pyl command (and Read,
   // for the screenshots pyl saves).
@@ -190,6 +193,19 @@ class Runner extends EventEmitter {
     });
   }
 
+  // The agent's plan (its task list): Claude Code's TaskCreate / TaskUpdate (TodoWrite in older
+  // versions). Each change is an item kind 'plan' the task keeps and its page draws.
+  planOp(c) {
+    const inp = c.input || {};
+    if (c.name === 'TodoWrite') {
+      this.emit('item', { kind: 'plan', op: 'set', items: (inp.todos || []).map((x, i) => ({ id: String(i + 1), text: String(x.content || ''), state: x.status })) });
+    } else if (c.name === 'TaskCreate') {
+      (this.planMade = this.planMade || new Map()).set(c.id, String(inp.subject || inp.description || '').slice(0, 200));
+    } else if (c.name === 'TaskUpdate' && inp.taskId) {
+      this.emit('item', { kind: 'plan', op: 'update', id: String(inp.taskId), state: inp.status, text: inp.subject ? String(inp.subject).slice(0, 200) : undefined });
+    }
+  }
+
   onEvent(ev) {
     if (ev.session_id) this.sessionId = ev.session_id;
     if (ev.type === 'system' && ev.subtype === 'init') {
@@ -202,11 +218,19 @@ class Runner extends EventEmitter {
       const parent = ev.parent_tool_use_id || '';
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
+        else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
         else if (c.type === 'tool_use') this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' });
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
         if (c.type !== 'tool_result') continue;
+        if (this.planMade && this.planMade.has(c.tool_use_id)) {
+          // TaskCreate's answer names the new item's id: "Task #3 created…".
+          const m = /#(\S+?)\b/.exec(JSON.stringify(c.content || ''));
+          if (m && !c.is_error) this.emit('item', { kind: 'plan', op: 'add', id: m[1], text: this.planMade.get(c.tool_use_id) });
+          this.planMade.delete(c.tool_use_id);
+          continue;
+        }
         const parts = Array.isArray(c.content) ? c.content : [{ type: 'text', text: String(c.content || '') }];
         const textOut = parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
         const img = parts.find((p) => p.type === 'image');
