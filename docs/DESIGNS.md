@@ -27,7 +27,9 @@ inline SVG, `data:` images.
 - `browser://designs`: every design as a card with its first artboard.
 - `browser://design/?d=<design>`: the artboards side by side. Comment (C) points at an element,
   Mark an area (M) drags a box, Looks good marks an artboard done. Send gives the open notes to
-  the task that made the design, or starts one.
+  the task that made the design, or starts one. The canvas pans and zooms like a design tool:
+  scroll or drag to pan (space-drag while leaving notes), ⌘-scroll or pinch to zoom at the
+  pointer, ⌘+ / ⌘− / ⌘0, Shift+1 to fit.
 
 ## Safety
 

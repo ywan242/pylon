@@ -3,16 +3,11 @@
 // draw the artboards (pyl designs write); people point at a part and say what to change, then send
 // the notes to the agent. Nothing here edits an artboard.
 const ITEM = params.get('d') || '';
-const S = { d: null, notes: [], h: {}, zoom: 1, fit: true, mode: null, sel: null, draft: null, hot: null, sig: '', editing: null, showDone: false };
-const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2];
+const S = { d: null, notes: [], h: {}, zoom: 1, px: 0, py: 0, fit: true, mode: null, sel: null, draft: null, hot: null, sig: '', editing: null, showDone: false };
+const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4];
+const ZMIN = 0.1, ZMAX = 4;
 const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const canvas = $('canvas'), stage = $('stage');
-const sizer = document.createElement('div');
-sizer.style.position = 'relative';
-canvas.insertBefore(sizer, stage);
-sizer.appendChild(stage);
-stage.style.position = 'absolute';
-stage.style.left = stage.style.top = '0';
 
 const boardOf = (id) => S.d && S.d.boards.find((b) => b.id === id);
 const boardEl = (id) => stage.querySelector(`.board[data-b="${CSS.escape(id)}"]`);
@@ -128,30 +123,51 @@ function boards() {
   }
   layout();
 }
+// The canvas: the stage is moved and scaled, not scrolled, so it pans freely in any direction.
+// S.px, S.py: where the stage's top left sits in the canvas, in screen pixels.
+const topPad = () => parseFloat(getComputedStyle(canvas).paddingTop) || 0;
 function layout() {
   const z = S.zoom;
   if (S.fit) {
     const w = stage.offsetWidth;
-    const fit = w ? Math.max(0.25, Math.min(1, (canvas.clientWidth - 8) / w)) : 1;
+    const fit = w ? Math.max(ZMIN, Math.min(1, (canvas.clientWidth - 8) / w)) : 1;
     S.zoom = Math.round(fit * 100) / 100;
+    S.px = Math.max(0, (canvas.clientWidth - w * S.zoom) / 2);
+    S.py = topPad();
   }
-  stage.style.transform = `scale(${S.zoom})`;
-  stage.style.setProperty('--iz', String(1 / S.zoom));
-  sizer.style.width = Math.ceil(stage.offsetWidth * S.zoom) + 'px';
-  sizer.style.height = Math.ceil(stage.offsetHeight * S.zoom + 80) + 'px';
+  place();
   $('pct').textContent = Math.round(S.zoom * 100) + '%';
   if (z !== S.zoom) placeComposer();
 }
+// Keeps some of the artboards in view, so they can't be panned away and lost.
+function place() {
+  const w = stage.offsetWidth * S.zoom, h = stage.offsetHeight * S.zoom;
+  const kx = Math.min(w, canvas.clientWidth / 3), ky = Math.min(h, canvas.clientHeight / 3);
+  S.px = Math.min(canvas.clientWidth - kx, Math.max(kx - w, S.px));
+  S.py = Math.min(canvas.clientHeight - ky, Math.max(ky - h, S.py));
+  stage.style.transform = `translate(${S.px}px, ${S.py}px) scale(${S.zoom})`;
+  stage.style.setProperty('--iz', String(1 / S.zoom));
+}
 function setZoom(z, at) {
   const old = S.zoom;
-  z = Math.max(0.25, Math.min(2, z));
+  z = Math.max(ZMIN, Math.min(ZMAX, z));
   S.fit = false;
   const ax = at ? at.x : canvas.clientWidth / 2, ay = at ? at.y : canvas.clientHeight / 2;
-  const px = (canvas.scrollLeft + ax) / old, py = (canvas.scrollTop + ay) / old;
-  S.zoom = Math.round(z * 100) / 100;
+  const wx = (ax - S.px) / old, wy = (ay - S.py) / old;
+  S.zoom = Math.round(z * 1000) / 1000;
+  S.px = ax - wx * S.zoom;
+  S.py = ay - wy * S.zoom;
   layout();
-  canvas.scrollLeft = px * S.zoom - ax;
-  canvas.scrollTop = py * S.zoom - ay;
+}
+function panBy(dx, dy, smooth) {
+  S.fit = false;
+  S.px += dx;
+  S.py += dy;
+  if (smooth) {
+    stage.style.transition = 'transform 0.25s ease';
+    setTimeout(() => { stage.style.transition = ''; }, 260);
+  }
+  place();
 }
 
 // Pins and marked areas over each artboard.
@@ -339,12 +355,52 @@ window.addEventListener('mouseup', () => {
   d.el.remove();
   if (d.r && d.r.w >= 8 && d.r.h >= 8) startDraft(d.bid, Object.assign({ kind: 'area' }, d.r));
 });
+// Scroll pans; ⌘ or ctrl with scroll (and a trackpad pinch) zooms at the pointer.
 canvas.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
+  if (e.target.closest('.composer textarea')) return;
   e.preventDefault();
-  const r = canvas.getBoundingClientRect();
-  setZoom(S.zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX - r.left, y: e.clientY - r.top });
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+  let dx = e.deltaX * k, dy = e.deltaY * k;
+  if (e.ctrlKey || e.metaKey) {
+    const r = canvas.getBoundingClientRect();
+    setZoom(S.zoom * Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), { x: e.clientX - r.left, y: e.clientY - r.top });
+    return;
+  }
+  if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+  panBy(-dx, -dy);
 }, { passive: false });
+
+// Drag to pan: hold space and drag, drag with the middle button, or drag when not leaving a note.
+let pan = null, panned = false, space = false;
+function setSpace(on) { space = on; document.body.classList.toggle('pan-ready', on); }
+canvas.addEventListener('mousedown', (e) => {
+  panned = false;
+  if (e.target.closest('.composer, .pin')) return;
+  const free = !S.mode && e.button === 0;
+  if (!(space && e.button === 0) && e.button !== 1 && !free) return;
+  e.preventDefault();
+  e.stopPropagation();
+  pan = { x: e.clientX, y: e.clientY, moved: false };
+  if (space || e.button === 1) document.body.classList.add('panning');
+}, true);
+window.addEventListener('mousemove', (e) => {
+  if (!pan) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (!pan.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+  if (!pan.moved) { pan.moved = true; document.body.classList.add('panning'); }
+  pan.x = e.clientX; pan.y = e.clientY;
+  panBy(dx, dy);
+});
+window.addEventListener('mouseup', () => {
+  if (!pan) return;
+  panned = pan.moved;
+  pan = null;
+  document.body.classList.remove('panning');
+});
+canvas.addEventListener('click', (e) => { if (panned) { e.stopPropagation(); panned = false; } }, true);
+canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') setSpace(false); });
+window.addEventListener('blur', () => setSpace(false));
 window.addEventListener('resize', () => { if (S.fit) layout(); });
 
 function showNote(id, scroll) {
@@ -356,7 +412,10 @@ function showNote(id, scroll) {
   if (n.state === 'done' && !S.showDone) { S.showDone = true; marks(); feed(); }
   if (scroll === 'canvas') {
     const pin = stage.querySelector(`.pin[data-note="${CSS.escape(id)}"]`);
-    if (pin) pin.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    if (pin) {
+      const p = pin.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+      panBy(c.left + c.width / 2 - (p.left + p.width / 2), c.top + c.height / 2 - (p.top + p.height / 2), true);
+    }
   } else {
     const row = document.querySelector(`.note[data-note="${CSS.escape(id)}"]`);
     if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -367,7 +426,7 @@ function selectBoard(id, scroll) {
   for (const t of stage.querySelectorAll('.board')) t.classList.toggle('sel', t.dataset.b === id);
   side();
   const t = boardEl(id);
-  if (scroll && t) canvas.scrollTo({ left: Math.max(0, (t.offsetLeft - 40) * S.zoom), top: 0, behavior: 'smooth' });
+  if (scroll && t) panBy(40 - (S.px + t.offsetLeft * S.zoom), topPad() - S.py, true);
 }
 async function saveEdit(ta) {
   const id = ta.dataset.edit, text = ta.value.trim();
@@ -445,7 +504,16 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (t.id === 'extra' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('send').click(); return; }
-  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!typing && (e.metaKey || e.ctrlKey) && !e.altKey) {
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); document.querySelector('[data-zoom="in"]').click(); }
+    else if (e.key === '-') { e.preventDefault(); document.querySelector('[data-zoom="out"]').click(); }
+    else if (e.key === '0') { e.preventDefault(); setZoom(1); }
+    return;
+  }
+  if (typing || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
+  if (e.shiftKey && e.code === 'Digit1') { e.preventDefault(); S.fit = true; layout(); return; }
+  if (e.shiftKey && e.code === 'Digit0') { e.preventDefault(); setZoom(1); return; }
   if (e.key === 'Escape') { if (S.draft) cancelDraft(); else if (S.mode) setMode(null); else if (S.hot) { S.hot = null; marks(); feed(); } }
   else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); setMode('comment'); }
   else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); setMode('mark'); }
