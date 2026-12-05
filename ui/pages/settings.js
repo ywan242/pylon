@@ -124,7 +124,7 @@ function renderAgents() {
 function renderApproval() {
   const g = S.s.gate;
   const ga = (k) => seg('gate.' + k, [['allow', 'Go ahead'], ['ask', 'Ask']], g[k]);
-  $('approval').innerHTML = head('Approval', 'What agents may do without asking. Each connection can override these.')
+  $('approval').innerHTML = head('Approval')
     + '<div class="group">'
     + row('Reading', 'Pages, screenshots, GET requests, <code>ls</code>.', ga('read'))
     + row('Changing', 'Clicks, forms, POST and PUT, commands that write.', ga('change'))
@@ -141,7 +141,7 @@ function renderApproval() {
 // Separate places for separate work: each has its own folder and apps; connections are shared.
 function renderWorkspaces() {
   const W = S.ws;
-  let h = head('Workspaces', 'Each has its own files, notes and tasks. Connections are shared.');
+  let h = head('Workspaces');
   if (!W) { $('workspaces').innerHTML = h; return; }
   h += '<div class="group">' + W.list.map((w) => {
     const cur = w.id === W.cur;
@@ -179,7 +179,7 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 
 /* ---------- Sharing ---------- */
 function renderSharing() {
-  let h = head('Sharing', 'Share a sheet or note by link.');
+  let h = head('Sharing');
   h += '<div class="group">' + row('Your name', 'Shown to people you share with', `<input class="field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
     + row('Relay', 'Leave empty to use Pylon’s.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
     + row('Open a shared link', '', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
@@ -197,7 +197,7 @@ document.addEventListener('keydown', (e) => { if (e.target.dataset && e.target.d
 const CMD_TAG = { Connections: 'Memos' };
 function renderCli() {
   const C = S.cli;
-  let h = head('Command line', 'Agents use Pylon through <code>pyl</code>.');
+  let h = head('Command line');
   if (!C) { $('cli').innerHTML = h; return; }
   h += '<div class="group">';
   if (C.onPath) h += `<div class="row agent"><div class="l"><span class="dot ok"></span><div><div class="t"><code>pyl</code> is ready</div><div class="d mono" title="${esc(C.bin)}">${esc(C.onPath.replace(/^\/Users\/[^/]+/, '~'))}</div></div></div><div class="r">${btn('Copy path', 'copy', { text: C.bin }, 'small quiet')}</div></div>`;
@@ -231,7 +231,7 @@ function renderCli() {
 // Memos: one line for them all; each is on its connection's page. "Show all" lists them here.
 function renderMemos() {
   const M = S.memos;
-  let h = head('Memos', 'What agents learned about each connection.');
+  let h = head('Memos');
   if (!M) { $('memos').innerHTML = h; return; }
   if (!M.length) { $('memos').innerHTML = h + '<div class="group"><div class="empty">No connections yet.</div></div>'; return; }
   const sum = (k) => M.reduce((n, m) => n + (m[k] || 0), 0);
@@ -270,7 +270,7 @@ function vaultForm(kind, item) {
 
 function renderVault() {
   const V = S.vault;
-  let h = head('Vault', 'Encrypted with your Mac’s Keychain. Agents see names, never values.');
+  let h = head('Vault');
   if (!V) { $('vault').innerHTML = h + '<div class="group"><div class="empty">Opening…</div></div>'; return; }
   if (!V.available) { $('vault').innerHTML = h + '<div class="group"><div class="empty">The vault can’t open without your Mac’s Keychain.</div></div>'; return; }
   h += '<div class="group">' + row('Offer to save what you type', 'Passwords, cards and addresses.', toggle('vaultOffer', S.s.vaultOffer));
@@ -307,7 +307,7 @@ function renderPrivacy() {
   const clear = (what, label, warn) => (S.confirm === 'clear:' + what
     ? `<span class="confirm">${esc(warn)}</span>${btn(label, 'clear', { what }, 'small danger')}${btn('Cancel', 'confirm-cancel', {}, 'small quiet')}`
     : btn(label, warn ? 'confirm' : 'clear', warn ? { key: 'clear:' + what } : { what }, 'small'));
-  $('privacy').innerHTML = head('Privacy', 'What Pylon keeps on your Mac.')
+  $('privacy').innerHTML = head('Privacy')
     + '<div class="group">'
     + row('Website sign-ins', '', clear('cookies', 'Sign out everywhere', 'You’ll sign in to every website again.'))
     + row('Site data', '', clear('storage', 'Clear site data', 'Sites lose what they saved here.'))
