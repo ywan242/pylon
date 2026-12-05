@@ -303,12 +303,13 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, partitionOf, onSession }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession }) {
     this.partitionOf = partitionOf || (() => '');
     this.onSession = onSession || (() => {});
     this.place = place || (() => false);
     this.onPlaced = onPlaced || (() => {});
     this.onClosed = onClosed || (() => {});
+    this.onAway = onAway || (() => {}); // a tab in a window of its own was picked
     this.win = win;
     this.onPasskey = onPasskey || (() => {});
     this.touchID = !!touchID; // Touch ID passkeys are on (the app is signed for them)
@@ -358,8 +359,10 @@ class TabManager {
   select(id) {
     const t = this.get(id);
     if (!t) return null;
+    // In a window of its own: that window shows it; this one keeps what it shows.
+    if (t.away) { this.onAway(t); return t; }
     this.activeId = id;
-    for (const x of this.list) x.view.setVisible(x === t);
+    for (const x of this.list) if (!x.away) x.view.setVisible(x === t);
     this.onActivate();
     this.changed(true);
     return t;

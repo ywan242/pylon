@@ -421,3 +421,28 @@ button.phead:hover { background: var(--hover); border-radius: 10px; }
 .xrow .segbar button + button { border-left: 1px solid var(--line2, var(--line)); }
 .xrow .segbar button.on { background: var(--strong); color: var(--bg); }
 .xrow .segbar button:not(.on):hover { background: var(--hover); color: var(--text); }
+
+/* Expand: the panel takes the whole task page; the conversation floats over it (body.float). */
+.tp.open.expand .left, .tp.open.expand .resizer { display: none; }
+.tp.open.expand .pane { width: 100%; border-left-color: transparent; transition: none; }
+.tp.open.expand .pane > * { width: 100%; }
+.paway { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--dim); }
+.paway[hidden] { display: none; }
+.pawayb { display: flex; gap: 8px; }
+body.float { margin: 0; overflow: hidden; background: var(--bg); }
+body.float #main { display: block; }
+.fcard { width: 340px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; }
+.fhead { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0 12px; color: var(--dim); font-size: calc(var(--fs) - 1px); }
+.fsay { padding: 6px 12px 0; max-height: 150px; overflow-y: auto; font-size: calc(var(--fs) - 0.5px); line-height: 1.5; color: var(--text); }
+.fsay p { margin: 0 0 6px; }
+.fplan { padding: 4px 12px 6px; color: var(--dim); font-size: calc(var(--fs) - 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fplan[hidden] { display: none; }
+body.float .dock { max-width: none; padding: 4px 8px 8px; }
+.fpill { display: inline-flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line2); border-radius: 17px; background: var(--bg); color: var(--dim); white-space: nowrap; font-size: calc(var(--fs) - 1px); cursor: pointer; }
+.fpill:hover { color: var(--text); }
+.fdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.fdot.running { background: var(--ember); animation: spulse 1.4s ease-in-out infinite; }
+.fdot.needs { background: var(--ember); }
+.fdot.done { background: var(--ok); }
+.fdot.failed { background: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .fdot.running { animation: none; } }

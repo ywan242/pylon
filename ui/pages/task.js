@@ -6,8 +6,11 @@
 const T = {
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
-  pane: { open: null, pick: '', sent: '' }, built: '',
+  pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
 };
+// The floating conversation over an expanded panel (?float=1): a view of its own that main lays
+// over the page; it draws the pill or the card, and the same dock as here.
+const FLOAT = params.get('float') === '1';
 const ICONS = {
   file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.4"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
@@ -18,6 +21,9 @@ const ICONS = {
   x: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   back: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
   reload: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>',
+  expand: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>',
+  shrink: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5L2 14"/></svg>',
+  min: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
   out: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M11.5 9.5V13H3V4.5h3.5"/></svg>',
   split: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/></svg>',
   files: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5c0-.8.7-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v6c0 .8-.7 1.5-1.5 1.5h-9c-.8 0-1.5-.7-1.5-1.5z"/></svg>',
@@ -162,7 +168,7 @@ function buildTask() {
     <div class="pane" id="pane">
       <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span></div>
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
-      <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div></div>
+      <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div><div class="paway" id="paway" hidden></div></div>
     </div>
   </div>`;
   new ResizeObserver(sendPane).observe($('pbody'));
@@ -346,145 +352,8 @@ function agentHtml(a, i, t) {
   return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">${icon}`
     + `<span class="atx"><span class="att">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
 }
-// The agent's plan (t.plan): while it works, pinned above the reply box; after, folded where it was made.
-function planHtml(t, pinned) {
-  const plan = t.plan || [];
-  if (!plan.length) return '';
-  const done = plan.filter((x) => x.state === 'done').length;
-  const all = done === plan.length;
-  const open = pinned || T.groups.has('plan');
-  const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
-  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run"></span>' : '<span class="pmk"></span>');
-  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}`}`;
-  const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
-  if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
-  return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
-}
-// The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
-function stepsHtml(t) {
-  const items = [];
-  let last = null, where = '';
-  // The connection a step was on, only when it changes.
-  const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
-  t.steps.forEach((s, i) => {
-    if (s.sub) return; // a subagent's step: drawn inside its card
-    if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
-    if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
-    const read = s.cmd.match(/^read (\S+)$/);
-    if (read && (s.image || IS_SHOT.test(read[1]))) return;
-    const d = describe(s.cmd, s.out);
-    const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
-    const key = d.icon + '|' + d.text;
-    if (same && last && last.key === key) { last.n++; return; }
-    const it = { cmd: true, s, i, d, n: 1, sw: show(d), key };
-    items.push(it); last = same ? it : null;
-  });
-  let html = '';
-  for (let j = 0; j < items.length;) {
-    if (!items[j].cmd) {
-      const s = items[j].s;
-      html += s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
-      j++; continue;
-    }
-    const run = [];
-    while (j < items.length && items[j].cmd) run.push(items[j++]);
-    const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
-    if (run.length < 2) { html += `<div class="sgroup">${run.map((it) => line(it, it.sw)).join('')}</div>`; continue; }
-    const gid = run[0].i;
-    const open = T.groups.has(gid);
-    const busy = run.find((it) => it.s.state === 'run');
-    const bad = run.filter((it) => it.s.state === 'error').length;
-    const ws = [...new Set(run.map((it) => it.d.where).filter(Boolean))];
-    html += `<div class="sgroup fold${open ? ' gopen' : ''}"><div class="st2 ok sum"><button class="sline" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">`
-      + `<span class="stx">${esc(sumText(run))}${bad ? `<span class="sbad"> · ${bad} failed</span>` : ''}</span><span class="schev">${iconSvg('chev')}</span></button></div>`;
-    // Open: every step, in a box. Shut: only the one working now, so you can see what it's doing.
-    if (open) html += `<div class="sbox">${run.map((it, k) => line(it, ws.length === 1 ? false : k === 0 || it.sw)).join('')}</div>`;
-    else if (busy) html += line(busy, ws.length !== 1);
-    html += '</div>';
-  }
-  return html;
-}
-function renderTask() {
-  const t = T.task;
-  if (!t) { $('main').innerHTML = '<div class="wrap faint">Task not found.</div>'; T.built = ''; return; }
-  if (T.built !== 'task') buildTask();
-  document.title = t.name || t.prompt.split('\n')[0].slice(0, 60);
-  const working = t.status === 'running' || t.status === 'needs';
-  const busy = t.status === 'running' || (t.status === 'needs' && t.working);
-
-  // The panel beside it: everything the task works with, as tabs (its websites, notes, a terminal,
-  // the file open) and Files, the task's files to open. One button shows or hides it. It shows the
-  // tab picked, else the one the agent used last.
-  const pages = t.pages || [];
-  if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? true : !!t.paneOpen;
-  const valid = (id) => pages.some((p) => p.tab === id);
-  const hasFiles = !!(t.files && t.files.length);
-  const FILES = '__files';
-  const want = T.pane.pick === FILES && hasFiles ? FILES : valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
-  const paneOpen = T.pane.open && (pages.length > 0 || hasFiles);
-  const showList = paneOpen && (want === FILES || (!pages.length && hasFiles));
-  const cur = !paneOpen || showList ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
-  // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
-  const tp = $('main').querySelector('.tp');
-  if (tp.classList.contains('open') !== paneOpen) {
-    const first = !T.pane.drawn;
-    tp.classList.toggle('still', first);
-    tp.classList.toggle('open', paneOpen);
-    $('left').classList.toggle('side2', paneOpen);
-    if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
-  }
-  T.pane.drawn = true;
-  $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
-  const toggle = pages.length || hasFiles ? `<button class="cat" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}" title="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
-  // The switch: always in the same place, at the top right.
-  const tg = $('ptoggle');
-  tg.hidden = !toggle;
-  tg.dataset.act = paneOpen ? 'hide' : 'show';
-  tg.title = paneOpen ? 'Hide the panel' : 'Show the panel';
-  tg.setAttribute('aria-label', tg.title);
-  tg.classList.toggle('on', paneOpen);
-  $('pfiles').hidden = !showList;
-  if (showList) {
-    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="faint">${kb(f.size)}</span></button>`).join(''));
-  }
-  // The tabs: its pages, then Files.
-  if (paneOpen) {
-    const busy = t.status === 'running' ? t.focus : '';
-    const on = showList ? FILES : cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
-      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="faint">${t.files.length}</span></button>` : ''));
-  }
-
-  // The conversation
-  const scroller = $('scroller');
-  const atEnd = T.atEnd;
-  let h = `<div class="you">${esc(t.prompt)}</div>`;
-  h += stepsHtml(t);
-  const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
-  const signPage = w && pages.find((p) => p.conn === w.id);
-  if (t.status === 'needs' && t.waiting === 'sign-in') {
-    // The sign-in itself is the card in the dock; here, only while there's no card.
-    if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
-  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span>${t.steps.length ? 'Working…' : 'Starting…'}</div>`;
-  if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
-  // What it made: the files in the task's folder, under its answer once it has finished (not at
-  // the bottom while it works, when they're half made and the conversation is still growing).
-  if (t.files && t.files.length && !working) {
-    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open">${esc(f.name)}</button><span class="faint fs">${kb(f.size)}</span><button class="link" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
-  }
-  // Cut off by a restart of Pylon: one click carries on where it was.
-  if (t.status === 'stopped' && t.interrupted) h += '<div class="quiet">Stopped when Pylon restarted.<button class="btn small" data-act="resume">Continue</button></div>';
-  else if (t.status === 'stopped') h += '<div class="quiet">Stopped.</div>';
-  if (t.status === 'done' || t.status === 'failed') {
-    const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
-    h += `<div class="quiet small">${esc(bits.join(' · '))}</div>`;
-  }
-  put($('convo'), h);
-  put($('plandock'), working ? planHtml(t, true) : '');
-
+// The dock, under the conversation (and in the floating card): its question, when it has one; else the reply box.
+function renderDock(t, cur, busy, working, w, signPage) {
   // The dock: its question, when it has one; else the reply box.
   const q0 = t.status === 'needs' ? t.ask : null;
   const qq = q0 && q0.type === 'question' ? q0 : null;
@@ -560,6 +429,197 @@ function renderTask() {
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim());
   }
+}
+// The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
+// the plan and the dock. It opens by itself when the task needs you. It tells main its size.
+function renderFloat() {
+  const t = T.task;
+  const working = t.status === 'running' || t.status === 'needs';
+  const busy = t.status === 'running' || (t.status === 'needs' && t.working);
+  const needs = t.status === 'needs';
+  if (needs && !T.fneeds) T.fopen = true;
+  T.fneeds = needs;
+  document.body.className = 'float';
+  const want = T.fopen ? 'fcard' : 'fpill';
+  if (T.built !== want) {
+    T.built = want; T.qFor = ''; T.keyFor = '';
+    $('main').innerHTML = T.fopen
+      ? `<div class="fcard" id="fbox"><div class="fhead" id="fhead"></div><div class="fsay" id="fsay"></div><div class="fplan" id="fplan"></div><div class="dock" id="dock"></div></div>`
+      : `<button class="fpill" id="fbox" data-act="fopen" title="Show the conversation"></button>`;
+    new ResizeObserver(sizeFloat).observe($('fbox'));
+  }
+  const st = t.status === 'running' ? 'Working' : needs ? 'Needs you' : t.status === 'done' ? 'Done' : t.status === 'failed' ? 'Failed' : 'Stopped';
+  const plan = t.plan || [];
+  const done = plan.filter((x) => x.state === 'done').length;
+  const now = plan.find((x) => x.state === 'run');
+  const dot = `<span class="fdot ${esc(t.status)}"></span>`;
+  if (!T.fopen) { put($('fbox'), `${dot}${esc([st, plan.length ? `Plan ${done} of ${plan.length}` : ''].filter(Boolean).join(' · '))}`); sizeFloat(); return; }
+  put($('fhead'), `${dot}<span class="grow">${esc(st)}</span><button class="tool" data-act="fmin" aria-label="Minimize" title="Minimize">${ICONS.min}</button><button class="tool" data-act="fexit" aria-label="Exit expand" title="Exit expand">${ICONS.shrink}</button>`);
+  const said = [...t.steps].reverse().find((x) => x.kind === 'text' && !x.sub);
+  put($('fsay'), t.error ? `<div class="err">${esc(t.error)}</div>` : said ? md(said.text) : `<span class="faint">${esc(t.prompt.split('\n')[0])}</span>`);
+  put($('fplan'), plan.length ? `Plan · ${done} of ${plan.length}${now ? ` · ${esc(now.text)}` : ''}` : '');
+  $('fplan').hidden = !plan.length;
+  const w = needs && t.waiting === 'sign-in' ? t.waitingOn : null;
+  renderDock(t, null, busy, working, w, null);
+  const sc = $('fsay'); sc.scrollTop = sc.scrollHeight;
+  sizeFloat();
+}
+function sizeFloat() {
+  const b = $('fbox');
+  if (!b) return;
+  const r = b.getBoundingClientRect();
+  const size = { w: Math.ceil(r.width), h: Math.ceil(r.height) };
+  const key = size.w + 'x' + size.h;
+  if (key === T.fsize) return;
+  T.fsize = key;
+  call('float-size', size);
+}
+// The agent's plan (t.plan): while it works, pinned above the reply box; after, folded where it was made.
+function planHtml(t, pinned) {
+  const plan = t.plan || [];
+  if (!plan.length) return '';
+  const done = plan.filter((x) => x.state === 'done').length;
+  const all = done === plan.length;
+  const open = pinned || T.groups.has('plan');
+  const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
+  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run"></span>' : '<span class="pmk"></span>');
+  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}`}`;
+  const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
+  if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
+  return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
+}
+// The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
+function stepsHtml(t) {
+  const items = [];
+  let last = null, where = '';
+  // The connection a step was on, only when it changes.
+  const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
+  t.steps.forEach((s, i) => {
+    if (s.sub) return; // a subagent's step: drawn inside its card
+    if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
+    if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
+    const read = s.cmd.match(/^read (\S+)$/);
+    if (read && (s.image || IS_SHOT.test(read[1]))) return;
+    const d = describe(s.cmd, s.out);
+    const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
+    const key = d.icon + '|' + d.text;
+    if (same && last && last.key === key) { last.n++; return; }
+    const it = { cmd: true, s, i, d, n: 1, sw: show(d), key };
+    items.push(it); last = same ? it : null;
+  });
+  let html = '';
+  for (let j = 0; j < items.length;) {
+    if (!items[j].cmd) {
+      const s = items[j].s;
+      html += s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
+      j++; continue;
+    }
+    const run = [];
+    while (j < items.length && items[j].cmd) run.push(items[j++]);
+    const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
+    if (run.length < 2) { html += `<div class="sgroup">${run.map((it) => line(it, it.sw)).join('')}</div>`; continue; }
+    const gid = run[0].i;
+    const open = T.groups.has(gid);
+    const busy = run.find((it) => it.s.state === 'run');
+    const bad = run.filter((it) => it.s.state === 'error').length;
+    const ws = [...new Set(run.map((it) => it.d.where).filter(Boolean))];
+    html += `<div class="sgroup fold${open ? ' gopen' : ''}"><div class="st2 ok sum"><button class="sline" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">`
+      + `<span class="stx">${esc(sumText(run))}${bad ? `<span class="sbad"> · ${bad} failed</span>` : ''}</span><span class="schev">${iconSvg('chev')}</span></button></div>`;
+    // Open: every step, in a box. Shut: only the one working now, so you can see what it's doing.
+    if (open) html += `<div class="sbox">${run.map((it, k) => line(it, ws.length === 1 ? false : k === 0 || it.sw)).join('')}</div>`;
+    else if (busy) html += line(busy, ws.length !== 1);
+    html += '</div>';
+  }
+  return html;
+}
+function renderTask() {
+  const t = T.task;
+  if (!t) { $('main').innerHTML = '<div class="wrap faint">Task not found.</div>'; T.built = ''; return; }
+  if (FLOAT) { renderFloat(); return; }
+  if (T.built !== 'task') buildTask();
+  document.title = t.name || t.prompt.split('\n')[0].slice(0, 60);
+  const working = t.status === 'running' || t.status === 'needs';
+  const busy = t.status === 'running' || (t.status === 'needs' && t.working);
+
+  // The panel beside it: everything the task works with, as tabs (its websites, notes, a terminal,
+  // the file open) and Files, the task's files to open. One button shows or hides it. It shows the
+  // tab picked, else the one the agent used last.
+  const pages = t.pages || [];
+  if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? true : !!t.paneOpen;
+  const valid = (id) => pages.some((p) => p.tab === id);
+  const hasFiles = !!(t.files && t.files.length);
+  const FILES = '__files';
+  const want = T.pane.pick === FILES && hasFiles ? FILES : valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
+  const paneOpen = T.pane.open && (pages.length > 0 || hasFiles);
+  const showList = paneOpen && (want === FILES || (!pages.length && hasFiles));
+  const cur = !paneOpen || showList ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
+  // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
+  const tp = $('main').querySelector('.tp');
+  if (tp.classList.contains('open') !== paneOpen) {
+    const first = !T.pane.drawn;
+    tp.classList.toggle('still', first);
+    tp.classList.toggle('open', paneOpen);
+    $('left').classList.toggle('side2', paneOpen);
+    if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
+  }
+  T.pane.drawn = true;
+  $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
+  const toggle = pages.length || hasFiles ? `<button class="cat" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}" title="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
+  // The switch: always in the same place, at the top right.
+  const tg = $('ptoggle');
+  tg.hidden = !toggle;
+  tg.dataset.act = paneOpen ? 'hide' : 'show';
+  tg.title = paneOpen ? 'Hide the panel' : 'Show the panel';
+  tg.setAttribute('aria-label', tg.title);
+  tg.classList.toggle('on', paneOpen);
+  $('pfiles').hidden = !showList;
+  // A page opened in a window of its own: said here, with a way to it and back.
+  if (cur) cur.away = (t.away || []).includes(cur.tab);
+  T.awayTab = cur && cur.away ? cur.tab : '';
+  $('paway').hidden = !T.awayTab;
+  if (T.awayTab) put($('paway'), `<div>${esc(cur.name)} is in its own window.</div><div class="pawayb"><button class="btn small" data-act="pwin">Show window</button><button class="btn small quiet" data-act="pback">Bring back</button></div>`);
+  if (showList) {
+    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="faint">${kb(f.size)}</span></button>`).join(''));
+  }
+  // The tabs: its pages, then Files.
+  if (paneOpen) {
+    const busy = t.status === 'running' ? t.focus : '';
+    const on = showList ? FILES : cur ? cur.tab : '';
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
+      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="faint">${t.files.length}</span></button>` : ''));
+  }
+
+  // The conversation
+  const scroller = $('scroller');
+  const atEnd = T.atEnd;
+  let h = `<div class="you">${esc(t.prompt)}</div>`;
+  h += stepsHtml(t);
+  const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
+  const signPage = w && pages.find((p) => p.conn === w.id);
+  if (t.status === 'needs' && t.waiting === 'sign-in') {
+    // The sign-in itself is the card in the dock; here, only while there's no card.
+    if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
+  } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
+  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span>${t.steps.length ? 'Working…' : 'Starting…'}</div>`;
+  if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
+  // What it made: the files in the task's folder, under its answer once it has finished (not at
+  // the bottom while it works, when they're half made and the conversation is still growing).
+  if (t.files && t.files.length && !working) {
+    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open">${esc(f.name)}</button><span class="faint fs">${kb(f.size)}</span><button class="link" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
+  }
+  // Cut off by a restart of Pylon: one click carries on where it was.
+  if (t.status === 'stopped' && t.interrupted) h += '<div class="quiet">Stopped when Pylon restarted.<button class="btn small" data-act="resume">Continue</button></div>';
+  else if (t.status === 'stopped') h += '<div class="quiet">Stopped.</div>';
+  if (t.status === 'done' || t.status === 'failed') {
+    const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
+    h += `<div class="quiet small">${esc(bits.join(' · '))}</div>`;
+  }
+  put($('convo'), h);
+  put($('plandock'), working ? planHtml(t, true) : '');
+
+  renderDock(t, cur, busy, working, w, signPage);
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
@@ -587,7 +647,7 @@ const BAR_ICONS = {
 function barHtml(cur, listCount) {
   if (listCount >= 0) return `<div class="bwhere"><span class="btitle">Files</span><span class="bmeta">${listCount}</span></div>`;
   if (!cur) return '';
-  const out = `<button class="tool" data-act="tab" aria-label="Open in a tab" title="Open in a tab">${ICONS.out}</button>`;
+  const out = `<button class="tool" data-act="playout" aria-haspopup="menu" aria-label="Layout" title="${T.expand ? 'Exit expand' : 'Expand'} or open in a window">${T.expand ? ICONS.shrink : ICONS.expand}</button><button class="tool" data-act="tab" aria-label="Open in a tab" title="Open in a tab">${ICONS.out}</button>`;
   if (cur.kind === 'web') {
     let addr = cur.url || '';
     try { const u = new URL(addr); addr = `<span class="host">${esc(u.host)}</span>${esc((u.pathname === '/' ? '' : u.pathname) + u.search)}`; } catch (e) { addr = esc(addr); }
@@ -610,17 +670,31 @@ function barHtml(cur, listCount) {
 }
 // Where the page beside it goes, in this page's own coordinates.
 function sendPane() {
+  if (FLOAT) return;
   const cur = T.cur;
   let msg;
   if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
     const r = $('pbody').getBoundingClientRect();
-    msg = { open: true, tab: cur.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+    msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+  } else if (T.expand && $('main').querySelector('.tp.open')) {
+    // Expanded on a page that isn't a view (Files, or one in its own window): the float still shows.
+    const r = $('pbody').getBoundingClientRect();
+    msg = { open: false, tab: '', expand: true, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
   } else msg = { open: false, tab: '' };
   const key = JSON.stringify(msg);
   if (key === T.pane.sent) return;
   T.pane.sent = key;
   // Not taken (this page wasn't in front): said again next time.
   call('pane', msg).then((ok) => { if (ok === false && T.pane.sent === key) T.pane.sent = ''; }).catch(() => {});
+}
+// Expand: the panel takes the whole task page; the conversation floats over it (FLOAT above).
+function setExpand(on) {
+  if (!T.task || T.built !== 'task') return;
+  if (on && !T.pane.open) T.pane.open = true;
+  T.expand = !!on;
+  $('main').querySelector('.tp').classList.toggle('expand', T.expand);
+  T.pane.sent = '';
+  renderTask();
 }
 let loading = false, again = false;
 async function loadTask() {
@@ -696,7 +770,13 @@ document.addEventListener('click', async (e) => {
   const act = b.dataset.act;
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
-  else if (act === 'hide') { T.pane.open = false; renderTask(); }
+  else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
+  else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
+  else if (act === 'fopen') { T.fopen = true; renderTask(); }
+  else if (act === 'fmin') { T.fopen = false; renderTask(); }
+  else if (act === 'fexit') call('float-exit');
+  else if (act === 'pback') { if (T.awayTab) call('pane-back', T.awayTab); }
+  else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
   else if (act === 'show') { T.pane.open = true; renderTask(); }
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
   else if (act === 'approval') call('settings', 'approval');
@@ -763,6 +843,10 @@ api.on('tasks', reload);
 api.on('pyl', reload);
 // The agent moved on to another of its pages: show that one.
 api.on('pane', (p) => {
+  if (FLOAT) return;
+  if (p && p.act === 'expand') { setExpand(!T.expand); return; }
+  if (p && p.act === 'expand-off') { setExpand(false); return; }
+  if (p && p.act === 'window') { if (T.cur) call('pane-away', T.cur.tab); return; }
   if (p && p.again) { T.pane.sent = ''; sendPane(); return; }
   if (T.task && p && p.tab) { T.pane.pick = p.tab; reload(); }
 });

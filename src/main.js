@@ -83,6 +83,7 @@ function sendNote(channel, data) { if (note && !note.webContents.isDestroyed()) 
 function sendPages(channel, data) {
   if (!tabs) return;
   for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed()) t.wc.send('page:' + channel, data);
+  if (floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
 
 // Typed text → address. Phrases become a search.
@@ -423,6 +424,7 @@ function selectTab(id) {
   const s = String(id || '');
   if (s === 'pin:home') openPage(HOME);
   else if (s.startsWith('pin:')) openConn(s.slice(4));
+  else if (awayWins.has(s)) awayWins.get(s).focus();
   else tabs.select(s);
 }
 // The strip's +: a new task, with the connection you're in already checked. Among pages that
@@ -774,8 +776,9 @@ function layout() {
   // back there resized the page twice on every refresh, and pages that lay out again on resize
   // (the AWS console, carousels) flashed while an agent worked.
   const p = paneNow();
-  for (const t of tabs.all()) if (t !== p) setBounds(t.view, pageBounds(t));
+  for (const t of tabs.all()) if (t !== p && !t.away) setBounds(t.view, pageBounds(t));
   placePane();
+  placeFloat();
   placeNote();
 }
 // A task's page shows the page it works in beside the conversation: the task's page says where
@@ -787,7 +790,7 @@ function paneNow() {
   const a = tabs && tabs.active;
   if (!pane || !pane.open || !pane.rect || !a || a.id !== pane.owner || !(isTask(a) || kindOf(a) === 'files')) return null;
   const p = tabs.get(pane.tab);
-  return p && p !== a ? p : null;
+  return p && p !== a && !p.away ? p : null;
 }
 // Only when something changed: each call can make the page lay itself out again.
 const radii = new WeakMap();
@@ -804,7 +807,7 @@ function setBounds(view, b) {
 }
 function placePane() {
   const p = paneNow();
-  if (inPane && inPane !== p && tabs.get(inPane.id)) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
+  if (inPane && inPane !== p && tabs.get(inPane.id) && !inPane.away) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
   // The panel's frame draws the page's bar (docs/PANEL.md): a page leaves its own header out while
   // it's in there, and puts it back when it's a tab of its own again.
   if (inPane !== p) {
@@ -819,6 +822,67 @@ function placePane() {
   setBounds(p.view, { x: Math.round(b.x + r.x * z), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) });
   round(p, 0);
   if (!p.view.getVisible()) p.view.setVisible(true);
+}
+// Expanded (the panel takes the whole task page): the conversation floats over the page, in a view
+// of its own laid on top (the page is a view too, so nothing in the task's page can cover it). It's
+// the task's page in its float mode: a pill, or a card with the latest words, the plan and the
+// reply box; it says what size it wants.
+let floatView = null, floatFor = '', floatSize = { w: 0, h: 0 };
+function floatOwner() {
+  const a = tabs && tabs.active;
+  return pane && pane.expand && pane.rect && a && a.id === pane.owner && isTask(a) ? a : null;
+}
+function placeFloat() {
+  const a = floatOwner();
+  if (!a) { if (floatView) floatView.setVisible(false); return; }
+  if (!floatView) {
+    floatView = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    floatView.setBackgroundColor(pageBg());
+  }
+  const id = param(a, 'id');
+  if (floatFor !== id) { floatFor = id; floatSize = { w: 0, h: 0 }; floatView.webContents.loadURL(`browser://task/?id=${encodeURIComponent(id)}&float=1`); }
+  const b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
+  const w = Math.round(floatSize.w), h = Math.round(floatSize.h);
+  if (!w || !h) { floatView.setVisible(false); return; }
+  setBounds(floatView, { x: Math.round(b.x + (r.x + r.width) * z - w - 14), y: Math.round(b.y + (r.y + r.height) * z - h - 14), width: w, height: h });
+  if (typeof floatView.setBorderRadius === 'function') floatView.setBorderRadius(h <= 44 ? Math.floor(h / 2) : 12);
+  if (!floatView.getVisible()) floatView.setVisible(true);
+}
+// "Open in new window": a page beside a task goes into a window of its own (a second screen); the
+// agent keeps working in it. Closing that window brings it back.
+const awayWins = new Map(); // tab id → its window
+function sendAway(t) {
+  if (!t || t.away || isTask(t)) return false;
+  const o = t.view.getBounds();
+  const w = new BaseWindow({ width: Math.max(800, o.width || 0), height: Math.max(600, (o.height || 0) + 28), title: t.title || 'Pylon', backgroundColor: pageBg(), show: false });
+  t.away = true;
+  placePane(); // gives it back from the panel
+  win.contentView.removeChildView(t.view);
+  round(t, 0);
+  w.contentView.addChildView(t.view);
+  const fit = () => { if (w.isDestroyed()) return; const [cw, ch] = w.getContentSize(); setBounds(t.view, { x: 0, y: 0, width: cw, height: ch }); };
+  fit();
+  t.view.setVisible(true);
+  w.on('resize', fit);
+  const title = () => { if (!w.isDestroyed() && !t.wc.isDestroyed()) w.setTitle(t.wc.getTitle() || 'Pylon'); };
+  t.wc.on('page-title-updated', title);
+  w.on('closed', () => {
+    awayWins.delete(t.id);
+    if (!t.wc.isDestroyed()) t.wc.removeListener('page-title-updated', title);
+    if (!tabs.get(t.id)) return;
+    t.away = false;
+    win.contentView.addChildView(t.view);
+    t.view.setVisible(false);
+    round(t, RADIUS);
+    layout();
+    stack();
+    sendPages('tasks', null);
+  });
+  awayWins.set(t.id, w);
+  w.show();
+  stack();
+  sendPages('tasks', null);
+  return true;
 }
 // An agent at work in one of the open task's pages: show it beside the task rather than leave it.
 function reveal(t) {
@@ -856,8 +920,10 @@ function placeNote() {
 // The window's own layer sits under the page, except while something is open over it (adding a
 // connection). The note, when it shows, is always on top.
 function stack() {
+  placeFloat(); // shown only over its own task page, expanded
   const cv = win.contentView, act = tabs.active, pv = paneNow();
-  const want = (overlay ? [act && act.view, pv && pv.view, ui] : [ui, act && act.view, pv && pv.view]).filter(Boolean);
+  const fv = floatOwner() && floatView;
+  const want = (overlay ? [act && act.view, pv && pv.view, fv, ui] : [ui, act && act.view, pv && pv.view, fv]).filter(Boolean);
   if (noteBox.visible) want.push(note);
   else if (cv.children.includes(note)) cv.removeChildView(note);
   // Re-adding a view moves it to the top and repaints it: only do it when the order is wrong.
@@ -2957,7 +3023,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         files: taskFiles(task),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
-        pages, focus, paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
+        pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
     }
     // The task's page says where the page beside it goes, and which; or that it's hidden.
@@ -2967,8 +3033,9 @@ async function pageCommand(t, cmd, arg) {
       if (tabs.active && t.id !== tabs.active.id) return false;
       const r = a.rect;
       const ok = r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n));
-      pane = { owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
+      pane = { owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, expand: !!a.expand && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
       placePane();
+      placeFloat();
       stack();
       return true;
     }
@@ -2980,6 +3047,22 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     case 'pane-open': { const p = tabs.get(String(a)); if (p) tabs.select(p.id); return true; }
+    // The panel's layout menu: Expand, and Open in new window.
+    case 'pane-menu': {
+      const r = a || {}, b = pageBounds(t), z = Number(r.vw) > 0 ? b.width / Number(r.vw) : 1;
+      const act = (what) => { if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: what }); };
+      Menu.buildFromTemplate([
+        { label: r.expand ? 'Exit expand' : 'Expand', accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false, click: () => act('expand') },
+        { label: 'Open in new window', enabled: !!r.tab, click: () => act('window') },
+      ]).popup({ window: win, x: Math.round(b.x + (Number(r.x) || 0) * z), y: Math.round(b.y + ((Number(r.y) || 0) + (Number(r.height) || 0) + 4) * z) });
+      return true;
+    }
+    case 'pane-away': return sendAway(tabs.get(String(a)));
+    case 'pane-back': { const w = awayWins.get(String(a)); if (w) w.close(); return true; }
+    case 'pane-show-window': { const w = awayWins.get(String(a)); if (w) w.focus(); return true; }
+    // From the floating conversation: its size, and its button that ends expand.
+    case 'float-size': floatSize = { w: Number(a && a.w) || 0, h: Number(a && a.h) || 0 }; placeFloat(); stack(); return true;
+    case 'float-exit': if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: 'expand-off' }); return true;
     // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
     // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
     case 'frame': {
@@ -3457,6 +3540,7 @@ function buildMenu() {
       { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => command('back') },
       { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => command('forward') },
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => command('reload') },
+      { label: 'Expand Panel', accelerator: 'Shift+CmdOrCtrl+\\', click: () => { const a = tabs.active; if (a && isTask(a) && !a.wc.isDestroyed()) a.wc.send('page:pane', { act: 'expand' }); } },
       { type: 'separator' },
       { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: zoomBy(0.5) },
       { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoomBy(-0.5) },
@@ -3631,7 +3715,10 @@ async function start() {
     },
     onPlaced: (t) => { reveal(t); pushState(); },
     // One of those closed (a sign-in popup closes itself when it's done): back to its page.
+    onAway: (t) => { const w = awayWins.get(t.id); if (w && !w.isVisible()) w.showInactive(); },
     onClosed: (t) => {
+      const aw = awayWins.get(t.id);
+      if (aw) { awayWins.delete(t.id); aw.destroy(); }
       setImmediate(syncCards);
       if (!pane || pane.tab !== t.id || !t.paneOf || !tabs.get(t.paneOf)) return;
       const a = tabs.get(pane.owner);
@@ -3823,7 +3910,8 @@ async function start() {
   ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : null));
   // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
   ipcMain.handle('page', async (e, cmd, arg) => {
-    const t = tabs.all().find((x) => x.wc === e.sender);
+    // The floating conversation speaks for the task page it floats over.
+    const t = tabs.all().find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
     if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
     return pageCommand(t, cmd, arg);
   });
