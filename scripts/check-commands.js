@@ -13,11 +13,13 @@ const words = (re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
 // Other spellings of a listed command, and the ones bin/pyl.js sends for itself.
 const UNLISTED = new Set(['help', '--help', '-h', 'ls', 'rm', 'cal', 'sheets', 'trigger', 'ping', 'run-start', 'run-end', 'call-start',
   // Older spellings that still work: pyl call is pyl run <conn> <function>; pyl about is pyl memo <conn> about.
-  'call', 'about']);
+  'call', 'about', 'on']);
+// Older spellings of web actions: keep is save-secret.
+const UNLISTED_ACTIONS = new Set(['keep']);
 
 const verbs = words(/verb === '([a-z-]+)'/g).concat(['ssh']).filter((v) => !UNLISTED.has(v));
 const webBlock = src.slice(src.indexOf('const WEB = {'), src.indexOf('};', src.indexOf('const WEB = {')));
-const actions = words(/action === '([a-z-]+)'/g).concat([...webBlock.matchAll(/(\w+): \{ tool:/g)].map((m) => m[1]));
+const actions = words(/action === '([a-z-]+)'/g).concat([...webBlock.matchAll(/(\w+): \{ tool:/g)].map((m) => m[1])).filter((a) => !UNLISTED_ACTIONS.has(a));
 
 const problems = [];
 // An app's commands are in its own help (pyl <app> help); pyl help lists the app in one line.
@@ -32,7 +34,7 @@ for (const v of verbs) if (!new RegExp(`^  pyl ${v}\\b`, 'm').test(ALL) && !appC
 for (const a of new Set(actions)) if (!new RegExp(`^  pyl web <conn> (?:[a-z| ]*\\b)?${a}\\b`, 'm').test(AREA_HELP.web)) problems.push(`pyl web <conn> ${a} is a command, but pyl web help doesn't list it`);
 // And the other way: what help lists, the code takes.
 for (const m of ALL.matchAll(/^  pyl ([a-z]+)/gm)) if (!verbs.includes(m[1]) && m[1] !== 'list' && !appCmds.has(m[1])) problems.push(`the help lists pyl ${m[1]}, but pyl doesn't take it`);
-for (const m of AREA_HELP.web.matchAll(/^  pyl web <conn> ([a-z]+(?: \| [a-z]+)*)/gm)) for (const a of m[1].split(' | ')) if (!actions.includes(a)) problems.push(`pyl web help lists pyl web <conn> ${a}, but pyl doesn't take it`);
+for (const m of AREA_HELP.web.matchAll(/^  pyl web <conn> ([a-z-]+(?: \| [a-z-]+)*)/gm)) for (const a of m[1].split(' | ')) if (!actions.includes(a)) problems.push(`pyl web help lists pyl web <conn> ${a}, but pyl doesn't take it`);
 // Every area's help is for a command, and the map points at it.
 for (const k of Object.keys(AREA_HELP)) {
   if (!verbs.includes(k)) problems.push(`AREA_HELP.${k} is for a command pyl doesn't take`);

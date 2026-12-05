@@ -7,7 +7,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const KINDS = ['web', 'api', 'ssh', 'app'];
-const SECTIONS = { before: 'Before you start', map: 'Map', functions: 'Functions', pitfalls: 'Pitfalls' };
+const SECTIONS = { before: 'Tips', map: 'Where things are', functions: 'Functions', pitfalls: 'Pitfalls' };
+// Headings a memo had before (agents add with tip and where now): read as the new ones, and saved so.
+const OLD_HEADS = [['## Before you start', '## Tips'], ['## Map', '## Where things are']];
 const ORDER = ['before', 'map', 'functions', 'pitfalls'];
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'connection';
@@ -21,7 +23,7 @@ function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https
 // always there (added at start, never removed, nothing to add) and agents use it without a
 // first-use question; the approval rules for what they do in it (delete…) still apply.
 const APPS = {
-  calendar: { essential: true, cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; scheduled agent work goes in its Agents calendar', name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
+  calendar: { essential: true, cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agent work on a schedule (pyl triggers)', name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
   files: { essential: true, cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
   sheets: { essential: true, cmd: 'sheet', about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F8A5B"/><rect x="14" y="15" width="36" height="34" rx="4" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M14 27h36M14 38h36M28 15v34" stroke="#fff" stroke-width="4"/></svg>') },
   notes: { essential: true, cmd: 'notes', about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
@@ -236,7 +238,10 @@ class Connections extends EventEmitter {
     const c = this.get(id);
     const p = this.memoPath(id);
     if (!fs.existsSync(p)) fs.writeFileSync(p, `# ${c ? c.name : id}\n\n` + ORDER.map((k) => `## ${SECTIONS[k]}\n`).join('\n'));
-    return fs.readFileSync(p, 'utf8');
+    const md = fs.readFileSync(p, 'utf8');
+    const now = OLD_HEADS.reduce((t, [a, b]) => t.replace(new RegExp(`^${a}[ \\t]*$`, 'm'), b), md);
+    if (now !== md) fs.writeFileSync(p, now);
+    return now;
   }
   setMemo(id, text) { fs.writeFileSync(this.memoPath(id), String(text || '')); this.emit('memo', id); }
   // The memo with its repeats gone (a memo from before tidying, or edited by hand), saved that way.
@@ -293,8 +298,8 @@ class Connections extends EventEmitter {
   // `replaces` is a few words from a line that the new one makes out of date, in any section.
   // Each write also tidies the memo: no line twice, one entry per function.
   addToMemo(id, section, text, name, replace, replaces) {
-    const key = { before: 'before', note: 'before', map: 'map', function: 'functions', functions: 'functions', pitfall: 'pitfalls', pitfalls: 'pitfalls' }[section];
-    if (!key) throw new Error('Add to “before”, “map”, “function” or “pitfall”.');
+    const key = { tip: 'before', where: 'map', before: 'before', note: 'before', map: 'map', function: 'functions', functions: 'functions', pitfall: 'pitfalls', pitfalls: 'pitfalls' }[section];
+    if (!key) throw new Error('Add a tip, where, function or pitfall: pyl memo <conn> add tip "<text>"');
     const line = key === 'functions' ? `- \`${String(name || '').trim()}\`: ${String(text).trim()}` : `- ${String(text).trim()}`;
     if (key === 'functions' && !String(name || '').trim()) throw new Error('A function needs a name.');
     if (replaces) {
