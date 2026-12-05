@@ -322,6 +322,29 @@ function sumText(items) {
   const txt = (parts.length > 3 ? parts.slice(0, 3).concat('and more') : parts).join(', ');
   return txt[0].toUpperCase() + txt.slice(1);
 }
+// A subagent the agent started: one card with what it did (its steps, folded into a line) and, open,
+// each step and its answer. While it works, the card shows what it's doing now.
+const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
+function agentHtml(a, i, t) {
+  // (Its last words are its answer, shown once, below.)
+  const inner = t.steps.map((s, k) => ({ s, k })).filter((x) => x.s.sub === a.id && !(x.s.kind === 'text' && a.out && x.s.text.trim() === a.out.trim()));
+  const cmds = inner.filter((x) => x.s.kind === 'cmd').map((x) => ({ d: describe(x.s.cmd, x.s.out), n: 1 }));
+  const open = T.groups.has('a' + i);
+  const run = a.state === 'run', bad = a.state === 'error';
+  const did = cmds.length ? sumText(cmds) : run ? 'Starting' : 'No steps';
+  const meta = ['Subagent', run ? 'working' : bad ? 'failed' : '', did.charAt(0).toLowerCase() + did.slice(1), !run && a.ms ? mins(a.ms) : ''].filter(Boolean).join(' · ');
+  const icon = run ? '<span class="aspin"></span>' : bad ? '<span class="amark bad">!</span>' : '<span class="amark ok">✓</span>';
+  let body = '';
+  if (open) {
+    body = `<div class="abody">${inner.map((x) => (x.s.kind === 'agent' ? agentHtml(x.s, x.k, t) : stepHtml(x.s, x.k, t, 1))).join('')}`
+      + (a.out ? `<div class="aans"><div class="aanl">Its answer</div><div class="say">${md(a.out)}</div></div>` : '') + '</div>';
+  } else if (run) {
+    const now = [...inner].reverse().find((x) => x.s.kind === 'cmd');
+    if (now) body = `<div class="anow"><span class="adot"></span>${esc(describe(now.s.cmd, now.s.out).text)}</div>`;
+  }
+  return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} what it did">${icon}`
+    + `<span class="atx"><span class="att">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
+}
 // The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
 function stepsHtml(t) {
   const items = [];
@@ -329,6 +352,7 @@ function stepsHtml(t) {
   // The connection a step was on, only when it changes.
   const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
   t.steps.forEach((s, i) => {
+    if (s.sub) return; // a subagent's step: drawn inside its card
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
     const read = s.cmd.match(/^read (\S+)$/);
     if (read && (s.image || IS_SHOT.test(read[1]))) return;
@@ -341,7 +365,7 @@ function stepsHtml(t) {
   });
   let html = '';
   for (let j = 0; j < items.length;) {
-    if (!items[j].cmd) { html += stepHtml(items[j].s, items[j].i, t, 1); j++; continue; }
+    if (!items[j].cmd) { html += items[j].s.kind === 'agent' ? agentHtml(items[j].s, items[j].i, t) : stepHtml(items[j].s, items[j].i, t, 1); j++; continue; }
     const run = [];
     while (j < items.length && items[j].cmd) run.push(items[j++]);
     const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
@@ -642,6 +666,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
   if ((b = el('[data-nav]'))) { if (T.cur) call('pane-nav', { tab: T.cur.tab, what: b.dataset.nav }); return; }

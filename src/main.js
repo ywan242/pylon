@@ -1844,6 +1844,12 @@ const TASK_SYSTEM = [
   'Keep the memo true: when something in it turns out wrong or out of date, fix it rather than adding beside it, with',
   '`pyl memo <connection> add … --replaces "<a few words from the old line>"` or `pyl memo <connection> remove "<a few words from it>"`.',
   'When pyl says the memo already has a line close to yours, remove the one that is now repeated or wrong.',
+  'When the user refers to earlier work ("like last week", "the export you did"), find that task with `pyl tasks <words>` and read it with',
+  '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
+  'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
+  'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
+  'read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
+  'tab would click into each other\'s pages. Put what they report together yourself; your last message is the task\'s answer.',
   'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
   'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
@@ -1934,7 +1940,7 @@ function newRunner(agent, task) {
   const CMDS = ['pyl', 'node', 'npm', 'npx', 'python3', 'python', 'pip', 'pip3', 'uv', 'jq', 'curl', 'wget', 'git', 'cd', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc',
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
-  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit']);
+  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'NotebookEdit', 'Task', 'Agent']);
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
@@ -2052,6 +2058,17 @@ function runTask(task, text, first) {
   r.run(taskPrompt(task, text, first), { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
   pushState();
 }
+// A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
+// notice, its id, its usage), and its lines out-dented.
+function subReport(t) {
+  let x = String(t || '');
+  const m = x.match(/^\[Subagent hand-back\][\s\S]*?The report follows:\s*\n/);
+  if (m) x = x.slice(m[0].length);
+  x = x.replace(/\n*agentId: [\s\S]*$/, '').replace(/\n*<usage>[\s\S]*?<\/usage>\s*$/, '');
+  const lines = x.split('\n');
+  const ind = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
+  return (Number.isFinite(ind) && ind > 0 ? lines.map((l) => l.slice(ind)) : lines).join('\n').trim();
+}
 function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
   r.on('item', (it) => {
@@ -2062,17 +2079,44 @@ function wireTask(id, r) {
       if (it.id && t.session !== it.id) conns.updateTask(id, { session: it.id });
       return;
     }
-    if (it.kind === 'tool') {
+    // A subagent (Claude Code's Task tool) is one step of its own, kind 'agent'; what it says and does
+    // are steps with sub: that step's tool call id, drawn inside it on the task's page.
+    const sub = it.parent ? { sub: it.parent } : {};
+    if (it.kind === 'tool' && (it.name === 'Task' || it.name === 'Agent')) {
+      const inp = it.input || {};
+      pending.set(it.id, steps.length);
+      steps.push(Object.assign({ kind: 'agent', id: it.id, title: String(inp.description || String(inp.prompt || '').split('\n')[0] || 'Subagent').slice(0, 80), type: String(inp.subagent_type || ''), at: Date.now(), state: 'run' }, sub));
+      conns.updateTask(id, { steps });
+    } else if (it.kind === 'tool') {
       const cmd = it.command || (it.name === 'Read' ? `read ${String((it.input || {}).file_path || '')}` : it.name);
       pending.set(it.id, steps.length);
-      steps.push({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' });
+      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' }, sub));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'result') {
       const i = pending.get(it.id);
       if (i !== undefined && steps[i]) {
-        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: String(it.text || '').slice(0, 1200), image: it.image ? true : undefined });
+        const agentStep = steps[i].kind === 'agent';
+        // A subagent started in the background answers at once ("launched"); it's done when its
+        // notice comes (bg-end below).
+        if (agentStep && !it.isError && /launched|running in the background|in the background/i.test(String(it.text || '').slice(0, 300))) {
+          steps[i] = Object.assign({}, steps[i], { bg: true });
+          conns.updateTask(id, { steps });
+          return;
+        }
+        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: (agentStep ? subReport(it.text) : String(it.text || '')).slice(0, agentStep ? 8000 : 1200), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
         conns.updateTask(id, { steps });
       }
+    } else if (it.kind === 'bg-end') {
+      const i = steps.findIndex((x) => x.kind === 'agent' && x.id === it.id);
+      if (i < 0) return;
+      // Its answer: the last thing it said.
+      const said = [...steps].reverse().find((x) => x.sub === it.id && x.kind === 'text');
+      steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: Date.now() - (steps[i].at || Date.now()) });
+      conns.updateTask(id, { steps });
+    } else if (it.kind === 'text' && it.parent) {
+      // A subagent's own words: inside its step, never the task's answer.
+      steps.push({ kind: 'text', text: it.text, at: Date.now(), sub: it.parent });
+      conns.updateTask(id, { steps });
     } else if (it.kind === 'text') {
       steps.push({ kind: 'text', text: it.text, at: Date.now() });
       conns.updateTask(id, { steps, answer: it.text });

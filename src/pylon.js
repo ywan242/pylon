@@ -89,7 +89,7 @@ Personal, Work, School; Agents shows what agents do on a schedule: add that with
 // pyl run help…), so an agent reads the part its task needs. AREA_HELP keys are the words after pyl.
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
 Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (or pyl help <command>), for web, api, ssh, run,
-memo, ask, browse, add, vault, triggers and each app (pyl help all: everything).
+memo, ask, browse, add, vault, tasks, triggers and each app (pyl help all: everything).
 
 Connections:
   pyl list [<words>]                         connections and apps, with what each is for
@@ -113,6 +113,7 @@ The user:
   pyl web <conn> guide …                     show them a step to do on the page
 
 More:
+  pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl triggers add <conn> "<when>" --task "…" run an agent task on a schedule ("every monday 9:00")
                                              or when something happens; pyl triggers lists them
   pyl vault …                                keys and secrets (you see names, never values)
@@ -284,6 +285,15 @@ save and every use for a connection asks the user.
                                              (ssh), a token or access key (api)
   From a page: pyl web <conn> download … --for <conn> (a key file), pyl web <conn> save-secret <ref>
   --for <conn> (a secret it shows). pyl web help has both.`,
+
+  tasks: `pyl tasks — earlier tasks in this workspace, to build on what they did.
+
+  pyl tasks [list] [<words>]                 newest first: id, when, status, name, its answer's first line;
+                                             with words, the ones whose prompt or answer has them
+  pyl tasks show <id> [--steps]              what it was asked, its answer, and the files it saved
+                                             (read them from its folder); --steps: the commands it ran
+                                             and what came back
+  What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
   triggers: `pyl triggers — "when this happens, do that", on any connection or app. Adding one asks
 the user; it shows on that connection's or app's page, and in the Calendar's Agents calendar.
@@ -645,7 +655,20 @@ function makePylon(o) {
     return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
   }
 
-  async function web(conn, argv, who, ctx) {
+  // One action at a time on a connection's tab: two agents (or a task's subagents) acting on it at
+  // once would click into each other's pages. The next waits for the one before; a guide (which
+  // waits for the user) and wait don't hold the tab.
+  const tabTurns = new Map();
+  function web(conn, argv, who, ctx) {
+    if (['guide', 'wait'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    const before = tabTurns.get(conn.id) || Promise.resolve();
+    const mine = before.then(() => webNow(conn, argv, who, ctx));
+    const tail = mine.catch(() => {});
+    tabTurns.set(conn.id, tail);
+    tail.then(() => { if (tabTurns.get(conn.id) === tail) tabTurns.delete(conn.id); });
+    return mine;
+  }
+  async function webNow(conn, argv, who, ctx) {
     const action = argv[0] || 'open';
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
@@ -1418,6 +1441,55 @@ function makePylon(o) {
     const ev = conn ? eventsOf(conn) : null;
     const tail = conn ? `\n\n${conn.name} can be triggered by time${ev.events.length ? ` or by: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}.\nAdd one: ${ON_USAGE}` : `\n\nAdd one: ${ON_USAGE}`;
     return { out: (list.length ? list.map(trigLine).join('\n') : `No triggers${conn ? ` on ${conn.name}` : ''} yet.`) + tail, code: 0 };
+  }
+
+  /* ---------- Past tasks: pyl tasks ---------- */
+  // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
+  // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
+  // what it found is in the answer, the files and the connections' memos.
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show <id> [--steps]';
+  const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
+  function tasksCmd(argv, who, ctx) {
+    const ws = wsOf(ctx);
+    const mine = conns.tasks.filter((t) => (t.ws || 'personal') === ws && t.id !== ctx.task);
+    let sub = argv[0];
+    if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
+    if (sub === 'show' || sub === 'view') {
+      const t = mine.find((x) => x.id === argv[1]);
+      if (!t) return { out: argv[1] ? `No task “${argv[1]}” in this workspace. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
+      const dir = t.folder ? taskDir(t.id) : '';
+      let files = [];
+      try { if (dir) files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).map((d) => d.name + (d.isDirectory() ? '/' : '')); } catch (e) { /* none */ }
+      const asked = t.prompt || (t.steps.find((x) => x.kind === 'you') || {}).text || '';
+      const out = [`${t.id} · ${t.name || '(no name)'} · ${t.status}${t.agent ? ' · ' + t.agent : ''} · ${day(t.created)}`, '', 'Asked:', asked.trim(), '', 'Answer:', String(t.answer || '(none yet)').trim()];
+      if (t.error) out.push('', 'Error: ' + t.error);
+      const later = t.steps.filter((x) => x.kind === 'you').slice(1);
+      if (later.length) out.push('', `The user wrote ${later.length} more time${later.length === 1 ? '' : 's'}: ` + later.map((x) => `“${firstLine(x.text).slice(0, 80)}”`).join(', '));
+      out.push('', dir ? `Files (${dir}):` : 'Files: none (a task from before tasks had folders)');
+      if (dir) out.push(files.length ? files.slice(0, 60).map((f) => '  ' + f).join('\n') + (files.length > 60 ? `\n  … ${files.length - 60} more` : '') : '  (none)');
+      if (argv.includes('--steps')) {
+        out.push('', 'Steps:');
+        // A subagent's steps come right after it, indented.
+        const order = [];
+        for (const x of t.steps) if (!x.sub) { order.push(x); if (x.kind === 'agent') order.push(...t.steps.filter((y) => y.sub === x.id)); }
+        for (const x of order) {
+          const pad = x.sub ? '      ' : '  ';
+          if (x.kind === 'you') out.push(`${pad}[user] ${firstLine(x.text).slice(0, 160)}`);
+          else if (x.kind === 'text') out.push(`${pad}[${x.sub ? 'subagent' : 'agent'}] ${firstLine(x.text).slice(0, 160)}`);
+          else if (x.kind === 'agent') out.push(`${pad}[subagent: ${x.title}]${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n      → ' + firstLine(x.out).slice(0, 160) : ''}`);
+          else if (x.kind === 'cmd') out.push(`${pad}$ ${String(x.cmd).slice(0, 200)}${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n' + pad + '    → ' + firstLine(x.out).slice(0, 160) : ''}`);
+        }
+      } else out.push('', `Its steps (commands run, and what came back): pyl tasks show ${t.id} --steps`);
+      return { out: out.join('\n'), code: 0 };
+    }
+    // pyl tasks [<words>]: newest first; with words, the ones whose name, prompt or answer has them all.
+    const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
+      .sort((a, b) => (b.created || 0) - (a.created || 0));
+    if (!hits.length) return { out: words.length ? `No task in this workspace mentions “${words.join(' ')}”.` : 'No other tasks in this workspace yet.', code: 0 };
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
+    return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
 
   /* ---------- Files: pyl files ---------- */
@@ -2206,6 +2278,11 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: verb === 'on' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    if (verb === 'tasks') {
+      const r = tasksCmd(argv.slice(1), who, ctx);
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     if (verb === 'browse') {
       let r;
       try { r = await browseCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
@@ -2344,7 +2421,7 @@ function helpAll() {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault' };
+const AREA_TITLE = { tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

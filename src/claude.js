@@ -161,6 +161,7 @@ class Runner extends EventEmitter {
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = proc;
     this.stopped = false;
+    this.bgCount = 0;
     let buf = '', err = '', gotResult = false;
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
@@ -197,9 +198,11 @@ class Runner extends EventEmitter {
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
     } else if (ev.type === 'assistant' && ev.message) {
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
+      // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
+      const parent = ev.parent_tool_use_id || '';
       for (const c of ev.message.content || []) {
-        if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text });
-        else if (c.type === 'tool_use') this.emit('item', { kind: 'tool', id: c.id, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' });
+        if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
+        else if (c.type === 'tool_use') this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' });
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
@@ -208,9 +211,19 @@ class Runner extends EventEmitter {
         const textOut = parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
         const img = parts.find((p) => p.type === 'image');
         const image = img && img.source ? `data:${img.source.media_type};base64,${img.source.data}` : null;
-        this.emit('item', { kind: 'result', id: c.tool_use_id, isError: !!c.is_error, text: textOut.slice(0, 600), image });
+        // A subagent's answer is its whole report; other results, the start of what came back.
+        this.emit('item', { kind: 'result', id: c.tool_use_id, parent: ev.parent_tool_use_id || '', isError: !!c.is_error, text: textOut.slice(0, 8000), image });
       }
+    } else if (ev.type === 'system' && ev.subtype === 'task_notification' && ev.tool_use_id) {
+      // Something running in the background finished: a subagent the agent started (its Task call's
+      // id), or a long command. The page marks that subagent done.
+      this.emit('item', { kind: 'bg-end', id: ev.tool_use_id, failed: /fail|error|kill|stop/i.test(String(ev.status || '')), summary: String(ev.summary || '') });
+    } else if (ev.type === 'system' && ev.subtype === 'background_tasks_changed') {
+      this.bgCount = Array.isArray(ev.tasks) ? ev.tasks.length : 0;
     } else if (ev.type === 'result') {
+      // With subagents in the background, the agent's turn can end while they work, and it goes on
+      // when they report: that turn's result isn't the task's end.
+      if (this.bgCount > 0 && !ev.is_error) return;
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.emit('item', { kind: 'done', ms: ev.duration_ms, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error });
     }
