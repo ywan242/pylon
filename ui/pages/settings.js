@@ -6,7 +6,7 @@ const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"
 const ago = (t) => { if (!t) return 'never'; const s = (Date.now() - t) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
 const kb = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
 const AGENT = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
-const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH' };
+const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null, confirm: null,
@@ -149,7 +149,7 @@ function renderMemos() {
   let h = head('Memos', 'What agents learned about each connection: what to know first, a map, functions that worked, and pitfalls. Agents read it before they start.');
   if (!M) { $('memos').innerHTML = h; return; }
   if (!M.length) { $('memos').innerHTML = h + '<div class="group"><div class="empty">No connections yet.</div></div>'; return; }
-  h += '<div class="group">' + M.map((m) => row(`${m.icon ? `<span class="chip fav"><img src="${esc(m.icon)}" alt=""></span>` : `<span class="chip" style="background:${esc(m.color)};color:${esc(m.fg || '#fff')}">${esc(m.letter)}</span>`}${esc(m.name)} <span class="fixed" style="font-weight:400">${KIND_LABEL[m.kind]}</span>`,
+  h += '<div class="group">' + M.map((m) => row(`${m.icon ? `<span class="chip fav"><img src="${esc(m.icon)}" alt=""></span>` : `<span class="chip" style="background:${esc(m.color)};color:${esc(m.fg || '#fff')}">${esc(m.letter)}</span>`}${esc(m.name)} <span class="fixed" style="font-weight:400">${KIND_LABEL[m.kind] || ''}</span>`,
     `${m.before} to know first · ${m.functions} function${m.functions === 1 ? '' : 's'} · ${m.pitfalls} pitfall${m.pitfalls === 1 ? '' : 's'}`, btn('Open', 'open-conn', { id: m.id }, 'small quiet'))).join('') + '</div>';
   $('memos').innerHTML = h;
 }
