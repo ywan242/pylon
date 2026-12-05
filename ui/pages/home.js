@@ -33,12 +33,12 @@ function render() {
     const shown = conns.filter((c) => H.filter === 'all' || c.kind === H.filter);
     h += `<section aria-labelledby="h-conn"><div class="shead"><h2 id="h-conn">Connections &amp; apps</h2><span class="faint">${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}</span><span class="grow"></span>
       <div class="segbar" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
-      <div class="tbl"><table><thead><tr><th>Name</th><th class="w-kind">Kind</th><th class="w-st">Status</th><th class="w-memo">Memo</th><th class="w-ask">Agents ask about</th><th class="w-last">Used</th></tr></thead><tbody>
+      <div class="tbl"><table><thead><tr><th>Name</th><th class="w-kind">Kind</th><th class="w-st">Status</th><th class="w-memo">Memo</th><th class="w-ask">Asks first</th><th class="w-last">Used</th></tr></thead><tbody>
       ${shown.map((c) => {
         const r = row(c.id);
         const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off';
         return `<tr data-conn="${esc(c.id)}" class="${st === 'off' && c.kind === 'ssh' ? 'dimrow' : ''}">
-          <td><div class="nmcell">${chipOf(c)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="wk" title="A task is working with it"></span>' : ''}<span class="where">${esc(r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '')}</span></div></td>
+          <td><div class="nmcell">${chipOf(c)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="wk" title="In use by a task"></span>' : ''}<span class="where">${esc(r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '')}</span></div></td>
           <td class="mono k">${esc(c.kind)}</td>
           <td><span class="stt ${st}"><span class="dot ${st}"></span>${esc(STATE_WORD(c))}</span></td>
           <td class="dim">${esc(memoWord(r)) || '<span class="faint">Empty</span>'}</td>

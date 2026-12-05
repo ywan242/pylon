@@ -57,14 +57,14 @@ function mountSheet(root, opt) {
       <span class="se-sep"></span>
       <button data-a="left" title="Align left">${seSvg('left')}</button><button data-a="center" title="Align center">${seSvg('center')}</button><button data-a="right" title="Align right">${seSvg('right')}</button><button data-a="wrap" title="Wrap text">${seSvg('wrap')}</button>
       <span class="se-sep"></span>
-      <button data-a="az" title="Sort A → Z by this column">${seSvg('az')}</button><button data-a="za" title="Sort Z → A by this column">${seSvg('za')}</button>
-      <button data-a="sum" title="Sum: a total under (or beside) the selection">${seSvg('sum')}</button>
-      <button data-a="freeze" title="Freeze rows and columns">${seSvg('freeze')}</button>
+      <button data-a="az" title="Sort A → Z">${seSvg('az')}</button><button data-a="za" title="Sort Z → A">${seSvg('za')}</button>
+      <button data-a="sum" title="Sum">${seSvg('sum')}</button>
+      <button data-a="freeze" title="Freeze">${seSvg('freeze')}</button>
       <span class="grow"></span>
       <span class="se-who" aria-live="polite"></span>
     </div>
     <div class="se-fx"><input class="se-name" spellcheck="false" aria-label="Cell"><span class="se-fxl">fx</span><input class="se-bar-in" spellcheck="false" autocomplete="off" aria-label="Contents"></div>
-    <div class="se-find" hidden><input class="se-find-in" placeholder="Find in sheet" spellcheck="false"><span class="se-find-n"></span><button data-f="prev" title="Previous">↑</button><button data-f="next" title="Next">↓</button><button data-f="close" title="Close">✕</button></div>
+    <div class="se-find" hidden><input class="se-find-in" placeholder="Find" spellcheck="false"><span class="se-find-n"></span><button data-f="prev" title="Previous">↑</button><button data-f="next" title="Next">↓</button><button data-f="close" title="Close">✕</button></div>
     <div class="se-wrap">
       <div class="se-scroll"><div class="se-space"><div class="se-view">
         <div class="se-q q11"></div><div class="se-q q12"></div><div class="se-q q21"></div><div class="se-q q22"></div>
@@ -529,7 +529,7 @@ function mountSheet(root, opt) {
     else if (a === 'color' || a === 'fill') popup(b, `<div class="sw">${SE_SWATCH.map((c) => `<span data-v="${c}" title="${c || 'None'}" style="${c ? 'background:' + c : ''}" class="${c ? '' : 'none'}"></span>`).join('')}</div>`, (c) => fmt({ [a]: c || null }));
     else if (a === 'az' || a === 'za') sortBy(a === 'za');
     else if (a === 'sum') autosum();
-    else if (a === 'freeze') popup(b, [['0,0', 'No frozen rows or columns'], ['1,0', 'Freeze the top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze the first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]].map(([v, n]) => `<div class="pi" data-v="${v}">${n}</div>`).join(''), (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
+    else if (a === 'freeze') popup(b, [['0,0', 'Unfreeze'], ['1,0', 'Freeze top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]].map(([v, n]) => `<div class="pi" data-v="${v}">${n}</div>`).join(''), (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
   });
   async function undo(redo) {
     try { await call('sheet-undo', { file: E.file, redo }); } catch (e) { toast(e.message); }
@@ -868,7 +868,7 @@ function mountSheet(root, opt) {
       const v = ev.target.closest('[data-v]'); if (!v) return;
       pop.hidden = true;
       if (v.dataset.v === 'rename') t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      if (v.dataset.v === 'delete' && confirm(`Delete the sheet “${t.dataset.tab}”? Undo brings it back.`)) { await op({ op: 'tab-delete', sheet: t.dataset.tab }); if (E.sheet === t.dataset.tab) E.sheet = ''; }
+      if (v.dataset.v === 'delete' && confirm(`Delete sheet “${t.dataset.tab}”?`)) { await op({ op: 'tab-delete', sheet: t.dataset.tab }); if (E.sheet === t.dataset.tab) E.sheet = ''; }
     };
   });
 

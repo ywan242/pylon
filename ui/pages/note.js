@@ -54,11 +54,11 @@ Frame.on(async (id) => {
     if (r && r.copied) toast('Copied as Markdown');
     else if (r && r.saved) toast('Exported');
   } else if (id === 'reveal') call('note-reveal', REL);
-  else if (id === 'delete' && confirm(`Delete “${document.title}”? It goes to the Trash.`)) call('note-delete', REL);
+  else if (id === 'delete' && confirm(`Move “${document.title}” to the Trash?`)) call('note-delete', REL);
 });
 async function load(force) {
   const n = await call('note-get', REL);
-  if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">This note isn’t there any more.</p>'; return; }
+  if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">Note not found.</p>'; return; }
   const same = S.note && n.text === S.text;
   // Someone else's change (an agent, someone it's shared with): their name, in their color.
   if (S.note && !same && n.by && n.by !== 'You') showWho(n.by);
@@ -217,7 +217,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'delete') {
     if (b.dataset.sure) { await call('note-delete', REL); return; }
     b.dataset.sure = '1';
-    b.textContent = 'Delete it — sure?';
+    b.textContent = 'Delete?';
   }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('exportMenu').hidden = true; $('moreMenu').hidden = true; } });

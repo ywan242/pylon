@@ -24,7 +24,7 @@ const meta = (extra) => { $('fmeta').textContent = [info ? size(info.size) : '',
 // Beside a task, its header is the panel's bar (docs/PANEL.md).
 function frame() {
   Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
-    { id: 'reload', icon: 'reload', title: 'Load it again' },
+    { id: 'reload', icon: 'reload', title: 'Reload' },
     { id: 'reveal', icon: 'finder', title: 'Show in Finder' },
     ...(exportsOf().length ? [{ id: 'export', label: 'Export', menu: exportsOf().map((x) => ({ id: 'x:' + x.id, label: x.hint && x.hint[0] === '.' ? `${x.label} (${x.hint})` : x.hint ? `${x.label}, ${x.hint}` : x.label })) }] : []),
   ] });
@@ -55,7 +55,7 @@ function loadScript(src) {
 
 async function render() {
   info = await call('file-info');
-  if (!info) { $('fname').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
+  if (!info) { $('fname').textContent = fname || 'File'; empty('File not found.'); frame(); return; }
   document.title = info.name;
   $('fname').textContent = info.name;
   meta();
@@ -77,7 +77,7 @@ async function render() {
       view.innerHTML = `<div class="pic" id="pic"><img src="${esc(info.raw)}" alt="${esc(info.name)}"></div>`;
       const img = view.querySelector('img');
       img.onload = () => meta(`${img.naturalWidth} × ${img.naturalHeight}`);
-      img.onerror = () => empty('This picture can’t be shown here.');
+      img.onerror = () => empty('Can’t show this picture.');
       // In Files: what was read from it, under it.
       if (ff) {
         const parts = (await call('files-parts', ff)) || [];
@@ -88,8 +88,8 @@ async function render() {
           const all = parts.map((p) => p.text).join('\n');
           const m = /^About:\s*([\s\S]*?)\n\s*Text:\s*\n?([\s\S]*)$/.exec(all);
           doc.innerHTML = m
-            ? `<div class="ploc">What it is</div><p class="about">${esc(m[1].trim())}</p>${m[2].trim() ? `<div class="ploc">Text in it</div><div class="ptext">${esc(m[2].trim())}</div>` : ''}`
-            : `<div class="ploc">What Files read in it</div><div class="ptext">${esc(all)}</div>`;
+            ? `<div class="ploc">About</div><p class="about">${esc(m[1].trim())}</p>${m[2].trim() ? `<div class="ploc">Text</div><div class="ptext">${esc(m[2].trim())}</div>` : ''}`
+            : `<div class="ploc">Text</div><div class="ptext">${esc(all)}</div>`;
           view.append(doc);
           view.querySelector('.pic').classList.add('read');
         }
@@ -132,7 +132,7 @@ async function render() {
       if (ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as it is */ } }
       const pre = document.createElement('pre');
       pre.className = 'text';
-      pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (the first 4 MB)' : '');
+      pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (first 4 MB only)' : '');
       view.replaceChildren(pre);
       meta(`${text.split('\n').length.toLocaleString()} lines`);
     } else empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`);
@@ -154,7 +154,7 @@ document.addEventListener('click', (e) => {
 // Files: the text Files read from it, one part (page, slide, sheet…) after another.
 async function showParts() {
   const parts = (await call('files-parts', ff)) || [];
-  if (!parts.length) { empty(`No text was found in ${info.name}.`); return; }
+  if (!parts.length) { empty(`No text found in ${info.name}.`); return; }
   const doc = document.createElement('article');
   doc.className = 'doc parts';
   doc.innerHTML = parts.map((p) => `<section class="part${p.loc === floc ? ' cited' : ''}">${p.loc ? `<div class="ploc">${esc(p.loc)}</div>` : ''}<div class="ptext">${esc(p.text)}</div></section>`).join('');

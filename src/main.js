@@ -249,7 +249,7 @@ async function stillSignedIn(c) {
     const url = wc.getURL();
     if (signInUrl(url)) {
       const now = conns.get(c.id);
-      if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out (the session ended)' }); pushState(); }
+      if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out' }); pushState(); }
       return false;
     }
     return /^https?:/.test(url) && !wc.isLoading() ? true : null;
@@ -929,7 +929,7 @@ function startSharing() {
     create: (ws, title, v, by) => { const N = bundle(ws).notes; const rel = N.create(title, '', '', by); N.write(rel, String(v.text || ''), by, null, true); return rel; },
   });
   share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); });
-  share.on('gone', (v) => prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'Your copy stays, as yours.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}));
+  share.on('gone', (v) => prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}));
   share.startAll();
 }
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
@@ -1121,15 +1121,15 @@ function seenTask() {
 }
 
 const WHY = {
-  vault: 'Settings › Approval: filling from the vault asks first.',
-  trigger: 'Adding a trigger always asks.',
-  first: 'Settings › Approval: an agent’s first use of a connection asks first.',
-  read: 'Settings › Approval asks first for reading.', change: 'Settings › Approval asks first for changes.',
-  danger: 'Settings › Approval asks first for deleting, paying and sending.', sudo: 'Settings › Approval asks first for sudo and production hosts.',
-  act: 'Settings › Approval asks first for this.', script: 'Settings › Approval asks first for this.',
-  add: 'Agents always ask before adding a connection.',
-  remove: 'Agents always ask before removing a connection.',
-  'vault-keep': 'Saving to your vault, and giving a connection something from it, always asks.',
+  vault: 'Set in Settings › Approval',
+  trigger: 'Triggers always ask',
+  first: 'Set in Settings › Approval',
+  read: 'Set in Settings › Approval', change: 'Set in Settings › Approval',
+  danger: 'Set in Settings › Approval', sudo: 'Set in Settings › Approval',
+  act: 'Set in Settings › Approval', script: 'Set in Settings › Approval',
+  add: 'Adding a connection always asks',
+  remove: 'Removing a connection always asks',
+  'vault-keep': 'The vault always asks',
 };
 // A task's open question, so its page can show it with the same buttons as the card.
 const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
@@ -1191,7 +1191,7 @@ function askUser({ task, who, question, options, multi, ms }) {
     const wasRunning = t0 && t0.status === 'running';
     if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'question' });
     const p = { task: task || '', type: 'question', tone: 'needs', from: `${agentName(who)} asks`, state: '', title: question, options: opts, multi: !!multi,
-      why: 'The agent needs your input to go on.', buttons: [] };
+      why: '', buttons: [] };
     const id = prompt(p, (c, values) => {
       questions.delete(key);
       if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
@@ -1237,7 +1237,7 @@ function offerForm(host, fields, who, tab) {
       tab: tab && tabs.get(tab.id) ? tab.id : '',
       type: 'save', tone: 'needs', from: who ? `${agentName(who)} asks · ${host}` : host, state: '', title, rows,
       detail: '',
-      why: 'Encrypted with your Keychain. Agents never see it.',
+      why: 'Kept in your Keychain. Agents never see it.',
       buttons: [{ id: 'save', label: c.update ? 'Update' : 'Save', primary: true }, { id: 'no', label: 'Not now' }, { id: 'never', label: 'Never here' }],
     }, (choice) => {
       if (choice === 'save') {
@@ -1416,7 +1416,7 @@ function onSignInDone(id, r) {
   delete signInTabs[id];
   sendPages('login', Object.assign({ id, state: 'done' }, r));
   const name = AGENT_LABEL[id];
-  if (r.ok) prompt({ type: 'ack', tone: 'done', from: name, state: '', title: `${name} is signed in`, detail: 'It can run tasks now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+  if (r.ok) prompt({ type: 'ack', tone: 'done', from: name, state: '', title: `${name} is signed in`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
   if (at && (r.ok || r.cancelled)) {
     setTimeout(() => {
       const t = tabs.get(at.tab);
@@ -1485,7 +1485,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
     try {
       const { Notification } = require('electron');
       if (Notification.isSupported()) {
-        notice = new Notification({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting for you. ${terminal ? 'Sign in in its terminal.' : 'Click to open the page.'}` });
+        notice = new Notification({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
         notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab); });
         notice.show();
       }
@@ -1518,7 +1518,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${conn.name}`,
       detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : '',
       watching: 'Continues once you’re in',
-      why: terminal ? 'Agents then use the session you opened. They never see your password or codes.' : 'Your sign-in stays in Pylon. Agents never see it.',
+      why: 'Agents never see your password or codes.',
       buttons: (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
         .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, (choice) => {
@@ -1575,7 +1575,7 @@ function setUpPasskeyPicker(touchID) {
     try {
       const on = tabs.active && kindOf(tabs.active) === 'web' ? tabs.active.id : '';
       prompt({ tab: on, type: 'approve', tone: 'needs', from: d.relyingPartyId || 'Passkey', state: '',
-        title: `Which passkey for ${d.relyingPartyId}?`, detail: 'Choose the account to sign in with.',
+        title: `Which passkey for ${d.relyingPartyId}?`, detail: '',
         buttons: accounts.map((a, i) => ({ id: 'a' + i, label: a.displayName || a.name || `Passkey ${i + 1}`, primary: i === 0 })).concat([{ id: 'none', label: 'Cancel' }]),
       }, (choice) => { const m = /^a(\d)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
     } catch (err) { finish(undefined); }
@@ -1612,7 +1612,7 @@ async function passkeyDone(t, n) {
       else if (use.create && c.rpId === use.rpId) {
         vault.add('passkey', { user: c.userName || use.user || '', credentialId: c.credentialId, userHandle: c.userHandle || '', displayName: c.userDisplayName || '', key: c.privateKey, signCount: String(c.signCount || 0) }, { site: c.rpId, title: c.rpId });
         sendPages('vault', vault.forUser());
-        prompt({ tab: t.id, type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'In your vault. Touch ID signs you in next time.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+        prompt({ tab: t.id, type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'Next time, Touch ID signs you in.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
       }
     }
   } catch (e) { console.error('Passkeys:', e.message); }
@@ -1658,9 +1658,9 @@ function passkeyCard(t, kind) {
   const create = /^create/.test(kind);
   // Short, and what to do now; the longer story is on hover.
   const [title, detail, why] = kind === 'none' || !create && kind !== 'create-unavailable'
-    ? [`Use another way to verify`, `On the page, choose a code (an authenticator app) instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key can’t be used here. Once you’re in, add a passkey in the site’s security settings: Pylon saves it, and Touch ID signs you in next time.']
-    : kind === 'create-unavailable' ? [`Can’t save a passkey`, 'The vault needs your Mac’s Keychain, which isn’t available.', '']
-      : [`Passkey not saved`, 'Touch ID was cancelled. Try again from the site.', ''];
+    ? [`Use another way to verify`, `On the page, choose a code instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key don’t work here.']
+    : kind === 'create-unavailable' ? [`Can’t save a passkey`, 'Your Mac’s Keychain isn’t available.', '']
+      : [`Passkey not saved`, 'Touch ID was cancelled. Try again on the site.', ''];
   prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
 }
 function openTerminal(conn, info) {
@@ -2171,7 +2171,7 @@ async function cliQuick() {
   try {
     const i = await cliInstall();
     if (!i.onPath) throw new Error(`${path.dirname(i.link)} isn't on your PATH.`);
-    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'Your terminal is connected', detail: 'Agents you run in Terminal, like Claude Code, can use Pylon now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'Your terminal is connected', detail: 'Agents in Terminal can use Pylon now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
   } catch (e) { openSettings('cli'); }
   return true;
 }
@@ -2542,7 +2542,7 @@ async function connCheck(c) {
     if (c.home && hostOf(t.url) !== hostOf(c.home)) { t.wc.loadURL(c.home).catch(() => {}); await new Promise((r) => setTimeout(r, 300)); await t.waitLoad(20000); }
     const ok = await pylon.signedIn(t);
     if (ok && !c.home && (await looksSignedIn(t))) { homeFrom(t, c); return null; }
-    conns.setState(c.id, !ok ? { state: 'needs', note: 'Needs you to sign in' } : c.home ? { state: 'ok', note: 'Signed in' } : { state: '', note: 'No sign-in seen yet' });
+    conns.setState(c.id, !ok ? { state: 'needs', note: 'Needs you to sign in' } : c.home ? { state: 'ok', note: 'Signed in' } : { state: '', note: 'Not signed in yet' });
   } else if (c.kind === 'api') {
     if (!c.testPath) { conns.setState(c.id, c.secretId || c.auth.type === 'none' ? { state: 'ok', note: 'Token saved' } : { state: 'needs', note: 'No token yet' }); return null; }
     const r = await pylon.command(['api', c.id, 'GET', c.testPath], { who: 'You', onWait() {}, onResume() {} });
@@ -2606,10 +2606,10 @@ function keyCard({ conn, who, task, taskId, refused }) {
       // Two ways: paste one you have, or the agent makes a new one on the site, signed in as you
       // (not for a username and password, which can't be made).
       const canCreate = t !== 'basic' && !!site;
-      const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs an ${what}`;
-      const detail = err || (canCreate ? `Paste yours, or let the agent create a new one on ${site}.` : 'Paste it here.');
+      const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs ${t === 'basic' ? 'a' : 'an'} ${what}`;
+      const detail = err || (canCreate ? `Paste yours, or let the agent make one on ${site}.` : '');
       id = prompt({ task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title, detail, fields, why: 'It goes into your vault. Agents never see it.',
+        title, detail, fields, why: 'Kept in your vault. Agents never see it.',
         buttons: [{ id: 'save', label: 'Save', primary: true }].concat(canCreate ? [{ id: 'create', label: 'Create one for me' }] : [], [{ id: 'stop', label: 'Not now' }]),
       }, (choice, values) => {
         if (taskId && keyWaits.get(taskId) && keyWaits.get(taskId).id === id) keyWaits.delete(taskId);
@@ -2617,7 +2617,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
         if (choice === 'save') {
           const v = values || {};
           const sid = vault.available() ? apiSecret(Object.assign({ baseUrl: conn.baseUrl, authType: t || 'bearer' }, { token: String(v.token || '').trim(), username: String(v.username || '').trim(), password: String(v.password || '') }), conn.name) : '';
-          if (!sid) { show(vault.available() ? 'Paste it in first.' : 'The vault needs the macOS Keychain, which isn’t available.'); return; }
+          if (!sid) { show(vault.available() ? 'Paste it in first.' : 'The macOS Keychain isn’t available.'); return; }
           const old = (conns.get(conn.id) || {}).secretId;
           if (old) { try { vault.remove(old); } catch (e) { /* gone */ } }
           conns.update(conn.id, { secretId: sid });

@@ -395,7 +395,7 @@ function makePylon(o) {
     const key = conn.id + '\n' + who;
     if (!firstAsks.has(key)) {
       if (ctx.onWait) ctx.onWait('approval');
-      firstAsks.set(key, approveWhy({ kind: 'first', who, host: '', ask: `Use ${conn.name}?`, what: 'First time. You won’t be asked this again.', yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task })
+      firstAsks.set(key, approveWhy({ kind: 'first', who, host: '', ask: `Use ${conn.name}?`, what: 'You won’t be asked again.', yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task })
         .then((r) => { firstAsks.delete(key); const ok = said(ctx, r); if (ok) conns.markUsed(conn.id, who); return ok; }));
     }
     const ok = await firstAsks.get(key);
@@ -1036,7 +1036,7 @@ function makePylon(o) {
     if (cls === 'change' && run.asking.has(k)) return run.asking.get(k);
     const what = `${run.label}\n${method} ${url}${body && body.length ? '\n' + clip(body.toString('utf8'), 300) : ''}`;
     const card = cls === 'change'
-      ? { ask: `Let a script change things on ${conn.name}?`, what: what + '\n\nAllowing covers the rest of this run.', mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
+      ? { ask: `Let a script change things on ${conn.name}?`, what, mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
       : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
     const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); return ok; });
     if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
@@ -1354,7 +1354,7 @@ function makePylon(o) {
       }
       if (sub === 'delete' || sub === 'rm') {
         const rel = find();
-        if (!(await allowed(conn, 'danger', who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${who} wants to delete ${rel}. It goes to the notes' trash folder.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        if (!(await allowed(conn, 'danger', who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${rel} goes to the trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(rel, who, { task: ctx.task, trigger: ctx.trigger });
         return { out: `Deleted ${rel} (kept in ${path.join(store.dir, '.pylon', 'trash')}).`, code: 0 };
       }
@@ -1517,7 +1517,7 @@ function makePylon(o) {
     };
     const nameOf = (p) => path.basename(p);
     const readOk = (p) => allowed(conn, 'read', who, { ask: `Let ${who} read ${p ? '“' + nameOf(p) + '”' : 'your sheets'}?`, what: p || '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const changeOk = (p, what) => allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} change “${nameOf(p)}”?`, what: what || '', yes: 'Allow', no: 'Don’t' }, ctx);
+    const changeOk = (p, what) => allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} change “${nameOf(p)}”?`, what: what || '', yes: 'Allow', no: 'Don’t allow' }, ctx);
     // Rows from a file (CSV, TSV, JSON [[…]] or [{…}]) or --rows '<json>'.
     const rowsIn = () => {
       let text, kind = 'json';
@@ -1575,7 +1575,7 @@ function makePylon(o) {
         const from = flag('--file') && /\.(xlsx|xlsm|xls|ods|numbers)$/i.test(flag('--file')) ? path.resolve(base, flag('--file')) : '';
         const rows = !from ? rowsIn() : null;
         const dir = /[/]/.test(name) ? path.resolve(base, path.dirname(name)) : '';
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} make a sheet “${path.basename(name)}”?`, what: dir || store.dir, yes: 'Allow', no: 'Don’t' }, ctx))) return no;
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} make a sheet “${path.basename(name)}”?`, what: dir || store.dir, yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
         const b = await store.create(path.basename(name), { by: who, rows, from, dir });
         if (api.made) api.made(b.file, ctx);
         if (api.shown) api.shown(b.file, ctx);
@@ -1778,7 +1778,7 @@ function makePylon(o) {
         const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
         const into = flag('--into') || '';
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nThey’re moved, not copied (Undo puts them back).`, yes: 'Move them', no: 'Don’t' }, ctx))) return no;
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nMoved, not copied. Undo puts them back.`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         const b = store.add(paths, { into, by: who });
         // Wait for it to be sorted (a few minutes at most), so the agent can say where they went.
         const end = Date.now() + 5 * 60000;
@@ -1789,12 +1789,12 @@ function makePylon(o) {
       if (sub === 'move') {
         if (pos.length < 2) return { out: 'pyl files move <file> <folder> [--name <new name>]', code: 64 };
         const rel = file(pos[0]);
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: 'Move a file in Files?', what: `${rel}\n→ ${pos[1]}/${flag('--name') || rel.split('/').pop()}`, yes: 'Move', no: 'Don’t' }, ctx))) return no;
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: 'Move a file in Files?', what: `${rel}\n→ ${pos[1]}/${flag('--name') || rel.split('/').pop()}`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         return { out: `Moved to ${store.moveTo(rel, pos[1], flag('--name'))}.`, code: 0 };
       }
       if (sub === 'pin' || sub === 'unpin') {
         if (!pos[0]) return { out: `pyl files ${sub} <folder>`, code: 64 };
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `${sub === 'pin' ? 'Pin' : 'Unpin'} a folder in Files?`, what: pos[0], yes: sub === 'pin' ? 'Pin' : 'Unpin', no: 'Don’t' }, ctx))) return no;
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `${sub === 'pin' ? 'Pin' : 'Unpin'} a folder in Files?`, what: pos[0], yes: sub === 'pin' ? 'Pin' : 'Unpin', no: sub === 'pin' ? 'Don’t pin' : 'Don’t unpin' }, ctx))) return no;
         store.pin(pos[0], sub === 'pin');
         return { out: `${sub === 'pin' ? 'Pinned' : 'Unpinned'} ${pos[0]}.`, code: 0 };
       }
@@ -1839,7 +1839,7 @@ function makePylon(o) {
       if (!c) return { out: `No calendar “${flag('--cal')}”. pyl calendar calendars lists them.`, code: 64 };
       if (!f.title) return { out: CALENDAR_USAGE, code: 64 };
       const what = `${f.title}\n${fmt(f.start)}${f.repeat ? ` · every ${f.repeat}` : ''} · ${c.name}`;
-      const card = c.agents ? { kind: 'trigger', ask: `Add to your calendar for an agent?`, what: `${what}\nAt its time a task starts: “${f.title}”`, yes: 'Add', no: 'Don’t add' }
+      const card = c.agents ? { kind: 'trigger', ask: `Add an agent task to your calendar?`, what: `${what}\nA task starts at this time.`, yes: 'Add', no: 'Don’t add' }
         : { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' };
       let ok;
       if (c.agents) { if (ctx.onWait) ctx.onWait('approval'); ok = said(ctx, await approveWhy(Object.assign({ who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card))); if (ctx.onResume) ctx.onResume(); }
@@ -2120,7 +2120,7 @@ function makePylon(o) {
     const ok = await (async () => {
       if (ctx.onWait) ctx.onWait('approval');
       const r = await approveWhy({ kind: 'add', who, host: '', ask: `Add ${spec.name || urlish(where).replace(/^https?:\/\//, '')}?`,
-        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}${spec.twin ? ` · another account, apart from ${spec.twin.name}` : ''}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
+        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}${spec.twin ? ` · a second account, besides ${spec.twin.name}` : ''}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
       if (ctx.onResume) ctx.onResume();
       return said(ctx, r);
     })();

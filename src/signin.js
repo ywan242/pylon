@@ -24,7 +24,7 @@ class SignIn extends EventEmitter {
   async start() {
     if (this.proc) return { ok: true, url: this.url };
     const c = await this.find();
-    if (!c.ok) return { ok: false, message: `${this.name} was not found on this Mac.` };
+    if (!c.ok) return { ok: false, message: `${this.name} isn’t installed.` };
     this.url = ''; this.out = ''; this.opened = '';
     const file = path.join(os.tmpdir(), `pylon-open-${process.pid}-${this.id}.txt`);
     try { fs.writeFileSync(file, ''); } catch (e) { /* tmp not writable: fall back to the printed address */ }
@@ -70,7 +70,7 @@ class SignIn extends EventEmitter {
         .filter((s) => s && !/https?:\/\//.test(s) && !/Opening browser|navigate to this URL|local login server/i.test(s)).pop() || '';
       finish(this.cancelled ? { ok: false, cancelled: true }
         : code === 0 ? { ok: true }
-          : { ok: false, message: /status code 4\d\d/.test(said) ? 'That code wasn’t accepted. Codes expire quickly, so sign in again and paste the new one.' : said || 'Sign-in didn’t finish.' });
+          : { ok: false, message: /status code 4\d\d/.test(said) ? 'That code wasn’t accepted. Sign in again and paste the new code.' : said || 'Sign-in didn’t finish.' });
     });
     p.on('error', (e) => finish({ ok: false, message: e.message }));
     return { ok: true };

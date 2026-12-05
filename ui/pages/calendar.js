@@ -82,7 +82,7 @@ Frame.on((id) => {
 function calsRow() {
   if (!C.data) return;
   $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
-    + (C.newCal ? '<input class="newcal" id="newcal" placeholder="Calendar name" aria-label="New calendar’s name">' : '<button data-act="newcal" aria-label="Add a calendar" title="Add a calendar">+</button>');
+    + (C.newCal ? '<input class="newcal" id="newcal" placeholder="Calendar name" aria-label="Calendar name">' : '<button data-act="newcal" aria-label="Add a calendar" title="Add a calendar">+</button>');
   if (C.newCal) setTimeout(() => $('newcal') && $('newcal').focus(), 0);
 }
 
@@ -302,12 +302,12 @@ function openPop(it, el) {
     const own = !it.ownerLook;
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}${own ? '' : ` · ${esc(it.ownerName)}`}${it.on ? '' : ' · paused'}</div><h3>${esc(it.title)}</h3></div>
       ${it.says && it.says !== it.title ? `<p>${esc(it.says)}</p>` : ''}
-      <div class="rows"><div><span class="k">Runs</span><span>${esc(it.every.charAt(0).toUpperCase() + it.every.slice(1))}</span></div><div><span class="k">This one</span><span>${esc(when)}</span></div>
-      ${it.done ? `<div><span class="k">This run</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open its task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">This run</span><span class="faint">Didn’t run (Pylon was closed, or it was paused)</span></div>' : ''}</div>
+      <div class="rows"><div><span class="k">Runs</span><span>${esc(it.every.charAt(0).toUpperCase() + it.every.slice(1))}</span></div><div><span class="k">When</span><span>${esc(when)}</span></div>
+      ${it.done ? `<div><span class="k">Result</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">Result</span><span class="faint">Didn’t run</span></div>' : ''}</div>
       <div class="acts"><button data-pact="run" data-id="${esc(it.id)}">Run now</button><button data-pact="${it.on ? 'pause' : 'resume'}" data-id="${esc(it.id)}">${it.on ? 'Pause' : 'Resume'}</button><span class="grow"></span>${own ? `<button class="bad" data-pact="remove" data-id="${esc(it.id)}">Remove</button>` : `<button class="q" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
   } else {
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</div><h3>${esc(it.title)}</h3></div>
-      <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Tells you</span><span>${it.remind} min before</span></div>` : ''}</div>
+      <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Reminder</span><span>${it.remind} min before</span></div>` : ''}</div>
       ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
       <div class="acts"><button data-pact="edit" data-id="${esc(it.key)}">Edit</button><span class="grow"></span><button class="bad" data-pact="remove" data-id="${esc(it.id)}">Delete</button></div>`;
   }
@@ -328,17 +328,16 @@ const S = { touched: false, edit: null, cal: '', agent: '' };
 function sheetHtml(f) {
   const cals = C.data.cals;
   const isAgent = cal(S.cal).agents;
-  return `${S.edit ? '' : `<label class="say"><input id="say" placeholder="“Dentist Thursday 3pm”, or “every Monday morning, summarise my to-dos”" aria-label="What and when" value="${esc(f.text || '')}"></label>`}
+  return `${S.edit ? '' : `<label class="say"><input id="say" placeholder="What and when" aria-label="What and when" value="${esc(f.text || '')}"></label>`}
     <div class="form">
-      <label for="sTitle">${isAgent ? 'It will' : 'Title'}</label><input class="f title" id="sTitle" value="${esc(f.title || '')}">
+      <label for="sTitle">${isAgent ? 'Task' : 'Title'}</label><input class="f title" id="sTitle" value="${esc(f.title || '')}">
       <span class="k">Calendar</span><div class="calpick" role="radiogroup" aria-label="Calendar">${cals.filter((c) => !S.edit || !c.agents).map((c) => `<button role="radio" aria-checked="${S.cal === c.id}" class="${S.cal === c.id ? 'on' : ''}" data-scal="${esc(c.id)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
       <label for="sDate">When</label><div class="row"><input class="f" type="date" id="sDate" value="${esc((f.start || '').slice(0, 10))}">
         <input class="f" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>${isAgent ? '' : `<span ${f.allDay ? 'hidden' : ''}>–</span><input class="f" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
         <span ${f.allDay ? '' : 'hidden'}>to</span><input class="f" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
         <label class="row" style="gap:6px"><input type="checkbox" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
       <label for="sRepeat">Repeats</label><div class="row"><select class="f" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        ${isAgent ? `<select class="f" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="f" id="sRemind" aria-label="Tell me">${[[0, 'Tell me when it starts'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
-      ${isAgent ? '<span></span><span class="hint">At its time a task starts with these words; what it makes is linked from the entry.</span>' : ''}
+        ${isAgent ? `<select class="f" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="f" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
     </div>
     <div class="foot"><span class="err" id="sErr"></span>${S.edit ? '<button class="btn quiet del" data-sact="delete">Delete</button>' : ''}<button class="btn quiet" data-sact="cancel">Cancel</button><button class="btn primary" data-sact="save">${S.edit ? 'Save' : 'Add'}</button></div>`;
 }
@@ -382,7 +381,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => { if (e.target.id === 'sAll') drawSheet(fields()); });
 async function saveSheet() {
   const f = fields();
-  if (!f.title) { $('sErr').textContent = 'Say what it is.'; return; }
+  if (!f.title) { $('sErr').textContent = 'Add a title.'; return; }
   try {
     if (S.edit) await call('cal-change', { id: S.edit, patch: { title: f.title, cal: f.cal, start: f.start, end: f.end, allDay: f.allDay, repeat: f.repeat, remind: f.remind } });
     else await call('cal-add', Object.assign(f, { prompt: f.title }));
@@ -410,7 +409,7 @@ document.addEventListener('click', async (e) => {
     const a = b.dataset.pact, id = b.dataset.id;
     if (a === 'run') { b.disabled = true; b.textContent = 'Running…'; const r = await call('cal-run', id); toast(r && r.ok ? r.result || 'Started' : (r && r.result) || 'Didn’t run'); closePop(); load(); }
     if (a === 'pause' || a === 'resume') { await call('cal-pause', { id, on: a === 'resume' }); closePop(); load(); }
-    if (a === 'remove') { if (b.dataset.sure) { await call('cal-remove', id); closePop(); load(); } else { b.dataset.sure = '1'; b.textContent = 'Remove it?'; } }
+    if (a === 'remove') { if (b.dataset.sure) { await call('cal-remove', id); closePop(); load(); } else { b.dataset.sure = '1'; b.textContent = 'Remove?'; } }
     if (a === 'owner') call('open-conn', id);
     if (a === 'edit') { const it = findItem(id); if (it) openSheet({ title: it.title, cal: it.cal, start: it.allDay ? it.first : it.first, end: it.firstEnd, allDay: it.allDay, repeat: it.repeat, remind: it.remind }, it.id); }
     return;

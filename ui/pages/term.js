@@ -24,7 +24,7 @@ function show() {
   const open = info.open;
   $('dot').className = 'dot ' + (open ? 'ok' : info.running ? 'wait' : '');
   $('state').textContent = open ? `Signed in · ${info.target}` : info.running ? `Signing in to ${info.target}…` : `Not signed in · ${info.target}`;
-  $('hint').innerHTML = open ? 'Agents use this session until you close it.' : info.running ? 'Answer the prompts below.' : '';
+  $('hint').innerHTML = open ? 'Agents use this session.' : info.running ? 'Answer the prompts below.' : '';
   const idle = !open && !info.running && !info.buf;
   $('signin').hidden = open || info.running || idle; // the big button in the middle says it then
   $('close').hidden = !open;
@@ -34,7 +34,7 @@ function show() {
   Frame.set({ title: c.name, meta: open ? 'Signed in' : info.running ? 'Signing in…' : 'Not signed in', actions: [
     ...(!$('signin').hidden ? [{ id: 'signin', label: 'Sign in' }] : []), ...(open ? [{ id: 'close', label: 'Close session' }] : []),
   ] });
-  if (idle) $('idleText').innerHTML = `Sign in to <code>${esc(info.target)}</code> once. Agents then use the session.`;
+  if (idle) $('idleText').innerHTML = `Sign in to <code>${esc(info.target)}</code> so agents can use it.`;
   else makeTerm();
 }
 

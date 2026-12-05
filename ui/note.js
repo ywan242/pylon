@@ -93,7 +93,7 @@ function renderPrompt(p) {
     if (p.multi) btns.append(button('Submit', () => submitQ(), true));
     const skip = button('Skip', () => settle(p.id, null));
     skip.className = 'quiet';
-    skip.title = 'The agent goes on with its best guess (esc)';
+    skip.title = 'Let the agent decide (Esc)';
     btns.append(skip);
   }
   $('nMeta').textContent = shownP().length > 1 ? `${shownP().length - 1} more` : '';
@@ -132,7 +132,7 @@ function renderQuestion(body) {
   other.className = 'qother';
   const i = document.createElement('input');
   i.id = 'qOther';
-  i.placeholder = (p.options || []).length ? 'Or type your own answer' : 'Type your answer';
+  i.placeholder = (p.options || []).length ? 'Other answer' : 'Your answer';
   i.autocomplete = 'off';
   other.appendChild(i);
   other.onsubmit = (e) => { e.preventDefault(); if (i.value.trim()) submitQ(i.value.trim()); else if (p.multi && Q.on.size) submitQ(); };

@@ -6,7 +6,7 @@ const V = { d: null, confirm: false, replacing: false, checking: false, test: ''
 
 // What agents may do here, in plain words (sudo only on a server).
 const RULES = [['read', 'Read', 'Pages, screenshots, GET requests, read-only commands'], ['change', 'Change things', 'Clicks, forms, POST and PUT, commands that write'],
-  ['sudo', 'Use sudo', 'sudo, and changes on a production host'], ['danger', 'Do risky things', 'Deleting, refunds, payments, sending']];
+  ['sudo', 'Use sudo', 'sudo and production changes'], ['danger', 'Do risky things', 'Deleting, refunds, payments, sending']];
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const CLOCK = '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
@@ -21,9 +21,9 @@ const btn = (act, label, primary) => `<button class="btn small${primary ? ' prim
 function signSection(c) {
   let rows = '', hint = '';
   if (c.kind === 'web') {
-    rows = kv('Opens', esc((c.home || c.url).replace(/^https?:\/\//, '').replace(/\/$/, '')), btn('open', c.state === 'needs' ? 'Sign in' : 'Open its tab', c.state === 'needs'));
-    hint = V.d.twin ? `Its own sign-in, apart from ${esc(V.d.twin)}. Sign in here with the account this connection is for.`
-      : c.state === 'needs' ? 'Sign in on its tab. Pylon notices and keeps the session.' : 'When it signs out, Pylon asks you to sign in on its tab and keeps the session.';
+    rows = kv('Opens', esc((c.home || c.url).replace(/^https?:\/\//, '').replace(/\/$/, '')), btn('open', c.state === 'needs' ? 'Sign in' : 'Open tab', c.state === 'needs'));
+    hint = V.d.twin ? `Separate from ${esc(V.d.twin)}. Sign in with this connection’s account.`
+      : c.state === 'needs' ? 'Sign in on its tab.' : '';
   } else if (c.kind === 'api') {
     const s = V.d.secret, t = c.auth.type;
     const what = t === 'aws' ? 'Access key' : t === 'basic' ? 'Login' : t === 'header' ? 'Key' : 'Token';
@@ -33,13 +33,13 @@ function signSection(c) {
         ? `<form class="xrow xform" id="secretForm"><input class="field${t === 'aws' ? ' mono' : ''}" name="username" placeholder="${t === 'aws' ? 'Access key ID' : 'Username'}" autocomplete="off" spellcheck="false"><input class="field${t === 'aws' ? ' mono' : ''}" name="password" type="password" placeholder="${t === 'aws' ? 'Secret access key' : 'Password'}" autocomplete="off"><button class="btn small primary">Save</button></form>`
         : `<form class="xrow xform" id="secretForm"><input class="field mono" name="token" type="password" placeholder="New ${what.toLowerCase()}" autocomplete="off" spellcheck="false"><button class="btn small primary">Save</button></form>`;
     } else rows = kv(what, s ? esc(s.title) : '<span class="faint">None</span>', btn('replace', s ? 'Replace' : 'Add', !s));
-    if (!s && t !== 'none' && !V.replacing) hint = t === 'aws' ? 'Add an access key, ideally from an IAM user with only the access agents need.' : 'Add a token so agents can use it.';
+    if (!s && t !== 'none' && !V.replacing) hint = t === 'aws' ? 'Use an IAM user with only the access agents need.' : '';
   } else {
     const open = c.state === 'ok', k = V.d.sshKey, pw = V.d.sshPassword;
     rows = kv('Session', open ? 'Open' : '<span class="faint">Closed</span>', open ? btn('close-session', 'Close') : `<button class="btn small primary" data-act="open" ${V.connecting ? 'disabled' : ''}>${V.connecting ? 'Signing in…' : 'Sign in'}</button>`)
-      + kv('Key', k ? `<span title="${esc(`Kept in your vault. ${k.fingerprint || ''}`)}">${esc(k.title)}</span>${k.passphrase ? ' <span class="faint">· has a passphrase</span>' : ''}` : '<span class="faint">None</span>', btn('key', k ? 'Change' : 'Choose file'))
+      + kv('Key', k ? `<span title="${esc(`In your vault. ${k.fingerprint || ''}`)}">${esc(k.title)}</span>${k.passphrase ? ' <span class="faint">· has a passphrase</span>' : ''}` : '<span class="faint">None</span>', btn('key', k ? 'Change' : 'Choose file'))
       + (V.pwForm ? `<form class="xrow xform" id="pwForm"><input class="field" name="username" value="${esc(c.user || '')}" placeholder="Username" autocomplete="off" spellcheck="false"><input class="field" name="password" type="password" placeholder="Password" autocomplete="off"><button class="btn small primary">Save</button></form>`
-        : kv('Password', pw ? `<span title="Kept in your vault. Pylon types it when you sign in.">${esc(pw.title)}</span>` : '<span class="faint">None</span>', pw ? btn('pw', 'Change') + btn('pw-remove', 'Remove') : btn('pw', 'Add')));
+        : kv('Password', pw ? `<span title="In your vault">${esc(pw.title)}</span>` : '<span class="faint">None</span>', pw ? btn('pw', 'Change') + btn('pw-remove', 'Remove') : btn('pw', 'Add')));
   }
   if (V.test) hint = esc(V.test);
   return `<section>${head(c.kind === 'api' ? 'Access' : 'Sign-in')}<div class="xbox">${rows}</div>${hint ? `<div class="xnote">${hint}</div>` : ''}</section>`;
@@ -60,7 +60,7 @@ function agentsSection(c) {
     h += `<div class="xrow"><span class="grow" title="How fast scripts may call it">Speed</span><select class="xsel" id="pace" title="${esc(cap(p.words))}" aria-label="Speed">${names.map(([k, l]) => `<option value="${k}"${p.name === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
   }
   const same = rules.every(([k]) => !own[k] || own[k] === 'default') && (!p || p.name === 'normal');
-  const note = `${same ? 'Same as your defaults.' : 'Set here, apart from your defaults.'}${p ? ' Pylon slows down by itself when the site asks.' : ''}`;
+  const note = `${same ? 'Same as your defaults.' : 'Overrides your defaults.'}`;
   const prod = c.kind === 'ssh' ? `<label class="xcheck"><input type="checkbox" id="prod"${c.production ? ' checked' : ''}>Production server: changes always ask</label>` : '';
   return `<section>${head('Agents may', '<button class="link" data-act="approval-settings">Defaults</button>')}<div class="xbox">${h}</div><div class="xnote">${note}</div>${prod}</section>`;
 }
@@ -75,7 +75,7 @@ function workSection() {
   const shown = V.allTasks ? T : T.slice(0, 8);
   const row = (t) => `<button class="xrow task" data-task="${esc(t.id)}"><span class="sdot ${esc(t.status)}"></span><span class="ttl ell">${esc(t.title)}</span><span class="st ${esc(t.status)}">${esc(STATUS[t.status] || t.status)}${t.status === 'needs' && t.waiting ? ' · ' + esc(t.waiting) : ''}</span><span class="w">${esc(ago(t.created))}</span></button>`;
   const body = R.map(trow).join('') + shown.map(row).join('') + (T.length > shown.length ? `<button class="xrow more" data-act="all-tasks">Show all ${T.length}</button>` : '');
-  return `<section>${head('Tasks', `<span class="faint">${bits.join(' · ')}</span><span class="grow"></span><button class="link" data-act="new-task">New task</button>`)}<div class="xbox">${body || '<div class="xrow"><span class="faint">No tasks yet. Start one, or ask an agent to do something here on a schedule.</span></div>'}</div></section>`;
+  return `<section>${head('Tasks', `<span class="faint">${bits.join(' · ')}</span><span class="grow"></span><button class="link" data-act="new-task">New task</button>`)}<div class="xbox">${body || '<div class="xrow"><span class="faint">No tasks yet.</span></div>'}</div></section>`;
 }
 
 // The memo is the agents' own notes: here only whether there is one, and a way in.
@@ -83,7 +83,7 @@ function memoRow(c) {
   const m = V.d.memo;
   const empty = !(m.functions && m.functions.length) && !['before', 'map', 'pitfalls'].some((k) => m[k] && m[k].length);
   const setup = empty && !V.d.tasks.some((t) => t.setup);
-  return `<div class="memorow"><span class="ic">${DOC}</span><div class="grow"><div class="mt">Memo</div><div class="faint ms">${empty ? 'Empty. Agents write down what they learn here as they work.' : `What agents learned about ${esc(c.name)}, so the next task starts ahead${V.d.memoAt ? ' · updated ' + esc(ago(V.d.memoAt)) : ''}`}</div></div>${setup ? btn('setup', 'Set it up') : ''}<button class="link" data-act="memo-open">Open memo</button></div>`;
+  return `<div class="memorow"><span class="ic">${DOC}</span><div class="grow"><div class="mt">Memo</div><div class="faint ms">${empty ? 'Empty. Agents add what they learn.' : `What agents learned about ${esc(c.name)}${V.d.memoAt ? ' · updated ' + esc(ago(V.d.memoAt)) : ''}`}</div></div>${setup ? btn('setup', 'Set it up') : ''}<button class="link" data-act="memo-open">Open</button></div>`;
 }
 
 function render() {
@@ -92,14 +92,14 @@ function render() {
   document.title = c.name;
   const where = c.kind === 'web' ? c.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}${c.port && c.port !== 22 ? ':' + c.port : ''}`;
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off';
-  let h = `<header class="chead">${chipOf(c, 32)}<div class="who"><div class="nm">${c.kind === 'app' ? `<h1>${esc(c.name)}</h1>` : `<input class="cname" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name" title="Click to rename">`}<span class="ktag">${KIND[c.kind] || esc(c.kind)}</span>${c.production ? '<span class="ktag prod">Production</span>' : ''}<span class="stt ${st}"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}</span>${c.checkedAt ? `<span class="faint when">· checked ${esc(ago(c.checkedAt))}</span>` : ''}</div>`
-    + `<div class="namehint">Its pyl name stays ${esc(c.id)}, so agents’ memos and scripts keep working.</div>`
+  let h = `<header class="chead">${chipOf(c, 32)}<div class="who"><div class="nm">${c.kind === 'app' ? `<h1>${esc(c.name)}</h1>` : `<input class="cname" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name" title="Rename">`}<span class="ktag">${KIND[c.kind] || esc(c.kind)}</span>${c.production ? '<span class="ktag prod">Production</span>' : ''}<span class="stt ${st}"><span class="dot ${st}"></span>${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}</span>${c.checkedAt ? `<span class="faint when">· checked ${esc(ago(c.checkedAt))}</span>` : ''}</div>`
+    + `<div class="namehint">Its pyl name stays ${esc(c.id)}.</div>`
     // What it's for, in a line: how tasks find it among many (pyl list <words>). Edited in place.
-    + `<input class="cabout" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="What it’s for, in a line, so tasks find it" spellcheck="true" aria-label="What it’s for">`
+    + `<input class="cabout" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="What it’s for" spellcheck="true" aria-label="What it’s for">`
     + (V.addr ? addrForm(c) : `<div class="sub">${esc(where)}${c.kind === 'api' || c.kind === 'ssh' ? ' · <button class="sublink" data-act="edit-addr">Edit address</button>' : ''}</div>`)
     // The workspaces it's in (one sign-in and one memo, shared by all of them): shown once there are two.
-    + (V.d.ws && V.d.ws.length > 1 ? `<div class="cws"><span class="lbl">In</span>${V.d.ws.map((w) => `<button class="wchip ${w.on ? 'on' : ''}" data-wsx="${esc(w.id)}" aria-pressed="${w.on}" title="${w.on ? `In ${esc(w.name)}: its tasks can use it. Click to take it out.` : `Add it to ${esc(w.name)}`}">${w.on ? '✓ ' : '+ '}${esc(w.name)}</button>`).join('')}</div>` : '')
-    + `</div><div class="hbtns">${c.kind === 'ssh' ? btn('term', 'Open terminal') : `<button class="btn small" data-act="check">${V.checking ? 'Checking…' : 'Check now'}</button>`}${btn('new-task', 'New task', true)}<button class="btn small icon" data-act="more" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></header>`;
+    + (V.d.ws && V.d.ws.length > 1 ? `<div class="cws"><span class="lbl">In</span>${V.d.ws.map((w) => `<button class="wchip ${w.on ? 'on' : ''}" data-wsx="${esc(w.id)}" aria-pressed="${w.on}" title="${w.on ? `Remove from ${esc(w.name)}` : `Add to ${esc(w.name)}`}">${w.on ? '✓ ' : '+ '}${esc(w.name)}</button>`).join('')}</div>` : '')
+    + `</div><div class="hbtns">${c.kind === 'ssh' ? btn('term', 'Open terminal') : `<button class="btn small" data-act="check">${V.checking ? 'Checking…' : 'Check'}</button>`}${btn('new-task', 'New task', true)}<button class="btn small icon" data-act="more" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></header>`;
   if (V.confirm) h += `<div class="xconfirm"><span>Remove ${esc(c.name)}? Its memo is set aside${c.secretId ? '; its token is deleted' : ''}.</span><span class="grow"></span><button class="btn small danger" data-act="remove">Remove</button><button class="btn small quiet" data-act="confirm-cancel">Keep it</button></div>`;
   h += `<div class="xgrid"><div class="xmain">${workSection()}${memoRow(c)}</div><div class="xside">${signSection(c)}${agentsSection(c)}</div></div>`;
   $('main').innerHTML = h;
@@ -108,7 +108,7 @@ function render() {
 // A server's or an API's address, changed in place (a new IP, user or port; a new base URL).
 function addrForm(c) {
   const f = (name, ph, value, w) => `<input class="field mono" name="${name}" placeholder="${ph}" value="${esc(value)}" spellcheck="false" autocomplete="off"${w ? ` style="flex:0 0 ${w}px"` : ''}>`;
-  return `<form class="inline-form addr" id="addrForm">${c.kind === 'api' ? f('baseUrl', 'https://api.example.com/v1', c.baseUrl)
+  return `<form class="inline-form addr" id="addrForm">${c.kind === 'api' ? f('baseUrl', 'Base URL', c.baseUrl)
     : f('user', 'User', c.user || '', 120) + '<span class="sep">@</span>' + f('host', 'Host', c.host) + '<span class="sep">:</span>' + f('port', '22', String(c.port || 22), 64)}<button class="btn small primary">Save</button><button type="button" class="btn small quiet" data-act="addr-cancel">Cancel</button></form>`;
 }
 // The name: click it to rename; saved when you leave it or press Return, Esc puts it back.
@@ -146,8 +146,8 @@ document.addEventListener('click', async (e) => {
   const wx = e.target.closest('[data-wsx]');
   if (wx) {
     const w = V.d.ws.find((x) => x.id === wx.dataset.wsx);
-    if (w.on && V.d.ws.filter((x) => x.on).length === 1) { toast('It stays in at least one workspace.'); return; }
-    try { V.d = await call('conn-ws', { id: ID, ws: w.id, on: !w.on }); render(); toast(w.on ? `Taken out of ${w.name}` : `Added to ${w.name}`); } catch (err) { /* shown */ }
+    if (w.on && V.d.ws.filter((x) => x.on).length === 1) { toast('A connection needs at least one workspace.'); return; }
+    try { V.d = await call('conn-ws', { id: ID, ws: w.id, on: !w.on }); render(); toast(w.on ? `Removed from ${w.name}` : `Added to ${w.name}`); } catch (err) { /* shown */ }
     return;
   }
   const task = e.target.closest('[data-task]');
@@ -175,7 +175,7 @@ document.addEventListener('click', async (e) => {
     case 'term': call('term-open', ID); break;
     case 'more': {
       const c = V.d.conn;
-      popMenu(b, [{ id: 'rename', label: 'Rename' }].concat(c.kind === 'ssh' ? [{ id: 'check', label: 'Check now' }] : [], [{ id: 'copy', label: 'Copy pyl name', hint: c.id }, { sep: true }, { id: 'remove', label: 'Remove…' }]), async (id) => {
+      popMenu(b, [{ id: 'rename', label: 'Rename' }].concat(c.kind === 'ssh' ? [{ id: 'check', label: 'Check' }] : [], [{ id: 'copy', label: 'Copy pyl name', hint: c.id }, { sep: true }, { id: 'remove', label: 'Remove…' }]), async (id) => {
         if (id === 'rename') { const n = $('cname'); if (n) { n.focus(); n.select(); } }
         else if (id === 'check') { V.checking = true; try { const d = await call('conn-check', ID); V.d = d; V.test = d.test || ''; } finally { V.checking = false; render(); } }
         else if (id === 'copy') { await call('copy', c.id); toast('Copied'); }
@@ -193,7 +193,7 @@ document.addEventListener('click', async (e) => {
     case 'replace': V.replacing = true; render(); setTimeout(() => { const f = document.querySelector('#secretForm input'); if (f) f.focus(); }, 0); break;
     case 'close-session': await call('term-close', ID); await load(); break;
     case 'pw': e.preventDefault(); V.pwForm = true; render(); setTimeout(() => { const f = document.querySelector('#pwForm input[name=password]'); if (f) f.focus(); }, 0); break;
-    case 'pw-remove': { e.preventDefault(); const d = await call('conn-ssh-password', { id: ID, password: '' }); V.d = d; render(); toast('The password isn’t used now (it stays in the vault)'); break; }
+    case 'pw-remove': { e.preventDefault(); const d = await call('conn-ssh-password', { id: ID, password: '' }); V.d = d; render(); toast('Password removed. It’s still in the vault.'); break; }
     case 'key': {
       e.preventDefault();
       V.checking = true; render();

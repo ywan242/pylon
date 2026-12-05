@@ -107,7 +107,7 @@ document.addEventListener('click', (e) => { const a = e.target.closest('a[data-h
 function triggersSection(d) {
   if (!d) return '';
   const head = `<div class="shead"><h2>Triggers</h2>${d.list.length ? `<span class="faint">${d.list.length}</span>` : ''}</div>`;
-  if (!d.list.length) return `<section class="sec trigs">${head}<div class="box pad faint">None yet. Ask an agent in a task, like “every Monday at 9:00, …”${d.events.length ? ` or “when a ${d.events[0].split('.')[0]} is ${(d.events[0].split('.')[1] || d.events[0]).replace(/_/g, ' ')}, …”` : ''}.</div></section>`;
+  if (!d.list.length) return `<section class="sec trigs">${head}<div class="box pad faint">None yet. Ask an agent in a task to add one.</div></section>`;
   const row = (t) => {
     const last = t.last ? `${t.last.ok ? '' : '<span class="bad">Failed · </span>'}${esc(ago(t.last.at))}${t.last.result ? ` · ${esc(t.last.result.slice(0, 90))}` : ''}` : t.next ? `Next: ${esc(new Date(t.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'Not run yet';
     return `<div class="trow${t.on ? '' : ' off'}"><button class="switch${t.on ? ' on' : ''}" data-trig-on="${esc(t.id)}" role="switch" aria-checked="${t.on}" aria-label="${t.on ? 'Turn off' : 'Turn on'}"></button>
@@ -171,7 +171,7 @@ function sharePop(anchor, app, ref, title) {
     let h = `<div class="sp-h">Share “${esc(v.title || title || '')}”</div>`;
     if (v.none) {
       if (!v.can) h += `<p class="sp-note">${esc(v.why)}</p>`;
-      else h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="What they can do"><option value="edit">edit</option><option value="view">view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+      else h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit">edit</option><option value="view">view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
     } else {
       const owner = v.role === 'owner';
       h += '<div class="sp-ps">';
@@ -179,8 +179,8 @@ function sharePop(anchor, app, ref, title) {
       for (const p of v.people) if (p.role !== 'owner') h += person(p.name, p.here ? 'Here now' : '', role(p.role), true);
       if (!owner) h += person(v.me + ' (you)', '', role(v.role));
       h += '</div>';
-      if (v.edit || owner) h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="What they can do"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
-      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline · changes wait</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
+      if (v.edit || owner) h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
     }
     m.innerHTML = h;
   }
@@ -196,12 +196,12 @@ function sharePop(anchor, app, ref, title) {
       try {
         if (v.none) { v = await call('share-start', { app, ref }); }
         await call('share-copy', { id: v.id, as });
-        toast(as === 'edit' ? 'Link copied: anyone with it can edit' : 'Link copied: anyone with it can view');
+        toast('Link copied');
         await draw();
       } finally { b.disabled = false; }
     } else if (b.dataset.sp === 'stop') {
       const owner = v.role === 'owner';
-      if (!confirm(owner ? `Stop sharing “${v.title}”? Everyone else keeps the copy they have.` : `Leave “${v.title}”? Your copy stays, as yours.`)) return;
+      if (!confirm(owner ? `Stop sharing “${v.title}”? Everyone else keeps the copy they have.` : `Leave “${v.title}”? You keep your copy.`)) return;
       await call('share-stop', { id: v.id });
       await draw();
     }

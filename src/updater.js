@@ -44,7 +44,7 @@ function setUp({ prompt, feed }) {
   async function fetchUpdate(buildUrl) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
     const r = await net.fetch(buildUrl);
-    if (!r.ok) throw new Error(`Download said ${r.status}`);
+    if (!r.ok) throw new Error(`The download failed (${r.status}).`);
     fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
     fs.mkdirSync(path.join(dir, 'x'));
     await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
@@ -61,7 +61,7 @@ function setUp({ prompt, feed }) {
     if (!state.ready || asked === state.ready) return;
     asked = state.ready;
     prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: `Pylon ${state.ready} is ready`,
-      detail: 'Restart to use it. Running tasks pick up where they were.',
+      detail: 'Running tasks carry on after the restart.',
       buttons: [{ id: 'restart', label: 'Restart', primary: true }, { id: 'later', label: 'Later' }] },
     (choice) => { if (choice === 'restart') restart(); });
   }

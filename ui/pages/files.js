@@ -66,7 +66,7 @@ function header() {
   if (!pin.hidden) {
     pin.classList.toggle('on', !!d.pinned);
     pin.textContent = d.pinned ? 'Pinned' : 'Pin';
-    pin.title = d.pinned ? 'Pinned: Files leaves it as it is. Click to let Files sort into it again.' : 'Pin it: Files won’t sort anything into it (files dropped on it stay as they are)';
+    pin.title = d.pinned ? 'Pinned. Click to unpin.' : 'Pin so Files won’t sort into it';
   }
   $('hist').classList.toggle('on', F.view === 'history');
   document.title = F.rel && F.view === 'list' ? F.rel.split('/').pop() : 'Files';
@@ -76,9 +76,9 @@ function header() {
   parts.forEach((p, i) => crumbs.push({ id: 'go:' + parts.slice(0, i + 1).join('/'), text: p }));
   if (F.view === 'history') crumbs.push({ id: 'history', text: 'History' });
   if (F.view === 'ask') crumbs.splice(1, crumbs.length, { id: 'ask', text: 'Ask' });
-  const actions = [{ id: 'search', icon: 'search', title: 'Ask your files, or search them', on: F.searching || F.view === 'ask' }];
+  const actions = [{ id: 'search', icon: 'search', title: 'Search or ask', on: F.searching || F.view === 'ask' }];
   if (!pin.hidden) actions.push({ id: 'pin', label: d.pinned ? 'Pinned' : 'Pin', title: pin.title, on: !!d.pinned });
-  actions.push({ id: 'history', icon: 'history', title: 'History: every sort, with Undo', on: F.view === 'history' });
+  actions.push({ id: 'history', icon: 'history', title: 'History', on: F.view === 'history' });
   actions.push({ id: 'add', label: 'Add files', primary: true });
   Frame.set({ back: !$('back').hidden, crumbs, meta: $('count').textContent, actions });
   document.body.classList.toggle('searching', !!F.searching || F.view === 'ask');
@@ -107,7 +107,7 @@ function render() {
   if (!d) return;
   if (!d.folders.length && !d.files.length) {
     body.innerHTML = F.rel ? '<div class="empty"><div>Nothing in this folder.</div></div>'
-      : `<div class="empty"><div><div class="big">Drop files here</div><div>Documents, slides, spreadsheets, PDFs: each is read, given a clear name and put in a folder.<br>You can ask about them after.</div><button class="addb" data-act="add">Add files</button></div></div>`;
+      : `<div class="empty"><div><div class="big">Drop files here</div><div>Each is named and put in a folder.</div><button class="addb" data-act="add">Add files</button></div></div>`;
     return;
   }
   let h = d.about ? `<p class="about">${esc(d.about)}</p>` : '';
@@ -132,7 +132,7 @@ function render() {
 /* ---------- History ---------- */
 function historyHtml() {
   const list = F.hist || [];
-  if (!list.length) return '<div class="empty"><div>Nothing sorted yet. Every time files are added, it shows here, with Undo.</div></div>';
+  if (!list.length) return '<div class="empty"><div>Nothing sorted yet.</div></div>';
   return list.map((b) => {
     const placed = b.items.filter((it) => it.to);
     const folders = [...new Set(placed.map((it) => it.folder))];
@@ -156,7 +156,7 @@ function askHtml() {
     const cites = (html) => html.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, ns) => ns.split(/\s*,\s*/).map((n) => (a.res.sources.some((s) => s.n === +n) ? `<button class="cite${F.open && F.open.n === +n ? ' on' : ''}" data-cite="${n}">${n}</button>` : '')).join(''));
     h += `<article class="ans">${cites(md(a.res.answer || ''))}</article>`;
     if (a.res.sources.length) {
-      h += '<section class="srcs" aria-label="Sources"><div class="lab">From your files</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${extTag(s.name)}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
+      h += '<section class="srcs" aria-label="Sources"><div class="lab">Sources</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${extTag(s.name)}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
     }
     h += '<div class="acts"><button data-act="task">Ask as a task</button><button class="q2" data-act="again">New question</button></div>';
   }
@@ -228,7 +228,7 @@ function renderCard() {
     if (it.state === 'failed') return `<div class="it">${CROSS}<span class="n">${esc(it.was)}</span><span class="w">couldn’t be moved</span></div>`;
     if (it.state === 'undone') return `<div class="it waiting">${CROSS}<span class="n">${esc(it.was)}</span><span class="w">put back</span></div>`;
     if (it.state === 'reading') return `<div class="it reading"><span class="spin"></span><span class="n">${esc(it.was)}</span><span class="w">${/\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif)$/i.test(it.was) ? 'Looking…' : 'Reading…'}</span></div>`;
-    if (it.state === 'placing') return `<div class="it placing"><span class="spin"></span><span class="n">${esc(it.was)}</span><span class="w">Finding its place…</span></div>`;
+    if (it.state === 'placing') return `<div class="it placing"><span class="spin"></span><span class="n">${esc(it.was)}</span><span class="w">Filing…</span></div>`;
     return `<div class="it waiting"><span class="ring"></span><span class="n">${esc(it.was)}</span></div>`;
   };
   card.innerHTML = `<div class="ch"><span class="spin big"></span><b>Sorting ${plural(items.length, 'file')}</b><span class="of">${done} of ${items.length}</span><span class="grow"></span>`
@@ -306,14 +306,14 @@ function dragShow(e) {
   if (row && !row.classList.contains('target')) {
     row.classList.add('target');
     const name = target.split('/').pop();
-    row.querySelector('.what').textContent = row.dataset.pinned || (F.data && F.data.pinned) ? `Put ${many} in ${name}, as they are` : `Put ${many} in ${name}: it picks the subfolder`;
+    row.querySelector('.what').textContent = row.dataset.pinned || (F.data && F.data.pinned) ? `Put ${many} in ${name} as they are` : `Put ${many} in ${name}`;
   }
   const d = $('drop');
   d.classList.toggle('faint', !!row);
   if (!row) {
     $('dropt').textContent = F.rel && F.view === 'list' ? `Drop to add ${many} to ${F.rel.split('/').pop()}` : `Drop to add ${many}`;
-    $('drops').textContent = F.rel && F.view === 'list' ? (F.data && F.data.pinned ? 'They go in as they are: this folder is pinned.' : 'Each is read and named; it picks the subfolder.') : 'Each is read, named and put in a folder.';
-    $('droph').textContent = 'They’re moved here, not copied. Or move over a folder to put them there.';
+    $('drops').textContent = F.rel && F.view === 'list' ? (F.data && F.data.pinned ? 'This folder is pinned. They go in as they are.' : 'Each is named and put in a subfolder.') : 'Each is named and put in a folder.';
+    $('droph').textContent = 'Moved, not copied. Or drop on a folder.';
   }
   d.hidden = false;
   F.drag = { target: row ? target : (F.view === 'list' ? F.rel : '') };
@@ -339,7 +339,7 @@ document.addEventListener('drop', async (e) => {
   const into = F.drag ? F.drag.target : '';
   dragHide();
   const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
-  if (!paths.length) { toast('Those can’t be added: drop files from Finder, Mail or the desktop.'); return; }
+  if (!paths.length) { toast('Those can’t be added. Drop files from Finder or Mail.'); return; }
   const b = await call('files-add', { paths, into });
   if (b) onProgress(b);
 });

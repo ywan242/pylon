@@ -91,7 +91,7 @@ class AntigravityRunner extends EventEmitter {
     const o = opts || {};
     const c = await findAgy();
     if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Antigravity’s command line (agy) isn’t on this Mac (the Antigravity app doesn’t include it). Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.' });
+      this.emit('item', { kind: 'note', tone: 'error', text: 'Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.' });
       this.emit('item', { kind: 'end' });
       return;
     }
@@ -147,7 +147,7 @@ class AntigravityRunner extends EventEmitter {
       if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!S.answered && !S.failed) {
         const tail = S.err.trim().split('\n').filter((l) => l.trim()).slice(-6).join('\n');
-        this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(tail) || `Antigravity stopped (exit ${code}) without an answer.` });
+        this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(tail) || `Antigravity stopped without an answer (exit ${code}).` });
       }
       if (!S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
       this.emit('item', { kind: 'end', ms: Date.now() - started });
@@ -218,7 +218,7 @@ class AntigravityRunner extends EventEmitter {
 
 function explainAgy(s) {
   s = String(s || '').trim();
-  if (/authentication required|not (signed|logged) in|unauthori[sz]ed|401/i.test(s)) return 'Antigravity isn’t signed in. Run agy once in Terminal to sign in with Google, then ask again here.';
+  if (/authentication required|not (signed|logged) in|unauthori[sz]ed|401/i.test(s)) return 'Antigravity isn’t signed in. Run agy in Terminal to sign in, then try again.';
   if (/unknown model|model .*not (found|available|supported)/i.test(s)) return 'Antigravity says: ' + s + '\nPick another model in Settings › Agents.';
   return explain(s);
 }

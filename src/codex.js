@@ -63,7 +63,7 @@ class CodexRunner extends EventEmitter {
     const o = opts || {};
     const c = await findCodex();
     if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Codex isn’t installed on this Mac, or the browser can’t find it. Install it with `npm install -g @openai/codex`, then open Settings › Coding agents and press Check again.' });
+      this.emit('item', { kind: 'note', tone: 'error', text: 'Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › Agents.' });
       this.emit('item', { kind: 'end' });
       return;
     }
@@ -112,7 +112,7 @@ class CodexRunner extends EventEmitter {
       if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!answered && !failed) {
         const tail = err.trim().split('\n').filter((l) => !/^\s*$/.test(l)).slice(-6).join('\n');
-        this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(tail) || `Codex stopped (exit ${code}) without an answer.` });
+        this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(tail) || `Codex stopped without an answer (exit ${code}).` });
       }
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
@@ -155,8 +155,8 @@ class CodexRunner extends EventEmitter {
 
 function explainCodex(s) {
   s = String(s || '').trim();
-  if (/not logged in|login|unauthori[sz]ed|401/i.test(s)) return 'Codex isn’t signed in. Open Settings › Coding agents and press Sign in next to Codex, then ask again here.';
-  if (/model.*(not supported|does not exist|not available)|unsupported model/i.test(s)) return 'Codex says: ' + s + '\nPick another model in Settings › Coding agents.';
+  if (/not logged in|login|unauthori[sz]ed|401/i.test(s)) return 'Codex isn’t signed in. Sign in from Settings › Agents, then try again.';
+  if (/model.*(not supported|does not exist|not available)|unsupported model/i.test(s)) return 'Codex says: ' + s + '\nPick another model in Settings › Agents.';
   return explain(s);
 }
 
@@ -164,7 +164,7 @@ function explainCodex(s) {
 async function codexThink(system, input, o) {
   o = o || {};
   const c = await findCodex();
-  if (!c || !c.ok) throw new Error('Codex isn’t set up (Settings › Coding agents).');
+  if (!c || !c.ok) throw new Error('Codex isn’t set up. Go to Settings › Agents.');
   const out = path.join(os.tmpdir(), `pyl-think-${process.pid}-${Date.now()}.txt`);
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];

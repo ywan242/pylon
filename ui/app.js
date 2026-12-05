@@ -34,7 +34,7 @@ const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' 
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
 // haven't opened it yet (red when it failed). Nothing when there's nothing to say.
-const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], done: ['new', 'Finished: not opened yet'], failed: ['bad', 'Failed: not opened yet'] };
+const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], done: ['new', 'Done, not opened'], failed: ['bad', 'Failed, not opened'] };
 const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" title="${esc(title || CUE[k][1])}"></span>` : '');
 function taskRow(t) {
   const on = S.activeTask === t.id;
@@ -72,22 +72,22 @@ function menuItems() {
   if (RM.kind === 'sort') {
     const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
     const pick = (act, label, on, extra) => `<button class="wsi" role="menuitemradio" aria-checked="${on}" data-ract="${act}"><span class="name">${esc(label)}${extra ? `<span style="color:var(--side-faint)"> · ${esc(extra)}</span>` : ''}</span>${on ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.tick}</svg>` : ''}</button>`;
-    return '<div class="mh">Sort by</div>' + [['added', 'As added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
-      + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind', 'sites, APIs, servers');
+    return '<div class="mh">Sort by</div>' + [['added', 'Date added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
+      + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind');
   }
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
-    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? Its sign-in and memo go; tasks that used it stay.</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('task', 'plus', 'New task with it');
-    const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open its tab']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check now'];
-    return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task with it') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
+    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? Its sign-in and memo are deleted.</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+    if (c.kind === 'app') return mi('task', 'plus', 'New task');
+    const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
+    return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
-  if (RM.confirm) return `<div class="conf">Delete <b>${esc(t.title)}</b>? It goes from your tasks with its conversation. Files it made stay in its folder.</div><div class="cb"><button class="r" data-ract="delete-yes">Delete</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  if (RM.confirm) return `<div class="conf">Delete <b>${esc(t.title)}</b>? Its conversation is deleted. Its files stay.</div><div class="cb"><button class="r" data-ract="delete-yes">Delete</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   const working = t.status === 'running' || t.status === 'needs';
-  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show its files') + sep + mi('delete', 'trash', 'Delete…');
+  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + sep + mi('delete', 'trash', 'Delete…');
 }
 function renderRowMenu() {
   let m = $('rowMenu');
@@ -173,8 +173,8 @@ function renderWs() {
     h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
     h += '<div class="sep"></div>';
     if (WSM.edit) {
-      h += `<input id="wsName" placeholder="Name, like Tea shop" spellcheck="false" autocomplete="off" aria-label="Workspace name">`;
-      h += WSM.err ? `<div class="err">${esc(WSM.err)}</div>` : `<div class="hint">${WS_HINT}</div>`;
+      h += `<input id="wsName" placeholder="Workspace name" spellcheck="false" autocomplete="off" aria-label="Workspace name">`;
+      if (WSM.err) h += `<div class="err">${esc(WSM.err)}</div>`;
     } else {
       h += `<button class="wsi dim" id="wsNew" role="menuitem"><span class="wsdot plain">${ICON.plus}</span><span class="name">New workspace</span></button>`;
       h += `<button class="wsi dim" id="wsManage" role="menuitem"><span class="wsdot plain">${ICON.gear}</span><span class="name">Manage workspaces…</span></button>`;
@@ -185,11 +185,10 @@ function renderWs() {
   const i = $('wsName');
   if (i && document.activeElement !== i) { i.focus(); i.select(); }
 }
-const WS_HINT = 'Its own folder in ~/Pylon, its own apps and tasks. Enter to make it.';
 function wsClose() { WSM.open = false; WSM.edit = ''; WSM.err = ''; renderWs(); }
 async function wsSubmit() {
   const name = (($('wsName') || {}).value || '').trim();
-  if (!name) { WSM.err = 'Give it a name.'; renderWs(); return; }
+  if (!name) { WSM.err = 'Enter a name.'; renderWs(); return; }
   try {
     await api.invoke('ws-new', name);
     wsClose();
@@ -201,7 +200,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderWs(); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open && e.target.id !== 'wsName') wsClose(); });
-document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n) { n.className = 'hint'; n.textContent = WS_HINT; } } });
+document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n && n.classList.contains('err')) n.remove(); } });
 document.addEventListener('mousedown', (e) => { if (WSM.open && !e.target.closest('#wsNav')) wsClose(); });
 window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); }); // a click on the page beside it
 // The sidebar's connections in the order the user picked (the sort button), and with grouping,
@@ -251,25 +250,25 @@ function renderSide() {
     lastGrp = x.grp;
     return head + connRow(x);
   }).join('') + (!grouped && c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
-    : '<div class="empty-side">None yet. <button id="emptyAdd">Add one</button></div>';
+    : '<div class="empty-side">No connections yet. <button id="emptyAdd">Add</button></div>';
   function connRow(x) {
     const off = !x.state && x.kind === 'ssh';
     if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id), chip(x));
-    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you on one of its pages') : x.working ? cue('running', 'A task is working with it') : ''}${dots('conn', x.id)}</button>`;
+    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
   }
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;
   let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);
   const open = all.find((t) => t.id === S.activeTask);
   if (open && !list.includes(open)) list = list.concat([open]);
-  $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Fewer tasks' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
-    + (all.length ? '' : '<div class="empty-side">Tasks you start show here.</div>');
+  $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Show fewer' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
+    + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
   const loose = S.looseCount || S.src === 'loose';
   $('elseHead').hidden = !loose;
-  $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose" title="Pages that belong to no connection"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
+  $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
   // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
   // the user's terminal can then use Pylon).
-  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="So Claude Code, Codex and other agents you run in Terminal can use Pylon too"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
+  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
   renderRowMenu();
   const i = $('rnInput');
@@ -293,7 +292,7 @@ function tabLead(t) {
 }
 function renderTabs() {
   $('tabs').innerHTML = S.tabs.map((t) => `<div class="tabw ${t.id === S.active ? 'on' : ''} ${t.pinned ? 'pin' : ''}" data-id="${esc(t.id)}" data-kind="${esc(t.kind)}" title="${esc(t.title)}">
-    <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="An agent is at work here"></span>' : ''}${t.ask ? '<span class="tabask" title="Waiting for you"></span>' : ''}</button>
+    <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="Agent working"></span>' : ''}${t.ask ? '<span class="tabask" title="Waiting for you"></span>' : ''}</button>
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
   </div>`).join('');
   // The +: a new task, with this connection checked; among pages not connected, a blank page.
@@ -332,8 +331,8 @@ function renderBar() {
   if (live) $('agentText').textContent = `${n.who} is using this tab · ${n.label}${n.task ? ` · “${n.task}”` : ''}`;
   const b = $('addrConn');
   b.hidden = t.url === 'about:blank';
-  if (t.conn) { b.className = 'addr-conn'; b.textContent = t.connName; b.dataset.conn = t.conn; delete b.dataset.connect; b.title = 'Open the connection'; }
-  else { b.className = 'addr-conn connect'; b.textContent = 'Connect this site'; b.dataset.connect = t.id; delete b.dataset.conn; b.title = 'Add this site as a connection'; }
+  if (t.conn) { b.className = 'addr-conn'; b.textContent = t.connName; b.dataset.conn = t.conn; delete b.dataset.connect; b.title = 'Open connection'; }
+  else { b.className = 'addr-conn connect'; b.textContent = 'Connect this site'; b.dataset.connect = t.id; delete b.dataset.conn; b.title = ''; }
 }
 function startEdit() {
   const t = S && S.cur;
@@ -384,22 +383,22 @@ function renderAdd(keep) {
   }
   else if (A.kind === 'api') {
     h += field('aBase', 'Base URL', { mono: true, value: v('aBase'), ph: 'https://api.example.com/v1' });
-    h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Key in a header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (A.auth === 'header') h += field('aHeader', 'Header', { mono: true, value: v('aHeader') || 'X-API-Key' });
-    if (A.auth === 'bearer' || A.auth === 'header') h += field('aToken', 'Token', { mono: true, type: 'password', value: v('aToken'), ph: 'Paste it here' });
+    if (A.auth === 'bearer' || A.auth === 'header') h += field('aToken', 'Token', { mono: true, type: 'password', value: v('aToken') });
     if (A.auth === 'basic') h += field('aUser', 'Username', { value: v('aUser') }) + field('aPass', 'Password', { type: 'password', value: v('aPass') });
     if (A.auth === 'aws') h += field('aUser', 'Access key ID', { mono: true, value: v('aUser'), ph: 'AKIA…' }) + field('aPass', 'Secret access key', { mono: true, type: 'password', value: v('aPass') });
   } else {
     h += field('aHost', 'Address', { mono: true, value: v('aHost'), ph: 'deploy@10.0.4.21' });
-    h += `<span></span><label class="check"><input type="checkbox" id="aProd" ${keep && f.querySelector('#aProd') && f.querySelector('#aProd').checked ? 'checked' : ''}> Production: changes always ask first</label>`;
+    h += `<span></span><label class="check"><input type="checkbox" id="aProd" ${keep && f.querySelector('#aProd') && f.querySelector('#aProd').checked ? 'checked' : ''}> Production: ask before changes</label>`;
   }
   h += field('aFor', 'Used for', { value: v('aFor'), ph: 'Optional' });
   f.innerHTML = h;
   if (A.kind === 'web') twinCheck();
   $('addHint').textContent = {
-    web: 'Set it up: you sign in once, then an agent learns the site and writes its memo.',
-    api: 'The token stays in your vault. Set it up: an agent tries the API and writes its memo.',
-    ssh: 'Set it up: you sign in once, then an agent looks around and writes its memo.',
+    web: 'You sign in once, then an agent writes its memo.',
+    api: 'The token is kept in your vault.',
+    ssh: 'You sign in once, then an agent writes its memo.',
   }[A.kind];
 }
 // A site there is a connection for already: this one is another account. It gets a name of its own
@@ -418,7 +417,7 @@ function twinCheck() {
   note.hidden = !t;
   for (const x of document.querySelectorAll('.twinrow')) x.hidden = !t;
   if (!t) return;
-  note.innerHTML = `You already have <b>${esc(t.name)}</b> for this site. This one gets its own sign-in, so it can be another account.`;
+  note.innerHTML = `You already have <b>${esc(t.name)}</b>. This one can be another account.`;
   $('aName').placeholder = `${t.name} 2`;
 }
 function spec() {
@@ -497,7 +496,7 @@ function renderSug() {
   b.style.left = inp.offsetLeft + 'px'; b.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px'; b.style.width = inp.offsetWidth + 'px';
   b.innerHTML = SUG.list.map((s, i) => `<button type="button" class="sugi ${i === SUG.i ? 'on' : ''}" data-sug="${i}" role="option">`
     + `<span class="chip fav">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`
-    + `<span class="sh">${esc(s.host)}</span><span class="st">${esc(s.added ? `Already added: ${s.added}` : s.title || (s.from === 'guess' ? 'Your guess' : ''))}</span></button>`).join('');
+    + `<span class="sh">${esc(s.host)}</span><span class="st">${esc(s.added ? `Added as ${s.added}` : s.title || (s.from === 'guess' ? 'Your guess' : ''))}</span></button>`).join('');
 }
 function pickSug(i) {
   const s = SUG.list[i];

@@ -136,7 +136,7 @@ class Runner extends EventEmitter {
     const o = opts || {};
     const c = await findClaude();
     if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Claude Code isn’t installed on this Mac, or the browser can’t find it. Install it from https://claude.com/claude-code, then open Settings › Coding agents and press Check again.' });
+      this.emit('item', { kind: 'note', tone: 'error', text: 'Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.' });
       this.emit('item', { kind: 'end' });
       return;
     }
@@ -184,7 +184,7 @@ class Runner extends EventEmitter {
       if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!gotResult) {
         const tail = err.trim().split('\n').slice(-6).join('\n');
-        this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped (exit ${code}) without an answer.` });
+        this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped without an answer (exit ${code}).` });
       }
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
@@ -194,7 +194,7 @@ class Runner extends EventEmitter {
     if (ev.session_id) this.sessionId = ev.session_id;
     if (ev.type === 'system' && ev.subtype === 'init') {
       const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
-      if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code could not reach this browser’s tools (${b.status}).` });
+      if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
     } else if (ev.type === 'assistant' && ev.message) {
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
@@ -241,7 +241,7 @@ class Runner extends EventEmitter {
 function explain(s) {
   s = String(s || '');
   if (/login|log in|authenticat|api key|unauthori[sz]ed|not signed/i.test(s)) {
-    return 'Claude Code isn’t signed in. Open Settings › Coding agents and press Sign in, then ask again here.';
+    return 'Claude Code isn’t signed in. Sign in from Settings › Agents, then try again.';
   }
   if (/credit|quota|rate limit|usage limit/i.test(s)) return 'Claude Code says: ' + s.trim();
   return s.trim();
@@ -274,7 +274,7 @@ async function nameTask(text) {
 async function think(system, input, o) {
   o = o || {};
   const c = await findClaude();
-  if (!c.ok) throw new Error('Claude Code isn’t set up (Settings › Coding agents).');
+  if (!c.ok) throw new Error('Claude Code isn’t set up. Go to Settings › Agents.');
   // o.tools: tools it may use (only 'Read', to look at images in o.cwd); none by default.
   const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   if (o.tools) args.push('--allowedTools', o.tools);

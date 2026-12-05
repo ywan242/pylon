@@ -28,7 +28,7 @@ async function loadList() {
   $('count').textContent = here.length ? String(here.length) : '';
   if (!d.list.length) {
     $('body').innerHTML = `<div class="sempty"><div class="big"><svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11M2.5 9.8h11M6.3 2.5v11"/></svg></div>
-      <h2>No sheets yet</h2><p>Make one here, open a spreadsheet you have, or ask an agent to build one for you. You'll see its changes as it works.</p>
+      <h2>No sheets yet</h2>
       <div class="btns"><button class="btn" data-act="import">Open…</button><button class="btn primary" data-act="new">New sheet</button></div></div>`;
     return;
   }
@@ -39,7 +39,7 @@ async function loadList() {
       <span class="at">${when(x.at)}</span>
       ${x.here ? `<button class="more" data-more="${esc(x.file)}" aria-label="More for ${esc(x.name)}" title="More">${MORE}</button>` : '<span></span>'}
     </div>`;
-  $('body').innerHTML = `<div class="shead"><span></span><span>Name</span><span class="h-by">Last edit</span><span>Changed</span><span></span></div>${here.map(row).join('')}${other.length ? `<div class="sgroup">Opened lately, elsewhere</div>${other.map(row).join('')}` : ''}`;
+  $('body').innerHTML = `<div class="shead"><span></span><span>Name</span><span class="h-by">Last edit</span><span>Changed</span><span></span></div>${here.map(row).join('')}${other.length ? `<div class="sgroup">Recently opened</div>${other.map(row).join('')}` : ''}`;
 }
 
 function openBook(file) {
