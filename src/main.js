@@ -755,13 +755,14 @@ function pushState() {
 
 /* ---------- Layout ---------- */
 function pageBounds(t) {
-  const [w, h] = win.getContentSize();
+  const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
   return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
-  if (!win) return;
+  // A page can still navigate while Pylon quits, after its window has gone.
+  if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   ui.setBounds({ x: 0, y: 0, width: w, height: h });
   // Not the page beside a task: placePane sizes that one. Setting it to the full size here and
@@ -824,7 +825,7 @@ const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
 // answer is a popup in the middle of the window, over the whole of it dimmed; one that only says
 // how it went (Signed in, Downloaded), or offers to save a password, is a toast at the bottom.
 function placeNote() {
-  if (!win || !note) return;
+  if (!win || win.isDestroyed() || !note) return;
   const [w, h] = win.getContentSize();
   if (noteBox.mode === 'modal') { note.setBounds({ x: 0, y: 0, width: w, height: h }); return; }
   const nh = Math.min(noteBox.height, h - NOTE_INSET * 4);
