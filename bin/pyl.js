@@ -88,14 +88,27 @@ async function runScript(argv, body) {
     if (!argv[2]) return false; // pyl call <conn>: the list, from Pylon
     body.argv = ['call-start', argv[1], argv[2]];
   } else {
-    const rest = argv.slice(2)[0] === '--' ? argv.slice(3) : argv.slice(2);
-    if (!argv[1] || !rest.length) { process.stderr.write('pyl run <conn>[,<conn>…] <script.py|script.js|command …>\n'); process.exit(64); }
+    const dash = argv.slice(2)[0] === '--';
+    const rest = dash ? argv.slice(3) : argv.slice(2);
+    if (argv[1] && /^(help|--help|-h)$/.test(argv[1])) return false; // pyl run help: from Pylon
+    if (!argv[1]) { process.stderr.write('pyl run <conn>[,<conn>…] <script.py|script.js|command …>, or pyl run <conn> <function>\n'); process.exit(64); }
+    if (!rest.length) { body.argv = ['call', argv[1]]; return false; } // pyl run <conn>: its functions
+    // pyl run <conn> <name>: one of the connection's functions, when it keeps one by that name;
+    // otherwise a script or a command, as before.
+    if (!dash && !argv[1].includes(',') && /^[\w.-]+$/.test(rest[0]) && !fs.existsSync(rest[0])) {
+      const f = await post(Object.assign({}, body, { argv: ['call-start', argv[1], rest[0]] }));
+      if (f.run) return runWith(body, f, [...f.run.cmd, ...rest.slice(1)]);
+      if (!f.nofn) { const out = String(f.out || 'Pylon didn’t start the run.'); process.stderr.write(out.endsWith('\n') ? out : out + '\n'); process.exit(f.code || 1); }
+    }
     cmd = commandFor(rest);
     body.argv = ['run-start', argv[1], ...rest];
   }
   const r = await post(body);
   if (!r.run) { const out = String(r.out || 'Pylon didn’t start the run.'); process.stderr.write(out.endsWith('\n') ? out : out + '\n'); process.exit(r.code || 1); }
   if (call) cmd = [...r.run.cmd, ...argv.slice(3)];
+  return runWith(body, r, cmd);
+}
+async function runWith(body, r, cmd) {
   const child = spawn(cmd[0], cmd.slice(1), { stdio: 'inherit', env: Object.assign({}, process.env, r.run.env) });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   const code = await new Promise((resolve) => {

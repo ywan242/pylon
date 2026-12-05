@@ -50,7 +50,7 @@ connection asks too (not for the built-in apps). While a question waits, the com
 ## Using `pyl` from your own agent
 
 Settings › Command line puts `pyl` on your PATH and has a paragraph to paste into `CLAUDE.md` or
-`AGENTS.md`. `pyl help` lists every command. `PYL_AGENT` names the agent in approvals and the log.
+`AGENTS.md`. `pyl help` is a short map of the commands; `pyl <area> help` (`pyl web help`, `pyl run help`…) has the details. `PYL_AGENT` names the agent in approvals and the log.
 
 ## Safety
 

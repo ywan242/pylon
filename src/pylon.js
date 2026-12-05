@@ -86,157 +86,209 @@ Personal, Work, School; Agents holds what agents do at a time, and adding there 
 `,
 };
 
-const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never need a password.
+// pyl help is a map: one line per command. Each area's details are in its own help (pyl web help,
+// pyl run help…), so an agent reads the part its task needs. AREA_HELP keys are the words after pyl.
+const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
+Start with pyl list, then pyl memo <conn>. Each area has more: pyl <area> help (pyl help all: everything).
 
-  pyl list [<words>]                         Pylon's apps and the connections, with what each is for;
-                                             with words, the connections that fit them
-  pyl about <conn> ["<what it's for>"]       read or set its one line on what it's for
-  pyl memo <conn>                            read a connection's memo: read it before you start
+Connections:
+  pyl list [<words>]                         connections and apps, with what each is for
+  pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
+  pyl add web | api | ssh <address>          add one (the user approves)
+  pyl remove <conn>                          remove one added by mistake
+
+Using them:
+  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read,
+                                             text, click, type, select, key, scroll, screenshot,
+                                             wait, requests, fetch, guide, download… (pyl web help)
+  pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
+  pyl ssh <conn> -- <command>                a server; also put and get files
+  pyl run <conn> <script | function>         your code, with Pylon signing every call
+  pyl browse <url>                           a public page, in a browser of Pylon's own
+
+The user:
+  pyl ask "<question>" [--option …]          ask, and wait for the answer
+  pyl web <conn> guide …                     show them a step to do on the page
+
+More:
+  pyl on <conn> "<when>" do …                triggers: "every monday 9:00", or an event
+  pyl vault …                                keys and secrets (you see names, never values)
+${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
+
+Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
+you learn into the connection's memo as you go, so the next task starts from it.`;
+
+const AREA_HELP = {
+  memo: `pyl memo — what's known about a connection. Read it before you start; add to it as you learn.
+
+  pyl memo <conn>                            read it (it also prints the connection's folder)
   pyl memo <conn> add before "<fact>"        add something to know first
   pyl memo <conn> add map "<where>"          add where something is: a page, a menu, an endpoint
   pyl memo <conn> add function <name> "<how>" [--tested|--untested]
-                                            add a way of doing something; say if you tried it
+                                             add a way of doing something; say if you tried it
   pyl memo <conn> add pitfall "<what>"       add something that went wrong, and how to avoid it
-      … add … --replaces "<words>"          the new line takes the place of an out-of-date one
+      … add … --replaces "<words>"           the new line takes the place of an out-of-date one
   pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
-                                            words from it, or a function's name)
+                                             words from it, or a function's name)
+  pyl memo <conn> about ["<what it's for>"]  read or set its one line on what it's for (pyl list
+                                             shows it, and finds connections by it)`,
 
-Asking the user (when you need their input to go on; it waits for the answer and prints it):
-  pyl ask "<question>" --option "<answer>|<what it means>" --option "…"
-                                            two to four likely answers, the one you'd pick first;
-                                            the user can always type their own instead
-      … --multi                             they may pick several
-  pyl ask "<question>"                       an open question: they type the answer
+  web: `pyl web — a connection's website, in its own tab, signed in. The user can watch.
 
-Pylon's apps (each has its own commands: pyl <app> help):
-${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
-
-Public pages (no connection needed: a browser of Pylon's own, apart from the user's sign-ins;
-use it when your own web fetch is turned away, a 403, or a page needs a real browser):
-  pyl browse <url> [--out <file>]            the page's text, after it has loaded and settled
-  pyl browse <url> --links [--match pdf]     its links, to find a PDF, an .ics or a sub-page
-  pyl browse <url> --screenshot              a picture of it: read the PNG it prints
-  pyl browse download <url> [--from <page>] [--out <file>]
-                                            a file (PDF, .ics, CSV) into your folder; --from: the
-                                            page it was linked from, when the site checks
-
-Websites (each connection has its own tab, which the user can watch):
-  pyl web <conn> open [path|url]             open the connection's site, or a page on it
+  pyl web <conn> open [path|url]             open the site, or a page on it
   pyl web <conn> read [--interactive]        the page as an outline; things to act on have refs (ref_12)
-  pyl web <conn> text [--out <file>]         the page's visible text (--out: all of it, into a file)
+  pyl web <conn> text [--out <file>]         the page's visible text, an open dialog first
+                                             (--out: all of it, into a file)
   pyl web <conn> find "<words>"              elements matching, with refs
   pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
-  pyl web <conn> type <ref> "<text>" [--clear] [--submit]   --clear replaces what the field holds
-  pyl web <conn> select <ref> "<option>"    pick an option in a dropdown (a <select>)
+  pyl web <conn> type <ref> "<text>" [--clear] [--submit]
+                                             --clear replaces what the field holds (code editors too)
+  pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>)
   pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
   pyl web <conn> scroll [down|up]
   pyl web <conn> screenshot [--full]         saves a PNG and prints its path: read that file to see it
   pyl web <conn> wait <seconds|"text">
-  pyl web <conn> requests [--match <words>]  the API calls the page made (after you click "Load more", search…)
-  pyl web <conn> request <id> [--out <file>] one of them: address, method, body, its response
-  pyl web <conn> fetch <url|path> --like <id> [--method M] [--json '<body>'] [-H 'K: V'] [--out <file>]
-                                            the same kind of call, from the signed-in page: Pylon
-                                            adds the cookies and tokens. Page through with a script.
-  --out <file>: relative to your working folder (the task's own); a connection's folder (pyl memo prints it) keeps scripts.
   pyl web <conn> back | forward | reload
+
+The page's own API calls:
+  pyl web <conn> requests [--match <words>]  the calls the page made (after you click "Load more", search…)
+  pyl web <conn> request <id> [--out <file>] one of them: address, method, body, its response
+  pyl web <conn> fetch <url|path> --like <id> [--method M] [--json '<body>'|@file] [-H 'K: V'] [--out <file>]
+                                             the same kind of call, from the signed-in page: Pylon
+                                             adds the cookies and tokens. Many pages: pyl run a script.
+
+The user's steps:
   pyl web <conn> guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "…"]
-                                            a step only the user should take (agree to terms, type
-                                            their own details, pay): shows them where on the page,
-                                            numbered, and waits until they've done it. Use it instead
-                                            of telling them in words; one page's steps at a time
+                                             a step only the user should take (agree to terms, type
+                                             their own details, pay): shows them where on the page,
+                                             numbered, and waits until they've done it. Use it instead
+                                             of telling them in words; one page's steps at a time
 
-Scripts: code that uses a connection directly. Pylon signs every call; the script never
-sees a cookie, token or key:
-  pyl run <conn>[,<conn>…] <script.py|script.js|command …>
-                                            runs it with PYL_URL (and PYL_URL_<CONN> for each one):
-                                            {PYL_URL}/<path> is the site or API at that path, e.g.
-                                              requests.get(os.environ["PYL_URL"] + "/api/v1/items?page=2")
-                                            A website's calls go from its signed-in page, with its
-                                            cookies and the headers its own calls carry (CSRF tokens…);
-                                            an API's with its key. Any method and body; the answer
-                                            comes back as the site sent it. An SSH host:
-                                              POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
-                                            Reads go straight through; the first change asks the user
-                                            once for the whole run; deletes, payments and sends each time.
-                                            Calls are paced per connection (a website: one at a time,
-                                            about 40 a minute); a site's "slow down" (429) is waited
-                                            out and retried by Pylon. Don't add your own sleeps.
-  pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel n]]
-                                            see or set that pace; a faster one asks the user
-  pyl call <conn>                            the connection's functions kept as code
-  pyl call <conn> <function> [args…]         run one (like pyl run, from its functions/ folder)
-  A function that works is worth keeping as code: save it as <connection folder>/functions/<name>.py
-  (or .js, .sh; pyl memo prints the folder), first line a comment saying what it does and its
-  arguments, reading PYL_URL; then pyl memo <conn> add function <name> "pyl call <conn> <name> …" --tested.
+Files and secrets:
+  pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]
+                                             click what downloads a file; Pylon catches it.
+                                             An SSH key or AWS access key .csv goes into the vault;
+                                             anything else is saved in your task folder, its path
+                                             printed; --for files puts it in the user's Files
+  pyl web <conn> keep <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
+                                             a secret the page shows (a new password, a token, an
+                                             AWS secret access key with --user <key id>): into the
+                                             vault, unseen; read and screenshot won't show it
 
-APIs (Pylon adds the sign-in):
-  pyl api <conn> <METHOD> <path> [--json '<body>'] [-H 'Name: value'] [--out <file>]
-                                            --json @body.json (or --data @body.xml): the body from a file;
-                                            a "slow down" from the API is waited out and sent again
+--out <file>: relative to your working folder (the task's own); a connection's folder
+(pyl memo prints it) keeps scripts.`,
 
-SSH (over the session the user signed in to):
-  pyl ssh <conn> -- <command>               runs for up to 15 minutes
+  api: `pyl api — call an API connection. Pylon adds the sign-in (a token, a key, AWS signing).
+
+  pyl api <conn> <METHOD> <path> [--json '<body>'|@file] [-H 'Name: value'] [--out <file>]
+                                             --json @body.json (or -d @file) reads the body from a file.
+                                             An API's "slow down" (429, AWS throttling) is waited out
+                                             and sent again by Pylon; don't add your own sleeps.
+  AWS S3 paths: /<bucket>/<key>, ?list-type=2. Many calls, or paging: pyl run a script.`,
+
+  ssh: `pyl ssh — a server, over the session the user signed in to.
+
+  pyl ssh <conn> -- <command>                runs for up to 15 minutes
   pyl ssh <conn> put <local file> <remote path> [--sudo]   copy a file there (--sudo: as admin)
-  pyl ssh <conn> get <remote path> <local file>            copy a file here
+  pyl ssh <conn> get <remote path> <local file>            copy a file here`,
 
-Triggers ("when this happens, do that", on any connection or app; adding one asks the user; it
-shows on that connection's or app's page):
-  pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>"
-                                            <when>: "every weekday 9:00", "every monday 9:00",
-                                            "every day 18:30", "every hour", "every 30 minutes",
-                                            "at 2026-12-15 10:00", or one of its events (notes:
-                                            note.created, note.changed, note.deleted, --if folder=,
-                                            title~; a website: signed_out). The task gets what
-                                            happened. Bursts of events make one run.
-      … do call <function> [args…]          run one of the connection's functions (pyl call)
-      … do notify "<text>"                  tell the user
-  pyl triggers [<conn>]                      the triggers, and what <conn> can be triggered by
-  pyl triggers off|on|remove|run <id>
+  run: `pyl run — code that uses a connection directly. Pylon signs every call; the script never
+sees a cookie, token or key.
 
-Removing a connection (added by mistake, or a wrong address; the user approves; its memo is set aside):
-  pyl remove <conn>
+  pyl run <conn>[,<conn>…] <script.py|script.js|command …>
+                                             runs it with PYL_URL (and PYL_URL_<CONN> for each one):
+                                             {PYL_URL}/<path> is the site or API at that path, e.g.
+                                               requests.get(os.environ["PYL_URL"] + "/api/v1/items?page=2")
+                                             A website's calls go from its signed-in page, with its
+                                             cookies and the headers its own calls carry (CSRF tokens…);
+                                             an API's with its key. Any method and body; the answer
+                                             comes back as the site sent it. An SSH host:
+                                               POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
+                                             Reads go straight through; the first change asks the user
+                                             once for the whole run; deletes, payments and sends each time.
+  pyl run <conn>                             the connection's functions: scripts kept for it
+  pyl run <conn> <function> [args…]          run one (from its functions/ folder)
 
-Adding connections (the user approves each one; an existing one is reported, not added twice;
-an address that doesn't answer isn't added):
+Pace: calls are paced per connection (a website: one at a time, about 40 a minute); a site's
+"slow down" (429) is waited out and retried by Pylon. Don't add your own sleeps.
+  pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel n]]
+                                             see or set that pace; a faster one asks the user
+
+Keeping a function: one that works is worth keeping as code. Save it as
+<connection folder>/functions/<name>.py (or .js, .sh; pyl memo prints the folder), first line a
+comment saying what it does and its arguments, reading PYL_URL; then
+pyl memo <conn> add function <name> "pyl run <conn> <name> …" --tested.`,
+
+  browse: `pyl browse — public pages, no connection needed: a browser of Pylon's own, apart from the
+user's sign-ins. Use it when your own web fetch is turned away (a 403), or a page needs a browser.
+
+  pyl browse <url> [--out <file>]            the page's text, after it has loaded and settled
+  pyl browse <url> --links [--match pdf]     its links, to find a PDF, an .ics or a sub-page
+  pyl browse <url> --screenshot              a picture of it: read the PNG it prints
+  pyl browse download <url> [--from <page>] [--out <file>]
+                                             a file (PDF, .ics, CSV) into your folder; --from: the
+                                             page it was linked from, when the site checks`,
+
+  ask: `pyl ask — ask the user when you need their input to go on. It waits and prints the answer.
+
+  pyl ask "<question>" --option "<answer>|<what it means>" --option "…"
+                                             two to four likely answers, the one you'd pick first;
+                                             the user can always type their own instead
+      … --multi                              they may pick several
+  pyl ask "<question>"                       an open question: they type the answer`,
+
+  add: `pyl add / pyl remove — the user approves each one. An existing one is reported, not added
+twice; an address that doesn't answer isn't added.
+
   pyl add web <address> [--name <name>] [--for "<what it's used for>"]
-                                            another account of a site there is a connection for
-                                            (a second Gmail): give it a --name of its own; it gets
-                                            its own sign-in, apart from the first.
+                                             another account of a site there is a connection for
+                                             (a second Gmail): give it a --name of its own; it gets
+                                             its own sign-in, apart from the first.
   pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--for …]
-                                            --key-later: you'll give it its key yourself (a download
-                                            --for it), so the user isn't asked for one
-                                            the user adds the token or password on the connection's page.
-                                            AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
-                                            signs with an access key; --region/--service if the
-                                            address doesn't say. S3 paths: /<bucket>/<key>, ?list-type=2
+                                             the user adds the token or password on its page;
+                                             --key-later: you'll give it its key yourself (a download
+                                             --for it), so the user isn't asked for one.
+                                             AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
+                                             signs with an access key; --region/--service if the
+                                             address doesn't say.
   pyl add ssh [user@]<host> [--port <n>] [--key <path to a private key>] [--production] [--name …] [--for …]
-                                            the key is kept in Pylon's vault (without --key: the
-                                            one ~/.ssh/config gives the address). Pylon then checks
-                                            it can sign in; exit 5: added, but it doesn't work yet.
-                                            --key vault:<id> uses a key already in the vault.
-                                            A host with a password: the user adds it on its page
-                                            (or pyl vault use <id> --for <conn>); Pylon types it.
+                                             the key is kept in Pylon's vault (without --key: the
+                                             one ~/.ssh/config gives the address). Pylon then checks
+                                             it can sign in; exit 5: added, but it doesn't work yet.
+                                             --key vault:<id> uses a key already in the vault.
+                                             A host with a password: the user adds it on its page
+                                             (or pyl vault use <id> --for <conn>); Pylon types it.
+  pyl remove <conn>                          one added by mistake, or a wrong address; its memo is
+                                             set aside`,
 
-The vault (secrets Pylon keeps; you see names, ids and fingerprints, never values; every
-save and every use for a connection asks the user):
+  vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values; every
+save and every use for a connection asks the user.
+
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
-                                            an SSH key file, or an AWS access key .csv
+                                             an SSH key file, or an AWS access key .csv
   pyl vault use <id> --for <conn>            give a connection an item: an SSH key or password
-                                            (ssh), a token or access key (api)
-  pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]
-                                            click what downloads a file; Pylon catches it.
-                                            An SSH key or AWS access key .csv goes into the vault;
-                                            anything else is saved in your task folder, its path
-                                            printed; --for files puts it in the user's Files
-  pyl web <conn> keep <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
-                                            a secret the page shows (a new password, a token, an
-                                            AWS secret access key with --user <key id>): into the
-                                            vault, unseen; read and screenshot won't show it
+                                             (ssh), a token or access key (api)
+  From a page: pyl web <conn> download … --for <conn> (a key file), pyl web <conn> keep <ref> (a
+  secret it shows). pyl web help has both.`,
 
-Some actions wait for the user's approval, and a connection that needs a sign-in waits for the
-user to sign in; the command then carries on by itself. Write what you learn into the
-connection's memo as you go, so the next task starts from it.`;
+  on: `pyl on / pyl triggers — "when this happens, do that", on any connection or app. Adding one
+asks the user; it shows on that connection's or app's page.
+
+  pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>"
+                                             <when>: "every weekday 9:00", "every monday 9:00",
+                                             "every day 18:30", "every hour", "every 30 minutes",
+                                             "at 2026-12-15 10:00", or one of its events (notes:
+                                             note.created, note.changed, note.deleted, --if folder=,
+                                             title~; a website: signed_out). The task gets what
+                                             happened. Bursts of events make one run.
+      … do run <function> [args…]            run one of the connection's functions (pyl run help)
+      … do notify "<text>"                   tell the user
+  pyl triggers [<conn>]                      the triggers, and what <conn> can be triggered by
+  pyl triggers off|on|remove|run <id>`,
+};
+// Other words for an area's help: pyl help triggers, pyl remove help, pyl limit help.
+const AREA_OF = { triggers: 'on', trigger: 'on', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 const DANGER_WORDS = /\b(delete|remove|refund|pay|purchase|buy|place order|order now|send|post|publish|transfer|withdraw|unsubscribe|cancel (my )?(subscription|account)|close account|confirm)\b/i;
@@ -845,13 +897,13 @@ function makePylon(o) {
   }
 
   /* ---------- Memos and the list ---------- */
-  /* ---------- Scripts: pyl run and pyl call ---------- */
+  /* ---------- Scripts: pyl run (a script, a command, or a connection's function) ---------- */
   // pyl run starts a script (on the caller's side: bin/pyl.js) with PYL_URL, a local address that
   // stands for a connection: {PYL_URL}/<path> is the website or API at that path. Pylon makes
   // each call signed in (a website's from its signed-in page, with its cookies and the headers the
   // page itself sends, a CSRF token…; an API's with its key) and hands back the answer, so the
   // script never holds a secret. An SSH host: POST {PYL_URL}/exec {"command": "…"}.
-  // pyl call runs a function a connection keeps as code (<connection folder>/functions/<name>.py…).
+  // pyl run <conn> <function> runs a function a connection keeps as code (<connection folder>/functions/<name>.py…).
   const runs = new Map(); // key → the run: its connections, who, the task's context
   const RUN_MS = 12 * 3600000;
   const FN_EXT = { '.py': 'python3', '.js': 'node', '.mjs': 'node', '.cjs': 'node', '.sh': 'bash', '.rb': 'ruby' };
@@ -908,11 +960,12 @@ function makePylon(o) {
     const conn = conns.find(name);
     if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
     const fns = fnList(conn);
-    const listing = fns.length ? fns.map((f) => `  pyl call ${conn.id} ${f.name.padEnd(22)} ${f.about}`).join('\n') : `  (none yet: save one as ${fnDir(conn.id)}/<name>.py)`;
+    const listing = fns.length ? fns.map((f) => `  pyl run ${conn.id} ${f.name.padEnd(22)} ${f.about}`).join('\n') : `  (none yet: save one as ${fnDir(conn.id)}/<name>.py)`;
     if (!fn) return { out: `${conn.name}'s functions, kept as code in ${fnDir(conn.id)}:\n${listing}`, code: 0 };
     const f = fns.find((x) => x.name === fn);
-    if (!f) return { out: `${conn.name} has no function “${fn}”. It has:\n${listing}`, code: 64 };
-    if (!start) return { out: `pyl call ${conn.id} ${fn} runs ${f.file}`, code: 0 };
+    // nofn: pyl run <conn> <word> then runs <word> as a command (pyl run gh curl …).
+    if (!f) return { out: `${conn.name} has no function “${fn}”. It has:\n${listing}`, code: 64, nofn: true };
+    if (!start) return { out: `pyl run ${conn.id} ${fn} runs ${f.file}`, code: 0 };
     const r = await runStart(conn.id, `${fn} (${conn.id}'s function)`, who, ctx);
     if (r.run) r.run.cmd = [FN_EXT[path.extname(f.file)], f.file];
     return r;
@@ -1282,7 +1335,7 @@ function makePylon(o) {
     if (c.kind === 'web') return { events: ['signed_out'], keys: '' };
     return { events: [], keys: '' };
   }
-  const ON_USAGE = 'pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>" | do call <function> [args…] | do notify "<text>"';
+  const ON_USAGE = 'pyl on <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] do task "<prompt>" | do run <function> [args…] | do notify "<text>"';
   function trigLine(t) {
     const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}: ${t.last.ok ? 'ok' : 'failed'}${t.last.result ? ' (' + t.last.result.slice(0, 80) + ')' : ''}` : '';
     return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
@@ -1305,9 +1358,9 @@ function makePylon(o) {
     } catch (e) { return { out: `${e.message}${ev.events.length ? `\n${conn.name}'s events: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}`, code: 64 }; }
     const kind = tail[0];
     if (kind === 'task') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'task', prompt: tail.slice(1).join(' ') }; }
-    else if (kind === 'call') {
+    else if (kind === 'call' || kind === 'run') {
       const f = tail[1] && fnList(conn).find((x) => x.name === tail[1]);
-      if (!f) return { out: `${conn.name} has no function “${tail[1] || ''}” (pyl call ${conn.id} lists them).`, code: 64 };
+      if (!f) return { out: `${conn.name} has no function “${tail[1] || ''}” (pyl run ${conn.id} lists them).`, code: 64 };
       act = { kind: 'call', fn: f.name, args: tail.slice(2) };
     } else if (kind === 'notify') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'notify', text: tail.slice(1).join(' ') }; }
     else return { out: ON_USAGE, code: 64 };
@@ -1783,7 +1836,7 @@ function makePylon(o) {
     }
     if (argv[0] !== 'add') {
       const fns = fnList(conn);
-      const code = fns.length ? `\n\nFunctions kept as code (run one: pyl call ${conn.id} <name> [args]):\n${fns.map((f) => `  ${f.name}${f.about ? ' — ' + f.about : ''}`).join('\n')}` : '';
+      const code = fns.length ? `\n\nFunctions kept as code (run one: pyl run ${conn.id} <name> [args]):\n${fns.map((f) => `  ${f.name}${f.about ? ' — ' + f.about : ''}`).join('\n')}` : '';
       return { out: conns.tidyMemo(conn.id) + code + `\n\n(Folder for ${conn.name}'s scripts and files, kept between tasks: ${connDir(conn.id)}. Functions kept as code go in its functions/ folder.)`, code: 0 };
     }
     // --tested / --untested on a function: whether it was tried, and when.
@@ -1851,9 +1904,9 @@ function makePylon(o) {
   // pyl about <conn> ["<line>"]: what it's for, in one line (read, or set).
   function about(name, rest, who) {
     const c = conns.find(name || '');
-    if (!c) return { out: name ? `No connection “${name}”. pyl list shows them.` : 'Say which: pyl about <conn> ["<what it\'s for>"]', code: 64 };
+    if (!c) return { out: name ? `No connection “${name}”. pyl list shows them.` : 'Say which: pyl memo <conn> about ["<what it\'s for>"]', code: 64 };
     const text = rest.join(' ').replace(/\s+/g, ' ').trim();
-    if (!text) return { out: connFor(c) || `${c.name} has no line on what it's for yet. Set one: pyl about ${c.id} "<what it's for>"`, code: 0 };
+    if (!text) return { out: connFor(c) || `${c.name} has no line on what it's for yet. Set one: pyl memo ${c.id} about "<what it's for>"`, code: 0 };
     if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps; its line is its own.`, code: 2 };
     conns.update(c.id, { about: text.slice(0, 160) });
     return { out: `${c.id}: ${text.slice(0, 160)}`, code: 0 };
@@ -2058,9 +2111,15 @@ function makePylon(o) {
     const [verb, name, ...rest] = argv;
     // pyl help, pyl help <app>, pyl <app> help: an app's commands are in its own help.
     const appOf = (w) => Object.keys(APPS).find((k) => APPS[k].cmd && (APPS[k].cmd === w || k === w || (w === 'cal' && k === 'calendar')));
-    if ((verb === 'help' || verb === '--help' || verb === '-h') && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
-    if (appOf(verb) && /^(help|--help|-h)$/.test(name || '')) return { out: APP_HELP[appOf(verb)], code: 0 };
-    if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return { out: HELP, code: 0 };
+    // pyl help <area>, pyl <area> help: an area's details (pyl web help…); pyl help all: everything.
+    const isHelp = (w) => /^(help|--help|-h)$/.test(w || '');
+    const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
+    if (isHelp(verb) && name === 'all') return { out: helpAll(), code: 0 };
+    if (isHelp(verb) && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
+    if (isHelp(verb) && name && areaOf(name)) return { out: AREA_HELP[areaOf(name)], code: 0 };
+    if (appOf(verb) && isHelp(name)) return { out: APP_HELP[appOf(verb)], code: 0 };
+    if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
+    if (!verb || isHelp(verb)) return { out: HELP + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
     if (CONN_VERBS.has(verb) && name) {
@@ -2076,7 +2135,7 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
-    if (verb === 'about') return about(name, rest, who);
+    if (verb === 'about' || (verb === 'memo' && rest[0] === 'about')) return about(name, verb === 'memo' ? rest.slice(1) : rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };
     // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
     // says when it's done.
@@ -2239,25 +2298,20 @@ function makePylon(o) {
   return { command, proxy, callCmd, runEnd, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
-// The commands at a glance, read from HELP (so the list in Settings can't fall behind it): each
-// part of the help, with its commands folded into one line per command (pyl web <conn> open | read …).
-function commandList(help = HELP) {
-  const parts = [];
-  let part = { title: 'Connections and memos', forms: [] }, blank = false;
-  const lines = help.split('\n');
-  for (let i = 1; i < lines.length; i++) {
-    const l = lines[i];
-    if (!l.trim()) { blank = true; continue; }
-    // A part starts at a heading after a blank line; its next unindented lines go on with it.
-    if (/^\S/.test(l)) {
-      if (blank) { if (part.forms.length) parts.push(part); part = { title: l.split(/ \(|:/)[0].trim(), forms: [] }; }
-      blank = false;
-      continue;
-    }
-    blank = false;
+// Everything at once (pyl help all): the map, each area's help, each app's.
+function helpAll() {
+  return [HELP, ...Object.values(AREA_HELP), ...Object.values(APP_HELP)].map((t) => t.trim()).join('\n\n' + '-'.repeat(60) + '\n\n');
+}
+
+// The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
+// one part per area, its commands folded into one line each (pyl web <conn> open | read …).
+const AREA_TITLE = { memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', on: 'Triggers', add: 'Add and remove', vault: 'Vault' };
+function formsOf(help) {
+  const forms = [];
+  for (const l of help.split('\n')) {
     const m = /^  pyl (.+?)(?:\s{2,}|$)/.exec(l);
     if (!m) continue;
-    // Options and optional parts ([…], --x …) are for pyl help; here, the commands.
+    // Options and optional parts ([…], --x …) are for the help; here, the commands.
     let c = m[1].trim();
     for (let k = 0; k < 5; k++) c = c.replace(/\s*\[[^[\]]*\]/g, ' ').trim();
     c = c.replace(/\s--[a-z][\s\S]*$/, '');
@@ -2266,20 +2320,28 @@ function commandList(help = HELP) {
     const n = t[1] && /^</.test(t[1]) ? 2 : 1;
     const stem = t.slice(0, n).join(' ');
     const sub = t[n] === '--' ? t.slice(n).join(' ') : t[n] && /^[a-z][a-z|-]*$/.test(t[n]) ? t[n] : '';
-    let f = part.forms.find((x) => x.stem === stem);
-    if (!f) part.forms.push(f = { stem, subs: [], bare: null });
+    let f = forms.find((x) => x.stem === stem);
+    if (!f) forms.push(f = { stem, subs: [], bare: null });
     if (!sub) { if (!f.bare) f.bare = t.slice(n).join(' '); continue; }
     for (const w of sub.split('|')) if (!f.subs.includes(w)) f.subs.push(w);
   }
-  if (part.forms.length) parts.push(part);
   // pyl memo <conn> [add | remove]: alone it does something too; pyl ssh <conn> -- <command> | put | get.
-  const line = (f) => {
+  return forms.map((f) => {
     const subs = f.subs.join(' | ');
     if (!subs) return `pyl ${f.stem}${f.bare ? ' ' + f.bare : ''}`;
     if (f.bare === null) return `pyl ${f.stem} ${subs}`;
     return f.bare ? `pyl ${f.stem} ${f.bare} | ${subs}` : `pyl ${f.stem} [${subs}]`;
-  };
-  return parts.map((p) => ({ title: p.title, commands: p.forms.map(line) }));
+  });
+}
+function commandList() {
+  const parts = [{ title: 'Connections', commands: ['pyl list [<words>]'] }];
+  for (const [k, t] of Object.entries(AREA_HELP)) {
+    // An area's help can point at another's commands (the vault's at pyl web … keep): its own only.
+    const own = formsOf(t).filter((c) => c.startsWith(`pyl ${k}`) || (k === 'add' && c.startsWith('pyl remove')) || (k === 'on' && c.startsWith('pyl triggers')) || (k === 'run' && c.startsWith('pyl limit')));
+    parts.push({ title: AREA_TITLE[k] || k, commands: own });
+  }
+  parts.push({ title: "Pylon's apps", commands: Object.values(APPS).filter((x) => x.cmd).map((x) => `pyl ${x.cmd} …`) });
+  return parts;
 }
 
-module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, commandList };
+module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

@@ -194,7 +194,7 @@ document.addEventListener('keydown', (e) => { if (e.target.dataset && e.target.d
 
 /* ---------- Command line ---------- */
 // What pyl does, as a few tags (the parts of pyl help; hover one for its commands), not the syntax.
-const CMD_TAG = { 'Connections and memos': 'Memos', 'Asking the user': 'Asking you', SSH: 'Servers', 'Public pages': 'Any web page', 'Removing a connection': 'Add and remove', 'Adding connections': 'Add and remove', 'The vault': 'Vault' };
+const CMD_TAG = { Connections: 'Memos' };
 function renderCli() {
   const C = S.cli;
   let h = head('Command line', 'Agents use Pylon through one command, <code>pyl</code>.');

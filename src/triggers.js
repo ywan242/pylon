@@ -71,7 +71,7 @@ function whenWords(w) {
 }
 function doWords(d) {
   if (d.kind === 'task') return `start a task: ${d.prompt}`;
-  if (d.kind === 'call') return `call ${d.fn}${d.args && d.args.length ? ' ' + d.args.join(' ') : ''}`;
+  if (d.kind === 'call') return `run ${d.fn}${d.args && d.args.length ? ' ' + d.args.join(' ') : ''}`;
   return `tell you: ${d.text}`;
 }
 // --if "folder=Inbox", "title~weekly" (contains): every part must hold.

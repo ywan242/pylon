@@ -1828,7 +1828,7 @@ function openTermTab(conn, quiet) {
 // A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
 const TASK_SYSTEM = [
   'You are working through the user\'s pylon, which keeps their sign-ins for websites, APIs and SSH hosts. You use them',
-  'only through the `pyl` command; run `pyl help` to see it. You never see or type passwords, tokens or one-time codes: Pylon',
+  'only through the `pyl` command; run `pyl help` for the map, and `pyl <area> help` (pyl web help, pyl run help…) for the part you need. You never see or type passwords, tokens or one-time codes: Pylon',
   'signs in, and when it needs the user (to sign in, or to approve something) your command waits and then carries on by itself.',
   'Before using a connection, read its memo: `pyl memo <connection>`. It has what to know first, a map of where things are,',
   'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
@@ -1850,7 +1850,7 @@ const TASK_SYSTEM = [
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done, by name (rm a.txt b.json): rm with a wildcard is refused here.',
-  'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl help): Pylon\'s own',
+  'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'Pylon\'s own data folder (~/Library/Application Support/Pylon: the vault, sign-ins) is closed to you on purpose: any command that names it',
   'is refused. That is not the user\'s setting, so never ask them to change permissions for it. What `pyl web … download` saves is in your task',
@@ -1863,10 +1863,10 @@ const TASK_SYSTEM = [
   '(a website\'s calls go from its signed-in page with its cookies and the headers its own calls carry; an API\'s with its key; you never',
   'see them). Page through (start/offset/cursor) in a loop and write the result to a file. An SSH host under pyl run: POST {PYL_URL}/exec',
   '{"command": "…"}. `pyl web <conn> fetch` is for trying one call by hand. Whole pages go to a file with `pyl web <conn> text --out <file>`.',
-  'Before writing code, check `pyl call <conn>`: the connection may already keep a function as code that does it. When yours works and would',
+  'Before writing code, check `pyl run <conn>`: the connection may already keep a function as code that does it. When yours works and would',
   'help again, save it as a function: <connection folder>/functions/<name>.py (pyl memo prints the folder; first line a comment saying what',
   'it does and its arguments; read PYL_URL from the environment; write output where an --out argument says), then',
-  '`pyl memo <conn> add function <name> "pyl call <conn> <name> --out <file>" --tested`. Next time it is one command.',
+  '`pyl memo <conn> add function <name> "pyl run <conn> <name> --out <file>" --tested`. Next time it is one command.',
   'Find what a task needs with `pyl list`: Pylon\'s apps, and the user\'s connections with a line on what each is for. When there are',
   'many it shows the most used: `pyl list <words>` (say, `pyl list orders refunds`) finds the ones that fit. Use any the task needs.',
   'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
@@ -1881,7 +1881,7 @@ const TASK_SYSTEM = [
   'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help). Something the user wants an agent to do at a',
   'time ("every Monday morning, summarise my to-dos") goes in its Agents calendar: `pyl calendar add "…" --cal agents`.',
-  'When the user wants something done on a schedule or whenever something changes, add a trigger with `pyl on` (pyl help), never cron,',
+  'When the user wants something done on a schedule or whenever something changes, add a trigger with `pyl on` (pyl on help), never cron,',
   'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',
   'A pyl command can wait a long time for the user (to sign in, or to approve): give every pyl command the longest timeout the',
   'Bash tool allows (600000 ms), never run it in the background, and never start another pyl command while one waits. If one',
@@ -1890,13 +1890,13 @@ const TASK_SYSTEM = [
   'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
   'When you need the user\'s input to go on, ask rather than guess: a choice between ways that would give different results (which',
   'account, which date range, keep or replace), or a detail you can\'t find or safely assume. Ask with `pyl ask "<question>" --option',
-  '"<answer>|<what it means>" …` (pyl help): one short question, two to four likely answers with the one you\'d pick first, so the user',
+  '"<answer>|<what it means>" …` (pyl ask help): one short question, two to four likely answers with the one you\'d pick first, so the user',
   'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
   'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
   'said, and don\'t ask permission for actions: Pylon asks for those itself.',
   'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
-  'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl help`),',
+  'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
   'one per command; the user approves each. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
   'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
@@ -1960,7 +1960,7 @@ function setupPrompt(c) {
     '4. Work out the functions those uses need and test each one with reads only. Do not try anything that changes data (create, edit, cancel, delete, send, pay) unless the user says yes here: ask first, and say what you would test it on.',
     `5. Write what you learn into the memo as you go, not at the end: pyl memo ${id} add before|map|pitfall "<text>", and pyl memo ${id} add function <name> "<how>" --tested (or --untested).`,
     '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
-    `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl about ${id} "<line>". Later tasks find it by that line.`,
+    `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
     `7. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder, and only if it's there.
@@ -1993,7 +1993,7 @@ async function runTrigger(t, events, why, ws) {
     if (Notification.isSupported()) new Notification({ title: c.name, body: `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}` }).show();
     return { ok: true, result: 'Told you' };
   }
-  // A function: run as pyl call would, from the connection's folder, as the trigger.
+  // A function: run as pyl run <conn> <function> would, from the connection's folder, as the trigger.
   const r = await pylon.callCmd(c.id, t.do.fn, `Trigger “${t.name}”`, { setup: c.id, task: '', cwd: '' }, true);
   if (!r.run) return { ok: false, result: String(r.out || '').split('\n')[0] };
   const env = Object.assign({}, process.env, r.run.env, { PYL_TRIGGER: t.id, PYL_AGENT: `Trigger “${t.name}”`, PATH: `${PYL_BIN}:${process.env.PATH || '/usr/bin:/bin'}`, PYL_EVENTS: JSON.stringify(events.slice(0, 50)) });
@@ -2090,7 +2090,7 @@ function wireTask(id, r) {
 /* ---------- The command line ---------- */
 const AGENT_SNIPPET = `## Websites, APIs and servers behind a sign-in
 
-Use the \`pyl\` command for them (\`pyl help\` lists it all; each app's own commands: \`pyl <app> help\`). It keeps the sign-ins: never ask for passwords, tokens or keys.
+Use the \`pyl\` command for them (\`pyl help\` is a short map; each area's details: \`pyl <area> help\`, like \`pyl web help\`). It keeps the sign-ins: never ask for passwords, tokens or keys.
 - Read a connection's memo before you use it: \`pyl memo <connection>\`. Add what you learn as you go, and fix what's out of date.
 - When pyl needs the user (to sign in or approve), the command waits, then carries on.`;
 async function cliInfo() {
@@ -2727,7 +2727,7 @@ async function pageCommand(t, cmd, arg) {
     // Connections
     case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '' }, look(c)));
     case 'conn-get': { lookAgain(conns.get(String(a)), 60000); return connView(String(a)); }
-    // How fast scripts may call it (pyl run / pyl call): the user sets it here, no card.
+    // How fast scripts may call it (pyl run): the user sets it here, no card.
     case 'conn-pace': {
       if (!['careful', 'normal', 'fast', 'off'].includes(a.value)) return connView(a.id);
       conns.update(a.id, { pace: a.value });
