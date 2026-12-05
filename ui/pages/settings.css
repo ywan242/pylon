@@ -13,7 +13,7 @@ body { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 1
 
 main { padding: 20px 48px 120px 28px; max-width: 860px; }
 section { padding-bottom: 36px; }
-section h2 { margin: 0; font-size: calc(var(--fs) + 7px); font-weight: 600; letter-spacing: -0.015em; }
+section h2 { margin: 0 0 14px; font-size: calc(var(--fs) + 7px); font-weight: 600; letter-spacing: -0.015em; }
 .lead { margin: 4px 0 14px; color: var(--dim); max-width: 640px; line-height: 1.55; }
 h3 { margin: 22px 0 8px; font-size: calc(var(--fs) - 0.5px); font-weight: 500; color: var(--dim); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 h3 .aside { font-weight: 400; color: var(--faint); }
