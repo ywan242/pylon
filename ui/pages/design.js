@@ -92,9 +92,26 @@ const EXPORTS = [
   { id: 'png', label: 'PNG', hint: 'Picture' }, { id: 'jpg', label: 'JPEG', hint: 'Smaller picture' }, { id: 'webp', label: 'WebP', hint: 'For the web' },
   { sep: true }, { id: 'pdf', label: 'PDF', hint: 'A page per artboard' }, { id: 'svg', label: 'SVG', hint: 'For Figma, Illustrator' }, { id: 'html', label: 'HTML', hint: 'The pages' },
 ];
+// With an artboard selected (click it), Export is that artboard's alone.
+const selBoard = () => (S.sel && boardOf(S.sel)) || null;
+function exportItems() {
+  const b = selBoard();
+  if (!b) return EXPORTS;
+  return EXPORTS.map((x) => (x.id === 'pdf' ? Object.assign({}, x, { hint: 'One page' }) : x)).concat([{ sep: true }, { id: 'all', label: 'Export all artboards' }]);
+}
+function exportPick(id) {
+  if (id === 'all') { select(null); setTimeout(() => popMenu($('export'), exportItems(), exportPick), 0); return; }
+  exportAs(id);
+}
+function select(id) {
+  S.sel = id && boardOf(id) ? id : null;
+  for (const el of stage.querySelectorAll('.board[data-b]')) el.classList.toggle('sel', el.dataset.b === S.sel);
+  if (S.d) header();
+}
 async function exportAs(as) {
   if (!S.d || !S.d.boards || !S.d.boards.length) { toast('Add an artboard first'); return; }
-  const r = await call('design-export', { item: ITEM, as });
+  const b = selBoard();
+  const r = await call('design-export', { item: ITEM, as, board: b ? b.id : '' });
   if (r && r.error) toast(r.error);
   else if (r && r.saved) toast(r.files && r.files.length > 1 ? `Exported ${r.files.length} files` : 'Exported');
 }
@@ -106,7 +123,10 @@ function header() {
   $('name').textContent = d.title;
   const meta = d.by ? `Edited by ${d.by === 'You' || d.by === d.me ? 'you' : d.by} · ${ago(d.at)}` : '';
   $('meta').textContent = meta;
-  Frame.set({ title: d.title, meta, actions: [{ id: 'export', label: 'Export', menu: EXPORTS.map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }, { id: 'share', label: 'Share' }] });
+  const sb = selBoard(), xl = sb && d.boards.length > 1 ? 'Export artboard' : 'Export';
+  $('export').textContent = xl;
+  $('export').title = sb && d.boards.length > 1 ? `Export “${sb.title}”` : 'Export the design';
+  Frame.set({ title: d.title, meta, actions: [{ id: 'export', label: xl, menu: exportItems().map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }, { id: 'share', label: 'Share' }] });
   $('lock').hidden = !locked();
   $('lock').textContent = d.locked || '';
   $('tools').hidden = locked();
@@ -143,6 +163,8 @@ function boards() {
       marks();
     });
   }
+  if (S.sel && !boardOf(S.sel)) S.sel = null;
+  if (S.sel) boardEl(S.sel).classList.add('sel');
   drawDraft();
   layout();
 }
@@ -540,6 +562,12 @@ window.addEventListener('mouseup', () => {
   document.body.classList.remove('panning');
 });
 canvas.addEventListener('click', (e) => { if (panned) { e.stopPropagation(); panned = false; } }, true);
+// A click on an artboard (not leaving a note) selects it; on the empty canvas, nothing.
+canvas.addEventListener('click', (e) => {
+  if (S.mode || e.target.closest('.composer, .pin, .draftb')) return;
+  const b = e.target.closest('.board[data-b]');
+  select(b ? b.dataset.b : null);
+});
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') setSpace(false); });
 window.addEventListener('blur', () => setSpace(false));
@@ -548,7 +576,7 @@ window.addEventListener('resize', () => { if (S.fit) layout(); });
 
 document.addEventListener('click', async (e) => {
   const t = e.target;
-  if (t.closest('#export')) { popMenu($('export'), EXPORTS, exportAs); return; }
+  if (t.closest('#export')) { popMenu($('export'), exportItems(), exportPick); return; }
   if (t.closest('#share')) { sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
   const z = t.closest('[data-zoom]');
   if (z) {
@@ -618,11 +646,11 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (e.shiftKey && e.code === 'Digit1') { e.preventDefault(); S.fit = true; layout(); return; }
   if (e.shiftKey && e.code === 'Digit0') { e.preventDefault(); setZoom(1); return; }
-  if (e.key === 'Escape') { if (S.draft) cancelDraft(); else if (S.mode) setMode(null); else if (S.open) closeChange(); }
+  if (e.key === 'Escape') { if (S.draft) cancelDraft(); else if (S.mode) setMode(null); else if (S.open) closeChange(); else if (S.sel) select(null); }
   else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setMode('ask'); }
 });
 
-Frame.on((id) => { if (id.startsWith('x:')) { exportAs(id.slice(2)); return; } if (id === 'share') sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); });
+Frame.on((id) => { if (id.startsWith('x:')) { exportPick(id.slice(2)); return; } if (id === 'share') sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); });
 
 async function load() {
   const d = await call('design-get', ITEM).catch(() => null);

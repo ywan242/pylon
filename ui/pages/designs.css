@@ -65,6 +65,8 @@
 .board { flex: none; }
 .board .bt { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); font-size: calc(var(--fs) * var(--iz, 1)); transform-origin: 0 100%; white-space: nowrap; }
 .board .bt b { color: var(--text); font-weight: 500; }
+.board.sel .bt b { color: #2F7CF6; }
+.board.sel .bframe { box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 0 0 calc(2px * var(--iz, 1)) #2F7CF6; }
 .bframe { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 0 0 1px var(--line2); }
 .bframe iframe { display: block; border: 0; width: 100%; height: 100%; background: #fff; }
 .ov { position: absolute; inset: 0; }
