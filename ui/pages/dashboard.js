@@ -9,6 +9,7 @@ const EVERY = [[300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour']
 const everyText = (s) => { const e = EVERY.find((x) => x[0] === s); return e ? e[1].toLowerCase() : s < 3600 ? `every ${Math.round(s / 60)} min` : s < 86400 ? `every ${Math.round(s / 3600)} h` : `every ${Math.round(s / 86400)} d`; };
 
 // Numbers the way people read them.
+const MONEY = new Set(['$', '€', '£', '¥']);
 function fmt(v, unit, short) {
   if (v === null || v === undefined || !isFinite(v)) return '—';
   const a = Math.abs(v);
@@ -16,10 +17,11 @@ function fmt(v, unit, short) {
   if (short && a >= 1e9) n = (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'B';
   else if (short && a >= 1e6) n = (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
   else if (short && a >= 1e3) n = (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k';
-  else n = v.toLocaleString(undefined, { maximumFractionDigits: a >= 100 ? 0 : 2 });
+  // Money keeps its cents; other big numbers drop their decimals.
+  else n = v.toLocaleString(undefined, { maximumFractionDigits: MONEY.has(unit) || a < 100 ? 2 : 0, minimumFractionDigits: MONEY.has(unit) && !Number.isInteger(v) ? 2 : 0 });
   n = n.replace(/\.0([kMB])$/, '$1');
   if (!unit) return n;
-  if (unit === '$' || unit === '€' || unit === '£' || unit === '¥') return (v < 0 ? '-' : '') + unit + n.replace(/^-/, '');
+  if (MONEY.has(unit)) return (v < 0 ? '-' : '') + unit + n.replace(/^-/, '');
   if (unit === '%') return n + '%';
   return short ? n : n + ' ' + unit;
 }
@@ -86,7 +88,7 @@ function body(t) {
   const d = t.data;
   if (!d) return t.error ? '' : `<div class="tnote" style="margin-top:8px">${t.busy ? 'Getting its data…' : 'No data yet.'}</div>`;
   if (t.as === 'number') {
-    return `<div class="num">${esc(fmt(d.value, d.unit))}</div>` +
+    return `<div class="num" title="${esc(fmt(d.value, d.unit))}">${esc(fmt(d.value, d.unit))}</div>` +
       (d.delta ? `<div class="delta ${esc(d.tone)}">${d.tone === 'up' ? '▲ ' : d.tone === 'down' ? '▼ ' : ''}${esc(d.delta)}</div>` : '') +
       (d.note ? `<div class="tnote">${esc(d.note)}</div>` : '') + spark(d.spark, d.tone);
   }

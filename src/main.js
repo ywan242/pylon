@@ -2107,7 +2107,8 @@ function newRunner(agent, task) {
   const settingsJson = {
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
       filesystem: { denyRead: closed, denyWrite: closed, allowWrite: [real(mine), real(cdir), real(dir), '/private/tmp', real(os.tmpdir())] },
-      network: { allowedDomains: ['*'], allowUnixSockets: conf.sock ? [conf.sock] : [] } },
+      // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
+      network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
   };
   const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };

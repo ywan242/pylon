@@ -18,8 +18,10 @@ const formatOf = (as) => {
   return FORMATS[k] ? k : '';
 };
 const fileName = (s, fallback) => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback;
-// Pictures past this many pixels tall are drawn at a smaller scale (Chromium's limit is 16384).
+// Chromium draws at most this many pixels tall at a time (its limit is 16384).
 const MAX_PX = 16000;
+// The tallest picture made, in pixels (JPEG's own limit is 65535).
+const TALLEST = 60000;
 
 // An artboard loaded in a hidden window at its own width: { w (the window), b, full (its height) }.
 async function load(html, b, csp) {
@@ -37,19 +39,31 @@ async function load(html, b, csp) {
   return { w, full };
 }
 
-// The whole artboard as one picture, at scale (2: sharp on a Retina screen).
+// The whole artboard as one picture, at scale (2: sharp on a Retina screen). Chromium draws at most
+// 16384 pixels at a time, so a taller one is drawn in strips and joined. WebP can't be taller than
+// 16383 pixels at all, so a tall one is drawn at a smaller scale; JPEG stops at 65535.
 async function picture(wc, b, full, kind, scale) {
   // clip.scale multiplies the screen's own (2 on Retina): scale is in CSS pixels, so divide by it.
   const dpr = (await wc.executeJavaScript('devicePixelRatio').catch(() => 1)) || 1;
-  const s = Math.max(0.25, Math.min(scale || 2, MAX_PX / full)) / dpr;
+  const s = Math.max(0.25, Math.min(scale || 2, (kind === 'webp' ? MAX_PX : TALLEST) / full));
   const dbg = wc.debugger;
   dbg.attach('1.3');
+  const shot = async (y, h, format) => Buffer.from((await dbg.sendCommand('Page.captureScreenshot', {
+    format, quality: format === 'png' ? undefined : 92, captureBeyondViewport: true,
+    fromSurface: true, clip: { x: 0, y, width: b.w, height: h, scale: s / dpr },
+  })).data, 'base64');
   try {
-    const r = await dbg.sendCommand('Page.captureScreenshot', {
-      format: kind === 'jpg' ? 'jpeg' : kind, quality: kind === 'png' ? undefined : 92, captureBeyondViewport: true,
-      fromSurface: true, clip: { x: 0, y: 0, width: b.w, height: full, scale: s },
-    });
-    return Buffer.from(r.data, 'base64');
+    if (full * s <= MAX_PX) return await shot(0, full, kind === 'jpg' ? 'jpeg' : kind);
+    const { nativeImage } = require('electron');
+    const step = Math.floor(MAX_PX / s);
+    const parts = [];
+    for (let y = 0; y < full; y += step) parts.push(nativeImage.createFromBuffer(await shot(y, Math.min(step, full - y), 'png')));
+    const width = Math.min(...parts.map((p) => p.getSize().width));
+    // Raw pixels, row after row: strips of one width join by putting one after the other.
+    const rows = parts.map((p) => { const { width: pw, height } = p.getSize(); const bm = p.toBitmap(); if (pw === width) return bm; const out = Buffer.alloc(width * 4 * height); for (let r = 0; r < height; r++) bm.copy(out, r * width * 4, r * pw * 4, r * pw * 4 + width * 4); return out; });
+    const height = parts.reduce((n, p) => n + p.getSize().height, 0);
+    const img = nativeImage.createFromBitmap(Buffer.concat(rows), { width, height });
+    return kind === 'png' ? img.toPNG() : img.toJPEG(92);
   } finally { try { dbg.detach(); } catch (e) { /* gone */ } }
 }
 

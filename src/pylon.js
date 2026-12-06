@@ -71,7 +71,7 @@ agent, but only after the user keeps it: a tile you add or change shows as New u
                                              its tiles with their latest data; with a tile, its settings,
                                              script path, last data and error
   pyl dashboards tile <dashboard> "<title>" --as number|line|bar|table
-        (--script <file.js|file.py> [--conn <conn>[,<conn>…]] | --sheet <sheet> [--range A1:D8] [--tab <tab>])
+        (--script <file.js|file.py> [--conn <conn>[,<conn>…]] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $])
         [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "<what it reads>"] [--id <tile>]
                                              add a tile, or replace one (same title or --id): Pylon keeps the
                                              script, runs it now and prints its data or what went wrong.
@@ -90,7 +90,8 @@ PYL_FROM_MS / PYL_TO_MS are the time range to show. It has 60 s, and prints one 
   number  {"value": 1284, "unit": "$", "delta": "▲ 12% vs last week", "tone": "up|down|bad", "note": "…", "spark": [3, 5, 4]}
   line, bar  {"labels": ["Mon", "Tue", …], "series": [{"name": "Orders", "values": [12, 19, …]}], "unit": "$"}
   table   {"columns": ["Order", "Total"], "rows": [["#2214", "$1,240.00"], …]}   (at most 50 rows)
-A sheet tile needs no script: names in the range's first row, labels in its first column. Pick --every
+A sheet tile needs no script: names in the range's first row, labels in its first column; --unit says what
+its numbers are ($, €, %, GB…). Pick --every
 to suit the source and its rate limits (5m for a shop's orders, 1h for slow totals); a sheet's default
 is 5m. Use real data only; never make numbers up.
 `,
@@ -391,7 +392,11 @@ const AREA_OF = { on: 'triggers', trigger: 'triggers', remove: 'add', rm: 'add',
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 const DANGER_WORDS = /\b(delete|remove|refund|pay|purchase|buy|place order|order now|send|post|publish|transfer|withdraw|unsubscribe|cancel (my )?(subscription|account)|close account|confirm)\b/i;
-const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'find', 'df', 'du', 'ps', 'top', 'uptime', 'whoami', 'id', 'uname', 'free', 'hostname', 'date', 'journalctl', 'pwd', 'which', 'stat', 'wc', 'sort', 'uniq', 'echo', 'env', 'printenv', 'file', 'lsblk', 'ip', 'ss', 'netstat', 'w', 'last', 'tree']);
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'find', 'df', 'du', 'ps', 'top', 'uptime', 'whoami', 'id', 'uname', 'free', 'hostname', 'date', 'journalctl', 'pwd', 'which', 'stat', 'wc', 'sort', 'uniq', 'echo', 'env', 'printenv', 'file', 'lsblk', 'ip', 'ss', 'netstat', 'w', 'last', 'tree',
+  'vm_stat', 'sw_vers', 'iostat', 'vmstat', 'nproc', 'lscpu', 'getconf', 'arch', 'cut', 'tr', 'column', 'nl', 'basename', 'dirname']);
+// Ones that read unless told to write: sysctl unless -w or name=value; memory_pressure only bare or -Q
+// (its other options put pressure on the machine).
+const readsHow = (p) => /^sysctl(\s+-[a-vx-zA-Z]+)*(\s+[\w.]+)*$/.test(p) || /^memory_pressure(\s+-Q)?$/.test(p);
 const DANGER_CMDS = /(^|\s|;|&&|\|)(rm|rmdir|dd|mkfs\S*|shutdown|reboot|halt|kill|pkill|killall|truncate|shred)(\s|$)|systemctl\s+(stop|restart|disable|mask)|git\s+push|docker\s+(rm|rmi|stop|kill)|drop\s+(table|database)|delete\s+from/i;
 // Host names whose pages are sign-in steps, whatever the page shows.
 const SIGNIN_HOSTS = new Set(['signin', 'login', 'auth', 'sso', 'accounts', 'id', 'identity', 'passport', 'idp']);
@@ -409,7 +414,7 @@ function classifySsh(cmd, production) {
   const plain = cmd.replace(/\s*\d?>&\d|\s*\d?>\s*\/dev\/null/g, '');
   // A part reads if its command does, or if it only asks a program its version (node -v, caddy version).
   const parts = plain.split(/\|\||&&|;|\|/).map((p) => p.trim()).filter(Boolean);
-  const reads = parts.every((p) => READ_CMDS.has(p.split(/\s+/)[0]) || /^[\w.+-]+\s+(-v|-V|--version|version)$/.test(p) || /^systemctl\s+(status|is-active|is-enabled|is-failed)\b/.test(p)) || /^(systemctl\s+status|docker\s+(ps|logs)|git\s+(status|log|diff))/.test(cmd.trim());
+  const reads = parts.every((p) => READ_CMDS.has(p.split(/\s+/)[0]) || readsHow(p) || /^[\w.+-]+\s+(-v|-V|--version|version)$/.test(p) || /^systemctl\s+(status|is-active|is-enabled|is-failed)\b/.test(p)) || /^(systemctl\s+status|docker\s+(ps|logs)|git\s+(status|log|diff))/.test(cmd.trim());
   if (reads && !/>/.test(plain)) return 'read';
   return production ? 'danger' : 'change';
 }
@@ -1606,7 +1611,7 @@ function makePylon(o) {
     return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
   }
   /* ---------- Dashboards: pyl dashboards ---------- */
-  const DASH_USAGE = 'pyl dashboards list | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
+  const DASH_USAGE = 'pyl dashboards list | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
   async function dashboardsCmd(argv, who, ctx) {
     const D = o.dashboards && o.dashboards(ctx);
     if (!D) return { out: 'Dashboards isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
@@ -1634,7 +1639,12 @@ function makePylon(o) {
     const STATE = { new: 'new: waiting for the user to keep it', kept: 'kept', making: 'being made', failed: 'not made' };
     const shows = (as, d) => {
       if (!d) return '(no data yet)';
-      if (as === 'number') return `${d.unit === '$' ? '$' : ''}${d.value}${d.unit && d.unit !== '$' ? ' ' + d.unit : ''}${d.delta ? ` (${d.delta})` : ''}`;
+      // As the page shows it: grouped digits; money with its cents, other big numbers without decimals.
+      if (as === 'number') {
+        const money = ['$', '€', '£', '¥'].includes(d.unit), v = Number(d.value);
+        const n = v.toLocaleString('en-US', { maximumFractionDigits: money || Math.abs(v) < 100 ? 2 : 0, minimumFractionDigits: money && !Number.isInteger(v) ? 2 : 0 });
+        return `${money ? (v < 0 ? '-' : '') + d.unit + n.replace(/^-/, '') : n}${d.unit && !money ? (d.unit === '%' ? '%' : ' ' + d.unit) : ''}${d.delta ? ` (${d.delta})` : ''}`;
+      }
       if (as === 'table') return `${d.rows.length} row${d.rows.length === 1 ? '' : 's'}: ${d.columns.join(', ')}`;
       return `${d.series.map((s) => s.name || 'values').join(', ')} over ${d.labels.length} points (${d.labels[0]} … ${d.labels[d.labels.length - 1]})`;
     };
@@ -1695,7 +1705,7 @@ function makePylon(o) {
             cs.push(c.id);
           }
           src = { kind: 'script', ext: path.extname(f).toLowerCase(), code, conns: cs };
-        } else src = { kind: 'sheet', sheet, range: valueOf(rest, '--range') || '', tab: valueOf(rest, '--tab') || '' };
+        } else src = { kind: 'sheet', sheet, range: valueOf(rest, '--range') || '', tab: valueOf(rest, '--tab') || '', unit: String(valueOf(rest, '--unit') || '').slice(0, 12) };
         const range = valueOf(rest, '--range');
         const tr = scriptF ? range : undefined;
         if (tr !== undefined && tr !== 'follow' && !DB.RANGES[tr]) return { out: '--range is follow, today, 7d, 30d, month or year.', code: 64 };

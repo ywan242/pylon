@@ -90,7 +90,7 @@ function makeRunner(o) {
     try {
       if (tile.src.kind === 'sheet') {
         const r = await runSheet(tile, ws);
-        out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: fromRows(tile.as, r.data) };
+        out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: fromRows(tile.as, r.data, tile.src.unit) };
       } else {
         const r = await runScript(store, item, tile, range, run || {});
         out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: checkData(tile.as, r.data), calls: r.calls };

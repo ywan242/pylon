@@ -66,19 +66,19 @@ function checkData(as, d) {
 }
 
 // Cells read from a sheet ([[…], …], the first row its names) as a tile's data.
-function fromRows(as, rows) {
+function fromRows(as, rows, unit) {
   rows = (rows || []).filter((r) => r.some((v) => v !== null && v !== '' && v !== undefined));
   if (!rows.length) throw new Error('Those cells are empty.');
   const n = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && isFinite(Number(v.replace(/[$,%\s]/g, ''))) ? Number(v.replace(/[$,%\s]/g, '')) : null);
   if (as === 'number') {
     const nums = rows.flat().map(n).filter((v) => v !== null);
     if (!nums.length) throw new Error('There’s no number in those cells.');
-    return checkData(as, { value: nums[nums.length - 1] });
+    return checkData(as, { value: nums[nums.length - 1], unit });
   }
   if (as === 'table') return checkData(as, { columns: rows[0].map((v) => (v === null ? '' : String(v))), rows: rows.slice(1) });
   const head = rows[0], body = rows.slice(1);
   if (!body.length || head.length < 2) throw new Error('A chart from a sheet needs names in the first row, labels in the first column, and numbers beside them.');
-  return checkData(as, { labels: body.map((r) => (r[0] === null ? '' : String(r[0]))), series: head.slice(1).map((name, i) => ({ name: name === null ? '' : String(name), values: body.map((r) => n(r[i + 1])) })) });
+  return checkData(as, { labels: body.map((r) => (r[0] === null ? '' : String(r[0]))), series: head.slice(1).map((name, i) => ({ name: name === null ? '' : String(name), values: body.map((r) => n(r[i + 1])) })), unit });
 }
 
 class Dashboards extends EventEmitter {
@@ -201,7 +201,7 @@ class Dashboards extends EventEmitter {
       src = { kind: 'script', ext, conns: [...new Set((o.src.conns || []).map(String))] };
     } else if (o.src.kind === 'sheet') {
       if (!o.src.sheet) throw new Error('Name the sheet: --sheet <sheet> --range A1:D8.');
-      src = { kind: 'sheet', sheet: String(o.src.sheet), range: String(o.src.range || ''), tab: String(o.src.tab || '') };
+      src = { kind: 'sheet', sheet: String(o.src.sheet), range: String(o.src.range || ''), tab: String(o.src.tab || ''), unit: String(o.src.unit || '').slice(0, 12) };
     } else throw new Error('A tile reads from a script (--script) or a sheet (--sheet).');
     let tile, was;
     this.edit(item, (m) => {
