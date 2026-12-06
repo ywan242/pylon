@@ -1,6 +1,7 @@
 'use strict';
 // A dashboard: tiles agents made (pyl dashboards), kept fresh by Pylon while it's open.
-// New tiles wait for Keep; a tile's ··· opens its settings (refresh, time range, width, how it works).
+// New tiles wait for Keep; a tile's ··· opens its settings (refresh, time range, how it works).
+// Drag a tile's title to move it, its corner to size it.
 const ITEM = params.get('d') || '';
 const S = { d: null, open: '', asking: null, busy: new Set() };
 const PAL = ['#2F7CF6', '#E8572B', '#2F8F4E', '#7A5AF8', '#0E7490', '#B7791F', '#C11574', '#5D6067'];
@@ -229,7 +230,7 @@ document.addEventListener('mousedown', (e) => {
   if (!th || e.button !== 0 || e.target.closest('button, a, input') || !S.d) return;
   e.preventDefault(); // no text selection while dragging
   const tile = th.closest('.tile');
-  mv = { tile, id: tile.dataset.tile, x: e.clientX, y: e.clientY, on: false, from: [...$('grid').children].indexOf(tile) };
+  mv = { tile, id: tile.dataset.tile, x: e.clientX, y: e.clientY, on: false };
 });
 window.addEventListener('mousemove', (e) => {
   if (!mv) return;
@@ -244,10 +245,9 @@ window.addEventListener('mousemove', (e) => {
   const t = over && over.closest('#grid .tile');
   if (!t || t === mv.tile) return;
   const r = t.getBoundingClientRect();
-  // Past the middle of the tile it's over: after it; before it otherwise.
-  const after = r.width > r.height * 1.6 ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2 || e.clientX > r.left + r.width / 2;
-  const ref = after ? t.nextSibling : t;
-  if (ref === mv.tile || ref === mv.tile.nextSibling && !after) return;
+  // Tiles read left to right: past the middle of the one it's over goes after it, else before.
+  const ref = e.clientX > r.left + r.width / 2 ? t.nextSibling : t;
+  if (ref === mv.tile || ref === mv.tile.nextSibling) return;
   slide(() => $('grid').insertBefore(mv.tile, ref));
 });
 window.addEventListener('mouseup', () => {
@@ -347,7 +347,6 @@ async function load() {
 function renderSet() {
   let p = document.querySelector('.tset');
   const t = S.open && S.d && S.d.tiles.find((x) => x.id === S.open);
-  document.body.classList.toggle('setopen', !!t);
   if (!t) { if (p) p.remove(); return; }
   if (!p) { p = document.createElement('aside'); p.className = 'tset'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-labelledby', 'setT'); document.body.appendChild(p); }
   const script = t.src && t.src.kind === 'script', range = t.range || 'follow';

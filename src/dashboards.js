@@ -301,7 +301,6 @@ class Dashboards extends EventEmitter {
       }
     }, by);
   }
-  setRange(item, range, by) { if (!RANGES[range]) throw new Error('Not a time range.'); return this.edit(item, (m) => { m.range = range; }, by); }
 }
 
 module.exports = { Dashboards, checkData, fromRows, everyOf, everyWords, rangeDates, RANGES, AS };

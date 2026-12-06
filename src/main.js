@@ -3786,7 +3786,6 @@ async function pageCommand(t, cmd, arg) {
     case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
     case 'dash-rename': dashboards.rename(String(a.item), String(a.title || ''), me()); return true;
     case 'dash-delete': { const item = String(a); const t = dashTab(item); dashboards.remove(item, me()); if (t) closeTab(t.id); return true; }
-    case 'dash-range': dashboards.setRange(String(a.item), String(a.range), me()); dashTick(); return true;
     case 'dash-ask': return dashAsk(String(a.item), a.text, a.tile ? String(a.tile) : '');
     case 'dash-keep': {
       const item = String(a.item), id = String(a.id);
