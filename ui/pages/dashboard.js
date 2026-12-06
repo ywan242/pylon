@@ -120,7 +120,8 @@ function tileHtml(t) {
   const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow') ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
   const badge = making ? '<span class="badge mk">Being made</span>' : failed ? '<span class="badge bad">Not made</span>' : fresh ? `<span class="badge new">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="badge bad">Broken</span>' : t.paused ? '<span class="badge pz">Paused</span>' : '';
   const more = making || failed ? '' : `<button class="more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
-  let h = `<section class="${cls}" style="grid-column:span ${w}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
+  const rows = t.h ? `;grid-row:span ${t.h}` : '';
+  let h = `<section class="${cls}${t.h ? ' sized' : ''}" style="grid-column:span ${w}${rows}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
   if (making) {
     h += `<div class="tnote" style="margin-top:4px">You asked: “${esc(t.ask)}”</div>`;
     const steps = (t.work && t.work.steps) || [];
@@ -147,6 +148,7 @@ function tileHtml(t) {
   }
   if (work) h += `<div class="banner"><span class="spin" aria-hidden="true">◌</span><span class="grow">${esc(S.d.agent)} is changing it: “${esc(t.change.ask)}”</span>${t.change.task ? `<button class="link" data-act="task" data-task="${esc(t.change.task)}">Open its task</button>` : ''}<button class="link" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
   else if (cfail) h += `<div class="banner"><span class="grow" title="${esc(t.change.note)}">The change “${esc(t.change.ask)}” wasn’t made. ${esc(t.change.note || '')}</span><button class="link" data-act="clearchange" data-id="${esc(t.id)}">Dismiss</button></div>`;
+  if (!making && !failed) h += `<span class="grip" data-grip="${esc(t.id)}" title="Drag to resize · double-click for its usual size" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>`;
   return h + '</section>';
 }
 function drawCharts() {
@@ -168,6 +170,57 @@ function liveText() {
   if (kept.every((t) => t.paused)) return '';
   return `<i></i>Live${last ? ' · updated ' + esc(ago(last)) : ''}`;
 }
+// Resizing a tile by its corner grip: the outline snaps to whole columns and to rows of ROW px.
+const ROW = 132, GAP = 14;
+const usualW = (t) => (t.as === 'number' ? 1 : 2);
+let rs = null;
+document.addEventListener('mousedown', (e) => {
+  const g = e.target.closest('[data-grip]');
+  if (!g || e.button !== 0 || !S.d) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const tile = g.closest('.tile'), grid = $('grid'), cs = getComputedStyle(grid);
+  const cols = cs.gridTemplateColumns.split(' ').length;
+  const colW = (grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - GAP * (cols - 1)) / cols;
+  const r = tile.getBoundingClientRect();
+  const ghost = document.createElement('div');
+  ghost.className = 'rghost';
+  ghost.innerHTML = '<span></span>';
+  document.body.appendChild(ghost);
+  rs = { id: g.dataset.grip, cols, colW, x: r.left, y: r.top, ghost, w: Math.max(1, Math.round((r.width + GAP) / (colW + GAP))), h: Math.max(1, Math.round((r.height + GAP) / (ROW + GAP))) };
+  document.body.classList.add('resizing');
+  sizeGhost(e);
+}, true);
+function sizeGhost(e) {
+  rs.w = Math.max(1, Math.min(rs.cols, Math.round((e.clientX - rs.x + GAP) / (rs.colW + GAP))));
+  rs.h = Math.max(1, Math.min(4, Math.round((e.clientY - rs.y + GAP) / (ROW + GAP))));
+  Object.assign(rs.ghost.style, { left: rs.x + 'px', top: rs.y + 'px', width: rs.w * rs.colW + (rs.w - 1) * GAP + 'px', height: rs.h * ROW + (rs.h - 1) * GAP + 'px' });
+  rs.ghost.firstChild.textContent = `${rs.w === rs.cols ? 'Full width' : rs.w + ' wide'} · ${rs.h} tall`;
+}
+window.addEventListener('mousemove', (e) => { if (rs) sizeGhost(e); });
+window.addEventListener('mouseup', () => {
+  if (!rs) return;
+  const { id, w, h, cols, ghost } = rs;
+  rs = null;
+  ghost.remove();
+  document.body.classList.remove('resizing');
+  const t = S.d && S.d.tiles.find((x) => x.id === id);
+  if (!t) return;
+  // All the columns there are is the full width, however many the window has room for.
+  const nw = w === cols ? 4 : w;
+  if (nw === (t.w || usualW(t)) && h === t.h) return;
+  t.w = nw; t.h = h;
+  render();
+  call('dash-tile-set', { item: ITEM, id, w: nw, h }).catch((err) => toast(err.message));
+});
+document.addEventListener('dblclick', (e) => {
+  const g = e.target.closest('[data-grip]');
+  const t = g && S.d && S.d.tiles.find((x) => x.id === g.dataset.grip);
+  if (!t) return;
+  t.w = usualW(t); delete t.h;
+  render();
+  call('dash-tile-set', { item: ITEM, id: t.id, w: t.w, h: 0 }).catch((err) => toast(err.message));
+});
 function render() {
   const d = S.d;
   if (!d) { $('grid').innerHTML = '<div class="dempty2"><b>This dashboard is gone.</b><span>It was deleted or renamed.</span></div>'; return; }
@@ -189,7 +242,21 @@ function render() {
   }
   renderSet();
   drawCharts();
+  fitRows();
 }
+// The grid's rows are ROW px: a tile someone sized spans its rows; any other spans as many as its
+// content needs. So a tall tile doesn't stretch the ones beside it: they fill in next to it.
+function fitRows() {
+  for (const el of document.querySelectorAll('#grid .tile:not(.sized)')) {
+    el.style.gridRow = 'span 1';
+    el.style.alignSelf = 'start';
+    const need = Math.max(1, Math.ceil((el.offsetHeight + GAP) / (ROW + GAP) - 0.05));
+    el.style.gridRow = `span ${need}`;
+    el.style.alignSelf = '';
+  }
+}
+let fitSoon = null;
+window.addEventListener('resize', () => { clearTimeout(fitSoon); fitSoon = setTimeout(fitRows, 100); });
 async function load() {
   try { S.d = await call('dash-get', ITEM); } catch (e) { S.d = null; }
   if (S.open && !(S.d && S.d.tiles.some((t) => t.id === S.open && t.state !== 'making' && t.state !== 'failed'))) S.open = '';
@@ -224,7 +291,7 @@ function renderSet() {
   // The title being typed stays as typed, and where the caret was.
   const f = p.dataset.id === t.id && document.activeElement && document.activeElement.id === 'tTitle' ? { v: document.activeElement.value, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
   const top = p.scrollTop;
-  p.innerHTML = `<div class="hd"><h2 id="setT">Tile settings</h2><span class="grow" style="flex:1"></span><button class="btn small" data-act="close" aria-label="Close" style="width:28px;padding:0">✕</button></div>
+  p.innerHTML = `<div class="hd"><h2 id="setT">Tile settings</h2><span class="grow" style="flex:1"></span><button class="btn small x" data-act="close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
     <label class="lbl" for="tTitle">Title</label><input id="tTitle" class="field" value="${esc(t.title)}" maxlength="80" autocomplete="off">
     <label class="lbl" for="tEvery">Refresh</label>
     <div style="display:flex;gap:8px;align-items:center"><select id="tEvery" class="field" style="flex:1">${EVERY.map(([s, l]) => `<option value="${s}"${!t.paused && t.every === s ? ' selected' : ''}>${l}</option>`).join('')}${EVERY.some((e) => e[0] === t.every) ? '' : `<option value="${t.every}"${t.paused ? '' : ' selected'}>${esc(everyText(t.every || 900).replace(/^e/, 'E'))}</option>`}<option value="paused"${t.paused ? ' selected' : ''}>Paused</option></select>
@@ -233,7 +300,6 @@ function renderSet() {
     ${script ? `<span class="lbl">Time range</span><div class="radios" role="radiogroup" aria-label="Time range">
       <label><input type="radio" name="tr" value="follow"${range === 'follow' ? ' checked' : ''}>Follow the dashboard (${esc((S.d.ranges[S.d.range] || '').toLowerCase())})</label>
       <label><input type="radio" name="tr" value="own"${range !== 'follow' ? ' checked' : ''}>Its own:<select id="tRange" class="field" aria-label="This tile's time range">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>` : ''}
-    <span class="lbl">Width</span><div class="segw" role="radiogroup" aria-label="Width">${[1, 2, 3, 4].map((w) => `<button role="radio" data-w="${w}" aria-checked="${(t.w || (t.as === 'number' ? 1 : 2)) === w}" class="${(t.w || (t.as === 'number' ? 1 : 2)) === w ? 'on' : ''}">${w === 4 ? 'Full' : w}</button>`).join('')}</div>
     <details${openDetails ? ' open' : ''}><summary>How this tile works</summary>${how}</details>
     <div class="foot"><button class="btn small danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span style="flex:1"></span><button class="btn small primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
   p.scrollTop = p.dataset.id === t.id ? top : 0;
@@ -256,6 +322,13 @@ document.addEventListener('input', (e) => {
   const id = S.open, v = e.target.value.trim();
   titleSoon = setTimeout(() => { if (v) call('dash-tile-set', { item: ITEM, id, title: v }).catch((err) => toast(err.message)); }, 500);
 });
+// A click outside the tile settings closes them (not one on a tile's settings button, which
+// opens or switches them itself, nor one in the ask box over them).
+document.addEventListener('mousedown', (e) => {
+  if (!S.open || e.button !== 0 || e.target.closest('.tset, [data-set], .askpop')) return;
+  S.open = '';
+  render();
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'tTitle' && e.key === 'Enter') e.target.blur();
   if (e.key !== 'Escape') return;
@@ -319,8 +392,6 @@ document.addEventListener('click', async (e) => {
   if (idea) { $('askText').value = idea.dataset.idea; $('askText').focus(); return; }
   const rg = e.target.closest('[data-range]');
   if (rg) { await call('dash-range', { item: ITEM, range: rg.dataset.range }); load(); return; }
-  const ws = e.target.closest('[data-w]');
-  if (ws) { setTile({ w: Number(ws.dataset.w) }); return; }
   const st = e.target.closest('[data-set]');
   if (st) { S.open = S.open === st.dataset.set ? '' : st.dataset.set; render(); if (S.open) { const f = $('tTitle'); if (f) f.focus(); } return; }
   if (e.target.closest('#ask')) { openAsk($('ask')); return; }

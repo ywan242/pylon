@@ -3804,7 +3804,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'dash-tile-set': {
       const o = {};
-      for (const k of ['title', 'every', 'paused', 'range', 'w', 'to']) if (a[k] !== undefined) o[k] = a[k];
+      for (const k of ['title', 'every', 'paused', 'range', 'w', 'h', 'to']) if (a[k] !== undefined) o[k] = a[k];
       if (o.every !== undefined) o.every = Number(o.every) || 900;
       dashboards.setTile(String(a.item), String(a.id), o, me());
       if (o.range !== undefined || o.paused === false) dashTick();

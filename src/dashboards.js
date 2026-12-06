@@ -292,6 +292,8 @@ class Dashboards extends EventEmitter {
       if (o.paused !== undefined) t.paused = !!o.paused;
       if (o.range !== undefined && (o.range === 'follow' || RANGES[o.range])) t.range = o.range;
       if (o.w !== undefined) t.w = Math.max(1, Math.min(4, Number(o.w) || t.w || 1));
+      // h: how many rows tall (1–4), set by dragging its corner; 0 takes it back to as tall as it needs.
+      if (o.h !== undefined) { const h = Math.round(Number(o.h)); if (h >= 1 && h <= 4) t.h = h; else delete t.h; }
       if (o.change !== undefined) { if (o.change) t.change = o.change; else delete t.change; }
       if (o.to !== undefined) {
         const i = m.tiles.indexOf(t), to = Math.max(0, Math.min(m.tiles.length - 1, Number(o.to)));
