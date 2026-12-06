@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Dashboard</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="dash.css">
+</head>
+<body class="dashpage">
+<header class="dtop">
+  <button class="tb back" data-act="all" aria-label="All dashboards" title="All dashboards"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+  <h1 id="name"></h1>
+  <span class="meta" id="meta"></span>
+  <span class="grow"></span>
+  <span class="live" id="live"></span>
+  <div class="segbar" id="ranges" role="group" aria-label="Time range"></div>
+  <button class="btn small" id="refresh" title="Refresh every tile now">↻ Refresh</button>
+  <button class="btn small" id="ask" aria-haspopup="dialog" aria-expanded="false">Ask for a tile</button>
+</header>
+<main id="grid" class="dgrid4"></main>
+<script src="common.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

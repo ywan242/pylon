@@ -62,6 +62,38 @@ The user watches the design beside the task as you draw it. Write the page's fil
 Write tool), then pyl designs write it; for a big page, write a first full version early (layout,
 headings, real copy), then look at it with shot and improve it with more writes.
 `,
+  dashboards: `Dashboards (Pylon's Dashboards app: live tiles — a number, a line or bar chart, or a table — from the user's
+connections and sheets). You make each tile once; Pylon then refreshes it by itself on its schedule, with no
+agent, but only after the user keeps it: a tile you add or change shows as New until they do.
+  pyl dashboards list                        every dashboard, its tiles and which are new or broken
+  pyl dashboards new "<title>"               a new, empty dashboard
+  pyl dashboards read <dashboard> [<tile>] [--json]
+                                             its tiles with their latest data; with a tile, its settings,
+                                             script path, last data and error
+  pyl dashboards tile <dashboard> "<title>" --as number|line|bar|table
+        (--script <file.js|file.py> [--conn <conn>[,<conn>…]] | --sheet <sheet> [--range A1:D8] [--tab <tab>])
+        [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "<what it reads>"] [--id <tile>]
+                                             add a tile, or replace one (same title or --id): Pylon keeps the
+                                             script, runs it now and prints its data or what went wrong.
+                                             Fix it and run this again until it shows the right thing
+  pyl dashboards run <dashboard> <tile>      run a tile again and print its data
+  pyl dashboards open <dashboard>            show it (beside the task)
+  pyl dashboards remove <dashboard> <tile>   take a tile off
+  pyl dashboards delete <dashboard>          asks the user; it goes to Dashboards' trash
+
+A tile's script (JavaScript run by Node 20, with fetch; or Python 3) reads through Pylon, signed in, like
+pyl run: PYL_URL_<CONN> is the connection (its id in capitals, - as _; PYL_URL is the first one), so
+fetch(process.env.PYL_URL_STRIPE + '/v1/charges?limit=100'). An SSH host: POST {PYL_URL_<CONN>}/exec with
+{"command": "df -h /"}, answered {"code", "output"}. Tiles only read: anything but GET (or a read-only
+command) is refused. PYL_RANGE (today, 7d, 30d, month, year), PYL_FROM and PYL_TO (YYYY-MM-DD) and
+PYL_FROM_MS / PYL_TO_MS are the time range to show. It has 60 s, and prints one JSON object:
+  number  {"value": 1284, "unit": "$", "delta": "▲ 12% vs last week", "tone": "up|down|bad", "note": "…", "spark": [3, 5, 4]}
+  line, bar  {"labels": ["Mon", "Tue", …], "series": [{"name": "Orders", "values": [12, 19, …]}], "unit": "$"}
+  table   {"columns": ["Order", "Total"], "rows": [["#2214", "$1,240.00"], …]}   (at most 50 rows)
+A sheet tile needs no script: names in the range's first row, labels in its first column. Pick --every
+to suit the source and its rate limits (5m for a shop's orders, 1h for slow totals); a sheet's default
+is 5m. Use real data only; never make numbers up.
+`,
   notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
 commands rather than writing the files; in a task, the note shows beside it:
   pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
@@ -1021,6 +1053,21 @@ function makePylon(o) {
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { out: '', code: 0, run: { key, env } };
   }
+  // A dashboard tile's run: read-only, and (once the user kept the tile) quiet: it never asks, opens
+  // a sign-in or waits; what it can't do, it fails with. Ended with runEnd.
+  function tileRun(names, label, who, ctx, quiet) {
+    const cs = [];
+    for (const name of names) {
+      const c = conns.find(name);
+      if (!c || c.kind === 'app') throw new Error(`No connection “${name}”. pyl list shows them.`);
+      if (!cs.includes(c)) cs.push(c);
+    }
+    const key = require('crypto').randomBytes(16).toString('hex');
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: ctx || {}, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: true, quiet: !!quiet, tile: true });
+    const env = cs.length ? { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) } : {};
+    for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
+    return { key, env, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
+  }
   function runEnd(key, code) {
     const r = runs.get(key);
     if (!r) return { out: '', code: 0 };
@@ -1063,7 +1110,11 @@ function makePylon(o) {
   // rules say ask); one that deletes, pays or sends: each time.
   async function runAllowed(conn, run, method, url, body) {
     const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' || DANGER_WORDS.test(url) ? 'danger' : 'change';
+    // A dashboard tile only reads; anything else is refused, never asked.
+    if (run.readOnly && cls !== 'read') { run.denied = `${method} ${url}`; return false; }
     const ctx = Object.assign({}, run.ctx);
+    // Refreshing in the background never waits on a card nobody may be looking at.
+    if (run.quiet && asksFirst(null, conn, cls)) { run.denied = `${method} ${url}`; run.deniedWhy = `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.`; return false; }
     if (cls === 'read') return allowed(conn, 'read', run.who, { ask: `Let a script read ${conn.name}?`, what: run.label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
     const k = conn.id + ' ' + cls;
     if (cls === 'change' && run.ok.has(k)) return true;
@@ -1076,7 +1127,7 @@ function makePylon(o) {
     if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
     return p;
   }
-  const refused = (method, url) => ans(403, { error: `The user said no to: ${method} ${url}` });
+  const refused = (method, url, run) => ans(403, { error: run && run.deniedWhy ? run.deniedWhy : run && run.readOnly ? `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` : `The user said no to: ${method} ${url}` });
   const siteOf = (u) => hostOf(u).split('.').slice(-2).join('.');
   const sameSite = (a, b) => !!siteOf(a) && siteOf(a) === siteOf(b);
   // Headers the site's own page sends with its API calls: its CSRF token (and Authorization, for
@@ -1181,11 +1232,11 @@ function makePylon(o) {
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
       if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(conn.home || conn.url); await tab.waitLoad(15000); }
-      if (!(await signedIn(tab)) && !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), ''))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
+      if (!(await signedIn(tab)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
       run.ready.add(conn.id);
     }
     const method = String(rq.method || 'GET').toUpperCase();
-    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url);
+    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
     const b64 = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body.toString('base64') : null;
     let added = {};
     const send = async () => {
@@ -1233,8 +1284,9 @@ function makePylon(o) {
     const url = /^\/https?:\/\//.test(p) ? p.slice(1) : base + (p.startsWith('/') ? p : '/' + p);
     if (!url.startsWith(base)) return ans(403, { error: `${url} isn't under ${conn.name}'s base URL (${conn.baseUrl}).` });
     const method = String(rq.method || 'GET').toUpperCase();
-    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url);
+    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
     if ((conn.auth || {}).type !== 'none' && !conn.secretId && keyWait) {
+      if (run.quiet) return ans(401, { error: `${conn.name} has no key yet: the user adds it on its page.` });
       const k = await askKey(conn, run.who, Object.assign({}, run.ctx), false);
       if (k) return ans(401, { error: k.out });
       conn = conns.get(conn.id);
@@ -1270,6 +1322,9 @@ function makePylon(o) {
     let cmd = (rq.body || Buffer.alloc(0)).toString('utf8');
     try { const j = JSON.parse(cmd); if (j && typeof j.command === 'string') cmd = j.command; } catch (e) { /* the body is the command */ }
     if (!cmd.trim()) return ans(400, { error: 'No command.' });
+    if (run.readOnly && classifySsh(cmd, conn.production) !== 'read') { run.denied = cmd; return ans(403, { error: `A dashboard tile only reads: “${cmd}” isn't a read-only command (ls, cat, df, uptime, free, ps, systemctl status, docker ps…).` }); }
+    if (run.quiet && asksFirst(null, conn, 'read')) { run.denied = cmd; return ans(403, { error: `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.` }); }
+    if (run.quiet && !(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) return ans(401, { error: `${conn.name} needs the user to sign in, in its terminal tab.` });
     const r = await paced(conn, () => ssh(conn, ['--', cmd], run.who, Object.assign({}, run.ctx)));
     return ans(200, { code: r.code, output: String(r.out || '') });
   }
@@ -1550,6 +1605,141 @@ function makePylon(o) {
     const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}: ${t.last.ok ? 'ok' : 'failed'}${t.last.result ? ' (' + t.last.result.slice(0, 80) + ')' : ''}` : '';
     return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
   }
+  /* ---------- Dashboards: pyl dashboards ---------- */
+  const DASH_USAGE = 'pyl dashboards list | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
+  async function dashboardsCmd(argv, who, ctx) {
+    const D = o.dashboards && o.dashboards(ctx);
+    if (!D) return { out: 'Dashboards isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
+    const DB = require('./dashboards');
+    const store = D.store, conn = D.conn;
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const flags = new Set(['--json']);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1])));
+    const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
+    const find = () => {
+      const it = store.resolve(pos[0]);
+      if (!it) throw Object.assign(new Error(`No dashboard “${pos[0] || ''}”. pyl dashboards list shows them.`), { code: 64 });
+      return it;
+    };
+    const tileOf = (it, name) => {
+      const t = store.tileOf(it, name);
+      if (!t) throw Object.assign(new Error(`No tile “${name || ''}” on ${store.meta(it).title}. pyl dashboards read "${store.meta(it).title}" lists them.`), { code: 64 });
+      return t;
+    };
+    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} look at your dashboards?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your dashboards?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const no = { out: 'The user said no.', code: 2 };
+    const ago = (t) => { if (!t) return 'never'; const x = (Date.now() - t) / 1000; return x < 60 ? 'just now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
+    const STATE = { new: 'new: waiting for the user to keep it', kept: 'kept', making: 'being made', failed: 'not made' };
+    const shows = (as, d) => {
+      if (!d) return '(no data yet)';
+      if (as === 'number') return `${d.unit === '$' ? '$' : ''}${d.value}${d.unit && d.unit !== '$' ? ' ' + d.unit : ''}${d.delta ? ` (${d.delta})` : ''}`;
+      if (as === 'table') return `${d.rows.length} row${d.rows.length === 1 ? '' : 's'}: ${d.columns.join(', ')}`;
+      return `${d.series.map((s) => s.name || 'values').join(', ')} over ${d.labels.length} points (${d.labels[0]} … ${d.labels[d.labels.length - 1]})`;
+    };
+    const line = (it, t) => {
+      const r = store.data(it, t.id) || {};
+      const src = t.src ? (t.src.kind === 'sheet' ? `sheet ${t.src.sheet}${t.src.range ? ' ' + t.src.range : ''}` : `${t.src.file}${t.src.conns && t.src.conns.length ? ' with ' + t.src.conns.join(', ') : ''}`) : '';
+      return `  ${t.title}  [${t.id}] · ${t.as} · ${STATE[t.state] || t.state}${t.state === 'kept' ? `, ${t.paused ? 'paused' : DB.everyWords(t.every)}` : ''}${src ? ' · ' + src : ''}\n` +
+        `      ${r.error ? `FAILED ${ago(r.at)}: ${r.error.split('\n')[0]}` : t.state === 'making' ? '' : `${shows(t.as, r.data)} · ${ago(r.okAt)}`}`;
+    };
+    const report = (it, t, r) => r.error ? `It failed: ${r.error}${r.denied ? `\n(refused: ${r.denied})` : ''}\nFix it, then run the same pyl dashboards tile command again.`
+      : `It shows: ${shows(t.as, r.data)}\nData: ${clip(JSON.stringify(r.data), 1500)}`;
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        if (!(await read())) return no;
+        const all = store.list();
+        if (!all.length) return { out: `No dashboards yet. Folder: ${store.dir}`, code: 0 };
+        return { out: all.map((d) => `${d.title}  · ${d.tiles} tile${d.tiles === 1 ? '' : 's'}${d.fresh ? ` · ${d.fresh} new` : ''}${d.making ? ` · ${d.making} being made` : ''}${d.broken ? ` · ${d.broken} broken` : ''} · ${ago(d.at)}`).join('\n'), code: 0 };
+      }
+      if (sub === 'new' || sub === 'add') {
+        if (!pos[0]) return { out: 'pyl dashboards new "<title>"', code: 64 };
+        if (!(await change(`New dashboard: ${pos[0]}`))) return no;
+        const it = store.create(pos[0], who, ctx);
+        D.open(it, ctx);
+        return { out: `Added the dashboard “${store.meta(it).title}”. Add tiles: pyl dashboards tile "${store.meta(it).title}" "<title>" --as number --script tile.js --conn <conn>`, code: 0 };
+      }
+      if (sub === 'read' || sub === 'info' || sub === 'show') {
+        const it = find();
+        if (!(await read())) return no;
+        const m = store.meta(it);
+        if (pos[1]) {
+          const t = tileOf(it, pos[1]), r = store.data(it, t.id) || {};
+          if (rest.includes('--json')) return { out: JSON.stringify({ tile: t, data: r }, null, 2), code: 0 };
+          return { out: `${t.title}  [${t.id}] on ${m.title}\n${line(it, t).split('\n').slice(1).join('\n').trim()}\nShows as ${t.as}, ${t.w} wide; time range: ${t.range === 'follow' ? `the dashboard's (${DB.RANGES[m.range]})` : DB.RANGES[t.range]}; refresh ${t.paused ? 'paused' : DB.everyWords(t.every)}\n` +
+            `${t.about ? 'Reads: ' + t.about + '\n' : ''}${t.src && t.src.kind === 'script' ? `Script: ${store.script(it, t)}${t.src.conns.length ? ` (connections: ${t.src.conns.join(', ')})` : ''}\n` : t.src ? `Sheet: ${t.src.sheet}${t.src.range ? ' ' + t.src.range : ''}${t.src.tab ? ` (tab ${t.src.tab})` : ''}\n` : ''}` +
+            `${t.ask ? `Asked for: ${t.ask}\n` : ''}${t.change ? `Change asked: ${t.change.ask}\n` : ''}${r.error ? `Last run failed: ${r.error}\n` : ''}${r.data ? `Data: ${clip(JSON.stringify(r.data), 3000)}` : ''}`, code: 0 };
+        }
+        if (rest.includes('--json')) return { out: JSON.stringify(m.tiles.map((t) => ({ title: t.title, id: t.id, as: t.as, state: t.state, data: (store.data(it, t.id) || {}).data || null, error: (store.data(it, t.id) || {}).error || '' })), null, 2), code: 0 };
+        return { out: `${m.title} · time range ${DB.RANGES[m.range]} · ${m.tiles.length} tile${m.tiles.length === 1 ? '' : 's'}\n${m.tiles.map((t) => line(it, t)).join('\n') || '  (no tiles yet)'}`, code: 0 };
+      }
+      if (sub === 'tile') {
+        const it = find();
+        const title = pos[1];
+        const as = String(valueOf(rest, '--as') || '').toLowerCase();
+        if (!title || !as) return { out: 'pyl dashboards tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>]', code: 64 };
+        const scriptF = valueOf(rest, '--script'), sheet = valueOf(rest, '--sheet');
+        if (!scriptF === !sheet) return { out: 'Give the tile a --script <file.js|file.py> or a --sheet <sheet> (one of them).', code: 64 };
+        let src;
+        if (scriptF) {
+          const f = path.resolve(base, String(scriptF).replace(/^~(?=$|\/)/, require('os').homedir()));
+          let code;
+          try { code = fs.readFileSync(f, 'utf8'); } catch (e) { return { out: `Can't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
+          const ids = String(valueOf(rest, '--conn') || '').split(',').map((x) => x.trim()).filter(Boolean);
+          const cs = [];
+          for (const n of ids) {
+            const c = conns.find(n);
+            if (!c) return { out: `No connection “${n}”. These exist:\n${list('', ctx).out}`, code: 64 };
+            if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: for a sheet use --sheet; tiles read websites, APIs and SSH hosts.`, code: 64 };
+            cs.push(c.id);
+          }
+          src = { kind: 'script', ext: path.extname(f).toLowerCase(), code, conns: cs };
+        } else src = { kind: 'sheet', sheet, range: valueOf(rest, '--range') || '', tab: valueOf(rest, '--tab') || '' };
+        const range = valueOf(rest, '--range');
+        const tr = scriptF ? range : undefined;
+        if (tr !== undefined && tr !== 'follow' && !DB.RANGES[tr]) return { out: '--range is follow, today, 7d, 30d, month or year.', code: 64 };
+        const every = DB.everyOf(valueOf(rest, '--every'));
+        const m = store.meta(it);
+        const old = valueOf(rest, '--id') ? store.tileOf(it, valueOf(rest, '--id')) : m.tiles.find((t) => t.title.toLowerCase() === String(title).toLowerCase() && t.state !== 'making');
+        if (!(await change(`${old && old.state !== 'making' ? 'Change' : 'Add'} the tile “${title}” on ${m.title}`))) return no;
+        const t = store.writeTile(it, { id: old ? old.id : '', title, as, w: valueOf(rest, '--width'), every, range: tr, about: valueOf(rest, '--about'), src }, who, ctx);
+        D.open(it, ctx);
+        const r = await D.run(it, t, who, ctx);
+        return { out: `${old && old.state !== 'making' ? 'Changed' : 'Added'} the tile “${t.title}” [${t.id}] on ${m.title}. It shows as New until the user keeps it.\n${report(it, t, r)}`, code: r.error ? 1 : 0 };
+      }
+      if (sub === 'run' || sub === 'test') {
+        const it = find();
+        const t = tileOf(it, pos[1]);
+        if (!(await read())) return no;
+        if (t.state === 'making') return { out: `${t.title} isn't made yet: pyl dashboards tile makes it.`, code: 64 };
+        const r = await D.run(it, t, who, ctx);
+        return { out: report(it, t, r), code: r.error ? 1 : 0 };
+      }
+      if (sub === 'open' || sub === 'show') {
+        const it = find();
+        if (!(await read())) return no;
+        D.open(it, ctx);
+        return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
+      }
+      if (sub === 'remove' || sub === 'rm') {
+        const it = find();
+        const t = tileOf(it, pos[1]);
+        if (!(await change(`Remove the tile “${t.title}” from ${store.meta(it).title}`))) return no;
+        store.removeTile(it, t.id, who);
+        return { out: `Removed ${t.title} from ${store.meta(it).title}.`, code: 0 };
+      }
+      if (sub === 'delete') {
+        const it = find();
+        const m = store.meta(it);
+        if (!(await allowed(conn, 'danger', who, { ask: `Delete the dashboard “${m.title}”?`, what: `${m.tiles.length} tile${m.tiles.length === 1 ? '' : 's'} go to Dashboards' trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        store.remove(it, who);
+        return { out: `Deleted ${m.title} (kept in ${path.join(store.dir, '.trash')}).`, code: 0 };
+      }
+      return { out: DASH_USAGE, code: 64 };
+    } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : e.code === 2 ? 2 : 1 }; }
+  }
+
   async function onCmd(argv, who, ctx) {
     const store = o.triggers && o.triggers(ctx);
     if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
@@ -2477,6 +2667,11 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: 'calendar', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    if (verb === 'dashboards' || verb === 'dashboard') {
+      const r = await dashboardsCmd(argv.slice(1), who, ctx);
+      log({ who, task: ctx.task || '', conn: ((o.dashboards && o.dashboards(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     if (verb === 'designs' || verb === 'design') {
       const r = await designsCmd(argv.slice(1), who, ctx);
       log({ who, task: ctx.task || '', conn: ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
@@ -2587,7 +2782,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, proxy, callCmd, runEnd, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, proxy, callCmd, runEnd, tileRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's.

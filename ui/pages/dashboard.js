@@ -1,0 +1,363 @@
+'use strict';
+// A dashboard: tiles agents made (pyl dashboards), kept fresh by Pylon while it's open.
+// New tiles wait for Keep; a tile's ··· opens its settings (refresh, time range, width, how it works).
+const ITEM = params.get('d') || '';
+const S = { d: null, open: '', asking: null, busy: new Set() };
+const PAL = ['#2F7CF6', '#E8572B', '#2F8F4E', '#7A5AF8', '#0E7490', '#B7791F', '#C11574', '#5D6067'];
+const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
+const EVERY = [[300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour'], [86400, 'Every day']];
+const everyText = (s) => { const e = EVERY.find((x) => x[0] === s); return e ? e[1].toLowerCase() : s < 3600 ? `every ${Math.round(s / 60)} min` : s < 86400 ? `every ${Math.round(s / 3600)} h` : `every ${Math.round(s / 86400)} d`; };
+
+// Numbers the way people read them.
+function fmt(v, unit, short) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  const a = Math.abs(v);
+  let n;
+  if (short && a >= 1e9) n = (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'B';
+  else if (short && a >= 1e6) n = (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+  else if (short && a >= 1e3) n = (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k';
+  else n = v.toLocaleString(undefined, { maximumFractionDigits: a >= 100 ? 0 : 2 });
+  n = n.replace(/\.0([kMB])$/, '$1');
+  if (!unit) return n;
+  if (unit === '$' || unit === '€' || unit === '£' || unit === '¥') return (v < 0 ? '-' : '') + unit + n.replace(/^-/, '');
+  if (unit === '%') return n + '%';
+  return short ? n : n + ' ' + unit;
+}
+function ticks(min, max, n) {
+  if (min === max) { max = min + 1; min = Math.min(0, min); }
+  const step0 = (max - min) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || step0;
+  const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step, out = [];
+  for (let v = lo; v <= hi + step / 2; v += step) out.push(Math.round(v * 1e9) / 1e9);
+  return out;
+}
+
+// Charts, drawn to the box they're in.
+function chartSvg(t, w, h) {
+  const d = t.data, unit = d.unit;
+  const vals = d.series.flatMap((s) => s.values).filter((v) => v !== null);
+  if (!vals.length) return '';
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (t.as === 'bar' || lo > 0 && lo < hi * 0.5) lo = Math.min(0, lo);
+  const tk = ticks(lo, hi, 4);
+  lo = tk[0]; hi = tk[tk.length - 1];
+  const left = Math.max(...tk.map((v) => fmt(v, unit, true).length)) * 6.2 + 8, top = 6, bottom = 20, right = 4;
+  const pw = Math.max(10, w - left - right), ph = Math.max(10, h - top - bottom);
+  const y = (v) => top + ph - ((v - lo) / (hi - lo || 1)) * ph;
+  const n = d.labels.length;
+  let g = '<g class="grid">' + tk.map((v) => `<line x1="${left}" x2="${w - right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join('') + '</g>';
+  g += tk.map((v) => `<text x="${left - 8}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(fmt(v, unit, true))}</text>`).join('');
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 64))));
+  let marks = '';
+  if (t.as === 'line') {
+    const x = (i) => left + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+    d.series.forEach((s, si) => {
+      let p = '', on = false;
+      s.values.forEach((v, i) => { if (v === null) { on = false; return; } p += `${on ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; on = true; });
+      if (d.series.length === 1 && !s.values.includes(null)) marks += `<path d="${p}L${x(n - 1).toFixed(1)} ${y(lo).toFixed(1)}L${x(0).toFixed(1)} ${y(lo).toFixed(1)}Z" fill="${PAL[0]}" opacity="0.08"/>`;
+      marks += `<path d="${p}" fill="none" stroke="${PAL[si % PAL.length]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (n <= 40) s.values.forEach((v, i) => { if (v !== null) marks += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${n <= 14 ? 2.6 : 1.6}" fill="${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></circle>`; });
+    });
+    for (let i = 0; i < n; i += every) marks += `<text x="${x(i).toFixed(1)}" y="${h - 4}" text-anchor="${n === 1 ? 'middle' : i === 0 ? 'start' : 'middle'}">${esc(d.labels[i])}</text>`;
+  } else {
+    const k = d.series.length, slot = pw / n, gap = Math.min(slot * 0.28, 14), bw = Math.max(1, (slot - gap) / k);
+    for (let i = 0; i < n; i++) {
+      d.series.forEach((s, si) => {
+        const v = s.values[i];
+        if (v === null) return;
+        const x0 = left + i * slot + gap / 2 + si * bw, y0 = y(Math.max(0, v)), y1 = y(Math.min(0, v));
+        marks += `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(1, bw - (k > 1 ? 1 : 0)).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" rx="${bw > 6 ? 2 : 0}" fill="${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></rect>`;
+      });
+      if (i % every === 0) marks += `<text x="${(left + i * slot + slot / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle">${esc(d.labels[i])}</text>`;
+    }
+  }
+  const first = d.series[0], label = `${t.title}: ${d.series.length} series over ${n} points` + (first ? `, ${first.name || 'value'} from ${fmt(first.values.find((v) => v !== null), unit)} to ${fmt(first.values.filter((v) => v !== null).slice(-1)[0], unit)}` : '');
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(label)}">${g}${marks}</svg>`;
+}
+function spark(vals, tone) {
+  if (!vals || vals.length < 2) return '';
+  const w = 120, h = 28, lo = Math.min(...vals), hi = Math.max(...vals);
+  const p = vals.map((v, i) => `${i ? 'L' : 'M'}${((i / (vals.length - 1)) * w).toFixed(1)} ${(h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4)).toFixed(1)}`).join('');
+  const c = tone === 'down' || tone === 'bad' ? 'var(--down)' : tone === 'up' || tone === 'ok' ? 'var(--up)' : PAL[0];
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${p}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+const isNum = (s) => /^[\s$€£¥+-]*[\d,.]+\s*[%kKMB]?\s*$/.test(s);
+function body(t) {
+  const d = t.data;
+  if (!d) return t.error ? '' : `<div class="tnote" style="margin-top:8px">${t.busy ? 'Getting its data…' : 'No data yet.'}</div>`;
+  if (t.as === 'number') {
+    return `<div class="num">${esc(fmt(d.value, d.unit))}</div>` +
+      (d.delta ? `<div class="delta ${esc(d.tone)}">${d.tone === 'up' ? '▲ ' : d.tone === 'down' ? '▼ ' : ''}${esc(d.delta)}</div>` : '') +
+      (d.note ? `<div class="tnote">${esc(d.note)}</div>` : '') + spark(d.spark, d.tone);
+  }
+  if (t.as === 'table') {
+    const r = d.columns.map((_, i) => d.rows.length && d.rows.every((row) => !row[i] || isNum(row[i])));
+    return `<div class="tbody"><table class="ttable"><thead><tr>${d.columns.map((c, i) => `<th${r[i] ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>` +
+      (d.rows.length ? d.rows.map((row) => `<tr>${d.columns.map((_, i) => `<td${r[i] ? ' class="r"' : ''} title="${esc(row[i])}">${esc(row[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${d.columns.length}" class="tnote">No rows.</td></tr>`) +
+      '</tbody></table></div>';
+  }
+  const legend = d.series.length > 1 ? `<div class="legend">${d.series.map((s, i) => `<span><i style="background:${PAL[i % PAL.length]}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
+  return legend + `<div class="chartbox" data-chart="${esc(t.id)}"></div>`;
+}
+function rangeOf(t) { return t.range && t.range !== 'follow' ? t.range : S.d.range; }
+function srcLine(t) {
+  let who = '';
+  if (t.src && t.src.kind === 'sheet') who = `<span class="w">Sheets › ${esc(t.src.sheet)}${t.src.range ? ' ' + esc(t.src.range) : ''}</span>`;
+  else if (t.conns && t.conns.length) who = t.conns.map((c) => chipOf(c)).join('') + `<span class="w">${t.conns.map((c) => esc(c.name)).join(', ')}</span>`;
+  else who = '';
+  const when = t.busy ? '<span class="w">updating…</span>' : t.paused ? `<span class="w">paused${t.at ? ', updated ' + esc(ago(t.okAt || t.at)) : ''}</span>` : t.state === 'kept' ? `<span class="w">${esc(everyText(t.every || 900))}${t.okAt ? ' · ' + esc(ago(t.okAt)) : ''}</span>` : '';
+  return `<div class="src">${who}${who && when ? ' · ' : ''}${when}</div>`;
+}
+function tileHtml(t) {
+  const w = Math.min(4, Math.max(1, t.w || (t.as === 'number' ? 1 : 2)));
+  const chart = t.as === 'line' || t.as === 'bar';
+  const making = t.state === 'making', failed = t.state === 'failed', fresh = t.state === 'new';
+  const work = t.change && t.change.state === 'working', cfail = t.change && t.change.state === 'failed';
+  const broken = !making && !failed && t.error;
+  const cls = ['tile', 'w' + w, chart && !making && !failed ? 'chart' : '', S.open === t.id ? 'on' : fresh ? 'fresh' : '', making ? 'making' : '', broken && !fresh ? 'broken' : ''].filter(Boolean).join(' ');
+  const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow') ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
+  const badge = making ? '<span class="badge mk">Being made</span>' : failed ? '<span class="badge bad">Not made</span>' : fresh ? `<span class="badge new">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="badge bad">Broken</span>' : t.paused ? '<span class="badge pz">Paused</span>' : '';
+  const more = making || failed ? '' : `<button class="more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
+  let h = `<section class="${cls}" style="grid-column:span ${w}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
+  if (making) {
+    h += `<div class="tnote" style="margin-top:4px">You asked: “${esc(t.ask)}”</div>`;
+    const steps = (t.work && t.work.steps) || [];
+    h += `<div class="steps">${steps.length ? steps.map((s, i) => `<div><b>${i === steps.length - 1 ? '…' : '✓'}</b><span>${esc(s)}</span></div>`).join('') : `<div><b>…</b><span>${esc(S.d.agent)} is looking for the data</span></div>`}</div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="btn small" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="btn small" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
+    return h + '</section>';
+  }
+  if (failed) {
+    h += `<div class="tnote" style="margin-top:4px">You asked: “${esc(t.ask)}”</div><div class="terr">${esc(t.note || 'The agent didn’t make it.')}</div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="btn small" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="btn small" data-act="discard" data-id="${esc(t.id)}">Discard</button><button class="btn small primary" data-act="again" data-id="${esc(t.id)}">Ask again</button></div>`;
+    return h + '</section>';
+  }
+  h += body(t);
+  if (t.error) h += `<div class="terr" title="${esc(t.error)}">${t.data ? 'Couldn’t update: ' : ''}${esc(t.error)}</div>`;
+  h += srcLine(t);
+  if (fresh) {
+    const ask = (t.change && t.change.ask) || t.ask;
+    h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} made this tile.`}</span>` +
+      `<button class="btn small" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
+      `<button class="btn small" data-act="askchange" data-id="${esc(t.id)}">Ask for changes</button>` +
+      (t.data ? `<button class="btn small primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : '') + '</div>';
+  } else if (broken) {
+    h += `<div class="tbar"><span class="why"></span><button class="btn small" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
+  }
+  if (work) h += `<div class="banner"><span class="spin" aria-hidden="true">◌</span><span class="grow">${esc(S.d.agent)} is changing it: “${esc(t.change.ask)}”</span>${t.change.task ? `<button class="link" data-act="task" data-task="${esc(t.change.task)}">Open its task</button>` : ''}<button class="link" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
+  else if (cfail) h += `<div class="banner"><span class="grow" title="${esc(t.change.note)}">The change “${esc(t.change.ask)}” wasn’t made. ${esc(t.change.note || '')}</span><button class="link" data-act="clearchange" data-id="${esc(t.id)}">Dismiss</button></div>`;
+  return h + '</section>';
+}
+function drawCharts() {
+  for (const box of document.querySelectorAll('[data-chart]')) {
+    const t = S.d.tiles.find((x) => x.id === box.dataset.chart);
+    if (!t || !t.data) continue;
+    const r = box.getBoundingClientRect();
+    box.innerHTML = chartSvg(t, Math.max(120, Math.floor(r.width)), Math.max(140, Math.floor(r.height)));
+  }
+}
+
+// The header, the grid, and the settings panel if one is open.
+function liveText() {
+  const kept = S.d.tiles.filter((t) => t.state === 'kept');
+  const busy = S.d.tiles.some((t) => t.busy) || S.busy.size;
+  const last = Math.max(0, ...kept.map((t) => t.okAt || 0));
+  if (!kept.length) return '';
+  if (busy) return '<i></i>Updating…';
+  if (kept.every((t) => t.paused)) return '';
+  return `<i></i>Live${last ? ' · updated ' + esc(ago(last)) : ''}`;
+}
+function render() {
+  const d = S.d;
+  if (!d) { $('grid').innerHTML = '<div class="dempty2"><b>This dashboard is gone.</b><span>It was deleted or renamed.</span></div>'; return; }
+  document.title = d.title;
+  $('name').textContent = d.title;
+  const n = d.tiles.length, fresh = d.tiles.filter((t) => t.state === 'new').length;
+  $('meta').textContent = n ? `${n} tile${n === 1 ? '' : 's'}${fresh ? ` · ${fresh} to review` : ''}` : '';
+  const lv = liveText();
+  $('live').innerHTML = lv;
+  $('live').hidden = !lv;
+  $('ranges').innerHTML = Object.entries(d.ranges).map(([k, v]) => `<button class="${d.range === k ? 'on' : ''}" data-range="${esc(k)}" aria-pressed="${d.range === k}">${esc(v)}</button>`).join('');
+  $('refresh').hidden = !d.tiles.some((t) => t.state === 'kept');
+  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [{ id: 'ask', label: 'Ask for a tile', primary: true }, { id: 'refresh', label: 'Refresh' }, { id: 'range', label: d.ranges[d.range], menu: Object.entries(d.ranges).map(([k, v]) => ({ id: 'r:' + k, label: (k === d.range ? '✓ ' : '') + v })) }] });
+  if (!n) {
+    $('grid').innerHTML = `<div class="dempty2" style="grid-column:1/-1"><b>No tiles yet.</b><span>Ask for one in your own words, like “orders today”, “revenue by day” or “disk space on my server”. An agent finds the data in your connections or sheets and makes the tile; you keep it if it's right.</span><button class="btn small primary" data-act="ask">Ask for a tile</button></div>`;
+  } else {
+    // New tiles first, so they're seen; then as the agent and the user placed them.
+    $('grid').innerHTML = d.tiles.map(tileHtml).join('');
+  }
+  renderSet();
+  drawCharts();
+}
+async function load() {
+  try { S.d = await call('dash-get', ITEM); } catch (e) { S.d = null; }
+  if (S.open && !(S.d && S.d.tiles.some((t) => t.id === S.open && t.state !== 'making' && t.state !== 'failed'))) S.open = '';
+  render();
+}
+
+// Settings for one tile.
+function renderSet() {
+  let p = document.querySelector('.tset');
+  const t = S.open && S.d && S.d.tiles.find((x) => x.id === S.open);
+  document.body.classList.toggle('setopen', !!t);
+  if (!t) { if (p) p.remove(); return; }
+  if (!p) { p = document.createElement('aside'); p.className = 'tset'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-labelledby', 'setT'); document.body.appendChild(p); }
+  const script = t.src && t.src.kind === 'script', range = t.range || 'follow';
+  const next = t.state === 'kept' && !t.paused && t.okAt ? Math.max(0, (t.every || 900) * 1000 - (Date.now() - (t.at || t.okAt))) : 0;
+  const hint = t.state !== 'kept' ? 'It refreshes once you keep it.' : t.paused ? 'Paused: it keeps its last data.' :
+    `${t.okAt ? `Updated ${ago(t.okAt)}` : 'Not updated yet'}${next ? `, next in ${Math.max(1, Math.round(next / 60000))} min` : ''}. Only while this dashboard is open.`;
+  const ranges = Object.entries(S.d.ranges);
+  let how = '<dl>';
+  if (script) how += `<dt>Reads</dt><dd>${t.conns && t.conns.length ? t.conns.map((c) => `${chipOf(c)} ${esc(c.name)}`).join('<br>') : 'Nothing outside the script'}</dd>`;
+  else how += `<dt>Reads</dt><dd>Sheets › ${esc(t.src.sheet)}${t.src.tab ? ' › ' + esc(t.src.tab) : ''}${t.src.range ? ` <span class="mono">${esc(t.src.range)}</span>` : ''}</dd>`;
+  if (t.about) how += `<dt>What</dt><dd>${esc(t.about)}</dd>`;
+  how += `<dt>Shows as</dt><dd>${esc({ number: 'A number', line: 'A line chart', bar: 'A bar chart', table: 'A table' }[t.as] || t.as)}</dd>`;
+  how += `<dt>Access</dt><dd>Read only: it can't change anything</dd>`;
+  if (t.at) how += `<dt>Last run</dt><dd>${esc(ago(t.at))}${t.ms ? '' : ''}${t.error ? ' · failed' : ''}</dd>`;
+  how += `<dt>Made by</dt><dd>${esc(t.by || 'An agent')}${t.at ? '' : ''}${t.task ? ` · <button class="link" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}</dd>`;
+  how += '</dl>';
+  if (script && t.code) how += `<span class="lbl">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
+  if (t.error) how += `<span class="lbl">Last error</span><pre>${esc(t.error)}</pre>`;
+  how += '<p class="hint">To change what it shows, ask: an agent edits the script.</p>';
+  const openDetails = p.querySelector('details') ? p.querySelector('details').open : false;
+  // The title being typed stays as typed, and where the caret was.
+  const f = p.dataset.id === t.id && document.activeElement && document.activeElement.id === 'tTitle' ? { v: document.activeElement.value, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
+  const top = p.scrollTop;
+  p.innerHTML = `<div class="hd"><h2 id="setT">Tile settings</h2><span class="grow" style="flex:1"></span><button class="btn small" data-act="close" aria-label="Close" style="width:28px;padding:0">✕</button></div>
+    <label class="lbl" for="tTitle">Title</label><input id="tTitle" class="field" value="${esc(t.title)}" maxlength="80" autocomplete="off">
+    <label class="lbl" for="tEvery">Refresh</label>
+    <div style="display:flex;gap:8px;align-items:center"><select id="tEvery" class="field" style="flex:1">${EVERY.map(([s, l]) => `<option value="${s}"${!t.paused && t.every === s ? ' selected' : ''}>${l}</option>`).join('')}${EVERY.some((e) => e[0] === t.every) ? '' : `<option value="${t.every}"${t.paused ? '' : ' selected'}>${esc(everyText(t.every || 900).replace(/^e/, 'E'))}</option>`}<option value="paused"${t.paused ? ' selected' : ''}>Paused</option></select>
+    <button class="btn small" data-act="now" data-id="${esc(t.id)}" style="height:32px"${t.state === 'kept' || t.state === 'new' ? '' : ' disabled'}>↻ Now</button></div>
+    <p class="hint">${esc(hint)}</p>
+    ${script ? `<span class="lbl">Time range</span><div class="radios" role="radiogroup" aria-label="Time range">
+      <label><input type="radio" name="tr" value="follow"${range === 'follow' ? ' checked' : ''}>Follow the dashboard (${esc((S.d.ranges[S.d.range] || '').toLowerCase())})</label>
+      <label><input type="radio" name="tr" value="own"${range !== 'follow' ? ' checked' : ''}>Its own:<select id="tRange" class="field" aria-label="This tile's time range">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>` : ''}
+    <span class="lbl">Width</span><div class="segw" role="radiogroup" aria-label="Width">${[1, 2, 3, 4].map((w) => `<button role="radio" data-w="${w}" aria-checked="${(t.w || (t.as === 'number' ? 1 : 2)) === w}" class="${(t.w || (t.as === 'number' ? 1 : 2)) === w ? 'on' : ''}">${w === 4 ? 'Full' : w}</button>`).join('')}</div>
+    <details${openDetails ? ' open' : ''}><summary>How this tile works</summary>${how}</details>
+    <div class="foot"><button class="btn small danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span style="flex:1"></span><button class="btn small primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
+  p.scrollTop = p.dataset.id === t.id ? top : 0;
+  p.dataset.id = t.id;
+  if (f) { const i = $('tTitle'); i.value = f.v; i.focus(); i.setSelectionRange(f.a, f.b); }
+}
+function setTile(o) { return call('dash-tile-set', Object.assign({ item: ITEM, id: S.open }, o)).catch((e) => toast(e.message)); }
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el.closest('.tset')) return;
+  if (el.id === 'tTitle') { const v = el.value.trim(); if (v) setTile({ title: v }); }
+  else if (el.id === 'tEvery') setTile(el.value === 'paused' ? { paused: true } : { every: Number(el.value), paused: false });
+  else if (el.name === 'tr') setTile({ range: el.value === 'follow' ? 'follow' : $('tRange').value });
+  else if (el.id === 'tRange') { document.querySelector('input[name=tr][value=own]').checked = true; setTile({ range: el.value }); }
+});
+let titleSoon = null;
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'tTitle') return;
+  clearTimeout(titleSoon);
+  const id = S.open, v = e.target.value.trim();
+  titleSoon = setTimeout(() => { if (v) call('dash-tile-set', { item: ITEM, id, title: v }).catch((err) => toast(err.message)); }, 500);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'tTitle' && e.key === 'Enter') e.target.blur();
+  if (e.key !== 'Escape') return;
+  if (S.asking) closeAsk();
+  else if (S.open) { const id = S.open; S.open = ''; render(); const b = document.querySelector(`[data-set="${CSS.escape(id)}"]`); if (b) b.focus(); }
+});
+
+// Ask for a tile, or a change to one.
+const IDEAS = ['Orders today', 'Revenue by day', 'Open issues by label', 'Disk space on my server'];
+function openAsk(anchor, tileId, text) {
+  closeAsk();
+  const t = tileId && S.d.tiles.find((x) => x.id === tileId);
+  const p = document.createElement('div');
+  p.className = 'askpop';
+  p.setAttribute('role', 'dialog');
+  p.setAttribute('aria-labelledby', 'askT');
+  p.innerHTML = `<label id="askT" for="askText">${t ? `Change “${esc(t.title)}”` : 'Ask for a tile'}</label>
+    <p>${t ? 'Say what should be different. An agent changes it; you keep the change or undo it.' : 'Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.'}</p>
+    <textarea id="askText" placeholder="${t ? 'Like: show it by week, or only paid orders' : 'Like: revenue by day, from Stripe'}">${esc(text || '')}</textarea>
+    ${t ? '' : `<div class="chips">${IDEAS.map((x) => `<button type="button" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
+    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="btn small" data-act="askcancel">Cancel</button><button class="btn small primary" data-act="asksend">${t ? 'Ask' : 'Make it'}</button></div>`;
+  document.body.appendChild(p);
+  S.asking = { el: p, tile: tileId || '', anchor };
+  const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 200, right: innerWidth / 2 + 200, bottom: 80 };
+  p.style.top = Math.min(innerHeight - p.offsetHeight - 12, r.bottom + 8) + 'px';
+  p.style.left = Math.max(12, Math.min(innerWidth - p.offsetWidth - 12, r.right - p.offsetWidth)) + 'px';
+  if (anchor && anchor.setAttribute) anchor.setAttribute('aria-expanded', 'true');
+  const ta = $('askText');
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function closeAsk() {
+  if (!S.asking) return;
+  const a = S.asking.anchor;
+  S.asking.el.remove();
+  S.asking = null;
+  if (a && a.setAttribute) { a.setAttribute('aria-expanded', 'false'); if (a.focus && document.contains(a)) a.focus(); }
+}
+async function sendAsk() {
+  const text = $('askText').value.trim();
+  if (!text) { $('askText').focus(); return; }
+  const tile = S.asking.tile;
+  closeAsk();
+  try { await call('dash-ask', { item: ITEM, text, tile }); } catch (e) { toast(e.message); }
+  load();
+}
+document.addEventListener('keydown', (e) => { if (e.target.id === 'askText' && e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); sendAsk(); } });
+document.addEventListener('mousedown', (e) => { if (S.asking && !S.asking.el.contains(e.target) && !(S.asking.anchor && S.asking.anchor.contains && S.asking.anchor.contains(e.target))) closeAsk(); });
+
+async function refreshAll(btn) {
+  S.busy.add('all');
+  if (btn) btn.disabled = true;
+  render();
+  try { await call('dash-refresh', { item: ITEM }); } catch (e) { toast(e.message); }
+  S.busy.delete('all');
+  if (btn) btn.disabled = false;
+  load();
+}
+document.addEventListener('click', async (e) => {
+  const idea = e.target.closest('[data-idea]');
+  if (idea) { $('askText').value = idea.dataset.idea; $('askText').focus(); return; }
+  const rg = e.target.closest('[data-range]');
+  if (rg) { await call('dash-range', { item: ITEM, range: rg.dataset.range }); load(); return; }
+  const ws = e.target.closest('[data-w]');
+  if (ws) { setTile({ w: Number(ws.dataset.w) }); return; }
+  const st = e.target.closest('[data-set]');
+  if (st) { S.open = S.open === st.dataset.set ? '' : st.dataset.set; render(); if (S.open) { const f = $('tTitle'); if (f) f.focus(); } return; }
+  if (e.target.closest('#ask')) { openAsk($('ask')); return; }
+  if (e.target.closest('#refresh')) { refreshAll($('refresh')); return; }
+  const a = e.target.closest('[data-act]');
+  if (!a) return;
+  const id = a.dataset.id, t = id && S.d && S.d.tiles.find((x) => x.id === id);
+  const go = (cmd, o) => call(cmd, Object.assign({ item: ITEM, id }, o || {})).catch((err) => toast(err.message)).then(load);
+  switch (a.dataset.act) {
+    case 'all': if (S.d && S.d.conn) call('open-conn', S.d.conn); break;
+    case 'ask': openAsk(a); break;
+    case 'asksend': sendAsk(); break;
+    case 'askcancel': closeAsk(); break;
+    case 'close': S.open = ''; render(); break;
+    case 'task': call('design-task', a.dataset.task); break;
+    case 'keep': go('dash-keep'); break;
+    case 'discard': if (!t || t.state !== 'making' || confirm('Stop the agent and discard this tile?')) go('dash-discard'); break;
+    case 'stop': go('dash-stop'); break;
+    case 'clearchange': go('dash-change-clear'); break;
+    case 'askchange': openAsk(a, id); break;
+    case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;
+    case 'fix': if (t) openAsk(a, id, `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;
+    case 'now': S.busy.add(id); render(); await call('dash-refresh', { item: ITEM, id }).catch((err) => toast(err.message)); S.busy.delete(id); load(); break;
+    case 'remove': if (t && confirm(`Remove “${t.title}” from this dashboard?`)) { S.open = ''; go('dash-tile-remove'); } break;
+  }
+});
+Frame.on((id) => {
+  if (id === 'back') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
+  else if (id === 'ask') openAsk(null);
+  else if (id === 'refresh') refreshAll(null);
+  else if (id.startsWith('r:')) call('dash-range', { item: ITEM, range: id.slice(2) }).then(load);
+});
+
+let soon = null;
+const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
+api.on('dashboards', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
+api.on('tasks', () => { if (S.d && S.d.tiles.some((t) => t.state === 'making' || (t.change && t.change.state === 'working'))) later(); });
+// Charts redraw when their box changes size (the window, a tile's width, the settings panel).
+let rz = null, lastW = 0;
+new ResizeObserver(() => { const w = $('grid').clientWidth; if (w === lastW) return; lastW = w; clearTimeout(rz); rz = setTimeout(drawCharts, 60); }).observe($('grid'));
+setInterval(() => { if (S.d && !document.hidden) { const lv = liveText(); $('live').innerHTML = lv; $('live').hidden = !lv; for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } }, 30000);
+load();

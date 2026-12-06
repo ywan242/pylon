@@ -28,13 +28,15 @@ const { Notes } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
 const { Designs } = require('./designs');
+const DB = require('./dashboards');
+const { makeRunner } = require('./dash-run');
 const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards']);
 const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
@@ -65,7 +67,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Pylon's own pages: browser://connection, task, term, settings, home.
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
-let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs;
+let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards;
 const signIns = {};
 const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
 let overlay = false;
@@ -115,6 +117,7 @@ function connOfTab(t) {
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
   if (k === 'note') return notesConn();
   if (k === 'design') return designsConn();
+  if (k === 'dashboard') return dashboardsConn();
   if (k === 'task') return isTask(t) ? null : conns.get(param(t, 'conn'));
   return null;
 }
@@ -334,7 +337,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs']);
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -344,6 +347,7 @@ function srcOf(t) {
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
   if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
   if (k === 'design') { const c = designsConn(); return c ? c.id : 'home'; }
+  if (k === 'dashboard') { const c = dashboardsConn(); return c ? c.id : 'home'; }
   const c = connOfTab(t);
   return c ? c.id : 'loose';
 }
@@ -503,13 +507,15 @@ function bundle(id) {
     const c = designsConn();
     if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.triggers.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
   });
+  B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'));
+  B.dashboards.on('change', (ev) => { if (here()) { sendPages('dashboards', ev); if (ev.what !== 'data') pushState(); } });
   B.triggers.start();
   return B;
 }
-function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; }
+function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; dashboards = B.dashboards; }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
-const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design']);
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard']);
 function switchWs(id) {
   if (!workspaces.get(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
@@ -723,19 +729,38 @@ function taskPages(task) {
       pages.push(Object.assign({ key: 'design:' + it, tab: x.id, kind: 'design', conn: '', name: (() => { try { return designs.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
     }
   }
+  // Dashboards it made tiles on, each in a tab of its own.
+  if (dashboards) {
+    const seen = [], at = {};
+    const re = /pyl dashboards? (?:new|add|tile|open|show|read|info|run|test|remove|rm)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+    for (const st of task.steps) {
+      if (st.kind !== 'cmd') continue;
+      let m;
+      while ((m = re.exec(st.cmd))) { const it = dashboards.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+    }
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'dashboard' && x.taskOf === task.id && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const it of seen) {
+      if (!dashboards.exists(it) || shut('dashboard:' + it, at[it])) continue;
+      let x = dashTab(it);
+      if (!x) { x = tabs.open(dashUrl(it), { activate: false }); x.taskOf = task.id; }
+      const dc = dashboardsConn();
+      pages.push(Object.assign({ key: 'dashboard:' + it, tab: x.id, kind: 'dashboard', conn: '', name: (() => { try { return dashboards.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
+    }
+  }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
     pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
   }
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs)\b/.test(s.cmd));
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?)\b/.test(s.cmd));
   const designFocus = lastCmd && /pyl designs\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'design');
+  const dashFocus = lastCmd && /pyl dashboards?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'dashboard');
   const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'sheet');
   const noteFocus = lastCmd && /pyl notes\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'note');
   const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastCmd.cmd) && pages.find((p) => p.kind === 'app');
   const filesFocus = lastCmd && (/pyl files\b/.test(lastCmd.cmd) || /--for files\b/.test(lastCmd.cmd)) && pages.find((p) => p.kind === 'files');
-  const f = designFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
+  const f = designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   return { pages, focus: f ? f.tab : '' };
 }
@@ -759,6 +784,7 @@ function tabView(t) {
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
+  else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
   else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
   else if (k === 'home') v.title = 'Home';
@@ -2008,6 +2034,9 @@ const TASK_SYSTEM = [
   'When the user asks for a design (a screen, a page, a layout, a mockup), make it in Pylon\'s Designs app: `pyl designs new|write|shot|changes|reply`',
   '(pyl designs help). Each artboard is one HTML page with its own CSS; look at it with pyl designs shot and fix what looks wrong before you say',
   'it\'s ready. The user then points at parts of it and asks for changes; each change comes to an agent as a task of its own.',
+  'When the user wants to keep an eye on numbers (sales, sign-ups, a server\'s disk, a sheet\'s totals), make tiles in Pylon\'s Dashboards app:',
+  '`pyl dashboards new|tile|read|run` (pyl dashboards help). A tile is a small script that reads one of their connections and prints JSON; Pylon',
+  'refreshes it by itself once the user keeps it.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
   '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
@@ -2662,6 +2691,124 @@ function openDesign(item, o) {
   else if (!o.quiet && !o.task) tabs.select(t.id);
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
   return t;
+}
+/* ---------- Dashboards ---------- */
+// Tiles agents make; Pylon refreshes the kept ones on their schedule while their dashboard is open.
+const dashboardsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'dashboards') || null;
+const dashUrl = (item) => `browser://dashboard/?d=${encodeURIComponent(item)}`;
+const dashTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'dashboard' && param(x, 'd') === item);
+function openDashboard(item, o) {
+  o = o || {};
+  let t = dashTab(item);
+  if (!t) t = tabs.open(dashUrl(item), { activate: !o.quiet && !o.task });
+  else if (!o.quiet && !o.task) tabs.select(t.id);
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  return t;
+}
+let dashRunner = null;
+const dashBusy = new Map(); // workspace|dashboard|tile → its run
+function dashRefresh(B, item, t, run) {
+  const k = `${B.id}|${item}|${t.id}`;
+  if (dashBusy.has(k)) return dashBusy.get(k);
+  if (!dashRunner) dashRunner = makeRunner({ tileRun: (...a) => pylon.tileRun(...a), sheetsFor: (ws) => bundle(ws).sheets, base: () => os.homedir() });
+  if (B.id === wsNow()) sendPages('dashboards', { item, what: 'busy', tile: t.id });
+  const p = dashRunner.refresh(B.dashboards, item, t, run || { who: 'Dashboards', ctx: {}, quiet: true }, B.id).finally(() => dashBusy.delete(k));
+  dashBusy.set(k, p);
+  return p;
+}
+// Every 20 s: the kept tiles of open dashboards whose time has come (or whose time range changed).
+function dashTick() {
+  if (!dashboards || !tabs) return;
+  const B = bundle(wsNow());
+  const open = new Set(tabs.all().filter((x) => !x.wc.isDestroyed() && kindOf(x) === 'dashboard').map((x) => param(x, 'd')));
+  for (const item of open) {
+    let m;
+    try { if (!B.dashboards.exists(item)) continue; m = B.dashboards.meta(item); } catch (e) { continue; }
+    for (const t of m.tiles) {
+      if (t.state !== 'kept' || t.paused || !t.src) continue;
+      const d = B.dashboards.data(item, t.id);
+      const range = t.range && t.range !== 'follow' ? t.range : m.range;
+      if (d && d.at && Date.now() - d.at < (t.every || 900) * 1000 && (d.range === range || t.src.kind === 'sheet')) continue;
+      dashRefresh(B, item, t).catch(() => {});
+    }
+  }
+}
+// Asking for a tile, or a change to one: a task for the agent, shown on the tile while it works.
+const dashRuns = new Map(); // task id → { ws, item, id, kind: make|change }
+function dashAsk(item, text, id) {
+  const B = bundle(wsNow()), S = B.dashboards;
+  text = String(text || '').trim();
+  if (!text) throw new Error('Say what you want to see.');
+  const m = S.meta(item);
+  const t = id ? m.tiles.find((x) => x.id === id) : null;
+  if (id && !t) throw new Error('That tile is gone.');
+  if (t && (t.state === 'making' || (t.change && t.change.state === 'working'))) throw new Error('An agent is already working on that tile.');
+  const tid = t ? t.id : S.addMaking(item, text, '', me());
+  const how = `pyl dashboards help explains a tile's script and the JSON it prints. That command runs the tile and prints its data or what went wrong: ` +
+    `fix it until it shows the right thing. Use real data only, never made-up numbers. The user sees it on the dashboard as New and keeps it (or not). ` +
+    `End with one short sentence saying what the tile shows.`;
+  const prompt = t
+    ? `${me()} asked for a change to the tile “${t.title}” [${t.id}] on the dashboard “${m.title}”:\n${text}\n\n` +
+      `pyl dashboards read "${m.title}" ${t.id} shows the tile: what it reads, its script's path and its last data. Make the change with\n` +
+      `  pyl dashboards tile "${m.title}" "<its title>" --id ${t.id} --as … (--script <file> --conn … | --sheet …) …\n${how}`
+    : `${me()} asked for a new tile on the dashboard “${m.title}”:\n${text}\n\n` +
+      `Find where that data is: the user's connections (pyl list) or their sheets (pyl sheet list). Write a small script that reads it and prints the tile's JSON, then add it with\n` +
+      `  pyl dashboards tile "${m.title}" "<a short title>" --id ${tid} --as number|line|bar|table --script <file> --conn <conn> [--every …] [--about "<what it reads>"]\n` +
+      `(or --sheet <sheet> --range <cells> for a sheet). ${how}`;
+  const task = conns.addTask({ connId: (dashboardsConn() || {}).id || '', prompt, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
+  if (t) S.setTile(item, tid, { change: { ask: text, task: task.id, state: 'working', by: me(), at: Date.now() } }, me());
+  else S.edit(item, (mm) => { const x = mm.tiles.find((y) => y.id === tid); if (x) x.task = task.id; }, me());
+  dashRuns.set(task.id, { ws: B.id, item, id: tid, kind: t ? 'change' : 'make' });
+  conns.updateTask(task.id, { name: `${m.title}: ${text.replace(/\s+/g, ' ').slice(0, 50)}` });
+  runTask(task, prompt, true);
+  return { tile: tid, task: task.id };
+}
+// When a tile's task ends: a tile it didn't make says so; a change it didn't make says so.
+function syncDashTasks() {
+  if (!syncDashTasks.scanned && dashboards) {
+    syncDashTasks.scanned = true;
+    for (const d of dashboards.list()) for (const t of dashboards.meta(d.item).tiles) {
+      if (t.state === 'making' && t.task) dashRuns.set(t.task, { ws: wsNow(), item: d.item, id: t.id, kind: 'make' });
+      if (t.change && t.change.state === 'working' && t.change.task) dashRuns.set(t.change.task, { ws: wsNow(), item: d.item, id: t.id, kind: 'change' });
+    }
+  }
+  for (const [tid, r] of dashRuns) {
+    const task = conns.task(tid);
+    if (task && (task.status === 'running' || task.status === 'needs')) continue;
+    dashRuns.delete(tid);
+    const S = bundle(r.ws).dashboards;
+    if (!S.exists(r.item)) continue;
+    const why = !task ? 'Its task is gone.' : task.status === 'stopped' ? 'Stopped.' : String(task.answer || task.error || '').trim().slice(0, 600) || 'The agent stopped without making it.';
+    S.edit(r.item, (m) => {
+      const t = m.tiles.find((x) => x.id === r.id);
+      if (r.kind === 'make') {
+        if (!t || t.state !== 'making') return false;
+        // It made the tile under an id of its own: that one is it.
+        if (m.tiles.some((x) => x.task === tid && x.id !== t.id && x.state === 'new')) { m.tiles.splice(m.tiles.indexOf(t), 1); return; }
+        t.state = 'failed'; t.note = why;
+      } else {
+        if (!t || !t.change || t.change.task !== tid || t.change.state !== 'working') return false;
+        t.change.state = 'failed'; t.change.note = why;
+      }
+    }, '', 'task');
+  }
+}
+function dashView(item) {
+  if (!dashboards || !dashboards.exists(item)) return null;
+  const m = dashboards.meta(item);
+  const tiles = m.tiles.map((t) => {
+    const d = dashboards.data(item, t.id) || {};
+    const x = Object.assign({}, t, { data: d.data || null, error: d.error || '', denied: d.denied || '', at: d.at || 0, okAt: d.okAt || 0, busy: dashBusy.has(`${wsNow()}|${item}|${t.id}`), changed: !!t.prev });
+    delete x.prev;
+    const tid = t.state === 'making' ? t.task : t.change && t.change.state === 'working' ? t.change.task : '';
+    if (tid) { const k = conns.task(tid); x.work = { task: tid, status: k ? k.status : 'gone', steps: k ? k.steps.filter((s) => s.kind === 'text' && s.text).slice(-3).map((s) => String(s.text).replace(/[*`#>_]/g, '').split('\n').find((l) => l.trim()) || '').map((l) => l.trim().slice(0, 140)).filter(Boolean) : [] }; }
+    if (t.src && t.src.kind === 'script') {
+      x.conns = (t.src.conns || []).map((id) => { const c = conns.get(id); return Object.assign({ id, name: c ? c.name : id }, c ? look(c) : {}); });
+      try { x.code = fs.readFileSync(dashboards.script(item, t), 'utf8').slice(0, 6000); } catch (e) { x.code = ''; }
+    }
+    return x;
+  });
+  return { item, title: m.title, range: m.range, ranges: DB.RANGES, by: m.by || '', at: m.at || 0, tiles, me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (dashboardsConn() || {}).id || '' };
 }
 const BOARD_CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
 function boardResponse(store, item, id) {
@@ -3630,6 +3777,52 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
     case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
     case 'design-open': openDesign(String(a)); return true;
+    // Dashboards' pages.
+    case 'dashboards-list': return { list: dashboards.list(), dir: dashboards.dir, conn: dashboardsConn() };
+    case 'dashboards-folder': shell.openPath(dashboards.dir); return true;
+    case 'dash-get': return dashView(String(a || ''));
+    case 'dash-open': openDashboard(String(a)); return true;
+    case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
+    case 'dash-rename': dashboards.rename(String(a.item), String(a.title || ''), me()); return true;
+    case 'dash-delete': { const item = String(a); const t = dashTab(item); dashboards.remove(item, me()); if (t) closeTab(t.id); return true; }
+    case 'dash-range': dashboards.setRange(String(a.item), String(a.range), me()); dashTick(); return true;
+    case 'dash-ask': return dashAsk(String(a.item), a.text, a.tile ? String(a.tile) : '');
+    case 'dash-keep': {
+      const item = String(a.item), id = String(a.id);
+      if (!dashboards.keep(item, id, me())) return false;
+      const t = dashboards.tileOf(item, id);
+      if (t) dashRefresh(bundle(wsNow()), item, t).catch(() => {});
+      return true;
+    }
+    case 'dash-discard': {
+      const item = String(a.item), id = String(a.id), t = dashboards.tileOf(item, id);
+      if (t && t.state === 'making' && t.task) { const r = taskRunners.get(t.task); if (r && r.busy) r.stop(); }
+      const back = dashboards.discard(item, id, me());
+      if (back) dashRefresh(bundle(wsNow()), item, back).catch(() => {});
+      return true;
+    }
+    case 'dash-tile-set': {
+      const o = {};
+      for (const k of ['title', 'every', 'paused', 'range', 'w', 'to']) if (a[k] !== undefined) o[k] = a[k];
+      if (o.every !== undefined) o.every = Number(o.every) || 900;
+      dashboards.setTile(String(a.item), String(a.id), o, me());
+      if (o.range !== undefined || o.paused === false) dashTick();
+      return true;
+    }
+    case 'dash-tile-remove': dashboards.removeTile(String(a.item), String(a.id), me()); return true;
+    case 'dash-refresh': {
+      const item = String(a.item), m = dashboards.meta(item), B = bundle(wsNow());
+      const list = m.tiles.filter((t) => t.src && t.state !== 'making' && t.state !== 'failed' && (a.id ? t.id === a.id : t.state === 'kept'));
+      await Promise.all(list.map((t) => dashRefresh(B, item, t).catch(() => {})));
+      return true;
+    }
+    case 'dash-stop': {
+      const t = dashboards.tileOf(String(a.item), String(a.id));
+      const tid = t && (t.state === 'making' ? t.task : t.change && t.change.state === 'working' ? t.change.task : '');
+      if (tid) { const r = taskRunners.get(tid); if (r && r.busy) r.stop(); else conns.updateTask(tid, { status: 'stopped' }); }
+      return !!tid;
+    }
+    case 'dash-change-clear': dashboards.setTile(String(a.item), String(a.id), { change: null }, me()); return true;
     case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
     case 'designs-folder': shell.openPath(designs.dir); return true;
     // A design out as pictures, a PDF, SVG or HTML. One file (a PDF, or one artboard) to save; several
@@ -4207,6 +4400,8 @@ async function start() {
     designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },
+    dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
+      run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
@@ -4269,7 +4464,8 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { watchTasks(); syncChanges(); pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { watchTasks(); syncChanges(); syncDashTasks(); pushState(); sendPages('tasks', null); });
+  setInterval(dashTick, 20000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
