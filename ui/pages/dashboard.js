@@ -221,7 +221,64 @@ document.addEventListener('dblclick', (e) => {
   render();
   call('dash-tile-set', { item: ITEM, id: t.id, w: t.w, h: 0 }).catch((err) => toast(err.message));
 });
+// Moving a tile: drag it by its title bar. The others slide out of the way as it passes over them;
+// letting go saves where it is. Pylon's updates wait until the drop.
+let mv = null;
+document.addEventListener('mousedown', (e) => {
+  const th = e.target.closest('#grid .tile .th');
+  if (!th || e.button !== 0 || e.target.closest('button, a, input') || !S.d) return;
+  e.preventDefault(); // no text selection while dragging
+  const tile = th.closest('.tile');
+  mv = { tile, id: tile.dataset.tile, x: e.clientX, y: e.clientY, on: false, from: [...$('grid').children].indexOf(tile) };
+});
+window.addEventListener('mousemove', (e) => {
+  if (!mv) return;
+  if (!mv.on) {
+    if (Math.abs(e.clientX - mv.x) + Math.abs(e.clientY - mv.y) < 6) return;
+    mv.on = true;
+    mv.tile.classList.add('moving');
+    document.body.classList.add('dragging');
+  }
+  e.preventDefault();
+  const over = document.elementFromPoint(e.clientX, e.clientY);
+  const t = over && over.closest('#grid .tile');
+  if (!t || t === mv.tile) return;
+  const r = t.getBoundingClientRect();
+  // Past the middle of the tile it's over: after it; before it otherwise.
+  const after = r.width > r.height * 1.6 ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2 || e.clientX > r.left + r.width / 2;
+  const ref = after ? t.nextSibling : t;
+  if (ref === mv.tile || ref === mv.tile.nextSibling && !after) return;
+  slide(() => $('grid').insertBefore(mv.tile, ref));
+});
+window.addEventListener('mouseup', () => {
+  if (!mv) return;
+  const m = mv;
+  mv = null;
+  if (!m.on) return;
+  m.tile.classList.remove('moving');
+  document.body.classList.remove('dragging');
+  const to = [...$('grid').querySelectorAll('.tile')].indexOf(m.tile);
+  const t = S.d.tiles.find((x) => x.id === m.id);
+  if (t && to >= 0 && to !== S.d.tiles.indexOf(t)) {
+    S.d.tiles.splice(S.d.tiles.indexOf(t), 1);
+    S.d.tiles.splice(to, 0, t);
+    call('dash-tile-set', { item: ITEM, id: m.id, to }).catch((err) => toast(err.message));
+  }
+  if (m.later) render();
+});
+// Tiles glide to their new places (each starts where it was and eases into where it is now).
+function slide(change) {
+  const tiles = [...$('grid').querySelectorAll('.tile')];
+  const before = new Map(tiles.map((el) => [el, el.getBoundingClientRect()]));
+  change();
+  for (const el of tiles) {
+    const a = before.get(el), b = el.getBoundingClientRect();
+    if (!a || (a.left === b.left && a.top === b.top)) continue;
+    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+  }
+}
 function render() {
+  if (mv && mv.on) { mv.later = true; return; }
   const d = S.d;
   if (!d) { $('grid').innerHTML = '<div class="dempty2"><b>This dashboard is gone.</b><span>It was deleted or renamed.</span></div>'; return; }
   document.title = d.title;
