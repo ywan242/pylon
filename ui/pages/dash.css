@@ -5,10 +5,6 @@
 .mono { font-family: var(--mono); }
 .link { color: var(--dim); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 2px; }
 .link:hover { color: var(--text); }
-.segbar { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--soft); gap: 2px; }
-.segbar button { height: 24px; padding: 0 9px; border-radius: 5px; color: var(--dim); font-weight: 500; font-size: calc(var(--fs) - 0.5px); }
-.segbar button.on { background: var(--bg); color: var(--strong); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-@media (prefers-color-scheme: dark) { .segbar button.on { background: var(--chip); } }
 
 /* The list */
 .dashlist main { padding: 18px 28px 40px; display: flex; flex-direction: column; gap: 16px; max-width: 1280px; }
@@ -122,7 +118,7 @@ body.resizing, body.resizing * { cursor: nwse-resize !important; user-select: no
 .dempty2 { margin: 40px auto; max-width: 460px; text-align: center; color: var(--dim); display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .dempty2 b { color: var(--strong); font-size: 15px; }
 
-/* Ask for a tile */
+/* New tile */
 .askpop { position: fixed; z-index: 30; width: 400px; max-width: calc(100vw - 24px); background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--line2), 0 14px 40px rgba(0,0,0,0.18); padding: 14px; }
 .askpop label { display: block; font-weight: 600; color: var(--strong); margin-bottom: 4px; }
 .askpop p { margin: 0 0 8px; color: var(--dim); }
@@ -143,9 +139,6 @@ body.resizing, body.resizing * { cursor: nwse-resize !important; user-select: no
 .tset select.field { appearance: none; padding-right: 28px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%23777' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; }
 .tset .field:focus { box-shadow: inset 0 0 0 2px var(--sel); }
 .tset .hint { margin: 6px 0 0; color: var(--faint); font-size: 12px; }
-.tset .radios { display: flex; flex-direction: column; gap: 6px; }
-.tset .radios label { display: flex; align-items: center; gap: 8px; }
-.tset .radios select { width: auto; height: 28px; }
 .tset details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .tset summary { font-weight: 600; color: var(--strong); cursor: default; }
 .tset dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 7px 10px; margin: 10px 0 0; font-size: 12.5px; }

@@ -117,7 +117,7 @@ function tileHtml(t) {
   const work = t.change && t.change.state === 'working', cfail = t.change && t.change.state === 'failed';
   const broken = !making && !failed && t.error;
   const cls = ['tile', 'w' + w, chart && !making && !failed ? 'chart' : '', S.open === t.id ? 'on' : fresh ? 'fresh' : '', making ? 'making' : '', broken && !fresh ? 'broken' : ''].filter(Boolean).join(' ');
-  const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow') ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
+  const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow' && t.range !== S.d.range) ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
   const badge = making ? '<span class="badge mk">Being made</span>' : failed ? '<span class="badge bad">Not made</span>' : fresh ? `<span class="badge new">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="badge bad">Broken</span>' : t.paused ? '<span class="badge pz">Paused</span>' : '';
   const more = making || failed ? '' : `<button class="more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
   const rows = t.h ? `;grid-row:span ${t.h}` : '';
@@ -288,11 +288,10 @@ function render() {
   const lv = liveText();
   $('live').innerHTML = lv;
   $('live').hidden = !lv;
-  $('ranges').innerHTML = Object.entries(d.ranges).map(([k, v]) => `<button class="${d.range === k ? 'on' : ''}" data-range="${esc(k)}" aria-pressed="${d.range === k}">${esc(v)}</button>`).join('');
   $('refresh').hidden = !d.tiles.some((t) => t.state === 'kept');
-  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [{ id: 'ask', label: 'Ask for a tile', primary: true }, { id: 'refresh', label: 'Refresh' }, { id: 'range', label: d.ranges[d.range], menu: Object.entries(d.ranges).map(([k, v]) => ({ id: 'r:' + k, label: (k === d.range ? '✓ ' : '') + v })) }] });
+  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [{ id: 'ask', label: 'New tile', primary: true }, { id: 'refresh', label: 'Refresh' }] });
   if (!n) {
-    $('grid').innerHTML = `<div class="dempty2" style="grid-column:1/-1"><b>No tiles yet.</b><span>Ask for one in your own words, like “orders today”, “revenue by day” or “disk space on my server”. An agent finds the data in your connections or sheets and makes the tile; you keep it if it's right.</span><button class="btn small primary" data-act="ask">Ask for a tile</button></div>`;
+    $('grid').innerHTML = `<div class="dempty2" style="grid-column:1/-1"><b>No tiles yet.</b><span>Ask for one in your own words, like “orders today”, “revenue by day” or “disk space on my server”. An agent finds the data in your connections or sheets and makes the tile; you keep it if it's right.</span><button class="btn small primary" data-act="ask">New tile</button></div>`;
   } else {
     // New tiles first, so they're seen; then as the agent and the user placed them.
     $('grid').innerHTML = d.tiles.map(tileHtml).join('');
@@ -378,9 +377,7 @@ function renderSet() {
     <div style="display:flex;gap:8px;align-items:center"><select id="tEvery" class="field" style="flex:1">${EVERY.map(([s, l]) => `<option value="${s}"${!t.paused && t.every === s ? ' selected' : ''}>${l}</option>`).join('')}${EVERY.some((e) => e[0] === t.every) ? '' : `<option value="${t.every}"${t.paused ? '' : ' selected'}>${esc(everyText(t.every || 900).replace(/^e/, 'E'))}</option>`}<option value="paused"${t.paused ? ' selected' : ''}>Paused</option></select>
     <button class="btn small" data-act="now" data-id="${esc(t.id)}" style="height:32px"${t.state === 'kept' || t.state === 'new' ? '' : ' disabled'}>↻ Now</button></div>
     <p class="hint">${esc(hint)}</p>
-    ${script ? `<span class="lbl">Time range</span><div class="radios" role="radiogroup" aria-label="Time range">
-      <label><input type="radio" name="tr" value="follow"${range === 'follow' ? ' checked' : ''}>Follow the dashboard (${esc((S.d.ranges[S.d.range] || '').toLowerCase())})</label>
-      <label><input type="radio" name="tr" value="own"${range !== 'follow' ? ' checked' : ''}>Its own:<select id="tRange" class="field" aria-label="This tile's time range">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>` : ''}
+    ${script ? `<label class="lbl" for="tRange">Time range</label><select id="tRange" class="field">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
     <details${openDetails ? ' open' : ''}><summary>How this tile works</summary>${how}</details>
     <div class="foot"><button class="btn small danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span style="flex:1"></span><button class="btn small primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
   p.scrollTop = p.dataset.id === t.id ? top : 0;
@@ -393,8 +390,7 @@ document.addEventListener('change', (e) => {
   if (!el.closest('.tset')) return;
   if (el.id === 'tTitle') { const v = el.value.trim(); if (v) setTile({ title: v }); }
   else if (el.id === 'tEvery') setTile(el.value === 'paused' ? { paused: true } : { every: Number(el.value), paused: false });
-  else if (el.name === 'tr') setTile({ range: el.value === 'follow' ? 'follow' : $('tRange').value });
-  else if (el.id === 'tRange') { document.querySelector('input[name=tr][value=own]').checked = true; setTile({ range: el.value }); }
+  else if (el.id === 'tRange') setTile({ range: el.value });
 });
 let titleSoon = null;
 document.addEventListener('input', (e) => {
@@ -417,7 +413,7 @@ document.addEventListener('keydown', (e) => {
   else if (S.open) { const id = S.open; S.open = ''; render(); const b = document.querySelector(`[data-set="${CSS.escape(id)}"]`); if (b) b.focus(); }
 });
 
-// Ask for a tile, or a change to one.
+// A new tile, or a change to one.
 const IDEAS = ['Orders today', 'Revenue by day', 'Open issues by label', 'Disk space on my server'];
 function openAsk(anchor, tileId, text) {
   closeAsk();
@@ -426,7 +422,7 @@ function openAsk(anchor, tileId, text) {
   p.className = 'askpop';
   p.setAttribute('role', 'dialog');
   p.setAttribute('aria-labelledby', 'askT');
-  p.innerHTML = `<label id="askT" for="askText">${t ? `Change “${esc(t.title)}”` : 'Ask for a tile'}</label>
+  p.innerHTML = `<label id="askT" for="askText">${t ? `Change “${esc(t.title)}”` : 'New tile'}</label>
     <p>${t ? 'Say what should be different. An agent changes it; you keep the change or undo it.' : 'Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.'}</p>
     <textarea id="askText" placeholder="${t ? 'Like: show it by week, or only paid orders' : 'Like: revenue by day, from Stripe'}">${esc(text || '')}</textarea>
     ${t ? '' : `<div class="chips">${IDEAS.map((x) => `<button type="button" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
@@ -471,8 +467,6 @@ async function refreshAll(btn) {
 document.addEventListener('click', async (e) => {
   const idea = e.target.closest('[data-idea]');
   if (idea) { $('askText').value = idea.dataset.idea; $('askText').focus(); return; }
-  const rg = e.target.closest('[data-range]');
-  if (rg) { await call('dash-range', { item: ITEM, range: rg.dataset.range }); load(); return; }
   const st = e.target.closest('[data-set]');
   if (st) { S.open = S.open === st.dataset.set ? '' : st.dataset.set; render(); if (S.open) { const f = $('tTitle'); if (f) f.focus(); } return; }
   if (e.target.closest('#ask')) { openAsk($('ask')); return; }
@@ -503,7 +497,6 @@ Frame.on((id) => {
   if (id === 'back') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
   else if (id === 'ask') openAsk(null);
   else if (id === 'refresh') refreshAll(null);
-  else if (id.startsWith('r:')) call('dash-range', { item: ITEM, range: id.slice(2) }).then(load);
 });
 
 let soon = null;
