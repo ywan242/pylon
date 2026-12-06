@@ -1,0 +1,278 @@
+'use strict';
+// Apps made for Pylon, as the rest of Pylon sees them (docs/APPS.md): their pages at app://<cmd>/,
+// the pylon object those pages get (page-preload.js), their functions (app-run.js), pyl apps and
+// pyl <cmd>, their entries in the left panel, events and notifications.
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { net, Notification } = require('electron');
+const { makeAppRunner } = require('./app-run');
+const { argsOf, helpOf } = require('./apps');
+
+const LOG_MAX = 400;
+
+function setupApps(M) {
+  // M: bundle(ws), wsNow(), wsFor(ctx), tabs(), conns(), pylon(), me(), pushState(), PAGES, ROOT,
+  //    taskDir(id), toast(text), views() → extra webContents showing apps (the builder's)
+  const logs = new Map(); // ws:cmd → [{ at, level, text }]
+  const store = (ws) => M.bundle(ws).apps;
+  const S = () => store(M.wsNow());
+
+  function log(ws, cmd, e) {
+    const k = `${ws}:${cmd}`;
+    const l = logs.get(k) || [];
+    l.push(Object.assign({ at: Date.now() }, e));
+    if (l.length > LOG_MAX) l.splice(0, l.length - LOG_MAX);
+    logs.set(k, l);
+  }
+
+  // Which of the user's connections fills a role: the one picked (pyl apps use), else the only one
+  // of its kind whose id is the role or whose address is like the one it names.
+  function connFor(ws, app, role) {
+    const u = app.uses[role];
+    const C = M.conns();
+    const local = store(ws).local(app.cmd);
+    const picked = local.roles && local.roles[role];
+    if (picked) { const c = C.find(picked); if (c && c.kind === u.kind) return c; }
+    const like = u.like;
+    const fits = C.list().filter((c) => c.kind === u.kind && (c.id === role || (like && ((c.hosts || []).some((h) => h === like || h.endsWith('.' + like) || like.endsWith('.' + h)) || String(c.baseUrl || c.host || '').toLowerCase().includes(like)))));
+    if (fits.length === 1) {
+      store(ws).setLocal(app.cmd, Object.assign({}, local, { roles: Object.assign({}, local.roles, { [role]: fits[0].id }) }));
+      return fits[0];
+    }
+    const kinds = { web: 'website', api: 'API', ssh: 'SSH host' };
+    throw new Error(fits.length
+      ? `More than one ${kinds[u.kind]} could fill “${role}” for ${app.name} (${fits.map((c) => c.id).join(', ')}). Pick one: pyl apps use ${app.cmd} ${role} <conn>`
+      : `No connection fills “${role}” for ${app.name} (an ${kinds[u.kind]}${like ? ' like ' + like : ''}). Add one, or pick one: pyl apps use ${app.cmd} ${role} <conn>`);
+  }
+
+  async function connCall(ws, app, role, method, p, body, call) {
+    const c = connFor(ws, app, role);
+    const caller = call.caller || {};
+    const readOnly = call.does === 'read' || app.uses[role].access !== 'write';
+    const who = (caller.by && (caller.by.agent || caller.by.name)) || M.me();
+    const run = M.pylon().appRun([c.id], `${app.name} › ${call.fn || 'a function'}`, who, { task: caller.task || '' }, readOnly);
+    try {
+      const headers = {};
+      let buf = Buffer.alloc(0);
+      if (body !== undefined && body !== null) {
+        if (typeof body === 'string') { buf = Buffer.from(body); headers['content-type'] = 'text/plain; charset=utf-8'; }
+        else if (body instanceof Uint8Array) { buf = Buffer.from(body); headers['content-type'] = 'application/octet-stream'; }
+        else { buf = Buffer.from(JSON.stringify(body)); headers['content-type'] = 'application/json'; }
+      }
+      const r = await M.pylon().proxy(run.key, c.id, { method, path: p.startsWith('/') ? p : '/' + p, headers, body: buf });
+      const type = String((r.headers || {})['content-type'] || (r.headers || {})['Content-Type'] || '');
+      const text = Buffer.from(r.body || '').toString('utf8');
+      let v = text;
+      if (/json/i.test(type) || /^\s*[[{]/.test(text)) { try { v = JSON.parse(text); } catch (e) { /* as text */ } }
+      if (r.status >= 400) {
+        const msg = (v && typeof v === 'object' && (v.error && (v.error.message || v.error))) || (typeof v === 'string' ? v.slice(0, 300) : '') || `HTTP ${r.status}`;
+        throw Object.assign(new Error(`${c.name} said ${r.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 300)}`), { status: r.status, body: v });
+      }
+      return v;
+    } finally { run.end(); }
+  }
+
+  // What a page of the app shows: every tab and view on app://<cmd>/.
+  function appViews(cmd) {
+    const out = [];
+    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostOf(t.wc.getURL()) === cmd) out.push(t.wc);
+    for (const wc of M.views()) if (wc && !wc.isDestroyed() && hostOf(wc.getURL()) === cmd) out.push(wc);
+    return out;
+  }
+  const hostOf = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
+  function toPages(cmd, msg) { for (const wc of appViews(cmd)) wc.send('app:event', msg); }
+
+  function emit(ws, app, event, values, caller) {
+    if (ws === M.wsNow()) toPages(app.cmd, { event, values });
+    try { M.bundle(ws).triggers.event('app:' + app.cmd, event, values || {}); } catch (e) { /* no triggers for it */ }
+  }
+  function notify(ws, app, title, body, item) {
+    if (store(ws).local(app.cmd).quiet) return;
+    try {
+      const n = new Notification({ title: title || app.name, body: body || '', silent: false });
+      n.on('click', () => openApp(app.cmd, { item }));
+      n.show();
+    } catch (e) { /* no notifications here */ }
+  }
+
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log });
+
+  // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
+  function onItem(ws, ev) { if (ws === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
+  // Its files changed: its functions load again and its pages reload (an app being built shows
+  // each change as it's made).
+  function onFiles(ws, ev) {
+    runner.reload(ws, ev.cmd);
+    if (ws !== M.wsNow()) return;
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) wc.reloadIgnoringCache();
+    M.pushState();
+  }
+
+  /* ---------- Its page ---------- */
+  function csp(app) {
+    const n = new Set(app.needs);
+    return [
+      "default-src 'self'",
+      `script-src 'self'${n.has('wasm') ? " 'wasm-unsafe-eval'" : ''}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:", "font-src 'self' data:", "media-src 'self' data: blob:",
+      `connect-src 'self'${n.has('net') ? ' https:' : ''}`,
+      `worker-src ${n.has('workers') ? "'self' blob:" : "'none'"}`,
+      "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+    ].join('; ');
+  }
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+    '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon',
+    '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
+    '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+  async function serve(req) {
+    const u = new URL(req.url);
+    const cmd = u.hostname;
+    const St = S();
+    let app;
+    try { app = St.get(cmd); } catch (e) {
+      const why = St.exists(cmd) ? e.message : `No app “${cmd}” in this workspace.`;
+      return new Response(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/_pylon/page.css"><body style="font:13px system-ui;padding:32px;color:#5D6067;white-space:pre-wrap">${why.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</body>`,
+        { status: St.exists(cmd) ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" } });
+    }
+    const head = { 'content-security-policy': csp(app), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' };
+    const rel = decodeURIComponent(u.pathname);
+    let f = '';
+    if (rel === '/_pylon/page.css') f = path.join(M.PAGES, 'page.css');
+    else if (rel.startsWith('/_data/')) f = St.inside(cmd, 'data', rel.slice(7));
+    else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
+    else f = St.inside(cmd, 'page', rel === '/' ? 'index.html' : rel.slice(1));
+    if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return new Response('Not found', { status: 404, headers: head });
+    const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
+    if (/^\/(index\.html)?$/.test(rel)) {
+      // Its page gets Pylon's colors, type and dark mode (page.css) before its own styles.
+      let html = fs.readFileSync(f, 'utf8');
+      const link = '<link rel="stylesheet" href="/_pylon/page.css">';
+      html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + link) : link + html;
+      return new Response(html, { headers: Object.assign({ 'content-type': type }, head) });
+    }
+    // Big files (assets) stream, with ranges.
+    const r = await net.fetch(pathToFileURL(f).toString(), { headers: req.headers.get('range') ? { range: req.headers.get('range') } : {} });
+    const h = new Headers(r.headers);
+    for (const [k, v] of Object.entries(head)) h.set(k, v);
+    h.set('content-type', type);
+    return new Response(r.body, { status: r.status, headers: h });
+  }
+
+  // The pylon object's requests (page-preload.js): only from an app's own page, at its top.
+  async function ipc(e, op, a) {
+    const fr = e.senderFrame;
+    const cmd = fr && !fr.parent ? hostOf(fr.url) : '';
+    if (!cmd) throw new Error('Not allowed');
+    const ws = M.wsNow();
+    const app = store(ws).get(cmd);
+    if (op === 'call') {
+      const fn = app.functions[String(a && a.fn)];
+      if (!fn) throw new Error(`${app.name} has no function “${a && a.fn}”.`);
+      const args = argsOf(fn, (a && a.args) || {});
+      return runner.call(ws, cmd, a.fn, args, { by: { name: M.me() }, me: M.me(), from: 'page' });
+    }
+    if (op === 'frame') {
+      e.sender.appFrame = { title: String((a && a.title) || '').slice(0, 80), meta: String((a && a.meta) || '').slice(0, 80), actions: Array.isArray(a && a.actions) ? a.actions.slice(0, 6).map((x) => ({ id: String(x.id || ''), label: String(x.label || '').slice(0, 30) })) : [] };
+      M.pushState();
+      return true;
+    }
+    if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
+    if (op === 'share') throw new Error('Sharing an app’s items isn’t here yet.');
+    throw new Error('Not allowed');
+  }
+
+  /* ---------- Opening it ---------- */
+  function openApp(cmd, o) {
+    o = o || {};
+    const T = M.tabs();
+    let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
+    if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
+    else if (!o.quiet) T.select(t.id);
+    if (o.item !== undefined && o.item !== '') {
+      const go = () => t.wc.send('app:event', { event: 'open', values: { item: o.item } });
+      if (t.wc.isLoading()) t.wc.once('did-finish-load', go); else go();
+    }
+    return t;
+  }
+  // The left panel's entries: each app in this workspace, with its state.
+  function sidebar() {
+    return S().list().map((a) => ({ id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, state: a.ok ? 'ok' : 'needs', stateNote: a.building ? 'Being built' : a.ok ? 'On this Mac' : 'Has problems', about: a.about }));
+  }
+
+  /* ---------- pyl apps, pyl <cmd> ---------- */
+  function isUserApp(verb, ctx) { try { return store(M.wsFor(ctx)).exists(verb); } catch (e) { return false; } }
+  const readFrom = (ctx) => (p) => {
+    const f = path.isAbsolute(p) ? p : path.join(ctx.cwd || (ctx.task ? M.taskDir(ctx.task) : process.cwd()), p);
+    return fs.readFileSync(f);
+  };
+  const shown = (v) => (v === undefined || v === null ? 'Done.' : typeof v === 'string' ? v : JSON.stringify(v, (k, x) => (x && x.type === 'Buffer' && Array.isArray(x.data) ? `<${x.data.length} bytes>` : x), 2));
+
+  async function userAppCmd(cmd, argv, who, ctx, h) {
+    const ws = M.wsFor(ctx);
+    const St = store(ws);
+    let app;
+    try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
+    const [fn, ...rest] = argv;
+    if (!fn || /^(help|--help|-h)$/.test(fn)) return { out: helpOf(app), code: 0 };
+    const f = app.functions[fn];
+    if (!f) return { out: `${app.name} has no function “${fn}”.\n\n${helpOf(app)}`, code: 64 };
+    if (rest.some((x) => /^(help|--help|-h)$/.test(x))) return { out: helpOf(app, fn), code: 0 };
+    let args;
+    try { args = argsOf(f, rest, readFrom(ctx)); } catch (e) { return { out: `${e.message}\n\n${helpOf(app, fn)}`, code: 64 }; }
+    if (!(await h.appAllowed(app, f.does, who, `pyl ${cmd} ${fn} ${rest.join(' ')}`.trim().slice(0, 300), ctx))) return ctx.noAnswer ? { out: `No answer from the user about pyl ${cmd} ${fn} (the card ran out of time). That isn’t a no: ask them, then try again.`, code: 6 } : { out: `The user said no to pyl ${cmd} ${fn}.`, code: 2 };
+    try {
+      const v = await runner.call(ws, cmd, fn, args, { by: { name: M.me(), agent: who, task: ctx.task || '' }, me: M.me(), from: 'pyl', task: ctx.task || '' });
+      return { out: shown(v), code: 0 };
+    } catch (e) { return { out: e.message, code: 1 }; }
+  }
+
+  async function appsCmd(argv, who, ctx) {
+    const ws = M.wsFor(ctx);
+    const St = store(ws);
+    const [sub, cmd, ...rest] = argv;
+    const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
+    if (!sub || sub === 'list' || sub === 'ls') {
+      const l = St.list();
+      if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
+      return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
+    }
+    if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }
+    if (sub === 'new') {
+      if (!cmd) return { out: 'pyl apps new <cmd> [--name "…"] [--about "…"]', code: 64 };
+      const dir = St.create(cmd, flag('name'), flag('about'));
+      M.pushState();
+      return { out: `Made ${dir}\n  app.json, page/index.html, functions.js: a small app that works as it is. Change it into yours, then pyl apps check ${cmd}.`, code: 0 };
+    }
+    if (!cmd) return { out: AREA, code: 64 };
+    if (!St.exists(cmd)) return { out: `No app “${cmd}”. pyl apps lists them.`, code: 64 };
+    if (sub === 'check') {
+      const p = St.problems(cmd);
+      return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
+    }
+    if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task }); return { out: `Opened ${cmd}.`, code: 0 }; }
+    if (sub === 'logs') {
+      const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));
+      return { out: l.length ? l.map((x) => `${new Date(x.at).toTimeString().slice(0, 8)} ${x.level === 'log' ? '' : x.level + ': '}${x.text}`).join('\n') : 'Nothing yet.', code: 0 };
+    }
+    if (sub === 'use') {
+      const [role, id] = rest;
+      const app = St.get(cmd);
+      if (!role || !id) return { out: `pyl apps use ${cmd} <role> <conn>. Its roles: ${Object.keys(app.uses).join(', ') || 'none'}.`, code: 64 };
+      if (!app.uses[role]) return { out: `“${role}” isn’t one of its roles: ${Object.keys(app.uses).join(', ') || 'none'}.`, code: 64 };
+      const c = M.conns().find(id);
+      if (!c || c.kind !== app.uses[role].kind) return { out: `No ${app.uses[role].kind} connection “${id}”. pyl list shows them.`, code: 64 };
+      const local = St.local(cmd);
+      St.setLocal(cmd, Object.assign({}, local, { roles: Object.assign({}, local.roles, { [role]: c.id }) }));
+      return { out: `${c.name} fills “${role}” for ${app.name}.`, code: 0 };
+    }
+    return { out: AREA, code: 64 };
+  }
+
+  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, isUserApp, hostOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+}
+
+const AREA = require('./pylon').AREA_HELP.apps;
+
+module.exports = { setupApps };

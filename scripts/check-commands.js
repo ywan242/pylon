@@ -13,7 +13,7 @@ const words = (re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
 // Other spellings of a listed command, and the ones bin/pyl.js sends for itself.
 const UNLISTED = new Set(['help', '--help', '-h', 'ls', 'rm', 'cal', 'sheets', 'design', 'dashboard', 'trigger', 'ping', 'run-start', 'run-end', 'call-start',
   // Older spellings that still work: pyl call is pyl run <conn> <function>; pyl about is pyl memo <conn> about.
-  'call', 'about', 'on']);
+  'call', 'about', 'on', 'app']);
 // Older spellings of web actions: keep is save-secret.
 const UNLISTED_ACTIONS = new Set(['keep']);
 

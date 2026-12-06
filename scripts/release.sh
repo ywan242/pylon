@@ -27,7 +27,7 @@ fi
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 # What the app needs to run: its code and its production packages (no Electron: the app is one).
-git archive HEAD src ui bin assets package.json package-lock.json | tar -x -C "$STAGE"
+git archive HEAD src ui bin assets templates docs package.json package-lock.json | tar -x -C "$STAGE"
 (cd "$STAGE" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --loglevel=error)
 # Debugging maps and type files aren't needed to run (about 40 MB).
 find "$STAGE/node_modules" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' \) -type f -delete

@@ -1,0 +1,12 @@
+{
+  "name": "{{name}}",
+  "cmd": "{{cmd}}",
+  "about": "{{about}}",
+  "uses": {},
+  "functions": {
+    "day": { "about": "a day's notes", "args": { "date": "date?" }, "does": "read" },
+    "add": { "about": "add a note to a day", "args": { "text": "text", "date": "date?" }, "does": "change" }
+  },
+  "events": { "note.added": "someone added a note (keys: date, by)" },
+  "needs": []
+}

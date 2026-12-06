@@ -192,12 +192,26 @@ More:
   pyl triggers add <conn> "<when>" --task "…" run an agent task on a schedule ("every monday 9:00")
                                              or when something happens; pyl triggers lists them
   pyl vault …                                keys and secrets (you see names, never values)
+  pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
 
 const AREA_HELP = {
+  apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
+pyl apps guide has the whole spec.
+
+  pyl apps [list]                            the apps here (and any with problems)
+  pyl apps new <cmd> [--name "…"] [--about "…"]
+                                             a new app from the template; prints its folder
+  pyl apps check <cmd>                       what's wrong with it: app.json, functions.js
+  pyl apps open <cmd>                        show its page
+  pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
+  pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
+  pyl apps guide                             how apps work: app.json, the page, functions
+  pyl <cmd> help                             an app's functions, as pyl commands`,
+
   memo: `pyl memo — what's known about a connection. Read it before you start; add to it as you learn.
 
   pyl memo <conn>                            read it (it also prints the connection's folder)
@@ -1072,6 +1086,23 @@ function makePylon(o) {
     const env = cs.length ? { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) } : {};
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { key, env, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
+  }
+  // An app's function call (app-run.js): the connections that fill its roles, read-only unless
+  // the function changes things and the role may write. Ended with end().
+  function appRun(ids, label, who, ctx, readOnly) {
+    const cs = [];
+    for (const id of ids) { const c = conns.find(id); if (c && c.kind !== 'app' && !cs.includes(c)) cs.push(c); }
+    const key = require('crypto').randomBytes(16).toString('hex');
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: ctx || {}, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: !!readOnly,
+      deniedWhy: readOnly ? `${label} only reads, so it can't make this call. A function that changes things says "does": "change" in app.json, and its role "access": "write".` : '' });
+    return { key, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
+  }
+  // An agent calling an app's function that changes things: asked first as the task's mode says
+  // (danger: unless Auto; change: in Ask before changes).
+  async function appAllowed(app, does, who, what, ctx) {
+    if (does === 'read') return true;
+    const pc = { id: 'app:' + app.cmd, name: app.name };
+    return allowed(pc, does === 'danger' ? 'danger' : 'change', who, { ask: `Let ${who} use ${app.name}?`, what, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
   }
   function runEnd(key, code) {
     const r = runs.get(key);
@@ -2700,6 +2731,19 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    // Apps made for Pylon (docs/APPS.md): pyl apps manages them; pyl <cmd> runs one's functions.
+    if (verb === 'apps' || verb === 'app') {
+      let r;
+      try { r = o.appsCmd ? await o.appsCmd(argv.slice(1), who, ctx, { appAllowed }) : { out: 'Apps aren’t ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (o.isUserApp && o.isUserApp(verb, ctx)) {
+      let r;
+      try { r = await o.userAppCmd(verb, argv.slice(1), who, ctx, { appAllowed }); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: 'app:' + verb, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     if (!['memo', 'web', 'api', 'ssh'].includes(verb)) return { out: `No command “${verb}”.\n\n${HELP}`, code: 64 };
     const conn = conns.find(name);
     if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
@@ -2792,7 +2836,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, proxy, callCmd, runEnd, tileRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's.

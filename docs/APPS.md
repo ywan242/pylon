@@ -13,7 +13,8 @@ does the rest, the same way it does for Notes, Sheets, Calendar and Files:
 
 The app owns only its page (what it shows) and its functions (what it does).
 
-This is the spec for the framework, for review. Nothing here is built yet.
+The framework is built (src/apps.js, app-run.js, app-host.js, apps-main.js); sharing, triggers on
+an app's events and schedule, and `needs` beyond the page's rules are not yet.
 
 ## A folder
 
@@ -25,7 +26,12 @@ This is the spec for the framework, for review. Nothing here is built yet.
   icon.svg          optional; else a letter on a color
   data/             its own data, kept by Pylon; functions read and write it
   assets/           big files the page loads (models, textures, sound); not in git
+  .pylon/           Pylon's: items.json (its items), local.json (which connection fills each role)
 ```
+
+`pyl apps new <cmd>` makes one from the template (templates/app), a small app that works as it is.
+`pyl apps check <cmd>` says what's wrong with one; `pyl apps logs <cmd>` shows what its functions
+printed, and their errors.
 
 An app lives in one workspace, like a note or a sheet. Its code is kept in git, so the builder's
 changes can be undone.
@@ -97,7 +103,7 @@ showing what it uses and its schedule.
 
 ## The page
 
-`page/index.html` loads as `browser://app/<cmd>/`. It gets `page.css` (Pylon's colors, fonts and dark
+`page/index.html` loads as `app://<cmd>/`, an origin of its own. It gets `page.css` (Pylon's colors, fonts and dark
 mode as CSS variables) and one object, `pylon`:
 
 ```js
@@ -240,9 +246,10 @@ The tester gets this file, the design and the running app, and checks:
 - apps calling other apps' functions directly (agents can, through `pyl`)
 - a guest changing a shared app's code
 
-## Open question
+## How functions are kept in
 
-- **How strict the function sandbox is.** Node's permission model limits files to the app's folder,
-  but not the network. v1 plan: functions get no network beyond `ctx.conn`, enforced by running them
-  with network calls blocked except through Pylon. Is that too strict for apps that read a public
-  feed? (`net` in the page covers some of that.)
+Each app's functions run in a process of their own, started with Node's permission model (no
+files, no programs, no workers) and in a macOS sandbox with no network. functions.js runs in a
+context with nothing from Node and no code made from strings; it reaches files, connections and
+Pylon only through `ctx`, which Pylon answers. A function marked `read`, or a role with `read`
+access, can only read: its connection refuses anything else.

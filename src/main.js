@@ -29,6 +29,8 @@ const { Files } = require('./files');
 const SH = require('./sheets');
 const { Designs } = require('./designs');
 const DB = require('./dashboards');
+const { Apps } = require('./apps');
+const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
 const DX = require('./design-export');
 const TRIG = require('./triggers');
@@ -65,9 +67,11 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Pylon's own pages: browser://connection, task, term, settings, home.
-protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+// Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
+protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
-let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards;
+let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
 const signIns = {};
 const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
 let overlay = false;
@@ -105,7 +109,9 @@ function normalize(input) {
 /* ---------- What a tab is ---------- */
 // A website, or one of Pylon's pages: home, connection, task, term, settings.
 function kindOf(t) {
-  const m = String(t.wc.isDestroyed() ? '' : t.wc.getURL() || t.wanted || '').match(/^browser:\/\/([a-z]+)/);
+  const u = String(t.wc.isDestroyed() ? '' : t.wc.getURL() || t.wanted || '');
+  if (/^app:\/\//.test(u)) return 'app';
+  const m = u.match(/^browser:\/\/([a-z]+)/);
   return m ? m[1] : 'web';
 }
 function param(t, k) { try { return new URL(t.wc.getURL() || t.wanted).searchParams.get(k) || ''; } catch (e) { return ''; } }
@@ -343,6 +349,7 @@ function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
   if (k === 'home' || k === 'settings') return k;
+  if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
   if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
@@ -386,6 +393,7 @@ function showSource(src) {
   else if (src === 'home') openPage(HOME);
   else if (src === 'settings') openSettings('');
   else if (src === 'tasks') newTask('');
+  else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
   else if (conns.get(src)) openConn(src);
 }
 // Closing shows the next tab of the same source; the last page that isn't connected (or the last
@@ -509,13 +517,17 @@ function bundle(id) {
   });
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'));
   B.dashboards.on('change', (ev) => { if (here()) { sendPages('dashboards', ev); if (ev.what !== 'data') pushState(); } });
+  B.apps = new Apps(path.join(dir, 'Apps'));
+  B.apps.watch();
+  B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
+  B.apps.on('item', (ev) => { if (apps) apps.onItem(B.id, ev); });
   B.triggers.start();
   return B;
 }
 function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; dashboards = B.dashboards; }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
-const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard']);
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app']);
 function switchWs(id) {
   if (!workspaces.get(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
@@ -787,6 +799,14 @@ function tabView(t) {
   else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
   else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
+  else if (k === 'app') {
+    // An app made for Pylon: its name, its letter, and what its page put in the bar (pylon.frame).
+    const cmd = apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '';
+    const a = apps && apps.sidebar().find((x) => x.id === 'app:' + cmd);
+    v.title = (a && a.name) || cmd || 'App';
+    Object.assign(v, look({ id: 'app:' + cmd, name: v.title }));
+    v.frame = t.wc.appFrame || null;
+  }
   else if (k === 'home') v.title = 'Home';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
@@ -810,7 +830,8 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c) }, look(c))),
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c) }, look(c)))
+      .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
@@ -2449,7 +2470,9 @@ function openSettings(section) {
   if (existing) { tabs.select(existing.id); if (section) existing.wc.send('page:focus', { section }); return; }
   tabs.open('browser://settings/' + (section ? '#' + section : ''));
 }
-const openConn = (id) => { const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
+// Views showing apps outside the tabs (the app builder's).
+const appViewsExtra = () => [];
+const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
 
 
 
@@ -4206,6 +4229,7 @@ function viewable(p) {
   return new Promise((resolve) => execFile('/usr/bin/sips', ['-s', 'format', 'jpeg', '-Z', '3000', p, '--out', to], { timeout: 60000 }, (err) => resolve(!err && fs.existsSync(to) ? to : '')));
 }
 function serveInternal() {
+  eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req) : new Response('Not found', { status: 404 }))));
   eachSession((ses) => ses.protocol.handle('browser', (req) => {
     const u = new URL(req.url);
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
@@ -4403,6 +4427,7 @@ async function start() {
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
+    appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -4450,6 +4475,13 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
+  apps = setupApps({
+    bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(),
+    toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
+  });
+  // A new app folder (made by hand or by an agent) is watched once it has an app.json.
+  setInterval(() => { for (const B of WS.values()) if (B.apps) B.apps.watch(); }, 4000);
   // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
   // pylon's data folder is closed to them). Ones from before move there.
   const dlDir = path.join(workspaces.dir(FIRST), 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
@@ -4514,6 +4546,7 @@ async function start() {
     s.on('done', (r) => onSignInDone(id, r));
   }
 
+  ipcMain.handle('app', (e, op, arg) => (apps ? apps.ipc(e, op, arg) : null));
   ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : null));
   // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
   ipcMain.handle('page', async (e, cmd, arg) => {

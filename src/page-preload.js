@@ -14,6 +14,32 @@ if (location.protocol === 'browser:') {
     pathOf: (f) => { try { return webUtils.getPathForFile(f) || ''; } catch (e) { return ''; } },
     on: (ch, fn) => { if (EVENTS.includes(ch)) ipcRenderer.on('page:' + ch, (e, d) => fn(d)); },
   });
+} else if (location.protocol === 'app:') {
+  // An app made for Pylon (docs/APPS.md): its page gets one object, pylon, and nothing else of
+  // Pylon's. Calls go to its own functions only (main checks the page is the app's own).
+  const cmd = location.hostname;
+  const ev = {};
+  const frameFns = [];
+  const fire = (name, v) => { for (const fn of ev[name] || []) { try { fn(v); } catch (e) { console.error(e); } } };
+  ipcRenderer.on('app:event', (e, d) => { if (d && d.event) fire(d.event, d.values); });
+  ipcRenderer.on('app:frame-action', (e, id) => { for (const fn of frameFns) { try { fn(String(id)); } catch (er) { console.error(er); } } });
+  // Bytes for a file argument: a Blob, ArrayBuffer or typed array.
+  const bytesOf = async (v) => (v instanceof Blob ? new Uint8Array(await v.arrayBuffer()) : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : v);
+  const url = (sub, p) => `app://${cmd}/${sub}/${String(p || '').split('/').map(encodeURIComponent).join('/')}`;
+  contextBridge.exposeInMainWorld('pylon', {
+    call: async (fn, args) => {
+      const a = {};
+      for (const [k, v] of Object.entries(args || {})) a[k] = await bytesOf(v);
+      try { return await ipcRenderer.invoke('app', 'call', { fn: String(fn), args: a }); }
+      catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, '')); }
+    },
+    data: (p) => url('_data', p),
+    asset: (p) => url('_assets', p),
+    frame: { set: (f) => ipcRenderer.invoke('app', 'frame', f || {}), on: (fn) => { if (typeof fn === 'function') frameFns.push(fn); } },
+    on: (name, fn) => { if (typeof fn === 'function') (ev[String(name)] = ev[String(name)] || []).push(fn); },
+    toast: (text) => ipcRenderer.invoke('app', 'toast', String(text || '')),
+    share: () => ipcRenderer.invoke('app', 'share', {}),
+  });
 } else {
   const WORTH = /pass|user|login|e.?mail|card|cc.?|cvc|cvv|exp|address|street|zip|postal|city|phone|tel|name/i;
   const label = (el) => {
