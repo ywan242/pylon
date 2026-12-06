@@ -311,6 +311,30 @@ function fitRows() {
     el.style.gridRow = `span ${need}`;
     el.style.alignSelf = '';
   }
+  squeeze();
+}
+// A sized tile shorter than what it shows drops the least needed pieces first (the sparkline, then
+// the note and legend, then the source line), rather than squash or overlap them.
+const SQUEEZE = ['sq1', 'sq2', 'sq3'];
+function squeeze() {
+  for (const el of document.querySelectorAll('#grid .tile.sized')) {
+    el.classList.remove(...SQUEEZE);
+    for (const c of SQUEEZE) {
+      if (el.scrollHeight <= el.clientHeight + 1) break;
+      el.classList.add(c);
+    }
+    // A table shows whole rows only; the rest scroll.
+    const tb = el.querySelector('.tbody');
+    if (tb) {
+      tb.style.maxHeight = '';
+      const rows = [...tb.querySelectorAll('tr')];
+      const fits = () => rows.filter((r) => r.offsetTop + r.offsetHeight <= tb.clientHeight + 1).pop();
+      // Not even one row under the header: the source line makes room for it.
+      if (rows.length > 1 && rows.indexOf(fits()) < 1) el.classList.add(...SQUEEZE);
+      const fit = fits();
+      if (fit && fit !== rows[rows.length - 1]) tb.style.maxHeight = fit.offsetTop + fit.offsetHeight + 'px';
+    }
+  }
 }
 let fitSoon = null;
 window.addEventListener('resize', () => { clearTimeout(fitSoon); fitSoon = setTimeout(fitRows, 100); });

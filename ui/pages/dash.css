@@ -160,3 +160,9 @@ body.framed .dtop { display: none; }
 .tile .th .more { cursor: default; }
 .tile.moving { opacity: 0.55; box-shadow: 0 0 0 2px var(--sel), 0 10px 30px rgba(0,0,0,0.12); z-index: 2; }
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
+/* Nothing in a tile is squashed; a table or chart takes what's left. */
+.tile > * { flex-shrink: 0; }
+.tile > .chartbox, .tile > .tbody { flex-shrink: 1; min-height: 0; }
+.tile.sq1 .spark, .tile.sq2 .tnote, .tile.sq2 .legend, .tile.sq2 .delta, .tile.sq3 .src { display: none; }
+.tile.sized .num { line-height: 1.25; }
+.tile.sq1 .src { padding-top: 4px; }
