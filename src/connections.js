@@ -358,7 +358,7 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), ...(spec.build ? { build: true } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
     return t;

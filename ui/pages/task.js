@@ -7,6 +7,7 @@ const T = {
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
+  build: params.get('build') === '1', // Build an app: the agent builds one with the person
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
 // over the page; it draws the pill or the card, and the same dock as here.
@@ -37,12 +38,12 @@ const MARK = (st) => (st === 'running' ? '<i></i>' : st === 'needs' ? '<b></b>' 
 
 /* ---------- A new task ---------- */
 function buildNew() {
-  document.title = 'New task';
+  document.title = T.build ? 'Build an app' : 'New task';
   document.body.className = 'taskpage';
   const R = T.ready || {};
   const agent = R.agent || 'claude';
   $('main').innerHTML = `<div class="nt">
-    <div class="thead"><span class="ttl">New task</span></div>
+    <div class="thead"><span class="ttl">${T.build ? 'Build an app' : 'New task'}</span></div>
     <div class="mid"><div class="pick" id="pick"></div></div>
     <div class="dock">
       <div class="bar2" id="box">
@@ -120,7 +121,7 @@ function renderPick() {
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
   put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
-  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
+  $('prompt').placeholder = T.build ? 'What should the app do?' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
 function mentionMenu() {
@@ -184,7 +185,7 @@ async function run() {
   if (!text) { $('prompt').focus(); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode, build: T.build });
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
     await loadTask();
@@ -330,7 +331,7 @@ function describe(cmd, out) {
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 function stepHtml(s, i, t, n, showWhere) {
-  if (s.kind === 'you') return `<div class="you">${esc(s.text)}</div>`;
+  if (s.kind === 'you') return `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>`;
   if (s.kind === 'text') return `<div class="say">${md(s.text)}</div>`;
   const read = s.cmd.match(/^read (\S+)$/);
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';

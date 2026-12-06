@@ -30,8 +30,8 @@ an app's events and schedule, and `needs` beyond the page's rules are not yet.
 ```
 
 `pyl apps new <cmd>` makes one from the template (templates/app), a small app that works as it is.
-`pyl apps check <cmd>` says what's wrong with one; `pyl apps logs <cmd>` shows what its functions
-printed, and their errors.
+`pyl apps check <cmd>` says what's wrong with one; `pyl apps shot <cmd>` takes pictures of its page as it runs;
+`pyl apps logs <cmd>` shows what its functions printed, and their errors.
 
 An app lives in one workspace, like a note or a sheet. Its code is kept in git, so the builder's
 changes can be undone.
@@ -204,7 +204,13 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 ## Look
 
 - **Use `page.css`.** Its variables give Pylon's colors, type and dark mode. No colors of an app's
-  own for text or surfaces.
+  own for text or surfaces. It has no classes: name yours as you like.
+  - Surfaces: `--bg` (page), `--panel`, `--raise` (cards, your messages), `--deep` (fields), `--chip`.
+  - Lines: `--line`, `--line2`, `--line3` (faint to strong); `--hover`, `--soft` (fills).
+  - Text: `--text`, `--strong`, `--dim`, `--faint`; on a filled button, `--on-text` (on `--text`)
+    or `--on-ember` (on `--ember`).
+  - Accent: `--ember` (Pylon's orange), `--ember-soft`; states: `--ok`, `--bad`.
+  - Type: `--fs` (13px), `--mono`.
 - **Width.** It works from 480px wide (beside a task) up to the whole window.
 - **The bar.** Beside a task, the page's name, actions and menus go in the bar (`pylon.frame`). It
   shows no header of its own.

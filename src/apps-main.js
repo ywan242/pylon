@@ -139,7 +139,7 @@ function setupApps(M) {
     const head = { 'content-security-policy': csp(app), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' };
     const rel = decodeURIComponent(u.pathname);
     let f = '';
-    if (rel === '/_pylon/page.css') f = path.join(M.PAGES, 'page.css');
+    if (rel === '/_pylon/page.css') return new Response(appCss(), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
     else if (rel.startsWith('/_data/')) f = St.inside(cmd, 'data', rel.slice(7));
     else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
     else f = St.inside(cmd, 'page', rel === '/' ? 'index.html' : rel.slice(1));
@@ -158,6 +158,21 @@ function setupApps(M) {
     for (const [k, v] of Object.entries(head)) h.set(k, v);
     h.set('content-type', type);
     return new Response(r.body, { status: r.status, headers: h });
+  }
+
+  // An app's page.css: Pylon's variables (colors, type, dark mode) and its base, not the class names
+  // of Pylon's own pages (.chip, .card, .btn…), which would land on an app's own classes.
+  let cssCache = null;
+  function appCss() {
+    const f = path.join(M.PAGES, 'page.css');
+    const at = fs.statSync(f).mtimeMs;
+    if (cssCache && cssCache.at === at) return cssCache.text;
+    const all = fs.readFileSync(f, 'utf8');
+    const cut = all.indexOf('\n.grow');
+    const base = (cut > 0 ? all.slice(0, cut) : all).replace(/^\/\*.*\*\/\n/, '').replace(/^body\.small.*$/m, '');
+    const text = `/* Pylon's page.css for apps: its variables and base. */\n${base.trim()}\n:focus-visible { outline: 2px solid var(--line3); outline-offset: 2px; }\n::selection { background: var(--ember-soft); }\n`;
+    cssCache = { at, text };
+    return text;
   }
 
   // The pylon object's requests (page-preload.js): only from an app's own page, at its top.
@@ -179,8 +194,41 @@ function setupApps(M) {
       return true;
     }
     if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
+    // Pylon's point-and-ask tools on the page (page-preload.js), beside a task that builds it.
+    if (op === 'builder') return M.builderOf(e.sender);
+    if (op === 'ask') return M.ask(e.sender, cmd, a || {});
     if (op === 'share') throw new Error('Sharing an app’s items isn’t here yet.');
     throw new Error('Not allowed');
+  }
+
+  // Pictures of its page as it runs: in a hidden window with a tab's session and preload, so it's
+  // the page as anyone sees it (its own data, its functions); a screen at a time down the page.
+  async function shot(ws, cmd, width, ctx) {
+    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
+    const { BrowserWindow } = require('electron');
+    const { PARTITION } = require('./tabs');
+    const vh = width <= 500 ? 844 : 900;
+    const w = new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = [];
+    try {
+      await w.loadURL(`app://${cmd}/`);
+      await new Promise((r) => setTimeout(r, 700)); // its first calls
+      await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
+      const full = Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => vh));
+      const parts = Math.min(8, Math.ceil(full / vh));
+      for (let i = 0; i < parts; i++) {
+        const y = Math.min(i * vh, Math.max(0, full - vh));
+        await w.webContents.executeJavaScript(`window.scrollTo(0, ${y}); 1`).catch(() => 0);
+        await new Promise((r) => setTimeout(r, i ? 150 : 300));
+        const img = await w.webContents.capturePage();
+        const f = path.join(dir, `${cmd}-${Date.now()}${parts > 1 ? '-' + (i + 1) : ''}.png`);
+        fs.writeFileSync(f, img.toPNG());
+        out.push(f);
+      }
+    } finally { w.destroy(); }
+    return out;
   }
 
   /* ---------- Opening it ---------- */
@@ -190,6 +238,14 @@ function setupApps(M) {
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
     else if (!o.quiet) T.select(t.id);
+    // Beside a task (one that builds it): its page gets the point-and-ask tools.
+    // (A tab another task has keeps it, unless this task opens it itself: pyl apps open|new.)
+    if (o.task && t.taskOf !== o.task && (o.claim || !t.taskOf || !M.conns().task(t.taskOf))) {
+      t.taskOf = o.task;
+      const b = M.builderOf(t.wc);
+      if (b.on && !t.wc.isLoading()) t.wc.send('app:builder', b);
+      M.pushState();
+    }
     if (o.item !== undefined && o.item !== '') {
       const go = () => t.wc.send('app:event', { event: 'open', values: { item: o.item } });
       if (t.wc.isLoading()) t.wc.once('did-finish-load', go); else go();
@@ -242,6 +298,7 @@ function setupApps(M) {
     if (sub === 'new') {
       if (!cmd) return { out: 'pyl apps new <cmd> [--name "…"] [--about "…"]', code: 64 };
       const dir = St.create(cmd, flag('name'), flag('about'));
+      if (ctx.task && ws === M.wsNow()) openApp(cmd, { quiet: true, task: ctx.task, claim: true });
       M.pushState();
       return { out: `Made ${dir}\n  app.json, page/index.html, functions.js: a small app that works as it is. Change it into yours, then pyl apps check ${cmd}.`, code: 0 };
     }
@@ -251,7 +308,12 @@ function setupApps(M) {
       const p = St.problems(cmd);
       return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
     }
-    if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task }); return { out: `Opened ${cmd}.`, code: 0 }; }
+    if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
+    if (sub === 'shot' || sub === 'screenshot') {
+      const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
+      const files = await shot(ws, cmd, width, ctx);
+      return { out: `${files.join('\n')}\n\nIts page at ${width}px wide${files.length > 1 ? ', a screen at a time' : ''}. Look at ${files.length > 1 ? 'them' : 'it'} with your Read tool.`, code: 0 };
+    }
     if (sub === 'logs') {
       const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));
       return { out: l.length ? l.map((x) => `${new Date(x.at).toTimeString().slice(0, 8)} ${x.level === 'log' ? '' : x.level + ': '}${x.text}`).join('\n') : 'Nothing yet.', code: 0 };

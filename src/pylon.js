@@ -207,6 +207,7 @@ pyl apps guide has the whole spec.
                                              a new app from the template; prints its folder
   pyl apps check <cmd>                       what's wrong with it: app.json, functions.js
   pyl apps open <cmd>                        show its page
+  pyl apps shot <cmd> [--width 480]          pictures of its page as it runs, to look at
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
   pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
   pyl apps guide                             how apps work: app.json, the page, functions

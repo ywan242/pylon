@@ -40,7 +40,160 @@ if (location.protocol === 'browser:') {
     toast: (text) => ipcRenderer.invoke('app', 'toast', String(text || '')),
     share: () => ipcRenderer.invoke('app', 'share', {}),
   });
-} else {
+  // Beside a task that builds it: point at a part of the running app and ask for a change. All of
+  // it is Pylon's, in a closed shadow root over the page; the app's page and its pylon don't change.
+  const builder = (b) => { if (b && b.on) pointTools(b); };
+  ipcRenderer.on('app:builder', (e, b) => builder(b));
+  ipcRenderer.invoke('app', 'builder', {}).then(builder, () => {});
+}
+
+// The point-and-ask tools on an app's page (shown when a task builds it).
+function pointTools(b) {
+  if (pointTools.on) { pointTools.on.agent = b.agent; return; }
+  const P = pointTools.on = { agent: b.agent || 'The agent', mode: false, draft: null, drag: null };
+  const KINDS = { a: 'link', button: 'button', img: 'image', svg: 'image', canvas: 'canvas', input: 'field', textarea: 'field', select: 'menu', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', p: 'text', span: 'text', label: 'label', li: 'list item', ul: 'list', ol: 'list', nav: 'navigation', header: 'header', footer: 'footer', table: 'table', tr: 'row', td: 'cell', th: 'cell', aside: 'sidebar', section: 'section', form: 'form', dialog: 'dialog' };
+  const describe = (el) => {
+    const tag = el.tagName.toLowerCase();
+    const kind = KINDS[tag] || (el.closest('svg') ? 'image' : 'box');
+    let name = el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder') || '';
+    if (!name && !['box', 'section', 'list', 'form', 'table'].includes(kind)) name = (el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
+    if (!name && kind === 'box') { const t = (el.textContent || '').replace(/\s+/g, ' ').trim(); if (t && t.length <= 40) name = t; }
+    if (name.length > 40) name = name.slice(0, 38).trim() + '…';
+    return name ? `“${name}” ${kind}` : kind === 'box' ? 'a box' : kind;
+  };
+  const pathOf = (el) => {
+    const out = [];
+    for (let e = el; e && e.tagName && e.tagName !== 'BODY' && e.tagName !== 'HTML'; e = e.parentElement) {
+      if (e.id && /^[A-Za-z][\w-]*$/.test(e.id)) { out.unshift('#' + e.id); return out.join(' > '); }
+      let i = 1;
+      for (let x = e.previousElementSibling; x; x = x.previousElementSibling) if (x.tagName === e.tagName) i++;
+      out.unshift(`${e.tagName.toLowerCase()}:nth-of-type(${i})`);
+    }
+    return ['body'].concat(out).join(' > ');
+  };
+  const host = document.createElement('pylon-point');
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = `<style>
+    :host{all:initial}
+    *{box-sizing:border-box;font:13px/1.4 -apple-system,"Inter",system-ui,sans-serif}
+    .pill{position:fixed;right:14px;bottom:14px;pointer-events:auto;display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:0;border-radius:16px;background:#16171A;color:#fff;font-weight:500;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.22)}
+    .pill:hover{background:#2A2B30}.pill.on,.pill.on:hover{background:#E8572B;color:#fff}
+    .pill kbd{font:11px ui-monospace,Menlo,monospace;opacity:.6}
+    .layer{position:fixed;inset:0;pointer-events:auto;cursor:crosshair}
+    .hl{position:fixed;outline:2px solid #E8572B;outline-offset:1px;background:rgba(232,87,43,.10);border-radius:2px;pointer-events:none}
+    .area{position:fixed;border:2px dashed #E8572B;background:rgba(232,87,43,.06);border-radius:3px;pointer-events:none}
+    .tag{position:fixed;transform:translateY(-100%);background:#E8572B;color:#fff;font-size:11px;padding:1px 6px;border-radius:4px 4px 4px 0;white-space:nowrap;pointer-events:none}
+    .box{position:fixed;width:290px;pointer-events:auto;background:#fff;color:#16171A;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.08);padding:10px;display:flex;flex-direction:column;gap:8px}
+    .where{color:#8A8C93;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.where b{color:#E8572B;font-weight:600}
+    textarea{min-height:64px;resize:vertical;border:0;border-radius:7px;background:#F6F6F4;box-shadow:inset 0 0 0 1px #E6E6E2;padding:7px 9px;color:inherit;outline:none}
+    textarea:focus{box-shadow:inset 0 0 0 1px #C9C9C4}
+    .row{display:flex;gap:6px;align-items:center}.who{flex:1;color:#8A8C93;font-size:12px}
+    button.go{border:0;border-radius:7px;height:28px;padding:0 11px;background:#E8572B;color:#fff;font-weight:500;cursor:pointer}button.go:disabled{opacity:.5}
+    button.x{border:0;background:none;color:#8A8C93;cursor:pointer;height:28px;padding:0 6px}
+    .err{color:#C4321E;font-size:12px}
+    .note{position:fixed;right:14px;bottom:54px;background:#16171A;color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;pointer-events:none;max-width:320px}
+    @media (prefers-color-scheme:dark){.box{background:#232428;color:#ECECEA;box-shadow:0 8px 28px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1)}textarea{background:#1B1C1F;box-shadow:inset 0 0 0 1px #34353A}.pill{background:#ECECEA;color:#16171A}.pill:hover{background:#fff}}
+  </style><div id="marks"></div><div id="ui"></div><button class="pill" id="pill" title="Point at a part of the app and ask for a change">Ask for a change</button>`;
+  const $ = (id) => root.getElementById(id);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const hitAt = (x, y) => { host.style.display = 'none'; const el = document.elementFromPoint(x, y); host.style.display = ''; return el && el !== document.body && el !== document.documentElement ? el : null; };
+  const note = (text) => { const n = document.createElement('div'); n.className = 'note'; n.textContent = text; root.appendChild(n); setTimeout(() => n.remove(), 3500); };
+  function setMode(on) {
+    P.mode = on;
+    $('pill').classList.toggle('on', on);
+    $('pill').innerHTML = on ? 'Click a part, or drag over an area <kbd>esc</kbd>' : 'Ask for a change';
+    $('marks').innerHTML = '';
+    let layer = root.querySelector('.layer');
+    if (on && !layer) { layer = document.createElement('div'); layer.className = 'layer'; root.insertBefore(layer, $('marks')); }
+    if (!on && layer) layer.remove();
+  }
+  function draw(a, label) {
+    const r = a.kind === 'area' ? `<div class="area" style="left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px"></div>` : `<div class="hl" style="left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px"></div>`;
+    $('marks').innerHTML = r + (label ? `<div class="tag" style="left:${a.x}px;top:${Math.max(16, a.y - 3)}px">${esc(label)}</div>` : '');
+  }
+  function compose(anchor) {
+    setMode(false);
+    P.draft = anchor;
+    draw(anchor);
+    const W = innerWidth, H = innerHeight;
+    const x = Math.max(8, Math.min(anchor.x, W - 298));
+    let y = anchor.y + anchor.h + 8;
+    if (y + 160 > H) y = Math.max(8, anchor.y - 168);
+    $('ui').innerHTML = `<div class="box" style="left:${x}px;top:${y}px"><div class="where"><b>On</b> ${esc(anchor.kind === 'area' ? 'this area' : anchor.label)}</div>
+      <textarea placeholder="What should change?" aria-label="What should change"></textarea>
+      <div class="row"><span class="who">${esc(P.agent)} gets it</span><button class="x" id="cancel">Cancel</button><button class="go" id="ask">Ask ↵</button></div></div>`;
+    root.querySelector('textarea').focus();
+  }
+  function cancel() { P.draft = null; $('ui').innerHTML = ''; $('marks').innerHTML = ''; }
+  async function ask() {
+    const ta = root.querySelector('textarea');
+    const text = ta ? ta.value.trim() : '';
+    if (!text) { if (ta) ta.focus(); return; }
+    const btn = $('ask'); btn.disabled = true;
+    const anchor = P.draft;
+    // The picture is of the app as it is: Pylon's marks and box off while it's taken.
+    host.style.visibility = 'hidden';
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let res;
+    try { res = await ipcRenderer.invoke('app', 'ask', { text, anchor, vw: innerWidth, vh: innerHeight }); }
+    catch (e) {
+      host.style.visibility = '';
+      btn.disabled = false;
+      const old = root.querySelector('.box .err'); if (old) old.remove();
+      btn.closest('.box').insertAdjacentHTML('beforeend', `<div class="err">${esc(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, ''))}</div>`);
+      return;
+    }
+    host.style.visibility = '';
+    cancel();
+    note(res && res.queued ? `Sent. ${P.agent} gets it when it finishes what it’s doing.` : `Sent to ${P.agent}.`);
+  }
+  root.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('#pill')) { if (P.draft) cancel(); setMode(!P.mode); return; }
+    if (t.closest('#cancel')) { cancel(); return; }
+    if (t.closest('#ask')) ask();
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.tagName === 'TEXTAREA') { e.preventDefault(); ask(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+  });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && P.mode) { e.preventDefault(); setMode(false); } }, true);
+  root.addEventListener('mousemove', (e) => {
+    if (!P.mode || !e.target.closest('.layer')) return;
+    if (P.drag) {
+      const x = Math.min(P.drag.x, e.clientX), y = Math.min(P.drag.y, e.clientY), w = Math.abs(e.clientX - P.drag.x), h = Math.abs(e.clientY - P.drag.y);
+      if (w > 5 || h > 5) { P.drag.moved = true; draw({ kind: 'area', x, y, w, h }); }
+      return;
+    }
+    const el = hitAt(e.clientX, e.clientY);
+    if (!el) { $('marks').innerHTML = ''; return; }
+    const r = el.getBoundingClientRect();
+    draw({ kind: 'el', x: r.left, y: r.top, w: r.width, h: r.height }, describe(el));
+  });
+  root.addEventListener('mousedown', (e) => { if (P.mode && e.button === 0 && e.target.closest('.layer')) { e.preventDefault(); P.drag = { x: e.clientX, y: e.clientY, moved: false }; } });
+  root.addEventListener('mouseup', (e) => {
+    const d = P.drag;
+    P.drag = null;
+    if (!P.mode || !d) return;
+    const round = (v) => Math.round(v);
+    if (d.moved) {
+      const x = Math.min(d.x, e.clientX), y = Math.min(d.y, e.clientY);
+      compose({ kind: 'area', x: round(x), y: round(y), w: round(Math.abs(e.clientX - d.x)), h: round(Math.abs(e.clientY - d.y)) });
+      return;
+    }
+    const el = hitAt(e.clientX, e.clientY);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    compose({ kind: 'el', label: describe(el), path: pathOf(el), tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 120), x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height) });
+  });
+  const put = () => { if (!host.isConnected) document.documentElement.appendChild(host); };
+  if (document.documentElement) put(); else addEventListener('DOMContentLoaded', put);
+  // Kept last on the page, if the app replaces its body.
+  new MutationObserver(put).observe(document, { childList: true, subtree: false });
+}
+
+if (location.protocol !== 'app:' && location.protocol !== 'browser:') {
   const WORTH = /pass|user|login|e.?mail|card|cc.?|cvc|cvv|exp|address|street|zip|postal|city|phone|tel|name/i;
   const label = (el) => {
     if (el.labels && el.labels[0]) return el.labels[0].innerText.trim().slice(0, 80);

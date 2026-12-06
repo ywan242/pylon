@@ -40,6 +40,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .convo { max-width: 720px; margin: 0 auto; padding: 28px 24px 24px; display: flex; flex-direction: column; gap: 12px; }
 .side2 .convo { max-width: none; margin: 0; padding: 20px 20px 20px; }
 .you { align-self: flex-end; max-width: 80%; background: var(--raise); border-radius: 10px; padding: 8px 12px; font-size: calc(var(--fs) + 0.5px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.you .youon { display: block; color: var(--faint); font-size: calc(var(--fs) - 1.5px); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .convo .say { font-size: calc(var(--fs) + 0.5px); line-height: 1.6; }
 .quiet { color: var(--faint); display: flex; align-items: center; gap: 10px; font-size: calc(var(--fs) + 0.5px); }
 .quiet b { color: var(--text); font-weight: 500; }

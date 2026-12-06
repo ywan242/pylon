@@ -759,20 +759,41 @@ function taskPages(task) {
       pages.push(Object.assign({ key: 'dashboard:' + it, tab: x.id, kind: 'dashboard', conn: '', name: (() => { try { return dashboards.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
     }
   }
+  // Apps it made or opened (pyl apps new|open|check <cmd>, pyl <cmd> …), each in its tab: the app
+  // running as it does anywhere in Pylon, where the person can point at a part and ask for a change.
+  if (apps) {
+    const seen = [], at = {};
+    const re = /pyl apps (?:new|open|check|logs|use)\s+([a-z][a-z0-9-]*)/g;
+    for (const st of task.steps) {
+      if (st.kind !== 'cmd') continue;
+      let m;
+      while ((m = re.exec(st.cmd))) { at[m[1]] = Math.max(at[m[1]] || 0, st.at || 0); if (!seen.includes(m[1])) seen.push(m[1]); }
+    }
+    for (const x of tabs.all()) { const c = !x.wc.isDestroyed() && x.taskOf === task.id && apps.hostOf(x.wc.getURL() || x.wanted || ''); if (c && !seen.includes(c)) seen.push(c); }
+    for (const c of seen) {
+      if (!apps.isUserApp(c, { ws: wsOfTask(task) }) || shut('app:' + c, at[c])) continue;
+      const x = apps.openApp(c, { quiet: true, task: task.id });
+      if (x.taskOf !== task.id) continue; // beside another task now
+      let name = c;
+      try { name = bundle(wsOfTask(task)).apps.get(c).name; } catch (e) { /* has problems */ }
+      pages.push(Object.assign({ key: 'app:' + c, tab: x.id, kind: 'userapp', conn: '', name, title: name }, look({ id: 'app:' + c, name })));
+    }
+  }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
     pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
   }
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?)\b/.test(s.cmd));
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(s.cmd));
+  const appFocus = lastCmd && /pyl apps (open|new|check)\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'userapp');
   const designFocus = lastCmd && /pyl designs\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'design');
   const dashFocus = lastCmd && /pyl dashboards?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'dashboard');
   const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'sheet');
   const noteFocus = lastCmd && /pyl notes\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'note');
   const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastCmd.cmd) && pages.find((p) => p.kind === 'app');
   const filesFocus = lastCmd && (/pyl files\b/.test(lastCmd.cmd) || /--for files\b/.test(lastCmd.cmd)) && pages.find((p) => p.kind === 'files');
-  const f = designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
+  const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   return { pages, focus: f ? f.tab : '' };
 }
@@ -2215,10 +2236,18 @@ function taskFiles(task) {
   return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
+// A task that builds an app made for Pylon with the person ("Build an app").
+const BUILD_PROMPT = `[This task builds an app made for Pylon, with the user. Read the guide first: pyl apps guide. Then:
+1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
+2. Write the design in Designs: pyl designs new "<app name>", one short spec artboard (what it's for, its data, its functions and what each changes, which connections it uses) and one artboard per screen. Ask the user with pyl ask whether to build it, or what to change.
+3. Build it: pyl apps new <cmd>, then make its files into this app. pyl apps check <cmd> until it's right, then pyl apps open <cmd>: it shows beside this conversation, running as it will in Pylon.
+4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails.
+Change only files in the app's folder. The user can point at a part of the running app and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
 function taskPrompt(task, text, first) {
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
+  if (task.build) return BUILD_PROMPT + '\n\n' + text;
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
@@ -2227,7 +2256,9 @@ function taskPrompt(task, text, first) {
   lines.push(picked.length ? '[Any other connection or app can be used too: pyl list]' : '[Find the connections and apps this needs: pyl list, or pyl list <words>]');
   return lines.join('\n') + '\n\n' + text;
 }
-function runTask(task, text, first) {
+// shown: what the person's message shows, when the agent gets more than they wrote (a pointed-at
+// part of an app: { text, on }).
+function runTask(task, text, first, shown) {
   let r = taskRunners.get(task.id);
   if (!r) {
     r = newRunner(task.agent, task);
@@ -2241,7 +2272,8 @@ function runTask(task, text, first) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([{ kind: 'you', text, at: Date.now() }]), answer: '', error: '', interrupted: false });
+    const step = shown ? { kind: 'you', text: shown.text, on: shown.on, at: Date.now() } : { kind: 'you', text, at: Date.now() };
+    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false });
   }
   r.run(taskPrompt(task, text, first), { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
   pushState();
@@ -2472,6 +2504,61 @@ function openSettings(section) {
 }
 // Views showing apps outside the tabs (the app builder's).
 const appViewsExtra = () => [];
+// An app's page beside a task (the one building it) has Pylon's point-and-ask tools: what the
+// person asks goes to that task as their message, with where they pointed and a picture of it.
+const appAsks = new Map(); // task id → messages waiting for it to finish what it's doing
+function builderOf(wc) {
+  const t = tabs && tabs.all().find((x) => x.wc === wc);
+  const task = t && t.taskOf && conns.task(t.taskOf);
+  return task ? { on: true, agent: AGENT_LABEL[task.agent] || 'The agent' } : { on: false };
+}
+async function appAsk(wc, cmd, a) {
+  const t = tabs.all().find((x) => x.wc === wc);
+  const task = t && t.taskOf && conns.task(t.taskOf);
+  if (!task) throw new Error('No task is building this app now.');
+  const text = String(a.text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Say what should change.');
+  const an = a.anchor && typeof a.anchor === 'object' ? a.anchor : {};
+  const num = (v) => Math.max(0, Math.round(Number(v) || 0));
+  const box = { x: num(an.x), y: num(an.y), w: num(an.w), h: num(an.h) };
+  // A picture of where they pointed, with some of what's around it.
+  let pic = '';
+  try {
+    const z = wc.getZoomFactor() || 1, pad = 24;
+    const vw = num(a.vw) || 4000, vh = num(a.vh) || 4000;
+    const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
+    const r = { x: Math.round(x * z), y: Math.round(y * z), width: Math.round((Math.min(vw, box.x + box.w + pad) - x) * z), height: Math.round((Math.min(vh, box.y + box.h + pad) - y) * z) };
+    if (r.width > 4 && r.height > 4) {
+      const img = await wc.capturePage(r);
+      const dir = pylon.taskDir(task.id);
+      fs.mkdirSync(dir, { recursive: true });
+      pic = path.join(dir, `.asked-${Date.now().toString(36)}.png`); // not among the task's files
+      fs.writeFileSync(pic, img.toPNG());
+    }
+  } catch (e) { pic = ''; }
+  let name = cmd, dir = '';
+  try { dir = bundle(wsOfTask(task)).apps.folder(cmd); name = bundle(wsOfTask(task)).apps.get(cmd).name; } catch (e) { /* has problems */ }
+  const where = an.kind === 'area' ? `an area of its page (${box.w}×${box.h} at ${box.x},${box.y})` : `${String(an.label || 'a part').slice(0, 80)} on its page`;
+  const msg = `${text}\n\n[Pointed at ${where}, in the app “${name}” (${cmd}${dir ? `, its folder: ${dir}` : ''}).${an.path ? ` Element: ${String(an.path).slice(0, 300)}.` : ''}${an.text ? ` Its text: “${String(an.text).slice(0, 120)}”.` : ''}${pic ? ` Picture: ${pic}` : ''}]`;
+  const r = taskRunners.get(task.id);
+  const on = `${an.kind === 'area' ? 'An area' : String(an.label || 'A part').slice(0, 80)} in ${name}`;
+  const ask = { msg, text, on: on.charAt(0).toUpperCase() + on.slice(1) };
+  if ((r && r.busy) || appAsks.has(task.id)) { appAsks.set(task.id, (appAsks.get(task.id) || []).concat([ask])); return { queued: true }; }
+  runTask(task, msg, false, ask);
+  return { queued: false };
+}
+// Asks that came while it worked go to it, together, once it's done.
+setInterval(() => {
+  for (const [id, list] of appAsks) {
+    const task = conns && conns.task(id);
+    if (!task) { appAsks.delete(id); continue; }
+    const r = taskRunners.get(id);
+    if (r && r.busy) continue;
+    appAsks.delete(id);
+    const shown = list.length === 1 ? list[0] : { text: list.map((x) => x.text).join('\n\n'), on: list.map((x) => x.on).join(' · ') };
+    try { runTask(task, list.map((x) => x.msg).join('\n\n'), false, shown); } catch (e) { appAsks.set(id, list); }
+  }
+}, 1500);
 const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
 
 
@@ -3528,6 +3615,7 @@ async function pageCommand(t, cmd, arg) {
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
+    case 'app-build': openPage('browser://task/?build=1'); return true;
     case 'task-run': {
       const text = String(a.prompt || '').trim();
       if (!text) throw new Error('Say what the task is.');
@@ -3537,7 +3625,7 @@ async function pageCommand(t, cmd, arg) {
       // The connections checked on the new task's page, and those named with @.
       const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
       const mode = MODES[a.mode] ? a.mode : settings.get('mode');
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow() });
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!a.build });
       runTask(task, text, true);
       return task;
     }
@@ -4094,6 +4182,7 @@ async function command(cmd, arg) {
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
+    case 'app-build': openPage('browser://task/?build=1'); return true;
     case 'show-src': showSource(String(arg)); return true;
     case 'cli-quick': return cliQuick();
     case 'tab-select': selectTab(arg); return true;
@@ -4477,7 +4566,7 @@ async function start() {
   });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(),
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
