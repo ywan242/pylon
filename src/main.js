@@ -30,6 +30,7 @@ const SH = require('./sheets');
 const { Designs } = require('./designs');
 const DB = require('./dashboards');
 const { Apps } = require('./apps');
+const { Builds } = require('./builds');
 const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
 const DX = require('./design-export');
@@ -38,7 +39,7 @@ const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
 const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
@@ -343,7 +344,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards']);
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -359,7 +360,7 @@ function srcOf(t) {
   return c ? c.id : 'loose';
 }
 function srcTabs(src) {
-  const list = tabs.all().filter((t) => !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && srcOf(t) === src);
+  const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && srcOf(t) === src);
   return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
 }
 const lastTab = {}; // source → the tab last shown in it (never a task)
@@ -521,18 +522,26 @@ function bundle(id) {
   B.apps.watch();
   B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
   B.apps.on('item', (ev) => { if (apps) apps.onItem(B.id, ev); });
+  // App Builder: drafts of the apps being built, and what's known of each build.
+  B.drafts = new Apps(path.join(dir, 'App Builder'));
+  B.drafts.watch();
+  B.drafts.on('files', (ev) => { if (apps) apps.onFiles(B.id + '#draft', ev); if (here()) sendPages('builds', { cmd: ev.cmd }); });
+  B.drafts.on('item', (ev) => { if (apps) apps.onItem(B.id + '#draft', ev); });
+  B.builds = new Builds(path.join(dir, 'App Builder'), B.drafts, B.apps);
+  B.builds.on('change', () => { if (here()) sendPages('builds', null); });
   B.triggers.start();
   return B;
 }
 function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; dashboards = B.dashboards; }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
-const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app']);
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'builder']);
 function switchWs(id) {
   if (!workspaces.get(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
   useWs(id);
   sendPages('ws', null);
+  for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
   for (const t of tabs.all()) if (WS_PAGES.has(kindOf(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   showSource('home');
@@ -627,6 +636,7 @@ function cleanFrame(a) {
   };
 }
 function taskPages(task) {
+  if (task.build && buildOfTask(task.id)) return { pages: [], focus: '' }; // its window shows them
   const order = [];
   let last = null;
   // Pages the user closed in the panel stay closed, until the task uses them again.
@@ -2237,12 +2247,12 @@ function taskFiles(task) {
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
 // A task that builds an app made for Pylon with the person ("Build an app").
-const BUILD_PROMPT = `[This task builds an app made for Pylon, with the user. Read the guide first: pyl apps guide. Then:
+const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in App Builder: a window with this conversation and, beside it, the app's Design, App and Files tabs. Read the guide first: pyl apps guide. Then:
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
-2. Write the design in Designs: pyl designs new "<app name>", one short spec artboard (what it's for, its data, its functions and what each changes, which connections it uses) and one artboard per screen. Ask the user with pyl ask whether to build it, or what to change.
-3. Build it: pyl apps new <cmd>, then make its files into this app. pyl apps check <cmd> until it's right, then pyl apps open <cmd>: it shows beside this conversation, running as it will in Pylon.
-4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails.
-Change only files in the app's folder. The user can point at a part of the running app and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
+2. Write the design in Designs: pyl designs new "<app name>", one short spec artboard (what it's for, its data, its functions and what each changes, which connections it uses) and one artboard per screen. It shows in the Design tab. Ask the user with pyl ask whether to build it, or what to change.
+3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right.
+4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. The draft has data of its own: try things freely.
+Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
 function taskPrompt(task, text, first) {
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
@@ -2504,6 +2514,170 @@ function openSettings(section) {
 }
 // Views showing apps outside the tabs (the app builder's).
 const appViewsExtra = () => [];
+/* ---------- App Builder ---------- */
+// An app being built has a window of its own: the conversation with the agent building it, and
+// beside it the app's design (the Designs page), its draft running as it will in Pylon, and its
+// files. Its pages are Pylon tabs, kept in that window (as with Open in new window).
+const BUILD_TABS = ['design', 'app', 'files', 'publish'];
+const buildWins = new Map(); // build id → { w, ws, tab, views: { chat, head, design, app } }
+const buildersConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'builder') || null;
+const buildsOf = (ws) => bundle(ws || wsNow()).builds;
+function buildOfTask(taskId) { if (!taskId) return null; const t = conns.task(taskId); return t && t.build ? buildsOf(wsOfTask(t)).byTask(taskId) : null; }
+// The design a build's agent made: the newest in Designs from its task.
+function buildDesign(B, b) {
+  if (b.design && B.designs.exists(b.design)) return b.design;
+  if (!b.task) return '';
+  const d = B.designs.list().filter((x) => x.task === b.task).sort((x, y) => (y.at || 0) - (x.at || 0))[0];
+  if (d) { try { B.builds.edit(b.id, (x) => { x.design = d.item; }); } catch (e) { /* gone */ } }
+  return d ? d.item : '';
+}
+// What App Builder's list shows of one.
+function buildRow(B, b) {
+  const t = b.task && conns.task(b.task);
+  const state = B.builds.state(b);
+  const live = b.versions.length ? b.versions[b.versions.length - 1].v : 0;
+  const status = t && t.status === 'running' ? 'building' : t && t.status === 'needs' ? 'needs' : live && state === 'same' ? 'live' : live ? 'changed' : t && (t.status === 'failed' || t.status === 'stopped') ? 'stopped' : 'draft';
+  // The latest words in its conversation: the person's or the agent's.
+  let latest = null;
+  if (t) for (let i = t.steps.length - 1; i >= 0 && !latest; i--) { const st = t.steps[i]; if (st.sub) continue; if (st.kind === 'you') latest = { by: me(), text: st.text, at: st.at }; else if (st.kind === 'text') latest = st.note ? { by: '', text: st.text, at: st.at } : { by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: st.text, at: st.at }; }
+  if (t && t.status === 'needs') { const q = asks.get(t.id); if (q && q.type === 'question') latest = { by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: q.ask, at: Date.now(), asks: true }; }
+  let name = b.name || '';
+  try { if (b.cmd) name = B.drafts.get(b.cmd).name; } catch (e) { /* has problems */ }
+  return { id: b.id, cmd: b.cmd, name: name || (t ? taskName(t) : 'New app'), live, state, status, latest: latest ? Object.assign({}, latest, { text: String(latest.text || '').replace(/\s+/g, ' ').slice(0, 200) }) : null,
+    updated: Math.max(b.updated || 0, t ? t.updated || 0 : 0), task: b.task, agent: t ? AGENT_LABEL[t.agent] || '' : '', versions: b.versions.map((v) => ({ v: v.v, at: v.at, notes: v.notes })), design: buildDesign(B, b) };
+}
+// A build's tab in its window: a Pylon tab, moved there.
+function buildTabOf(id, url) {
+  const t = tabs.open(url, { activate: false });
+  t.build = id;
+  t.away = true;
+  try { win.contentView.removeChildView(t.view); } catch (e) { /* not there */ }
+  round(t, 0);
+  return t;
+}
+function openBuild(id, tab) {
+  const B = bundle(wsNow());
+  const b = B.builds.get(id);
+  if (!b) throw new Error('No such app being built.');
+  let W = buildWins.get(id);
+  if (W && !W.w.isDestroyed()) { if (tab) W.tab = tab; syncBuild(id); W.w.show(); W.w.focus(); return W; }
+  const w = new BaseWindow({ width: 1360, height: 880, minWidth: 900, minHeight: 560, title: 'App Builder', backgroundColor: pageBg(), show: false });
+  W = { w, ws: B.id, tab: tab || (b.cmd ? 'app' : 'design'), views: {} };
+  buildWins.set(id, W);
+  const chatUrl = b.task ? `browser://task/?id=${encodeURIComponent(b.task)}&solo=1` : `browser://task/?build=1&b=${encodeURIComponent(id)}&solo=1`;
+  W.views.chat = buildTabOf(id, chatUrl);
+  W.views.head = buildTabOf(id, `browser://build/?id=${encodeURIComponent(id)}`);
+  for (const k of ['chat', 'head']) { w.contentView.addChildView(W.views[k].view); W.views[k].view.setVisible(true); awayWins.set(W.views[k].id, w); }
+  w.on('resize', () => layoutBuild(id));
+  w.on('closed', () => {
+    buildWins.delete(id);
+    for (const t of Object.values(W.views)) { awayWins.delete(t.id); if (tabs.get(t.id)) tabs.close(t.id); }
+    pushState();
+  });
+  syncBuild(id);
+  w.show();
+  return W;
+}
+// Its views follow the build: the design once there is one, the draft once it's made.
+function syncBuild(id) {
+  const W = buildWins.get(id);
+  if (!W || W.w.isDestroyed()) return;
+  const B = bundle(W.ws);
+  const b = B.builds.get(id);
+  if (!b) { W.w.close(); return; }
+  const add = (k, url) => {
+    const cur = W.views[k];
+    if (cur && tabs.get(cur.id) && (cur.wc.getURL() || cur.wanted) === url) return;
+    if (cur && tabs.get(cur.id)) { cur.wc.loadURL(url).catch(() => {}); return; }
+    const t = buildTabOf(id, url);
+    if (k === 'app') t.taskOf = b.task; // the point-and-ask tools, for its conversation
+    W.views[k] = t;
+    W.w.contentView.addChildView(t.view);
+    awayWins.set(t.id, W.w);
+  };
+  const d = buildDesign(B, b);
+  if (d) add('design', designUrl(d));
+  if (b.cmd && B.drafts.exists(b.cmd)) add('app', `app://${b.cmd}.draft/`);
+  if (W.views.app) W.views.app.taskOf = b.task;
+  // The chat moves from the new-task page to its task once it starts.
+  if (b.task && W.views.chat && !/[?&]id=/.test(W.views.chat.wc.getURL() || '')) W.views.chat.wc.loadURL(`browser://task/?id=${encodeURIComponent(b.task)}&solo=1`).catch(() => {});
+  let name = b.name || 'New app';
+  try { if (b.cmd) name = B.drafts.get(b.cmd).name; } catch (e) { /* has problems */ }
+  W.w.setTitle(`${name} · App Builder`);
+  layoutBuild(id);
+}
+const BUILD_HEAD = 48;
+function layoutBuild(id) {
+  const W = buildWins.get(id);
+  if (!W || W.w.isDestroyed()) return;
+  const [cw, ch] = W.w.getContentSize();
+  const lw = Math.round(Math.min(480, Math.max(360, cw * 0.36)));
+  const V = W.views;
+  if (V.chat) setBounds(V.chat.view, { x: 0, y: 0, width: lw, height: ch });
+  const body = W.tab !== 'files' && V[W.tab] && tabs.get(V[W.tab].id) ? V[W.tab] : null;
+  if (V.head) setBounds(V.head.view, { x: lw, y: 0, width: cw - lw, height: body ? BUILD_HEAD : ch });
+  for (const k of ['design', 'app']) {
+    const t = V[k];
+    if (!t || !tabs.get(t.id)) continue;
+    const on = t === body;
+    if (on) setBounds(t.view, { x: lw, y: BUILD_HEAD, width: cw - lw, height: ch - BUILD_HEAD });
+    t.view.setVisible(on);
+  }
+}
+function showBuild(id, tab) {
+  const W = buildWins.get(id);
+  if (W && BUILD_TABS.includes(tab)) W.tab = tab;
+  if (W) { syncBuild(id); sendPages('builds', { id }); }
+}
+// The list and the window's header ask for these (pageCommand).
+function buildCommand(cmd, a) {
+  const B = bundle(wsNow());
+  if (cmd === 'builds-list') return { list: B.builds.list().map((b) => buildRow(B, b)), conn: buildersConn() };
+  if (cmd === 'build-new') { const b = B.builds.add({}); openBuild(b.id); return b; }
+  if (cmd === 'build-open') { openBuild(String(a.id || a)); return true; }
+  // Building a live app that isn't in App Builder yet: a draft from it, and a build for it.
+  if (cmd === 'build-app') {
+    const c = String(a.cmd || '');
+    let b = B.builds.byCmd(c);
+    if (!b) { B.builds.startFrom(c); b = B.builds.add({ cmd: c, name: (() => { try { return B.apps.get(c).name; } catch (e) { return c; } })() }); }
+    openBuild(b.id, 'app');
+    return true;
+  }
+  const b = B.builds.get(String(a.id || ''));
+  if (!b) throw new Error('No such app being built.');
+  if (cmd === 'build-get') {
+    const W = buildWins.get(b.id);
+    const row = buildRow(B, b);
+    const files = b.cmd && B.drafts.exists(b.cmd) ? require('./builds').appFiles(B.drafts.folder(b.cmd)) : [];
+    let problems = [];
+    if (b.cmd) problems = B.drafts.problems(b.cmd);
+    return Object.assign(row, { tab: W ? W.tab : 'design', files, dir: b.cmd ? B.drafts.folder(b.cmd) : '', problems, designTitle: row.design ? (() => { try { return B.designs.meta(row.design).title; } catch (e) { return ''; } })() : '' });
+  }
+  if (cmd === 'build-tab') { showBuild(b.id, String(a.tab)); return true; }
+  if (cmd === 'build-publish') {
+    const t = b.task && conns.task(b.task);
+    if (t && t.status === 'running') throw new Error('Wait until the agent is done.');
+    const was = b.versions.length;
+    const x = B.builds.publish(b.id, a.notes, me());
+    const v = x.versions[x.versions.length - 1].v;
+    if (t) conns.updateTask(t.id, { steps: conns.task(t.id).steps.concat([{ kind: 'text', text: was ? `${me()} updated the app to v${v}.` : `${me()} published the app (v${v}). It's under Pylon's apps now.`, at: Date.now(), note: true }]) });
+    pushState();
+    sendPages('builds', { id: b.id });
+    return { v };
+  }
+  if (cmd === 'build-file') { if (b.cmd) shell.showItemInFolder(path.join(B.drafts.folder(b.cmd), String(a.file || ''))); return true; }
+  if (cmd === 'build-folder') { if (b.cmd) shell.openPath(B.drafts.folder(b.cmd)); return true; }
+  if (cmd === 'build-live') { if (b.cmd && B.apps.exists(b.cmd)) { apps.openApp(b.cmd); win.focus(); } return true; }
+  if (cmd === 'build-remove') {
+    const W = buildWins.get(b.id);
+    if (W && !W.w.isDestroyed()) W.w.close();
+    if (b.cmd && B.drafts.exists(b.cmd)) shell.trashItem(B.drafts.folder(b.cmd)).catch(() => {});
+    B.builds.remove(b.id);
+    return true;
+  }
+  throw new Error('Unknown command');
+}
+setInterval(() => { for (const id of buildWins.keys()) syncBuild(id); }, 2000);
 // An app's page beside a task (the one building it) has Pylon's point-and-ask tools: what the
 // person asks goes to that task as their message, with where they pointed and a picture of it.
 const appAsks = new Map(); // task id → messages waiting for it to finish what it's doing
@@ -2797,6 +2971,8 @@ const designUrl = (item) => `browser://design/?d=${encodeURIComponent(item)}`;
 const designTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item);
 function openDesign(item, o) {
   o = o || {};
+  const bd = o.task && buildOfTask(o.task);
+  if (bd) { try { bundle(wsNow()).builds.edit(bd.id, (x) => { x.design = item; }); } catch (e) { /* gone */ } showBuild(bd.id, 'design'); const W = buildWins.get(bd.id); if (W && W.views.design) return W.views.design; }
   let t = designTab(item);
   if (!t) t = tabs.open(designUrl(item), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
@@ -3237,7 +3413,7 @@ async function shotNote(rel, store) {
   return f;
 }
 const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
-const openTask = (id) => openPage(`browser://task/?id=${encodeURIComponent(id)}`);
+const openTask = (id) => { const b = buildOfTask(id); if (b) return openBuild(b.id); return openPage(`browser://task/?id=${encodeURIComponent(id)}`); };
 const newTask = (connId) => openPage(`browser://task/?conn=${encodeURIComponent(connId || '')}`);
 
 async function connCheck(c) {
@@ -3447,6 +3623,7 @@ function connView(id) {
 
 async function pageCommand(t, cmd, arg) {
   const a = arg || {};
+  if (/^builds?-/.test(cmd)) return buildCommand(cmd, a);
   switch (cmd) {
     case 'prefs': return prefs();
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
@@ -3615,7 +3792,6 @@ async function pageCommand(t, cmd, arg) {
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
-    case 'app-build': openPage('browser://task/?build=1'); return true;
     case 'task-run': {
       const text = String(a.prompt || '').trim();
       if (!text) throw new Error('Say what the task is.');
@@ -3625,8 +3801,12 @@ async function pageCommand(t, cmd, arg) {
       // The connections checked on the new task's page, and those named with @.
       const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
       const mode = MODES[a.mode] ? a.mode : settings.get('mode');
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!a.build });
+      // App Builder's new app: the task is its conversation, kept out of the task list.
+      const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
+      if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
       runTask(task, text, true);
+      if (bd) syncBuild(bd.id);
       return task;
     }
     // A task's mode, changed from its reply box: the next action it takes goes by it.
@@ -4182,7 +4362,6 @@ async function command(cmd, arg) {
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
-    case 'app-build': openPage('browser://task/?build=1'); return true;
     case 'show-src': showSource(String(arg)); return true;
     case 'cli-quick': return cliQuick();
     case 'tab-select': selectTab(arg); return true;
@@ -4566,11 +4745,11 @@ async function start() {
   });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot,
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
-  setInterval(() => { for (const B of WS.values()) if (B.apps) B.apps.watch(); }, 4000);
+  setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);
   // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
   // pylon's data folder is closed to them). Ones from before move there.
   const dlDir = path.join(workspaces.dir(FIRST), 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');

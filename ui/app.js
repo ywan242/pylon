@@ -250,7 +250,6 @@ function renderSide() {
     lastGrp = x.grp;
     return head + connRow(x);
   }).join('') + (!grouped && c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
-    + `<button class="row dim" id="buildApp" title="An agent builds an app for Pylon with you"><span class="ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${MI.plus}</svg></span><span class="name">Build an app</span></button>`
     : '<div class="empty-side">No connections yet. <button id="emptyAdd">Add</button></div>';
   function connRow(x) {
     const off = !x.state && x.kind === 'ssh';
@@ -548,7 +547,6 @@ document.addEventListener('click', (e) => {
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
-  if (q('#buildApp')) { api.invoke('app-build'); return; }
   if (q('#pylPath')) { api.invoke('cli-quick'); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }

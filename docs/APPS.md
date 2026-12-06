@@ -232,6 +232,20 @@ asks about each part an app can have:
 
 It writes the answers as the design (spec and screens), then builds.
 
+App Builder is one of Pylon's apps. Its page lists every app started there, with its version,
+status and the latest words in its conversation. Each one opens in a window of its own:
+
+- the conversation with the agent on the left;
+- **Design**: the design, in Designs;
+- **App**: the draft, running as it will in Pylon. Point at any part of it and ask for a change;
+  it goes to the agent as your message, with a picture of the part;
+- **Files**: the draft's files, and its versions.
+
+The agent works on a draft in `<workspace>/App Builder/<cmd>`, with its own data, away from the
+live app. Home and the sidebar show only live apps. **Publish** copies the draft's files (not its
+data) to `Apps/<cmd>` as v1; after a change, **Update to vN** does the same and keeps the live
+app's data. Only the person publishes; the agent doesn't.
+
 ### Testing
 
 The tester gets this file, the design and the running app, and checks:

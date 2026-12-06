@@ -15,8 +15,17 @@ function setupApps(M) {
   // M: bundle(ws), wsNow(), wsFor(ctx), tabs(), conns(), pylon(), me(), pushState(), PAGES, ROOT,
   //    taskDir(id), toast(text), views() → extra webContents showing apps (the builder's)
   const logs = new Map(); // ws:cmd → [{ at, level, text }]
-  const store = (ws) => M.bundle(ws).apps;
+  // Where an app runs: its workspace (the live app), or its workspace + DRAFT (its draft in App
+  // Builder, at app://<cmd>.draft/, with data of its own). Functions, logs and pages are kept apart.
+  const DRAFT = '#draft';
+  const wsOf = (sp) => String(sp).replace(/#draft$/, '');
+  const isDraft = (sp) => String(sp).endsWith(DRAFT);
+  const store = (sp) => (isDraft(sp) ? M.bundle(wsOf(sp)).drafts : M.bundle(sp).apps);
   const S = () => store(M.wsNow());
+  // The build a task is (App Builder), and so the draft its pyl commands work on.
+  const buildOf = (ctx) => { try { return ctx && ctx.task ? M.bundle(M.wsFor(ctx)).builds.byTask(ctx.task) : null; } catch (e) { return null; } };
+  const spaceFor = (ctx, cmd) => { const b = buildOf(ctx); return b && b.cmd === cmd ? M.wsFor(ctx) + DRAFT : M.wsFor(ctx); };
+  const urlOf = (sp, cmd) => `app://${cmd}${isDraft(sp) ? '.draft' : ''}/`;
 
   function log(ws, cmd, e) {
     const k = `${ws}:${cmd}`;
@@ -74,24 +83,30 @@ function setupApps(M) {
   }
 
   // What a page of the app shows: every tab and view on app://<cmd>/.
-  function appViews(cmd) {
+  function appViews(cmd, draft) {
+    const host = draft ? cmd + '.draft' : cmd;
     const out = [];
-    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostOf(t.wc.getURL()) === cmd) out.push(t.wc);
-    for (const wc of M.views()) if (wc && !wc.isDestroyed() && hostOf(wc.getURL()) === cmd) out.push(wc);
+    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostIn(t.wc.getURL()) === host) out.push(t.wc);
+    for (const wc of M.views()) if (wc && !wc.isDestroyed() && hostIn(wc.getURL()) === host) out.push(wc);
     return out;
   }
-  const hostOf = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
-  function toPages(cmd, msg) { for (const wc of appViews(cmd)) wc.send('app:event', msg); }
+  const hostIn = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
+  // The live app a page is (not a draft's page).
+  const hostOf = (u) => { const h = hostIn(u); return /\.draft$/.test(h) ? '' : h; };
+  // A page's app and where it runs.
+  const pageOf = (u, ws) => { const h = hostIn(u); return /\.draft$/.test(h) ? { cmd: h.slice(0, -6), sp: ws + DRAFT } : { cmd: h, sp: ws }; };
+  function toPages(sp, cmd, msg) { for (const wc of appViews(cmd, isDraft(sp))) wc.send('app:event', msg); }
 
-  function emit(ws, app, event, values, caller) {
-    if (ws === M.wsNow()) toPages(app.cmd, { event, values });
-    try { M.bundle(ws).triggers.event('app:' + app.cmd, event, values || {}); } catch (e) { /* no triggers for it */ }
+  function emit(sp, app, event, values, caller) {
+    if (wsOf(sp) === M.wsNow()) toPages(sp, app.cmd, { event, values });
+    if (isDraft(sp)) return; // a draft's events don't start anything
+    try { M.bundle(sp).triggers.event('app:' + app.cmd, event, values || {}); } catch (e) { /* no triggers for it */ }
   }
-  function notify(ws, app, title, body, item) {
-    if (store(ws).local(app.cmd).quiet) return;
+  function notify(sp, app, title, body, item) {
+    if (store(sp).local(app.cmd).quiet) return;
     try {
-      const n = new Notification({ title: title || app.name, body: body || '', silent: false });
-      n.on('click', () => openApp(app.cmd, { item }));
+      const n = new Notification({ title: (title || app.name) + (isDraft(sp) ? ' (draft)' : ''), body: body || '', silent: false });
+      n.on('click', () => (isDraft(sp) ? M.openBuildOf && M.openBuildOf(wsOf(sp), app.cmd) : openApp(app.cmd, { item })));
       n.show();
     } catch (e) { /* no notifications here */ }
   }
@@ -99,13 +114,13 @@ function setupApps(M) {
   const runner = makeAppRunner({ store, conn: connCall, emit, notify, log });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
-  function onItem(ws, ev) { if (ws === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
+  function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
   // Its files changed: its functions load again and its pages reload (an app being built shows
   // each change as it's made).
-  function onFiles(ws, ev) {
-    runner.reload(ws, ev.cmd);
-    if (ws !== M.wsNow()) return;
-    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) wc.reloadIgnoringCache();
+  function onFiles(sp, ev) {
+    runner.reload(sp, ev.cmd);
+    if (wsOf(sp) !== M.wsNow()) return;
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd, isDraft(sp))) wc.reloadIgnoringCache();
     M.pushState();
   }
 
@@ -128,8 +143,8 @@ function setupApps(M) {
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
   async function serve(req) {
     const u = new URL(req.url);
-    const cmd = u.hostname;
-    const St = S();
+    const { cmd, sp } = pageOf(req.url, M.wsNow());
+    const St = store(sp);
     let app;
     try { app = St.get(cmd); } catch (e) {
       const why = St.exists(cmd) ? e.message : `No app “${cmd}” in this workspace.`;
@@ -178,9 +193,8 @@ function setupApps(M) {
   // The pylon object's requests (page-preload.js): only from an app's own page, at its top.
   async function ipc(e, op, a) {
     const fr = e.senderFrame;
-    const cmd = fr && !fr.parent ? hostOf(fr.url) : '';
+    const { cmd, sp: ws } = fr && !fr.parent ? pageOf(fr.url, M.wsNow()) : {};
     if (!cmd) throw new Error('Not allowed');
-    const ws = M.wsNow();
     const app = store(ws).get(cmd);
     if (op === 'call') {
       const fn = app.functions[String(a && a.fn)];
@@ -204,7 +218,7 @@ function setupApps(M) {
   // Pictures of its page as it runs: in a hidden window with a tab's session and preload, so it's
   // the page as anyone sees it (its own data, its functions); a screen at a time down the page.
   async function shot(ws, cmd, width, ctx) {
-    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
+    if (wsOf(ws) !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
     const { PARTITION } = require('./tabs');
     const vh = width <= 500 ? 844 : 900;
@@ -213,7 +227,7 @@ function setupApps(M) {
     fs.mkdirSync(dir, { recursive: true });
     const out = [];
     try {
-      await w.loadURL(`app://${cmd}/`);
+      await w.loadURL(urlOf(ws, cmd));
       await new Promise((r) => setTimeout(r, 700)); // its first calls
       await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
       const full = Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => vh));
@@ -254,11 +268,11 @@ function setupApps(M) {
   }
   // The left panel's entries: each app in this workspace, with its state.
   function sidebar() {
-    return S().list().map((a) => ({ id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, state: a.ok ? 'ok' : 'needs', stateNote: a.building ? 'Being built' : a.ok ? 'On this Mac' : 'Has problems', about: a.about }));
+    return S().list().map((a) => ({ id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, state: a.ok ? 'ok' : 'needs', stateNote: a.ok ? 'On this Mac' : 'Has problems', about: a.about }));
   }
 
   /* ---------- pyl apps, pyl <cmd> ---------- */
-  function isUserApp(verb, ctx) { try { return store(M.wsFor(ctx)).exists(verb); } catch (e) { return false; } }
+  function isUserApp(verb, ctx) { try { return store(spaceFor(ctx, verb)).exists(verb); } catch (e) { return false; } }
   const readFrom = (ctx) => (p) => {
     const f = path.isAbsolute(p) ? p : path.join(ctx.cwd || (ctx.task ? M.taskDir(ctx.task) : process.cwd()), p);
     return fs.readFileSync(f);
@@ -266,7 +280,7 @@ function setupApps(M) {
   const shown = (v) => (v === undefined || v === null ? 'Done.' : typeof v === 'string' ? v : JSON.stringify(v, (k, x) => (x && x.type === 'Buffer' && Array.isArray(x.data) ? `<${x.data.length} bytes>` : x), 2));
 
   async function userAppCmd(cmd, argv, who, ctx, h) {
-    const ws = M.wsFor(ctx);
+    const ws = spaceFor(ctx, cmd);
     const St = store(ws);
     let app;
     try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
@@ -285,9 +299,10 @@ function setupApps(M) {
   }
 
   async function appsCmd(argv, who, ctx) {
-    const ws = M.wsFor(ctx);
-    const St = store(ws);
     const [sub, cmd, ...rest] = argv;
+    const b = buildOf(ctx);
+    const ws = spaceFor(ctx, cmd);
+    const St = store(ws);
     const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
     if (!sub || sub === 'list' || sub === 'ls') {
       const l = St.list();
@@ -297,6 +312,17 @@ function setupApps(M) {
     if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }
     if (sub === 'new') {
       if (!cmd) return { out: 'pyl apps new <cmd> [--name "…"] [--about "…"]', code: 64 };
+      // In App Builder: the app's draft, which the person publishes when it's ready.
+      if (b) {
+        if (b.cmd && b.cmd !== cmd) return { out: `This build is the app “${b.cmd}”; its files are in ${store(M.wsFor(ctx) + DRAFT).folder(b.cmd)}.`, code: 1 };
+        const B = M.bundle(M.wsFor(ctx));
+        if (B.apps.exists(cmd)) return { out: `There’s a live app “${cmd}” already. Pick another command.`, code: 1 };
+        const dir = B.drafts.create(cmd, flag('name'), flag('about'));
+        B.builds.edit(b.id, (x) => { x.cmd = cmd; x.name = flag('name') || x.name || cmd; });
+        if (M.showBuild) M.showBuild(b.id, 'app');
+        M.pushState();
+        return { out: `Made the draft: ${dir}\n  app.json, page/index.html, functions.js: a small app that works as it is. Change it into yours, then pyl apps check ${cmd}. It shows in the App tab as it changes; the person publishes it when it's ready.`, code: 0 };
+      }
       const dir = St.create(cmd, flag('name'), flag('about'));
       if (ctx.task && ws === M.wsNow()) openApp(cmd, { quiet: true, task: ctx.task, claim: true });
       M.pushState();
@@ -308,6 +334,7 @@ function setupApps(M) {
       const p = St.problems(cmd);
       return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
     }
+    if (sub === 'open' && isDraft(ws)) { if (M.showBuild) M.showBuild(b.id, 'app'); return { out: `Showing the draft of ${cmd} in the App tab.`, code: 0 }; }
     if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
@@ -332,7 +359,7 @@ function setupApps(M) {
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, isUserApp, hostOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

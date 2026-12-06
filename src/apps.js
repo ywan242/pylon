@@ -136,7 +136,7 @@ class Apps extends EventEmitter {
     return this.cmds().map((cmd) => {
       const r = this.read(cmd);
       const a = (r && r.app) || {};
-      return { cmd, name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'], building: fs.existsSync(path.join(this.folder(cmd), '.pylon', 'building')) };
+      return { cmd, name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'] };
     });
   }
   // An app that works, or an error saying what's wrong with it.

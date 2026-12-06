@@ -8,6 +8,8 @@ const T = {
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
   build: params.get('build') === '1', // Build an app: the agent builds one with the person
+  b: params.get('b') || '', // in App Builder: the app being built
+  solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
 // over the page; it draws the pill or the card, and the same dock as here.
@@ -38,12 +40,12 @@ const MARK = (st) => (st === 'running' ? '<i></i>' : st === 'needs' ? '<b></b>' 
 
 /* ---------- A new task ---------- */
 function buildNew() {
-  document.title = T.build ? 'Build an app' : 'New task';
+  document.title = T.build ? 'New app' : 'New task';
   document.body.className = 'taskpage';
   const R = T.ready || {};
   const agent = R.agent || 'claude';
   $('main').innerHTML = `<div class="nt">
-    <div class="thead"><span class="ttl">${T.build ? 'Build an app' : 'New task'}</span></div>
+    <div class="thead"><span class="ttl">${T.build ? 'New app' : 'New task'}</span></div>
     <div class="mid"><div class="pick" id="pick"></div></div>
     <div class="dock">
       <div class="bar2" id="box">
@@ -114,7 +116,8 @@ const isOn = (id) => id === T.connId || T.picked.has(id);
 // connection's page has that one.
 function renderPick() {
   let h = '';
-  if (T.recent.length) {
+  if (T.build) h += '<div class="pfoot static">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
+  else if (T.recent.length) {
     h += `<div class="pfoot static">Recent tasks</div>`;
     h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="mark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
   }
@@ -185,9 +188,9 @@ async function run() {
   if (!text) { $('prompt').focus(); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode, build: T.build });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode, build: T.build, b: T.b });
     T.id = t.id;
-    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
+    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
     await loadTask();
   } catch (e) { $('run').disabled = false; }
 }
@@ -195,7 +198,7 @@ async function run() {
 /* ---------- A task ---------- */
 function buildTask() {
   document.body.className = 'taskpage';
-  $('main').innerHTML = `<div class="tp">
+  $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
     <div class="left" id="left">
       <div class="thead"><span class="ttl" id="ttl"></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>

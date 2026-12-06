@@ -2886,4 +2886,6 @@ function commandList() {
   return parts;
 }
 
+// App Builder's help is pyl apps'.
+APP_HELP.builder = AREA_HELP.apps;
 module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

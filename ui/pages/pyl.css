@@ -471,3 +471,6 @@ body.float .send, body.float .stopb { width: 26px; height: 26px; }
 .fdot.done { background: var(--ok); }
 .fdot.failed { background: var(--bad); }
 @media (prefers-reduced-motion: reduce) { .fdot.running { animation: none; } }
+/* In App Builder's window: the conversation alone. */
+.tp.solo .pane, .tp.solo .resizer, .tp.solo .ptoggle { display: none !important; }
+.tp.solo .left { flex: 1 1 auto; width: auto !important; max-width: none; }
