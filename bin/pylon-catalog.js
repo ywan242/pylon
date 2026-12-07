@@ -85,12 +85,12 @@ function build(args) {
     console.log(`${id} v${meta.v} · ${Math.round(bundle.length / 1024)} KB`);
   }
   const index = Buffer.from(JSON.stringify({ v: 1, at: new Date().toISOString(), apps: out }, null, 2));
-  fs.mkdirSync(dist, { recursive: true });
+  fs.mkdirSync(path.join(dist, 'apps'), { recursive: true });
   fs.writeFileSync(path.join(dist, 'index.json'), index);
   fs.writeFileSync(path.join(dist, 'index.json.sig'), crypto.sign(null, index, key).toString('base64') + '\n');
   // Bundles no version names any more.
   const keep = new Set(out.map((a) => a.file));
-  for (const f of fs.readdirSync(path.join(dist, 'apps'))) if (!keep.has('apps/' + f)) fs.rmSync(path.join(dist, 'apps', f));
+  for (const f of fs.readdirSync(path.join(dist, 'apps'))) if (!f.startsWith('.') && !keep.has('apps/' + f)) fs.rmSync(path.join(dist, 'apps', f));
   console.log(`Signed an index of ${out.length} app${out.length === 1 ? '' : 's'} in ${dist}. Commit and push dist/ to publish.`);
 }
 
