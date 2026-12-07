@@ -40,6 +40,17 @@ if (location.protocol === 'browser:') {
     frame: { set: (f) => ipcRenderer.invoke('app', 'frame', f || {}), on: (fn) => { if (typeof fn === 'function') frameFns.push(fn); } },
     on: (name, fn) => { if (typeof fn === 'function') (ev[String(name)] = ev[String(name)] || []).push(fn); },
     toast: (text) => ipcRenderer.invoke('app', 'toast', String(text || '')),
+    // Hand something to an agent: the task working on these files gets it (or a new one starts).
+    // Only right after the person clicks or types, so a page can't start agents by itself.
+    agent: {
+      ask: async (text, o) => {
+        if (!navigator.userActivation || !navigator.userActivation.isActive) throw new Error('pylon.agent.ask works right after the person clicks or presses a key.');
+        o = o || {};
+        const pic = o.picture === true ? true : o.picture && typeof o.picture === 'object' ? { x: o.picture.x, y: o.picture.y, w: o.picture.w || o.picture.width, h: o.picture.h || o.picture.height } : false;
+        try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic }); }
+        catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, '')); }
+      },
+    },
     share: () => ipcRenderer.invoke('app', 'share', {}),
   });
   // Beside a task that builds it: point at a part of the running app and ask for a change. All of

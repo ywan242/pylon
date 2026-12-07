@@ -14,8 +14,8 @@ does the rest, the same way it does for Notes, Sheets, Calendar and Files:
 The app owns only its page (what it shows) and its functions (what it does).
 
 The framework is built (src/apps.js, app-run.js, app-host.js, apps-main.js), and apps can be
-shared (src/app-share.js); sharing items, triggers on an app's events and schedule, and `needs`
-beyond the page's rules are not yet.
+shared (src/app-share.js); its page can hand work to an agent, and its events can start tasks.
+Sharing items, its schedule, and `needs` beyond the page's rules are not yet.
 
 ## A folder
 
@@ -127,6 +127,8 @@ pylon.on('data.changed', ({ files }) => { … })                 // data/ files 
 pylon.on('item.changed', ({ item, by }) => { … })              // a shared item changed (anyone's edit)
 pylon.on('open', ({ item }) => { … })                          // opened from a notification or a link
 pylon.toast('Saved')
+await pylon.agent.ask('Make the fox calmer', { files: ['projects/fox/'], title: 'The Lighthouse Fox', picture: true })
+                                                               // hand it to an agent (see Asking an agent)
 pylon.share(button, item)                                      // the Share card for one item
 ```
 
@@ -137,6 +139,31 @@ pylon.share(button, item)                                      // the Share card
 
 It can't reach the network, connections, the vault or other apps: all of that goes through its
 functions. `needs` adds more.
+
+### Asking an agent
+
+Agents do the work; the person looks and decides. When they ask for something on the page (a
+change, a new project, an approval that means "go on"), the page hands it to an agent:
+
+```js
+button.onclick = async () => {
+  const r = await pylon.agent.ask(note.value, { files: [`projects/${id}/`], title: project.title, picture: true });
+  // r: { task, name, started, queued }: Pylon shows where it went
+};
+```
+
+- **Which agent:** the task the page is beside; else the task that last worked on those files
+  (called its functions or edited them); else, for a draft, the task building it; else a new task,
+  with the person's default agent and approval mode. A busy task gets it when it's done.
+- **What it gets:** the person's words, the app, its files (`files`: paths or folders in `data/`),
+  and a picture of the page (`picture: true`) or of a part of it (`{ x, y, w, h }`).
+- **Only after a click or a key:** it fails otherwise, so a page can't start agents on its own.
+- **The answer is the files.** The agent changes `data/`, and the page shows it. Keep what was
+  asked in `data/` too (a note with its status: open, working, done, and the agent's reply), so the
+  page shows it and any agent can find it.
+
+Its events can start a task as well: `pyl triggers add <cmd> "<event>" do task "…"`, which asks
+the user first.
 
 ## The functions
 
@@ -357,6 +384,9 @@ It writes the answers as the design, then builds:
   (beside a task, under Pylon's bar) and the whole window. Pylon draws the bar, the task's
   conversation, the sidebar and App Builder's window; the design never draws them. An app is
   used in Pylon, not in App Builder, so its screens never show a builder's chat or tabs.
+
+Each "ask for a change", "approve" or "new" on the page hands the request to an agent with
+`pylon.agent.ask` (see Asking an agent), naming the files it's about.
 
 To ask whether to build it, the builder asks "Build it?" with one option, Build it: the user
 types what to change in the same answer, so there's no second round trip.

@@ -193,6 +193,29 @@ class Apps extends EventEmitter {
     this.emit('item', { cmd, id, item: null, by });
     return true;
   }
+  // Which task worked on which of its files (its functions called from the task, or the task's
+  // agent editing data/ directly), so what the person asks on its page goes to that task.
+  // .pylon/work.json: { "<path in data/>": { task, at } }, "" for the app as a whole.
+  worked(cmd, rels, task) {
+    if (!task || !this.exists(cmd)) return;
+    const f = path.join(this.folder(cmd), '.pylon', 'work.json');
+    const w = readJson(f, {});
+    const at = Date.now();
+    for (const r of [''].concat(rels || [])) w[String(r).replace(/^data\//, '')] = { task: String(task), at };
+    const keep = Object.entries(w).sort((a, b) => b[1].at - a[1].at).slice(0, 400);
+    writeJson(f, Object.fromEntries(keep));
+  }
+  // The task that last worked on these files (paths or folders in data/), or on the app when none
+  // are named; alive(task) says whether that task is still there.
+  workerOf(cmd, files, alive) {
+    const w = readJson(path.join(this.folder(cmd), '.pylon', 'work.json'), {});
+    const want = (files || []).map((x) => String(x).replace(/^\/+|^data\//g, '').replace(/\/+$/, '')).filter(Boolean);
+    const hits = Object.entries(w).filter(([rel, v]) => v && v.task && (alive ? alive(v.task) : true) && (!want.length ||
+      (rel && want.some((x) => rel === x || rel.startsWith(x + '/') || x.startsWith(rel + '/')))));
+    hits.sort((a, b) => b[1].at - a[1].at);
+    return hits.length ? hits[0][1].task : '';
+  }
+
   // Which of the user's connections fills each role, on this Mac.
   local(cmd) { return readJson(path.join(this.folder(cmd), '.pylon', 'local.json'), {}); }
   setLocal(cmd, v) { writeJson(path.join(this.folder(cmd), '.pylon', 'local.json'), v); }

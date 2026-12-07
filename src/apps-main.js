@@ -101,7 +101,9 @@ function setupApps(M) {
   function emit(sp, app, event, values, caller) {
     if (wsOf(sp) === M.wsNow()) toPages(sp, app.cmd, { event, values });
     if (isDraft(sp)) return; // a draft's events don't start anything
-    try { M.bundle(sp).triggers.event('app:' + app.cmd, event, values || {}); } catch (e) { /* no triggers for it */ }
+    // The task that caused it, so a trigger's own task doesn't set it off again.
+    const data = Object.assign({}, values || {}, caller && caller.task ? { task: caller.task } : {});
+    try { M.bundle(sp).triggers.event('app:' + app.cmd, event, data); } catch (e) { /* no triggers for it */ }
   }
   function notify(sp, app, title, body, item) {
     if (store(sp).local(app.cmd).quiet) return;
@@ -219,6 +221,8 @@ function setupApps(M) {
     // Pylon's point-and-ask tools on the page (page-preload.js), beside a task that builds it.
     if (op === 'builder') return M.builderOf(e.sender);
     if (op === 'ask') return M.ask(e.sender, cmd, a || {});
+    // pylon.agent.ask: the person hands something to an agent (see M.agentAsk).
+    if (op === 'agent-ask') return M.agentAsk(e.sender, ws, cmd, a || {});
     if (op === 'share') throw new Error('Sharing an app’s items isn’t here yet.');
     throw new Error('Not allowed');
   }
@@ -300,7 +304,7 @@ function setupApps(M) {
   // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
   function userApps(ctx) {
     const St = M.bundle(M.wsFor(ctx)).apps;
-    return St.list().map((a) => { let help = ''; try { help = helpOf(St.get(a.cmd)); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help }; });
+    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = spaceFor(ctx, cmd);
@@ -316,6 +320,7 @@ function setupApps(M) {
     try { args = argsOf(f, rest, readFrom(ctx)); } catch (e) { return { out: `${e.message}\n\n${helpOf(app, fn)}`, code: 64 }; }
     if (!(await h.appAllowed(app, f.does, who, `pyl ${cmd} ${fn} ${rest.join(' ')}`.trim().slice(0, 300), ctx))) return ctx.noAnswer ? { out: `No answer from the user about pyl ${cmd} ${fn} (the card ran out of time). That isn’t a no: ask them, then try again.`, code: 6 } : { out: `The user said no to pyl ${cmd} ${fn}.`, code: 2 };
     try {
+      if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const v = await runner.call(ws, cmd, fn, args, { by: { name: M.me(), agent: who, task: ctx.task || '' }, me: M.me(), from: 'pyl', task: ctx.task || '' });
       return { out: shown(v), code: 0 };
     } catch (e) { return { out: e.message, code: 1 }; }
@@ -359,6 +364,7 @@ function setupApps(M) {
       let app;
       try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
       if (!(await h.appAllowed(app, 'change', who, `Edit ${app.name}'s data files directly`, ctx))) return { out: 'The user said no.', code: 2 };
+      if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const dir = path.join(St.folder(cmd), 'data');
       const list = [];
       const walk = (d, rel) => { let n = []; try { n = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const r = rel ? rel + '/' + x.name : x.name; if (x.isDirectory()) walk(path.join(d, x.name), r); else if (list.length < 60) list.push(`  data/${r}  (${fs.statSync(path.join(d, x.name)).size} bytes)`); } };

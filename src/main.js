@@ -2326,7 +2326,9 @@ function eventsWords(events) {
   return events.slice(0, 20).map(one).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
 }
 async function runTrigger(t, events, why, ws) {
-  const c = conns.get(t.owner);
+  // An app made for Pylon owns it as app:<cmd>.
+  const ua = !conns.get(t.owner) && /^app:/.test(t.owner) && bundle(ws || wsNow()).apps.exists(t.owner.slice(4)) ? t.owner.slice(4) : '';
+  const c = conns.get(t.owner) || (ua ? { id: '', name: (() => { try { return bundle(ws || wsNow()).apps.get(ua).name; } catch (e) { return ua; } })() } : null);
   if (!c) return { ok: false, result: 'Its connection was removed.' };
   const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
   if (t.do.kind === 'task') {
@@ -2372,7 +2374,7 @@ function taskFiles(task) {
 const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in App Builder: a window with this conversation and, beside it, the app's Design, App and Files tabs. App Builder is only where it's made: the app itself is used in Pylon, in its sidebar and beside tasks. Read the guide first: pyl apps guide (Building one, and Its data). Then:
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
 2. Design it in Designs: pyl designs new "<app name>". Agents do the work in Pylon; the person looks and decides. So the page is for seeing results, picking, approving and asking for a change, not controls for making things by hand. Write one spec artboard (what it's for, what agents do, what the person decides, each kind of file in data/, its functions, its connections, and the first version if the app is big), then one artboard per screen of the app's own page, at 480px and full width. Start with its home screen, what opens from the sidebar: usually a list of its projects or files with each one's state and what needs the person, how a new one starts, and how it looks empty. Don't skip it. Draw only the app's page: never Pylon's bar, a task's conversation, the sidebar or App Builder's window. Ask with pyl ask "<one line on the design>. Build it?" --option "Build it" and no other option: they type what to change instead, in the same answer.
-3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first.
+3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files.
 4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
 Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
 function taskPrompt(task, text, first) {
@@ -2867,6 +2869,59 @@ async function appAsk(wc, cmd, a) {
   runTask(task, msg, false, ask);
   return { queued: false };
 }
+// pylon.agent.ask on any app's page: what the person asks goes to the task working on it, with a
+// picture of the page if the app wants one. Which task: the one the page is beside; else the one
+// that last worked on the files it names (or on the app, when it names none: Apps.workerOf); else
+// the build's, for a draft; else a new task. A task that's busy gets it when it's done.
+async function agentAsk(wc, sp, cmd, a) {
+  const draft = String(sp).endsWith('#draft'), ws = String(sp).replace(/#draft$/, '');
+  const B = bundle(ws), St = draft ? B.drafts : B.apps;
+  const app = St.get(cmd);
+  const text = String(a.text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Say what you’d like done.');
+  const files = (Array.isArray(a.files) ? a.files : a.files ? [a.files] : []).map((x) => String(x).replace(/^\/+|^data\//g, '').slice(0, 300)).filter(Boolean).slice(0, 20);
+  const title = String(a.title || '').trim().slice(0, 80);
+  const alive = (id) => { const t = conns.task(id); return !!t && wsOfTask(t) === ws; };
+  const tab = tabs.all().find((x) => x.wc === wc);
+  let task = tab && tab.taskOf && alive(tab.taskOf) ? conns.task(tab.taskOf) : null;
+  if (!task) { const id = St.workerOf(cmd, files, alive); if (id) task = conns.task(id); }
+  if (!task && draft) { const b = B.builds.byCmd(cmd); if (b && b.task && alive(b.task)) task = conns.task(b.task); }
+  const started = !task;
+  if (!task) task = conns.addTask({ connId: '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws });
+  // A picture: the part of the page it names, or the whole of what shows.
+  let pic = '';
+  try {
+    const p = a.picture;
+    if (p) {
+      const z = wc.getZoomFactor() || 1;
+      const num = (v) => Math.max(0, Math.round(Number(v) || 0));
+      const r = p && typeof p === 'object' ? { x: Math.round(num(p.x) * z), y: Math.round(num(p.y) * z), width: Math.round(num(p.w) * z), height: Math.round(num(p.h) * z) } : null;
+      const img = r && r.width > 4 && r.height > 4 ? await wc.capturePage(r) : await wc.capturePage();
+      const dir = pylon.taskDir(task.id);
+      fs.mkdirSync(dir, { recursive: true });
+      pic = path.join(dir, `.asked-${Date.now().toString(36)}.png`);
+      fs.writeFileSync(pic, img.toPNG());
+    }
+  } catch (e) { pic = ''; }
+  const dataDir = path.join(St.folder(cmd), 'data');
+  const msg = `${text}\n\n[${M_ME()} asked this on the page of the app “${app.name}”${title ? `, about “${title}”` : ''}${draft ? ' (the draft being built)' : ''}. ` +
+    (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}. ` : `Its data: ${dataDir}. `) +
+    `pyl ${cmd} help has its commands and files; edit the files directly where that's simpler (pyl apps files ${cmd}). Its page shows what you change.${pic ? ` Picture of the page: ${pic}` : ''}]`;
+  const ask = { msg, text, on: `From ${app.name}${title ? ' · ' + title : ''}` };
+  St.worked(cmd, files, task.id);
+  const r = taskRunners.get(task.id);
+  let queued = false;
+  if (!started && ((r && r.busy) || appAsks.has(task.id))) { appAsks.set(task.id, (appAsks.get(task.id) || []).concat([ask])); queued = true; }
+  else runTask(task, msg, started, ask);
+  const name = taskName(conns.task(task.id) || task);
+  // Where it went, on the app's own page, for a moment; Open shows the task.
+  prompt({ tab: tab ? tab.id : '', type: 'ack', tone: 'done', from: '', state: '', title: started ? `Started a task for ${app.name}` : `Sent to ${AGENT_LABEL[task.agent] || 'the agent'} · ${name}`, detail: queued ? 'It gets it when it finishes what it’s doing.' : '',
+    buttons: [{ id: 'open', label: 'Open', primary: true }] }, (c) => { if (c === 'open') openTask(task.id); }, 10000);
+  pushState();
+  return { task: task.id, name, started, queued };
+}
+const M_ME = () => settings.get('yourName') || 'The person';
+
 // Asks that came while it worked go to it, together, once it's done.
 setInterval(() => {
   for (const [id, list] of appAsks) {
@@ -4925,7 +4980,7 @@ async function start() {
   });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },

@@ -1809,6 +1809,7 @@ function makePylon(o) {
   const TRIG = require('./triggers');
   // What each kind of owner can be triggered by, besides time, and what --if can look at.
   function eventsOf(c) {
+    if (c.userApp) return { events: c.events || [], keys: 'the keys its events carry (pyl ' + c.userApp + ' help)' };
     if (c.kind === 'app' && c.app === 'notes') return { events: ['note.created', 'note.changed', 'note.deleted'], keys: 'folder, title, by' };
     if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
     if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
@@ -1980,10 +1981,17 @@ function makePylon(o) {
     } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : e.code === 2 ? 2 : 1 }; }
   }
 
+  // A connection, or an app made for Pylon (whose events, from app.json, can start a task).
+  function connOrApp(name, ctx) {
+    const c = conns.find(name);
+    if (c) return c;
+    const ua = o.userApps ? o.userApps(ctx).find((a) => a.cmd === String(name || '').replace(/^app:/, '')) : null;
+    return ua ? { id: 'app:' + ua.cmd, name: ua.name, kind: 'app', userApp: ua.cmd, events: ua.events } : null;
+  }
   async function onCmd(argv, who, ctx) {
     const store = o.triggers && o.triggers(ctx);
     if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
-    const conn = conns.find(argv[0]);
+    const conn = connOrApp(argv[0], ctx);
     if (!conn) return { out: `No connection or app “${argv[0] || ''}”. ${ON_USAGE}`, code: 64 };
     const at = argv.indexOf('do');
     if (at < 2) return { out: ON_USAGE, code: 64 };
@@ -1998,6 +2006,7 @@ function makePylon(o) {
     } catch (e) { return { out: `${e.message}${ev.events.length ? `\n${conn.name}'s events: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}`, code: 64 }; }
     const kind = tail[0];
     if (kind === 'task') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'task', prompt: tail.slice(1).join(' ') }; }
+    else if ((kind === 'call' || kind === 'run') && conn.userApp) return { out: `An app's events can start a task or tell the user: do task "…" or do notify "…".`, code: 64 };
     else if (kind === 'call' || kind === 'run') {
       const f = tail[1] && fnList(conn).find((x) => x.name === tail[1]);
       if (!f) return { out: `${conn.name} has no function “${tail[1] || ''}” (pyl run ${conn.id} lists them).`, code: 64 };
@@ -2010,7 +2019,7 @@ function makePylon(o) {
     if (ctx.onResume) ctx.onResume();
     if (!ok) return ctx.noAnswer ? { out: 'No answer from the user about the trigger (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 } : { out: 'The user said no to the trigger.', code: 2 };
     const t = store.add({ owner: conn.id, when, cond, act, name: flag('--name'), by: who });
-    return { out: `Added ${t.id} to ${conn.name}: ${words} → ${TRIG.doWords(act)}.${t.next ? ` First run: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It shows on ${conn.name}'s page; pyl triggers off ${t.id} turns it off.`, code: 0 };
+    return { out: `Added ${t.id} to ${conn.name}: ${words} → ${TRIG.doWords(act)}.${t.next ? ` First run: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} ${conn.userApp ? 'pyl triggers lists it' : `It shows on ${conn.name}'s page`}; pyl triggers off ${t.id} turns it off.`, code: 0 };
   }
   async function triggersCmd(argv, who, ctx) {
     const store = o.triggers && o.triggers(ctx);
@@ -2036,7 +2045,7 @@ function makePylon(o) {
       const r = await store.fire(t, [], `run by ${who}`);
       return { out: `${t.id}: ${r.ok ? 'ran' : 'didn’t run'}${r.result ? ': ' + r.result : ''}`, code: r.ok ? 0 : 1 };
     }
-    const conn = sub ? conns.find(sub) : null;
+    const conn = sub ? connOrApp(sub, ctx) : null;
     if (sub && !conn) return { out: `No connection or app “${sub}”.`, code: 64 };
     const list = store.list(conn ? conn.id : '');
     const ev = conn ? eventsOf(conn) : null;
@@ -2522,6 +2531,7 @@ function makePylon(o) {
         const mine = st.appFiles.get(k) || new Set();
         for (const r of changed(dir, 6, (r) => !/\.tmp$/.test(r) && Date.now() - (ap.ours.get(path.join(dir, r)) || 0) >= 3000)) mine.add(r);
         if (!mine.size) continue;
+        try { ap.worked(cmd, [...mine], ctx.task); } catch (e) { /* not recorded */ }
         st.appFiles.set(k, mine);
         let app = null;
         try { app = ap.get(cmd); } catch (e) { /* app.json has problems: pyl apps check says */ }

@@ -114,6 +114,7 @@ function makeAppRunner(o) {
           if (bad.length) throw new Error(`Not written: ${bad.slice(0, 8).join(' ')}`);
         }
         if (S.ours) S.ours.set(f, Date.now());
+        if ((c.caller || {}).task && S.worked) S.worked(cmd, [path.relative(path.join(S.folder(cmd), 'data'), f).split(path.sep).join('/')], c.caller.task);
         fs.writeFileSync(f, typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v) : JSON.stringify(v, null, 2));
         return null;
       }
