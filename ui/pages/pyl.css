@@ -358,9 +358,38 @@ button.phead:hover { background: var(--hover); border-radius: 10px; }
 .fname.on { color: var(--ember); }
 .frow .fs { font-size: calc(var(--fs) - 1.5px); }
 /* Home: apps you can add */
-.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
-.appcard { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
-.appcard b { display: block; font-weight: 500; }
+/* Home's apps: a launcher (big icons, a dot and a note when one needs you); All apps' cards. */
+.launch { display: grid; grid-template-columns: repeat(auto-fill, 108px); gap: 2px 6px; margin: 0 -6px; }
+.lapp { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 6px 10px; border-radius: 10px; min-width: 0; }
+.lapp:hover { background: var(--hover); }
+.lapp:focus-visible { outline: 2px solid var(--ember); outline-offset: -2px; }
+.lic { position: relative; display: block; }
+.ldot { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--ember); box-shadow: 0 0 0 2px var(--bg); }
+.lnm { font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lfrom { margin-top: -5px; font-size: calc(var(--fs) - 1.5px); color: var(--faint); }
+.lnote { margin-top: -5px; font-size: calc(var(--fs) - 1.5px); color: var(--bad); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.appc { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.appc[data-conn] { cursor: default; }
+.appc[data-conn]:hover { background: var(--hover); }
+.appcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.appcol b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appcol .ab { color: var(--dim); }
+.appcol .wait { color: var(--bad); font-size: calc(var(--fs) - 1px); }
+.pinb { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--faint); flex: none; }
+.pinb:hover { background: var(--soft); color: var(--text); }
+.pinb.on { color: var(--text); }
+.pinb.on svg path:first-child { fill: currentColor; }
+.asearch { display: flex; align-items: center; width: 240px; height: 28px; padding: 0 10px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line2); }
+.asearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
+.asearch:focus-within { box-shadow: inset 0 0 0 1px var(--line3); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.abar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cats { display: flex; gap: 6px; flex-wrap: wrap; }
+.catb { height: 26px; padding: 0 11px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line2); color: var(--dim); }
+.catb:hover { color: var(--text); }
+.catb.on { background: var(--text); color: var(--bg); box-shadow: none; }
+.showall { margin-top: 8px; align-self: flex-start; }
 
 /* A task's top row (no tab row above it): its title, and the panel's buttons when the panel is
    closed. It moves the window, like the tab row elsewhere. */

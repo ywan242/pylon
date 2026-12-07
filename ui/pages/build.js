@@ -28,7 +28,7 @@ function body(b) {
     const first = !b.live;
     return `<div class="files"><div class="pubsheet">
       <b>${first ? 'Publish ' + esc(b.name) : 'Update ' + esc(b.name) + ' to v' + (b.live + 1)}</b>
-      <span class="dim">${first ? 'It shows under Pylon’s apps for everyone in this workspace.' : 'The live app gets the draft’s files. Its data stays.'}</span>
+      <span class="dim">${first ? 'It shows under Apps for everyone in this workspace.' : 'The live app gets the draft’s files. Its data stays.'}</span>
       ${b.problems.length ? `<div class="err">Fix these first:\n- ${b.problems.map(esc).join('\n- ')}</div>` : ''}
       <textarea id="notes" placeholder="What’s new (optional)"></textarea>
       <div class="row"><button class="btn small quiet" data-act="cancel">Cancel</button><button class="btn small primary" data-act="go"${b.problems.length ? ' disabled' : ''}>${first ? 'Publish' : 'Update'}</button></div>

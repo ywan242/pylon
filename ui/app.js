@@ -59,6 +59,7 @@ const MI = {
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
+  pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
   folder: '<path d="M2 4.5A1 1 0 0 1 3 3.5h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
@@ -79,7 +80,7 @@ function menuItems() {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
     if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? Its sign-in and memo are deleted.</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('task', 'plus', 'New task');
+    if (c.kind === 'app') return mi('task', 'plus', 'New task') + mi('unpin', 'pin', 'Remove from sidebar');
     const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
     return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
   }
@@ -133,6 +134,7 @@ async function rowAct(act) {
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   closeMenu();
   if (act === 'task') api.invoke('task-new', c ? c.id : '');
+  else if (act === 'unpin') api.invoke('app-pin', { id, on: false });
   else if (act === 'go') api.invoke('row-conn-go', id);
   else if (act === 'copy') api.invoke('row-copy', id);
   else if (act === 'remove-yes') api.invoke('row-conn-remove', id);
@@ -207,7 +209,6 @@ window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); })
 // each one's group: its provider (AWS, Google…, from its address) or its kind.
 const PROVIDERS = [[/(^|\.)(aws\.amazon\.com|amazonaws\.com)$/, 'AWS'], [/(^|\.)(google\.com|googleapis\.com|gmail\.com)$/, 'Google'], [/(^|\.)(github\.com|githubusercontent\.com)$/, 'GitHub'], [/(^|\.)(microsoft\.com|live\.com|office\.com|azure\.com)$/, 'Microsoft']];
 function providerOf(x) {
-  if (x.kind === 'app') return 'Pylon’s apps';
   if (x.kind === 'ssh') return 'Servers';
   const h = x.site || '';
   for (const [re, name] of PROVIDERS) if (re.test(h)) return name;
@@ -217,27 +218,47 @@ function providerOf(x) {
   const base = parts.length > 2 && /^(co|com|org|net|gov|ac)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2] || h;
   return base ? base[0].toUpperCase() + base.slice(1) : 'Other';
 }
-const KIND_GROUP = { web: 'Websites', api: 'APIs', ssh: 'Servers', app: 'Pylon’s apps' };
+const KIND_GROUP = { web: 'Websites', api: 'APIs', ssh: 'Servers' };
 function ordered(list, p) {
   const by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }), newest: (a, b) => (b.created || 0) - (a.created || 0), used: (a, b) => (b.usedAt || 0) - (a.usedAt || 0) || (b.created || 0) - (a.created || 0) }[p.sideSort];
   let out = list.map((x, i) => Object.assign({}, x, { i }));
   if (by) out.sort((a, b) => by(a, b) || a.i - b.i);
   if (!p.sideGroup || p.sideGroup === 'none') return out;
   for (const x of out) x.grp = p.sideGroup === 'kind' ? KIND_GROUP[x.kind] || 'Other' : providerOf(x);
-  // A provider with only one connection goes under Other; groups in the order of their first member, apps last.
+  // A provider with only one connection goes under Other; groups in the order of their first member.
   if (p.sideGroup === 'provider') {
     const n = {};
     for (const x of out) n[x.grp] = (n[x.grp] || 0) + 1;
-    for (const x of out) if (n[x.grp] === 1 && x.kind !== 'app' && x.kind !== 'ssh') x.grp = 'Other';
+    for (const x of out) if (n[x.grp] === 1 && x.kind !== 'ssh') x.grp = 'Other';
   }
   const rank = {};
-  out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Pylon’s apps' ? 1e6 : x.grp === 'Other' ? 1e5 : i; });
+  out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
   return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
 }
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
   $('homeNav').innerHTML = `<button class="${rowCls('home')}" data-src="home"><span class="ico">${ICON.house}</span><span class="name">Home</span></button>`;
-  const c = ordered(S.conns, S.prefs || {});
+  const p = S.prefs || {}, closed = p.sideClosed || {};
+  // Apps: the pinned ones (an app off the sidebar still shows while it's open), then All apps.
+  const appsAll = S.conns.filter((x) => x.kind === 'app');
+  const off = new Set(p.unpinned || []);
+  let appsShown = appsAll.filter((x) => !off.has(x.id));
+  const curApp = appsAll.find((x) => x.id === S.src);
+  if (curApp && !appsShown.includes(curApp)) appsShown = appsShown.concat([curApp]);
+  const secHead = (sec, n, needs) => {
+    const b = document.querySelector(`.sectog[data-sec="${sec}"]`);
+    if (!b) return;
+    b.setAttribute('aria-expanded', String(!closed[sec]));
+    b.querySelector('.secn').textContent = closed[sec] ? String(n) : '';
+    b.querySelector('.cue').hidden = !(closed[sec] && needs);
+  };
+  secHead('apps', appsAll.length, appsAll.some((x) => x.state === 'needs'));
+  $('apps').hidden = !!closed.apps;
+  $('apps').innerHTML = closed.apps ? '' : appsShown.map((x) => connRow(x)).join('')
+    + `<button class="${rowCls('allapps')} dim more" data-src="allapps"><span class="ico">${ICON.more}</span><span class="name">All apps</span><span class="count">${appsAll.length}</span></button>`;
+  const c = ordered(S.conns.filter((x) => x.kind !== 'app'), p);
+  secHead('conns', c.length, c.some((x) => x.state === 'needs' || x.ask));
+  $('conns').hidden = !!closed.conns;
   const grouped = (S.prefs || {}).sideGroup && S.prefs.sideGroup !== 'none';
   let shown = SHOW.conns || grouped ? c : c.slice(0, CONN_CAP); // grouped, every one shows: a group cut short reads as all there is
   const cur = c.find((x) => x.id === S.src);
@@ -245,7 +266,7 @@ function renderSide() {
   const sortBtn = $('sortConns');
   if (sortBtn) sortBtn.classList.toggle('open', RM.kind === 'sort');
   let lastGrp = null;
-  $('conns').innerHTML = c.length ? shown.map((x) => {
+  $('conns').innerHTML = closed.conns ? '' : c.length ? shown.map((x) => {
     const head = grouped && x.grp !== lastGrp ? `<div class="sidegrp">${esc(x.grp)}</div>` : '';
     lastGrp = x.grp;
     return head + connRow(x);
@@ -533,7 +554,7 @@ document.addEventListener('focusout', (e) => { if (e.target.id === 'aUrl') setTi
 $('addOnly').addEventListener('click', () => add(false));
 
 /* ---------- Doing things ---------- */
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const q = (sel) => e.target.closest(sel);
   let el;
   if ((el = q('[data-rmenu]'))) { e.stopPropagation(); if (menuOn(el.dataset.rmenu, el.dataset.rid)) closeMenu(); else { RM.kind = el.dataset.rmenu; RM.id = el.dataset.rid; RM.confirm = false; renderSide(); } return; }
@@ -546,6 +567,8 @@ document.addEventListener('click', (e) => {
   if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
   if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
   if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
+  if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
+  if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }

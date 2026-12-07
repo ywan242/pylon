@@ -33,6 +33,8 @@ const DEFAULTS = {
   yourName: '',           // what people you share with see; empty: your Mac's user name
   sideSort: 'added',       // the sidebar's connections: added (as they were added) | name | newest | used
   sideGroup: 'none',       // none | provider | kind
+  sideClosed: {},          // the sidebar's sections closed: { apps: true, conns: true }
+  unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
 };
 

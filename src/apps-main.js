@@ -272,7 +272,7 @@ function setupApps(M) {
     return S().list().map((a) => {
       const sh = M.shareMark ? M.shareMark(M.wsNow(), a.cmd) : null; // shared with you: whose, and a version waiting
       const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : 'On this Mac';
-      return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
+      return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, shared: !!sh, state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
     });
   }
 

@@ -350,7 +350,8 @@ const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
-  if (k === 'home' || k === 'settings') return k;
+  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : 'home'; // All apps is a view of Home
+  if (k === 'settings') return k;
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
@@ -393,6 +394,7 @@ function showSource(src) {
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
   else if (src === 'home') openPage(HOME);
+  else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'settings') openSettings('');
   else if (src === 'tasks') newTask('');
   else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
@@ -839,7 +841,7 @@ function tabView(t) {
     Object.assign(v, look({ id: 'app:' + cmd, name: v.title }));
     v.frame = t.wc.appFrame || null;
   }
-  else if (k === 'home') v.title = 'Home';
+  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : 'Home';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : 'New task';
@@ -862,7 +864,7 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c) }, look(c)))
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
@@ -1048,7 +1050,20 @@ function stack() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
+// The sidebar's Apps and Connections sections, closed or open; an app off the sidebar (it stays in All apps).
+function sideClosed(a) {
+  const o = Object.assign({}, settings.get('sideClosed') || {});
+  if (!['apps', 'conns'].includes(a && a.sec)) return prefs();
+  if (a.closed) o[a.sec] = true; else delete o[a.sec];
+  settings.set('sideClosed', o); pushState(); return prefs();
+}
+function appPin(a) {
+  const id = String((a && a.id) || '');
+  const off = (settings.get('unpinnedApps') || []).filter((x) => x !== id);
+  if (id && !(a && a.on)) off.push(id);
+  settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
+}
+function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -3652,6 +3667,8 @@ async function pageCommand(t, cmd, arg) {
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'copy': clipboard.writeText(String(a || '')); return true;
     case 'home': return pylState();
+    case 'app-pin': return appPin(a);
+    case 'show-src': showSource(String(a)); return true;
     // Home's table and panels: per connection what its memo knows, what agents must ask about,
     // and when it was last used; recent pyl activity; the agents and their settings.
     case 'home-extra': {
@@ -3667,7 +3684,7 @@ async function pageCommand(t, cmd, arg) {
       const models = settings.get('models') || {}, efforts = settings.get('efforts') || {};
       const agents = [['claude', 'Claude Code', cl], ['codex', 'Codex', cx], ['antigravity', 'Antigravity', ag]]
         .map(([id, name, f]) => ({ id, name, found: !!f.ok, model: models[id] || '', effort: efforts[id] || '', isDefault: settings.get('agent') === id }));
-      const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon }));
+      const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon, about: x.blurb || '', cat: x.cat || '' }));
       return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })) };
     }
     case 'add-conn': send('add-conn', a || {}); return true;
@@ -4392,6 +4409,8 @@ async function command(cmd, arg) {
     case 'open-task': openTask(String(arg)); return true;
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
+    case 'side-closed': return sideClosed(arg);
+    case 'app-pin': return appPin(arg);
     case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
     case 'row-conn-remove': {
       const id = String(arg);
