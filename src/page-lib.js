@@ -486,9 +486,26 @@ function lib() {
   // the vault. Marked like a filled field, so reading the page never shows it afterwards.
   const secret = (r) => {
     const el = get(r);
-    const v = ('value' in el && typeof el.value === 'string' && el.value) ? el.value : (el.innerText || el.textContent || '');
+    const own = (x) => String(('value' in x && typeof x.value === 'string' && x.value) ? x.value : (x.innerText || x.textContent || '')).trim();
+    const v = own(el);
+    // The element's own value or text, when it's one long run without spaces: that's the secret.
+    if (/^\S{12,}$/.test(v) || /^(INPUT|TEXTAREA)$/.test(el.tagName)) { vaulted.add(el); return v; }
+    // A key in words: 16 or more key characters with a digit in them (not a long word).
+    const keyLike = (t) => /^(?=.*\d)[A-Za-z0-9_.+/=-]{16,}$/.test(t);
+    // Pointed at a "Copy" button (or a box) beside a secret that has no ref of its own: the one
+    // key-like string in the nearest box around it that has one. Two different ones: not a guess.
+    for (let box = el, up = 0; box && up < 5; box = box.parentElement, up++) {
+      const found = new Map();
+      for (const f of box.querySelectorAll('input, textarea')) if (keyLike(f.value.trim())) found.set(f.value.trim(), f);
+      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const t of n.textContent.split(/\s+/)) if (keyLike(t) && n.parentElement) found.set(t, n.parentElement);
+      if (found.size === 1) { const [[t, at]] = [...found]; vaulted.add(at); return t; }
+      if (found.size > 1) throw new Error('More than one key-like string there; point at the one to keep.');
+    }
+    // A button's or link's own label ("Copy") is never the secret.
+    if (/^(BUTTON|A)$/.test(el.tagName) || /^(button|link)$/.test(el.getAttribute('role') || '')) return '';
     vaulted.add(el);
-    return String(v).trim();
+    return v;
   };
   window.__cb = { tree, find, point, spotsOf, stillOn, at, select, setValue, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }

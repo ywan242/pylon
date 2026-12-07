@@ -198,6 +198,8 @@ ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEn
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
 
+// Where the map's list of apps ends: the apps installed here go in before it.
+const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
   apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
 pyl apps guide has the whole spec.
@@ -878,7 +880,7 @@ function makePylon(o) {
       const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
-        : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it> --as token --for ${conn.id} (the user approves saving it).`;
+        : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id} (the user approves saving it).`;
       return { out: `The user chose: create a new ${t === 'aws' ? 'AWS access key' : 'API key'} for ${conn.name} on their behalf. Do it ${on}: find the API keys page, create a key named "Pylon" with only the access the task needs (if the site asks for a scope and you aren't sure, read-only), and never copy, print or type the key yourself. ${keep} Then run your call again.`, code: 7 };
     }
     return r === 'none'
@@ -2411,7 +2413,9 @@ function makePylon(o) {
       shown = others.slice().sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)).slice(0, LIST_SOME);
       note = `${others.length - LIST_SOME} more connections aren't shown (these are the most used). Find the ones a task needs by what they're for: pyl list <words>`;
     }
+    let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
     const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
+      ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
       others.length ? 'Connections:' : 'No connections yet. The user adds them with + in Pylon.', ...shown.map(row)];
     if (note) out.push('', note);
     if (o.wsCount && o.wsCount() > 1) out.push('', `These are the ones in the workspace “${wsName(ws)}”; a task uses only those.`);
@@ -2632,12 +2636,15 @@ function makePylon(o) {
     // pyl help <area>, pyl <area> help: an area's details (pyl web help…); pyl help all: everything.
     const isHelp = (w) => /^(help|--help|-h)$/.test(w || '');
     const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
-    if (isHelp(verb) && name === 'all') return { out: helpAll(), code: 0 };
+    // The apps installed here (built, shared or from the catalog) are in the map too, a line each.
+    const mine = () => { try { return (o.userApps && o.userApps(ctx)) || []; } catch (e) { return []; } };
+    const helpMap = () => { const m = mine(); return m.length ? HELP.replace(HELP_APPS_END, `\n\nApps installed here:\n${m.map((a) => `  pyl ${a.cmd} …`.padEnd(45) + (a.about || a.name)).join('\n')}${HELP_APPS_END}`) : HELP; };
+    if (isHelp(verb) && name === 'all') return { out: helpAll(helpMap(), mine().map((a) => a.help)), code: 0 };
     if (isHelp(verb) && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
     if (isHelp(verb) && name && areaOf(name)) return { out: AREA_HELP[areaOf(name)], code: 0 };
     if (appOf(verb) && isHelp(name)) return { out: APP_HELP[appOf(verb)], code: 0 };
     if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
-    if (!verb || isHelp(verb)) return { out: HELP + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
+    if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
     if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).', code: 0 };
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
@@ -2845,9 +2852,9 @@ function makePylon(o) {
   return { command, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
-// Everything at once (pyl help all): the map, each area's help, each app's.
-function helpAll() {
-  return [HELP, ...Object.values(AREA_HELP), ...Object.values(APP_HELP)].map((t) => t.trim()).join('\n\n' + '-'.repeat(60) + '\n\n');
+// Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
+function helpAll(map, more) {
+  return [map || HELP, ...Object.values(AREA_HELP), ...Object.values(APP_HELP), ...(more || []).filter(Boolean)].map((t) => t.trim()).join('\n\n' + '-'.repeat(60) + '\n\n');
 }
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
