@@ -2472,6 +2472,20 @@ function onLive(id, it, keepDraft) {
     sendPages('designlive', { item: draft.item, draft: { board: draft.board, title: draft.title, w: draft.w, n, exists: draft.exists, kb: kbs, body: /<body[\s>]/i.test(draft.html), who: AGENT_LABEL[(conns.task(id) || {}).agent] || 'The agent' } });
   }
 }
+// Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
+// Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong
+// or never applied is sent back as a message from Pylon, and the agent carries on (twice at most).
+async function endCheck(id) {
+  const t = conns.task(id);
+  if (!t || t.agent === 'claude' || t.status !== 'done' || !pylon) return;
+  await new Promise((res) => setTimeout(res, 300)); // the runner is done with its turn
+  let c;
+  try { c = await pylon.checkEdits(['--end'], AGENT_LABEL[t.agent] || t.agent, { task: id, who: AGENT_LABEL[t.agent] || t.agent }); } catch (e) { return; }
+  if (!c || !c.code) return;
+  const now = conns.task(id), r = taskRunners.get(id);
+  if (!now || now.status !== 'done' || (r && r.busy)) return;
+  try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}` }); } catch (e) { /* busy */ }
+}
 function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
   r.on('item', (it) => {
@@ -2555,6 +2569,7 @@ function wireTask(id, r) {
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
       pushState();
+      endCheck(id);
     }
   });
 }

@@ -2855,7 +2855,20 @@ function makePylon(o) {
 
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
   const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
+  // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
+  // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
+  // right after each edit instead (pyl check-edits).
   async function command(argv, ctx) {
+    const r = await runCommand(argv, ctx);
+    // Not after an app's own check: that has just said the same.
+    const t = ctx.task && !['check-edits', 'ask'].includes(argv[0]) && argv[1] !== 'check' && conns.task(ctx.task);
+    if (!t || t.agent === 'claude' || !r || typeof r.out !== 'string' || r.run) return r;
+    let c;
+    try { c = await checkEdits([], ctx.who || 'An agent', ctx); } catch (e) { return r; }
+    if (!c.code) return r;
+    return Object.assign({}, r, { out: `${r.out}${r.out && !r.out.endsWith('\n') ? '\n' : ''}\n${c.out}` });
+  }
+  async function runCommand(argv, ctx) {
     const who = ctx.who || 'An agent';
     const [verb, name, ...rest] = argv;
     // pyl help, pyl help <app>, pyl <app> help: an app's commands are in its own help.
@@ -3082,7 +3095,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, checkEdits, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
