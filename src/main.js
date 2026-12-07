@@ -162,9 +162,13 @@ function look(c) {
 const iconBusy = new Set();
 // An API's site: api.github.com → github.com. Its icon is the site's: the website connection's
 // when there is one, else the site's own /favicon.ico, learnt when it's added.
+// Some companies keep their APIs on a domain of their own: those count as the main site.
+const API_SITES = { 'amazonaws.com': 'amazon.com', 'googleapis.com': 'google.com', 'azure.com': 'microsoft.com', 'windows.net': 'microsoft.com' };
 function apiSite(url) {
   const h = hostOf(url) || '';
-  return /^[\d.]+$|^\[|^[^.]+$/.test(h) ? '' : h.split('.').slice(-2).join('.');
+  if (/^[\d.]+$|^\[|^[^.]+$/.test(h)) return '';
+  const site = h.split('.').slice(-2).join('.');
+  return API_SITES[site] || site;
 }
 // The icons a page names in its <link> tags, the largest first (its touch icon, then by size).
 async function pageIcons(url) {
