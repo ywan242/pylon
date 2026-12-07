@@ -4,6 +4,7 @@
 // the steps in words. A step is done when the user does it (clicks it, ticks it, fills it in);
 // the next one lights up; when all are done the note says so and goes. The agent's command waits
 // for that (pyl web <conn> guide), so the user never has to come back and say they've done it.
+// If the steps left vanish from the page (it did them itself), the wait ends too.
 // Runs in Pylon's tools world (it finds the controls by the refs agents read), drawn in a closed
 // shadow root that takes no clicks but the note's own close button.
 
@@ -123,7 +124,10 @@ function guide() {
       // Closed or finished, its last state stays for the command to read; stopped, nothing does.
       if (window.__pylGuide === g) window.__pylGuide = closed || now() < 0 ? { remove() {}, state: () => ({ done: done.slice(), closed }) } : null;
     }
-    const g = window.__pylGuide = { remove, state: () => ({ done: done.slice(), closed }) };
+    // gone: every step left has left the page (a dialog closed, or the page did the step itself,
+    // like a code box that submits once it's full), so no one can do them any more.
+    const gone = () => steps.some((s, i) => !done[i]) && steps.every((s, i) => done[i] || !elOf(s));
+    const g = window.__pylGuide = { remove, state: () => ({ done: done.slice(), closed, gone: gone() }) };
     draw();
     place();
     const firstEl = elOf(steps[0]);

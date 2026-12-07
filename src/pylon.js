@@ -717,7 +717,7 @@ function makePylon(o) {
     }
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
-    let last = first, end = '';
+    let last = first, end = '', goneFor = 0;
     while (Date.now() < until && !end) {
       await sleep(700);
       if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
@@ -727,15 +727,18 @@ function makePylon(o) {
       if (!st) end = 'moved';
       else if (st.closed) end = 'closed';
       else if (st.done.every(Boolean)) end = 'done';
-      else last = st;
+      // The steps left went from the page and stayed gone (about 2 s): the page did them itself.
+      else if (st.gone && ++goneFor >= 3) { last = st; end = 'went'; }
+      else { last = st; if (!st.gone) goneFor = 0; }
     }
     if (ctx.onResume) ctx.onResume();
     const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${d[i] ? ' ✓' : ''}`).join('\n');
     // The last step often moves the page on (Submit): the page going with only that step left counts.
-    if (end === 'moved' && last.done.slice(0, -1).every(Boolean)) end = 'done';
+    if ((end === 'moved' || end === 'went') && last.done.slice(0, -1).every(Boolean)) end = 'done';
     if (end === 'done') return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 };
     if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
     if (end === 'stopped') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: 'Stopped.', code: 130 }; }
+    if (end === 'went') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
     if (end === 'moved' || end === 'gone') return { out: `The page changed before all the steps were done:\n${list(last.done)}\nRead the page again, then guide what's left.`, code: 4 };
     try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
     return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
