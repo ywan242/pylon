@@ -21,9 +21,20 @@ const SCRIPT = String.raw`(() => {
     + '<div class="f"></div><div class="p"><svg width="20" height="22" viewBox="0 0 20 22"><path d="M2 1.5 L2 17.5 L6.3 13.6 L9.2 20.2 L12.1 18.9 L9.3 12.4 L15.2 12.2 Z" fill="#E8572B" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag"></div></div>';
   const p = root.querySelector('.p'), tag = root.querySelector('.tag'), ring = root.querySelector('.f');
   const mount = () => { if (!host.isConnected) (document.body || document.documentElement).appendChild(host); };
-  let x = -100, y = -100, idle = null, who = 'Agent';
+  let x = -100, y = -100, idle = null, who = 'Agent', target = null, follow = null;
+  // Where the page puts this overlay: the window's corner, unless something around it (a transform on
+  // the body, say) moves what's fixed. Points are in the window's terms, so take that away.
+  const at = () => { const h = host.getBoundingClientRect(); return [h.left, h.top]; };
+  // The outline stays on its field while the page moves (a menu opens, the page scrolls); gone with it.
+  const place = () => {
+    if (!target || !target.isConnected) { ring.style.opacity = '0'; target = null; clearInterval(follow); follow = null; return; }
+    const b = target.getBoundingClientRect(), [ox, oy] = at();
+    if (b.width < 1 && b.height < 1) { ring.style.opacity = '0'; return; }
+    Object.assign(ring.style, { left: b.left - ox + 'px', top: b.top - oy + 'px', width: b.width + 'px', height: b.height + 'px' });
+  };
+  const unring = () => { ring.style.opacity = '0'; target = null; clearInterval(follow); follow = null; };
   const label = (extra) => { tag.textContent = who; if (extra) { const k = document.createElement('kbd'); k.textContent = extra; tag.appendChild(k); } };
-  const later = () => { clearTimeout(idle); idle = setTimeout(() => { p.style.opacity = '0'; ring.style.opacity = '0'; }, 6000); };
+  const later = () => { clearTimeout(idle); idle = setTimeout(() => { p.style.opacity = '0'; unring(); }, 6000); };
   const api = {
     // Glide to a point; resolves once it's there.
     move(nx, ny, name) {
@@ -31,9 +42,10 @@ const SCRIPT = String.raw`(() => {
       if (name) who = name;
       label();
       const first = p.style.opacity !== '1';
-      if (first) { p.style.transition = 'none'; p.style.transform = 'translate(' + nx + 'px,' + (ny + 40) + 'px)'; p.getBoundingClientRect(); p.style.transition = ''; }
+      const [ox, oy] = at();
+      if (first) { p.style.transition = 'none'; p.style.transform = 'translate(' + (nx - ox) + 'px,' + (ny - oy + 40) + 'px)'; p.getBoundingClientRect(); p.style.transition = ''; }
       p.style.opacity = '1';
-      p.style.transform = 'translate(' + nx + 'px,' + ny + 'px)';
+      p.style.transform = 'translate(' + (nx - ox) + 'px,' + (ny - oy) + 'px)';
       const far = Math.hypot(nx - x, ny - y) > 2 || first;
       x = nx; y = ny;
       later();
@@ -42,7 +54,8 @@ const SCRIPT = String.raw`(() => {
     click(cx, cy) {
       mount();
       const d = document.createElement('div');
-      d.className = 'r'; d.style.left = cx + 'px'; d.style.top = cy + 'px';
+      const [ox, oy] = at();
+      d.className = 'r'; d.style.left = cx - ox + 'px'; d.style.top = cy - oy + 'px';
       root.appendChild(d);
       setTimeout(() => d.remove(), 600);
       later();
@@ -52,14 +65,17 @@ const SCRIPT = String.raw`(() => {
       mount();
       let el = document.activeElement;
       while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-      if (!el || el === document.body) { ring.style.opacity = '0'; return; }
+      if (!el || el === document.body) { unring(); return; }
+      target = el;
+      place();
+      ring.style.opacity = target ? '1' : '0';
+      if (!follow) follow = setInterval(place, 100);
       const b = el.getBoundingClientRect();
-      Object.assign(ring.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', opacity: '1' });
       if (p.style.opacity !== '1') api.move(Math.min(b.right - 8, b.left + 24), b.top + b.height / 2, '');
       later();
     },
     keys(text) { mount(); label(text); p.style.opacity = '1'; later(); },
-    typing(on) { label(on ? 'typing' : ''); if (!on) setTimeout(() => { ring.style.opacity = '0'; }, 1200); later(); },
+    typing(on) { label(on ? 'typing' : ''); if (!on) setTimeout(unring, 1200); later(); },
     // Out of sight while the agent takes a screenshot; back after.
     hide(h) { host.style.visibility = h ? 'hidden' : ''; },
   };
