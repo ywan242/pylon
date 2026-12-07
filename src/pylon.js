@@ -10,6 +10,7 @@ const path = require('path');
 const HINT = require('./signin-hint');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs } = require('./connections');
+const SV = require('./services');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
@@ -2684,9 +2685,22 @@ function makePylon(o) {
       note = `${others.length - LIST_SOME} more connections aren't shown (these are the most used). Find the ones a task needs by what they're for: pyl list <words>`;
     }
     let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
+    // A website and its APIs are one service, listed together with the APIs first: an agent uses an
+    // API for what it covers and the website for the rest. A service shows whole when any of it fits.
+    const svcs = SV.services(others, o.settings && o.settings.get('svcNames'));
+    shown = shown.slice();
+    for (const c of shown.slice()) { const g = svcs.get(SV.serviceOf(c)); if (g) for (const m of g.members) if (!shown.includes(m)) shown.push(m); }
+    const lines = [], done = new Set();
+    for (const c of shown) {
+      const g = svcs.get(SV.serviceOf(c));
+      if (!g) { lines.push(row(c)); continue; }
+      if (done.has(g.site)) continue;
+      done.add(g.site);
+      lines.push(`${g.name}:`, ...g.members.map((m) => row(m).replace(/^/gm, '  ')));
+    }
     const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
       ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
-      others.length ? 'Connections:' : 'No connections yet. The user adds them with + in Pylon.', ...shown.map(row)];
+      others.length ? (svcs.size ? 'Connections (a service with an API and a website: use the API for what it covers, the website only for the rest):' : 'Connections:') : 'No connections yet. The user adds them with + in Pylon.', ...lines];
     if (note) out.push('', note);
     if (o.wsCount && o.wsCount() > 1) out.push('', `These are the ones in the workspace “${wsName(ws)}”; a task uses only those.`);
     out.push('', 'Read a connection\'s memo before you use it: pyl memo <connection>');

@@ -35,6 +35,8 @@ const DEFAULTS = {
   sideGroup: 'none',       // none | provider | kind
   sideClosed: {},          // the sidebar's sections closed: { apps: true, conns: true }
   unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
+  svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
+  svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
 };
 

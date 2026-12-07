@@ -13,6 +13,7 @@ const { TabManager, PARTITION } = require('./tabs');
 const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
+const SV = require('./services');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand } = require('./claude');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
@@ -162,14 +163,7 @@ function look(c) {
 const iconBusy = new Set();
 // An API's site: api.github.com → github.com. Its icon is the site's: the website connection's
 // when there is one, else the site's own /favicon.ico, learnt when it's added.
-// Some companies keep their APIs on a domain of their own: those count as the main site.
-const API_SITES = { 'amazonaws.com': 'amazon.com', 'googleapis.com': 'google.com', 'azure.com': 'microsoft.com', 'windows.net': 'microsoft.com' };
-function apiSite(url) {
-  const h = hostOf(url) || '';
-  if (/^[\d.]+$|^\[|^[^.]+$/.test(h)) return '';
-  const site = h.split('.').slice(-2).join('.');
-  return API_SITES[site] || site;
-}
+const apiSite = SV.siteOf;
 // The icons a page names in its <link> tags, the largest first (its touch icon, then by size).
 async function pageIcons(url) {
   try {
@@ -912,9 +906,11 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
+    // A website and its APIs, grouped in the sidebar: site → its name.
+    svcs: Object.fromEntries([...SV.services(conns.list().filter(inNow), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
   };
 }
 let stateTimer = null;
@@ -1111,7 +1107,7 @@ function appPin(a) {
   if (id && !(a && a.on)) off.push(id);
   settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
 }
-function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
+function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -2165,6 +2161,8 @@ const TASK_SYSTEM = [
   '`pyl memo <conn> add function <name> "pyl run <conn> <name> --out <file>" --tested`. Next time it is one command.',
   'Find what a task needs with `pyl list`: Pylon\'s apps, and the user\'s connections with a line on what each is for. When there are',
   'many it shows the most used: `pyl list <words>` (say, `pyl list orders refunds`) finds the ones that fit. Use any the task needs.',
+  'A service with an API and a website (listed together, API first): use the API for what it covers, and the website only for the',
+  'rest, or when the user should see the page.',
   'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
   'a plan, a report) in a note, a file worth keeping in Files, dates and deadlines in Calendar. Then say in a line where you put it. A short',
   'answer to a question just goes in your reply.',
@@ -2373,6 +2371,13 @@ function taskPrompt(task, text, first) {
   const lines = [];
   if (workspaces.list().length > 1) { const w = workspaces.of(task.ws); lines.push(`[This task is in the workspace “${w.name}” (its folder: ${workspaces.dir(w.id).replace(os.homedir(), '~')}). It uses that workspace's connections and apps only.]`); }
   if (picked.length) lines.push(`[The user named ${picked.length === 1 ? 'this connection' : 'these connections'} for the task: ${picked.map((c) => `“${c.name}” (pyl name: ${c.id}, ${kind(c)})`).join(', ')}. Start with: ${picked.map((c) => `pyl memo ${c.id}`).join(', ')}]`);
+  // A website the user named whose service has an API: the API is said too, to use first.
+  const svcs = SV.services(conns.list().filter((c) => inWs(c, task.ws || wsNow())), settings.get('svcNames'));
+  for (const c of picked.filter((x) => x.kind === 'web')) {
+    const g = svcs.get(SV.serviceOf(c));
+    const extra = g ? g.members.filter((m) => m.kind === 'api' && !picked.includes(m)) : [];
+    if (extra.length) lines.push(`[${g.name} has ${extra.length === 1 ? 'an API' : 'APIs'} too: ${extra.map((m) => `${m.id} (pyl memo ${m.id})`).join(', ')}. Use ${extra.length === 1 ? 'it' : 'them'} for what ${extra.length === 1 ? 'it covers' : 'they cover'}, and the website for the rest.]`);
+  }
   lines.push(picked.length ? '[Any other connection or app can be used too: pyl list]' : '[Find the connections and apps this needs: pyl list, or pyl list <words>]');
   return lines.join('\n') + '\n\n' + text;
 }
@@ -4504,6 +4509,14 @@ async function command(cmd, arg) {
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
     case 'side-closed': return sideClosed(arg);
+    case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((arg || {}).svc || ''); if (arg && arg.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
+    case 'svc-rename': {
+      const k = String((arg || {}).svc || ''), name = String((arg || {}).name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!k) return false;
+      const o = Object.assign({}, settings.get('svcNames') || {});
+      if (name) o[k] = name; else delete o[k];
+      settings.set('svcNames', o); pushState(); return true;
+    }
     case 'app-pin': return appPin(arg);
     case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
     case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }

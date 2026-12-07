@@ -76,6 +76,7 @@ function menuItems() {
     return '<div class="mh">Sort by</div>' + [['added', 'Date added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
       + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind');
   }
+  if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
@@ -104,20 +105,20 @@ function renderRowMenu() {
 }
 function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; renderSide(); }
 function startRename(kind, id) {
-  const x = kind === 'conn' ? S.conns.find((c) => c.id === id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
-  Object.assign(RN, { kind, id, value: kind === 'conn' ? x.name : x.title, err: '', fresh: true });
+  Object.assign(RN, { kind, id, value: kind === 'task' ? x.title : x.name, err: '', fresh: true });
   renderSide();
 }
 async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'conn' ? 'row-conn-rename' : 'row-task-rename', { id, name }); }
+    try { await api.invoke(kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
     catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
@@ -260,22 +261,47 @@ function renderSide() {
   secHead('conns', c.length, c.some((x) => x.state === 'needs' || x.ask));
   $('conns').hidden = !!closed.conns;
   const grouped = (S.prefs || {}).sideGroup && S.prefs.sideGroup !== 'none';
-  let shown = SHOW.conns || grouped ? c : c.slice(0, CONN_CAP); // grouped, every one shows: a group cut short reads as all there is
+  // A website and its APIs are one service: one row that opens to show them, APIs first (not when
+  // grouped by kind, which keeps websites and APIs apart).
+  const svcs = p.sideGroup === 'kind' ? {} : S.svcs || {};
+  const units = [], seen = new Set();
+  for (const x of c) {
+    if (!svcs[x.svc]) { units.push(x); continue; }
+    if (seen.has(x.svc)) continue;
+    seen.add(x.svc);
+    const m = c.filter((y) => y.svc === x.svc);
+    units.push({ svc: x.svc, name: svcs[x.svc], grp: x.grp, members: m.filter((y) => y.kind === 'api').concat(m.filter((y) => y.kind !== 'api')) });
+  }
+  let shown = SHOW.conns || grouped ? units : units.slice(0, CONN_CAP); // grouped, every one shows: a group cut short reads as all there is
   const cur = c.find((x) => x.id === S.src);
-  if (cur && !shown.includes(cur)) shown = shown.concat([cur]);
+  const curUnit = cur && units.find((u) => u === cur || (u.members && u.members.includes(cur)));
+  if (curUnit && !shown.includes(curUnit)) shown = shown.concat([curUnit]);
   const sortBtn = $('sortConns');
   if (sortBtn) sortBtn.classList.toggle('open', RM.kind === 'sort');
   let lastGrp = null;
   $('conns').innerHTML = closed.conns ? '' : c.length ? shown.map((x) => {
     const head = grouped && x.grp !== lastGrp ? `<div class="sidegrp">${esc(x.grp)}</div>` : '';
     lastGrp = x.grp;
-    return head + connRow(x);
-  }).join('') + (!grouped && c.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${c.length - CONN_CAP} more`) : '')
+    return head + (x.members ? svcRows(x) : connRow(x));
+  }).join('') + (!grouped && units.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${units.length - CONN_CAP} more`) : '')
     : '<div class="empty-side">No connections yet. <button id="emptyAdd">Add</button></div>';
-  function connRow(x) {
+  function connRow(x, sub) {
     const off = !x.state && x.kind === 'ssh';
-    if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id), chip(x));
-    return `<button class="${rowCls(x.id)} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${chip(x)}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
+    const lead = sub ? `<span class="kglyph" title="${x.kind === 'api' ? 'API' : 'Website'}">${ICON[x.kind] || ''}</span>` : chip(x);
+    if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id) + (sub ? ' sub' : ''), lead);
+    return `<button class="${rowCls(x.id)} ${sub ? 'sub' : ''} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${lead}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
+  }
+  // A service: its row (the website's icon, its name), then its connections when it's open. Closed,
+  // it says when one of them needs the user, and the one open in the window still shows.
+  function svcRows(g) {
+    const isOpen = !!(p.svcOpen || {})[g.svc];
+    const lead = chip(g.members.find((m) => m.kind === 'web') || g.members[0]);
+    const needs = g.members.find((m) => m.state === 'needs' || m.ask), busy = g.members.some((m) => m.working);
+    const chev = `<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>`;
+    const row = RN.kind === 'svc' && RN.id === g.svc ? renameRow('row svc', lead)
+      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}${dots('svc', g.svc)}</button>`;
+    const list = isOpen ? g.members : g.members.filter((m) => m.id === S.src);
+    return row + list.map((m) => connRow(m, true)).join('');
   }
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;
@@ -573,6 +599,7 @@ document.addEventListener('click', async (e) => {
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
   if (q('#pylPath')) { api.invoke('cli-quick'); return; }
+  if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }
   if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
