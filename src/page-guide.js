@@ -71,7 +71,11 @@ function guide() {
     <h1>${esc(o.title || (steps.length > 1 ? `Your turn: ${steps.length} steps` : 'Your turn'))}</h1><ol></ol>
     <div class="foot"><span>Carries on once you’ve done ${steps.length > 1 ? 'them' : 'it'}</span><button class="done-b">Done</button></div></div>
     <div class="marks"></div>`;
-    document.documentElement.appendChild(host);
+    // A modal dialog open on the page (a "verify it's you" box) sits above everything else, and
+    // the rest of the page takes no clicks: the note goes inside it, so it shows and works.
+    const home = () => Array.from(document.querySelectorAll('dialog')).filter((d) => { try { return d.matches(':modal'); } catch (e) { return false; } }).pop() || document.documentElement;
+    const settle = () => { const h = home(); if (host.parentNode !== h) h.appendChild(host); };
+    settle();
     const note = root.querySelector('.note'), list = root.querySelector('ol'), marks = root.querySelector('.marks');
     root.querySelector('.x').addEventListener('click', () => { closed = true; remove(); });
     // Done: the user says it's done, whatever Pylon saw (the page may have done a step itself).
@@ -89,13 +93,17 @@ function guide() {
     }
     // Outline every step still to do, following the page as it scrolls and redraws.
     function place() {
+      settle();
       const cur = now();
+      // Inside a dialog drawn with a transform, "fixed" is the dialog's box, not the window's.
+      const o = host.getBoundingClientRect();
       let h = '';
       steps.forEach((s, i) => {
         if (done[i]) return;
         const el = elOf(s);
         if (!shown(el)) return;
-        const r = el.getBoundingClientRect(), pad = 4, k = i === cur ? 'now' : 'later';
+        const b = el.getBoundingClientRect(), pad = 4, k = i === cur ? 'now' : 'later';
+        const r = { left: b.left - o.left, top: b.top - o.top, width: b.width, height: b.height };
         h += `<div class="ring ${k}" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>`
           + `<div class="badge ${k}" style="left:${Math.max(2, r.left - pad - 10)}px;top:${Math.max(2, r.top - pad - 10)}px">${i + 1}</div>`;
       });
