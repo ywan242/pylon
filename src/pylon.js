@@ -397,9 +397,12 @@ twice; an address that doesn't answer isn't added.
                                              another account of a site there is a connection for
                                              (a second Gmail): give it a --name of its own; it gets
                                              its own sign-in, apart from the first.
-  pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--about …]
+  pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--of <website conn>] [--name …] [--about …]
                                              with no key yet, you make one on the site yourself
                                              (pyl says how); the user can also paste one on its page.
+                                             --of: the website connection it belongs to (its key is
+                                             made there), when its address is elsewhere
+                                             (a project's own address): they're listed together.
                                              --key-later: you'll give it its key yourself (a download
                                              --for it), so the user isn't asked for one.
                                              AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
@@ -934,9 +937,10 @@ function makePylon(o) {
     if (r === 'create') {
       // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
-      const host = (() => { try { return new URL(conn.baseUrl).hostname; } catch (e) { return ''; } })();
-      const site = host.split('.').slice(-2).join('.');
-      const web = conns.list().find((c) => c.kind === 'web' && (c.hosts || []).some((h) => h === site || h.endsWith('.' + site)));
+      // Where: the website it belongs to (--of), else one on the same site (supabase.co is supabase.com's).
+      const all = conns.list();
+      const site = SV.serviceOf(conn, all) || (() => { try { return new URL(conn.baseUrl).hostname.split('.').slice(-2).join('.'); } catch (e) { return ''; } })();
+      const web = (conn.of && conns.get(conn.of)) || all.find((c) => c.kind === 'web' && SV.serviceOf(c) === site);
       const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
@@ -2689,10 +2693,10 @@ function makePylon(o) {
     // API for what it covers and the website for the rest. A service shows whole when any of it fits.
     const svcs = SV.services(others, o.settings && o.settings.get('svcNames'));
     shown = shown.slice();
-    for (const c of shown.slice()) { const g = svcs.get(SV.serviceOf(c)); if (g) for (const m of g.members) if (!shown.includes(m)) shown.push(m); }
+    for (const c of shown.slice()) { const g = svcs.get(SV.serviceOf(c, others)); if (g) for (const m of g.members) if (!shown.includes(m)) shown.push(m); }
     const lines = [], done = new Set();
     for (const c of shown) {
-      const g = svcs.get(SV.serviceOf(c));
+      const g = svcs.get(SV.serviceOf(c, others));
       if (!g) { lines.push(row(c)); continue; }
       if (done.has(g.site)) continue;
       done.add(g.site);
@@ -2722,7 +2726,7 @@ function makePylon(o) {
   // the user's approval, every time: no rule turns this off. It never carries a secret: an API's
   // token is added by the user on the connection's page, and an SSH key is only a path.
   const ADD_USAGE = 'pyl add web <address> | pyl add api <base-url> [--auth …] | pyl add ssh [user@]<host> [--port n] [--key path] [--production]  (all take --name and --about "<what it\'s for>")';
-  const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service']);
+  const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of']);
   function flags(argv) {
     const pos = []; const f = {};
     for (let i = 0; i < argv.length; i++) {
@@ -2775,6 +2779,11 @@ function makePylon(o) {
       spec.authType = f.auth || (/\.amazonaws\.com(\.cn)?(\/|$)/i.test(where.replace(/^https?:\/\//i, '')) ? 'aws' : 'bearer');
       if (!['none', 'bearer', 'header', 'basic', 'aws'].includes(spec.authType)) return { out: '--auth is none, bearer, header, basic or aws.', code: 64 };
       if (f.header) spec.authHeader = f.header;
+      // The website it belongs to: --of, or the website whose setup task adds it.
+      const setupOf = ctx.task && conns.task(ctx.task);
+      const of = f.of ? conns.find(String(f.of)) : setupOf && setupOf.setup ? conns.get(setupOf.connId) : null;
+      if (f.of && !(of && of.kind === 'web')) return { out: `--of names a website connection; “${f.of}” isn't one (pyl list).`, code: 64 };
+      if (of && of.kind === 'web') spec.of = of.id;
       if (f.region) spec.region = String(f.region);
       if (f.service) spec.service = String(f.service);
       if (spec.authType === 'aws' && !(spec.region && spec.service)) {
@@ -2825,6 +2834,7 @@ function makePylon(o) {
     if (!ok) return (ctx.noAnswer ? { out: `No answer from the user about: adding ${label} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: adding ${label}`, code: 2 });
     let c, keyNote = '';
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
+    if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
     conns.markUsed(c.id, who); // the user just approved this agent's use of it
     const notes = [];
     let works = true;

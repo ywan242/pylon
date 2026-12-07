@@ -178,8 +178,8 @@ async function pageIcons(url) {
   } catch (e) { return []; }
 }
 function siteIcon(c) {
-  const site = apiSite(c.baseUrl);
-  const web = site && conns.list().find((x) => x.kind === 'web' && x.icon && (x.hosts || []).some((h) => h === site || h.endsWith('.' + site)));
+  const site = SV.serviceOf(c, conns.list());
+  const web = site && conns.list().find((x) => x.kind === 'web' && x.icon && (x.id === c.of || SV.serviceOf(x) === site));
   return web ? web.icon : '';
 }
 async function fetchIcon(url) {
@@ -906,7 +906,7 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -1221,7 +1221,7 @@ async function shareCommand(cmd, a) {
   }
   if (cmd === 'share-copy') { const s = share.S.get(String(a.id)); if (!s) throw new Error('Not shared any more.'); clipboard.writeText(share.link(s, a.as === 'edit' && share.canEdit(s))); return true; }
   if (cmd === 'share-stop') return share.stop(String(a.id));
-  if (cmd === 'share-paste') { const link = String(a.link || clipboard.readText() || '').trim(); if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
+  if (cmd === 'share-paste') { const link = String(a.link || (await clipboard.readText()) || '').trim(); if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
   return null;
 }
 function openShared(v) {
@@ -1345,7 +1345,7 @@ function cardsWaiting() {
 // isn't in front, a notification says so (a click opens the task), and the Dock's badge counts the
 // tasks that need you.
 const taskWas = new Map(); // task id → its status when last seen here
-const awayNow = () => !win || !win.isVisible() || win.isMinimized() || !win.isFocused();
+const awayNow = () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused(); // destroyed: Pylon is quitting while a task still talks
 function taskOnShow(id) {
   const t = tabs && tabs.active;
   return !!(t && !awayNow() && kindOf(t) === 'task' && param(t, 'id') === id);
@@ -2297,7 +2297,7 @@ function setupPrompt(c) {
     ...(c.kind === 'web' ? [
       '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, ask the user once:',
       '   pyl ask "<Site> has an API: faster and more reliable for <what it covers> than the website. Add it? I\'ll make its key on the site." --option "Add it" --option "Not now"',
-      `   On yes: pyl add api <its base address> --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
+      `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
     `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder, and only if it's there.
@@ -4445,7 +4445,7 @@ async function pageCommand(t, cmd, arg) {
       if (KINDS[item.kind].fields.find((f) => f[0] === a.field && f[2]) && !(await confirmOwner(`copy a saved secret from “${item.title}”`))) return false;
       const v = String(item.fields[a.field] || '');
       clipboard.writeText(v);
-      setTimeout(() => { if (clipboard.readText() === v) clipboard.clear(); }, 60 * 1000);
+      setTimeout(async () => { if ((await clipboard.readText()) === v) clipboard.clear(); }, 60 * 1000); // readText is a promise in this Electron
       return true;
     }
     case 'privacy-info': { let cache = 0; for (const p of allStores()) cache += await session.fromPartition(p).getCacheSize(); return { shots: dirSize(file('screenshots')), cache, activity: pylon.activity(100000).length }; }

@@ -1,5 +1,5 @@
 'use strict';
-const { session, nativeImage } = require('electron');
+const { session, nativeImage, clipboard } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -31,10 +31,14 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   // Values the browser has put into pages from the vault this session. They are blanked out of
   // anything a tool sends back, whichever way an agent comes across them.
   const secrets = new Set();
+  // Keys a site has just made (shown once, for the user to copy) look like these: hidden too, so an
+  // agent never sees one, even before it's saved (pyl web <conn> save-secret keeps it unseen).
+  // Not an AWS access key ID (AKIA…): it isn't secret, and it's needed as --user.
+  const KEYLIKE = /\b(?:sbp_|sb_secret_|sk-(?:proj-|ant-)?|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|npm_|pypi-|shpat_|shpss_|dop_v1_|hf_|vercel_|lin_api_|pk_live_|key-)[A-Za-z0-9_\-.]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
   const redact = (s) => {
     let out = String(s);
     for (const v of secrets) if (out.includes(v)) out = out.split(v).join('•••• (from the vault)');
-    return out;
+    return out.replace(KEYLIKE, (m) => `${m.slice(0, Math.min(6, m.length))}•••• (a key: save it with save-secret)`);
   };
   const internal = (u) => /^browser:/i.test(String(u || ''));
   const siteMemory = (t) => {
@@ -684,7 +688,25 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     // A secret on the page, read by Pylon to keep in the vault; from then on it's blanked out of
     // every tool's output, and the page can't be captured (as after filling from the vault).
     readSecret: async (t, ref) => {
-      const v = await page(t, `__cb.secret(${JSON.stringify(ref)})`);
+      // A Copy button: Pylon presses it and takes the key from the clipboard (what it copies is
+      // the key, even when the page shows it masked), then puts back what was there. Else (or
+      // when nothing was copied), the field or text itself, or the one key beside the button.
+      let v = '';
+      const button = await page(t, `(() => { const e = __cb.el(${JSON.stringify(ref)}); return !!e && (/^(BUTTON|A)$/.test(e.tagName) || /^(button|link)$/.test(e.getAttribute('role') || '')); })()`);
+      if (button) {
+        const before = (await clipboard.readText()) || ''; // a promise in this Electron
+        clipboard.clear();
+        try {
+          await show(t);
+          try { t.wc.focus(); } catch (e) { /* copying may still work */ }
+          const p = await target(t, { ref });
+          await clickAt(t, p.x, p.y, {});
+          let got = '';
+          for (let i = 0; i < 20 && !got; i++) { await sleep(100); got = String((await clipboard.readText()) || '').trim(); }
+          if (/^\S{12,}$/.test(got)) v = got;
+        } finally { if (before) clipboard.writeText(before); else clipboard.clear(); }
+      }
+      if (!v) v = await page(t, `__cb.secret(${JSON.stringify(ref)})`);
       if (v && String(v).length >= 4) secrets.add(String(v));
       t.vaultFilled = true;
       return v;
