@@ -1949,7 +1949,9 @@ function openTerminal(conn, info) {
 function pylContext(body, note) {
   const task = body.task ? conns.task(body.task) : null;
   return {
-    who: String(body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
+    who: String(body.agent || 'An agent').slice(0, 60), task: task ? task.id : '',
+    // A task the user started (not a trigger): what they asked for there needs no second OK.
+    userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
@@ -2189,13 +2191,15 @@ const TASK_SYSTEM = [
   'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
-  'one per command; the user approves each. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
+  'one per command. When they ask to set up or connect a service, decide the details yourself and don\'t ask: its API when it has one (add the',
+  'website too when that\'s where its key is made), and make the key on the site yourself with the least access that covers what they asked for;',
+  'say what you picked in your answer. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
   'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
   'A secret a page shows once (a new password, an API token, an AWS secret access key) goes in with `pyl web <conn> save-secret <ref> --as … --for <conn>`',
   '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
   'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
-  'when it is in the vault; else the user adds it on the server\'s page. Every vault save asks the user.',
+  'when it is in the vault; else the user adds it on the server\'s page.',
   'A step on a page that only the user should take (tick an agreement, type their own details, pay, press the final Submit) you hand them with',
   '`pyl web <conn> guide <ref|"words"> "<what to do>" …`, not in a message: it marks each control on the page, numbered, and waits until they have',
   'done them all, then you carry on. Read the page first for refs; one page\'s steps per guide.',
@@ -2295,7 +2299,7 @@ async function runTrigger(t, events, why, ws) {
   const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
   if (t.do.kind === 'task') {
     const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
-    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
+    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(), byTrigger: t.id });
     runTask(task, prompt, true);
     return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
   }

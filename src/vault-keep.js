@@ -63,7 +63,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   // Keeps a secret: asks the user (what, from where, and the connection it's for), saves it (or
   // finds the same one already there), and ties it to the connection.
   // `kind` is the vault kind it will be; `existing`, the same secret already in the vault.
-  async function keep({ what, from, who, task, forConn, title, make, kind, existing }) {
+  async function keep({ what, from, who, task, forConn, asked, title, make, kind, existing }) {
     const c = forConn ? conns.find(forConn) : null;
     if (forConn && !c) throw new Error(`No connection “${forConn}”. See pyl list.`);
     if (!vault.available()) throw new Error('The vault needs the macOS Keychain, which isn’t available.');
@@ -79,7 +79,10 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     }
     // "Save this SSH key?" — what it is, and what it's for, in one line.
     const thing = what.replace(/^an? /, '').replace(/ \(.*\)$/, '');
-    const ok = await approve({ kind: 'vault-keep', who, task, host: '', conn: c ? c.id : '',
+    // The first key of a connection, made in a task the user started (setting it up): saving it
+    // is what they asked for, so no card. Replacing a key it has still asks.
+    const first = asked && c && !c[slotFor({ kind }, c)];
+    const ok = first ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c ? c.id : '',
       ask: `Save this ${thing} to your vault?`, what: `${title ? `“${title}”` : `From ${from || 'this Mac'}`}${c ? ` · for ${c.name}` : ''}`, yes: 'Save', no: 'Don’t save' });
     if (ok !== 'allow') return refused(ok, `keeping ${what}`);
     const item = make();
@@ -93,7 +96,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   }
 
   // A file: from a download, or one on disk the agent names.
-  async function keepFile({ name, buf, from, who, task, forConn, title, keepOther, dir }) {
+  async function keepFile({ name, buf, from, who, task, forConn, asked, title, keepOther, dir }) {
     const k = classify(name, buf);
     if (k.kind === 'sshkey') {
       const tmp = path.join(sshDir, 'in-' + process.hrtime.bigint() + '.key');
@@ -101,13 +104,13 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
       const fp = SSHKEYS.fingerprint(k.text, sshDir);
       const existing = vault.load().find((i) => i.kind === 'sshkey' && i.fields.fingerprint === fp) || null;
       try {
-        return await keep({ what: 'an SSH key', kind: 'sshkey', existing, from, who, task, forConn, title: title || name,
+        return await keep({ what: 'an SSH key', kind: 'sshkey', existing, from, who, task, forConn, asked, title: title || name,
           make: () => SSHKEYS.importKey(vault, tmp, sshDir, String(title || name).replace(/\.(pem|key)$/i, ''), `${name}${from ? ', ' + from : ''}`) });
       } finally { SSHKEYS.dropKeyFile(tmp); }
     }
     if (k.kind === 'awskey') {
       const existing = vault.load().find((i) => i.kind === 'login' && i.fields.username === k.id && i.fields.password === k.secret) || null;
-      return keep({ what: `an AWS access key (${k.id})`, kind: 'login', existing, from, who, task, forConn, title: title || `AWS access key ${k.id}`,
+      return keep({ what: `an AWS access key (${k.id})`, kind: 'login', existing, from, who, task, forConn, asked, title: title || `AWS access key ${k.id}`,
         make: () => {
           return vault.add('login', { username: k.id, password: k.secret }, { site: 'amazonaws.com', title: title || `AWS access key ${k.id}` });
         } });
@@ -125,21 +128,21 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   }
 
   // A secret shown on a page: a password (with its user, a sign-in), a token, or an SSH key's text.
-  async function keepText({ value, as, user, from, who, task, forConn, title }) {
+  async function keepText({ value, as, user, from, who, task, forConn, asked, title }) {
     if (!value || value.length < 4) return { out: 'That element has no secret in it (empty or too short). Point at the field or text that holds it.', code: 1 };
     if (as === 'ssh-key') {
-      return keepFile({ name: title || 'key', buf: Buffer.from(value.endsWith('\n') ? value : value + '\n'), from, who, task, forConn, title });
+      return keepFile({ name: title || 'key', buf: Buffer.from(value.endsWith('\n') ? value : value + '\n'), from, who, task, forConn, asked, title });
     }
     // The same secret kept already (an earlier keep, or a second ask): used, not saved twice.
     const items = vault.load();
     if (as === 'token') {
       const existing = items.find((i) => i.kind === 'token' && i.fields.value === value) || null;
-      return keep({ what: 'a token', kind: 'token', existing, from, who, task, forConn, title: title || `${from} token`,
+      return keep({ what: 'a token', kind: 'token', existing, from, who, task, forConn, asked, title: title || `${from} token`,
         make: () => vault.add('token', { value }, { site: from, title: title || `${from} token` }) });
     }
     // A password: a sign-in, with its user (an AWS access key: the key ID is the user).
     const same = items.find((i) => i.kind === 'login' && i.fields.password === value && (i.fields.username || '') === (user || '')) || null;
-    return keep({ what: user ? `a password for ${user}` : 'a password', kind: 'login', existing: same, from, who, task, forConn, title: title || (user ? `${user} (${from})` : from),
+    return keep({ what: user ? `a password for ${user}` : 'a password', kind: 'login', existing: same, from, who, task, forConn, asked, title: title || (user ? `${user} (${from})` : from),
       make: () => vault.add('login', { username: user || '', password: value }, { site: from, title: title || (user ? `${user} (${from})` : from) }) });
   }
 

@@ -342,7 +342,8 @@ user's sign-ins. Use it when your own web fetch is turned away (a 403), or a pag
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer`,
 
-  add: `pyl add / pyl remove — the user approves each one. An existing one is reported, not added
+  add: `pyl add / pyl remove — in a task the user started, an add needs no OK; otherwise, and for
+every remove, the user approves. An existing one is reported, not added
 twice; an address that doesn't answer isn't added.
 
   pyl add web <address> [--name <name>] [--about "<what it's for>"]
@@ -350,7 +351,8 @@ twice; an address that doesn't answer isn't added.
                                              (a second Gmail): give it a --name of its own; it gets
                                              its own sign-in, apart from the first.
   pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--name …] [--about …]
-                                             the user adds the token or password on its page;
+                                             with no key yet, you make one on the site yourself
+                                             (pyl says how); the user can also paste one on its page.
                                              --key-later: you'll give it its key yourself (a download
                                              --for it), so the user isn't asked for one.
                                              AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
@@ -367,8 +369,9 @@ twice; an address that doesn't answer isn't added.
   pyl remove <conn>                          one added by mistake, or a wrong address; its memo is
                                              set aside`,
 
-  vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values; every
-save and every use for a connection asks the user.
+  vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values. Each
+save and each use for a connection asks the user, except a new connection's first key in a
+task the user started.
 
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
@@ -872,12 +875,17 @@ function makePylon(o) {
   }
   // The user's answer about a key: null once it's saved, else what to tell the agent.
   async function askKey(conn, who, ctx, refused) {
-    if (ctx.onWait) ctx.onWait('key');
-    const r = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
-    if (ctx.onResume) ctx.onResume();
+    // In a task the user started, making the key is the agent's job: no card. The user can still
+    // paste one of their own on the connection's page.
+    const r = ctx.userTask && !refused ? 'create' : await (async () => {
+      if (ctx.onWait) ctx.onWait('key');
+      const x = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
+      if (ctx.onResume) ctx.onResume();
+      return x;
+    })();
     if (r === 'saved') return null;
     if (r === 'create') {
-      // The user asked the agent to make a new key on the service's site, signed in as them.
+      // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
       const host = (() => { try { return new URL(conn.baseUrl).hostname; } catch (e) { return ''; } })();
       const site = host.split('.').slice(-2).join('.');
@@ -885,8 +893,8 @@ function makePylon(o) {
       const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
-        : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id} (the user approves saving it).`;
-      return { out: `The user chose: create a new ${t === 'aws' ? 'AWS access key' : 'API key'} for ${conn.name} on their behalf. Do it ${on}: find the API keys page, create a key named "Pylon" with only the access the task needs (if the site asks for a scope and you aren't sure, read-only), and never copy, print or type the key yourself. ${keep} Then run your call again.`, code: 7 };
+        : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id}.`;
+      return { out: `${conn.name} has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet: make one yourself, don't ask the user for it. Do it ${on}: find the API keys page and create a key named "Pylon". Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7 };
     }
     return r === 'none'
       ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
@@ -2534,7 +2542,9 @@ function makePylon(o) {
       if (why) return { out: `Nothing added: ${why}. Check the address (the service's current docs give it), then try again.`, code: 1 };
     }
     const label = spec.name ? `${spec.name} (${detail})` : detail;
-    const ok = await (async () => {
+    // In a task the user started, adding is what they asked for: no second OK. (An added connection
+    // gets nothing of theirs by itself: a website its own sign-in, an API no key.)
+    const ok = ctx.userTask || await (async () => {
       if (ctx.onWait) ctx.onWait('approval');
       const r = await approveWhy({ kind: 'add', who, host: '', ask: `Add ${spec.name || urlish(where).replace(/^https?:\/\//, '')}?`,
         what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}${spec.twin ? ` · a second account, besides ${spec.twin.name}` : ''}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
@@ -2832,7 +2842,7 @@ function makePylon(o) {
     const dl = await got;
     if (!dl) return { out: `Clicking “${target}” started no download within 45 s. Read the page: it may need another step (a dialog, a confirm button), then try download on that.`, code: 1 };
     if (dl.error) return { out: `The download of ${dl.name} failed: ${dl.error}.`, code: 1 };
-    const kept = await keeper.keepFile({ name: dl.name, buf: dl.buf, from: hostOf(dl.url) || hostOf(tab.url) || conn.name, who, task: ctx.task, forConn: toFiles ? undefined : f.for, title: f.name, keepOther: true, dir: ctx.task ? taskDir(ctx.task) : undefined });
+    const kept = await keeper.keepFile({ name: dl.name, buf: dl.buf, from: hostOf(dl.url) || hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: toFiles ? undefined : f.for, title: f.name, keepOther: true, dir: ctx.task ? taskDir(ctx.task) : undefined });
     // --for files: straight on into the Files app (its own ask), sorted there like any added file.
     if (!toFiles || kept.code !== 0 || !kept.file) return kept;
     const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
@@ -2847,7 +2857,7 @@ function makePylon(o) {
     const tab = await ensureWebTab(conn);
     let value;
     try { value = await readSecret(tab, ref); } catch (e) { return { out: e.message, code: 1 }; }
-    return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, forConn: f.for, title: f.name });
+    return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
   }
 
   function activity(n) {
