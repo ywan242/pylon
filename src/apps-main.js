@@ -8,6 +8,7 @@ const { pathToFileURL } = require('url');
 const { net, Notification } = require('electron');
 const { makeAppRunner } = require('./app-run');
 const { argsOf, helpOf } = require('./apps');
+const AD = require('./app-data');
 
 const LOG_MAX = 400;
 
@@ -117,10 +118,13 @@ function setupApps(M) {
   function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
   // Its files changed: its functions load again and its pages reload (an app being built shows
   // each change as it's made).
+  // Its data/ edited from outside (an agent, with any tool): a page that listens for data.changed
+  // reads it again itself; any other page reloads (page-preload.js).
   function onData(sp, ev) {
     if (wsOf(sp) !== M.wsNow()) return;
-    for (const wc of appViews(ev.cmd, isDraft(sp))) wc.reloadIgnoringCache();
+    for (const wc of appViews(ev.cmd, isDraft(sp))) wc.send('app:data', { files: ev.files || [ev.file] });
   }
+  const checkData = (sp, cmd, files) => runner.checkData(sp, cmd, files);
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
     if (wsOf(sp) !== M.wsNow()) return;
@@ -359,7 +363,10 @@ function setupApps(M) {
       const list = [];
       const walk = (d, rel) => { let n = []; try { n = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const r = rel ? rel + '/' + x.name : x.name; if (x.isDirectory()) walk(path.join(d, x.name), r); else if (list.length < 60) list.push(`  data/${r}  (${fs.statSync(path.join(d, x.name)).size} bytes)`); } };
       walk(dir, '');
-      return { out: `${dir}\n${list.join('\n') || '  (empty)'}\n\nThese are ${app.name}'s own files: its functions (${St.folder(cmd)}/functions.js) read and write them, so read that file first to see their format, and keep to it. Edit them with any tool; ${app.name}'s open pages show the change. Then check it looks right: pyl apps shot ${cmd}.`, code: 0 };
+      const fmt = AD.formatOf(app.data);
+      return { out: `${dir}\n${list.join('\n') || '  (empty)'}\n\n` + (fmt
+        ? `What each file holds:\n${fmt}\n\nEdit them with any tool; ${app.name}'s open pages show the change. Pylon checks each edit against these shapes and tells you what's wrong. Then check it looks right: pyl apps shot ${cmd}.`
+        : `These are ${app.name}'s own files: its functions (${St.folder(cmd)}/functions.js) read and write them, so read that file first to see their format, and keep to it. Edit them with any tool; ${app.name}'s open pages show the change. Then check it looks right: pyl apps shot ${cmd}.`), code: 0 };
     }
     if (sub === 'check') {
       const p = St.problems(cmd);
@@ -390,7 +397,7 @@ function setupApps(M) {
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, onData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

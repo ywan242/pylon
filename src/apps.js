@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
+const AD = require('./app-data');
 
 const CMD_RE = /^[a-z][a-z0-9-]{1,23}$/;
 const ARG_TYPES = ['text', 'number', 'boolean', 'date', 'list', 'json', 'file'];
@@ -89,12 +90,14 @@ function check(raw, dir) {
   const needs = Array.isArray(raw.needs) ? raw.needs.map(String) : [];
   for (const n of needs) if (!NEEDS.includes(n)) p.push(`needs: “${n}” isn’t one Pylon knows (${NEEDS.join(', ')}).`);
   const share = isObj(raw.share) && String(raw.share.label || '').trim() ? { label: String(raw.share.label).trim() } : null;
+  const data = AD.declOf(raw.data, dir);
+  p.push(...data.problems);
 
   if (dir) {
     if (!fs.existsSync(path.join(dir, 'page', 'index.html'))) p.push('page/index.html is missing: what it shows.');
     if (!fs.existsSync(path.join(dir, 'functions.js'))) p.push('functions.js is missing: what it does, one export per function.');
   }
-  return { app: { cmd, name: name || cmd, about, uses, functions, events, schedule, share, needs: needs.filter((n) => NEEDS.includes(n)), dir }, problems: p };
+  return { app: { cmd, name: name || cmd, about, uses, functions, events, schedule, share, data: data.decl, needs: needs.filter((n) => NEEDS.includes(n)), dir }, problems: p };
 }
 
 // The exports functions.js has, read from its text: exports.<name> = … or module.exports = { … }.
@@ -161,6 +164,7 @@ class Apps extends EventEmitter {
       try { src = fs.readFileSync(path.join(this.folder(cmd), 'functions.js'), 'utf8'); } catch (e) { /* said above */ }
       const ex = exportsOf(src);
       if (src) for (const fn of Object.keys(r.app.functions)) if (!ex.has(fn)) p.push(`functions.js has no export for “${fn}” (exports.${fn} = async (args, ctx) => …).`);
+      p.push(...this.dataProblems(cmd));
     }
     return p;
   }
@@ -193,6 +197,19 @@ class Apps extends EventEmitter {
   local(cmd) { return readJson(path.join(this.folder(cmd), '.pylon', 'local.json'), {}); }
   setLocal(cmd, v) { writeJson(path.join(this.folder(cmd), '.pylon', 'local.json'), v); }
 
+  // Its data/ files (paths inside data/), and what's wrong with them as app.json's "data" says.
+  dataFiles(cmd) {
+    const base = path.join(this.folder(cmd), 'data'), out = [];
+    const walk = (d, rel, depth) => { let n = []; try { n = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.') || /\.tmp$/.test(x.name)) continue; const r = rel ? rel + '/' + x.name : x.name; if (x.isDirectory()) { if (depth < 6) walk(path.join(d, x.name), r, depth + 1); } else if (out.length < 2000) out.push(r); } };
+    walk(base, '', 0);
+    return out;
+  }
+  dataProblems(cmd, rels) {
+    const r = this.read(cmd);
+    if (!r || !r.app) return [];
+    return AD.checkFiles(r.app.data, path.join(this.folder(cmd), 'data'), rels || this.dataFiles(cmd));
+  }
+
   // A file under data/ or assets/, or '' if the path leaves it.
   inside(cmd, sub, rel) {
     const base = path.join(this.folder(cmd), sub);
@@ -212,8 +229,12 @@ class Apps extends EventEmitter {
           if (f && String(f).startsWith('data')) {
             const p = path.join(this.folder(cmd), String(f));
             if (Date.now() - (this.ours.get(p) || 0) < 2000) return;
-            clearTimeout(this.timers.get(cmd + ':data'));
-            this.timers.set(cmd + ':data', setTimeout(() => this.emit('data', { cmd, file: String(f) }), 400));
+            const rel = path.relative(path.join(this.folder(cmd), 'data'), p).split(path.sep).join('/');
+            if (/\.tmp$/.test(rel)) return;
+            const k = cmd + ':data';
+            (this.dataSeen = this.dataSeen || new Map()).set(k, (this.dataSeen.get(k) || new Set()).add(rel));
+            clearTimeout(this.timers.get(k));
+            this.timers.set(k, setTimeout(() => { const files = [...(this.dataSeen.get(k) || [])]; this.dataSeen.delete(k); this.emit('data', { cmd, file: files[0] || '', files }); }, 400));
             return;
           }
           if (f && String(f).startsWith('.pylon')) return;
@@ -323,6 +344,7 @@ function helpOf(app, only) {
   return `pyl ${app.cmd} — ${app.name}: ${app.about}\n\n${lines.join('\n')}` +
     (ev.length ? `\n\nEvents (pyl triggers add ${app.cmd} "<event>" …):\n${ev.map(([e, a]) => `  ${e.padEnd(28)}${a}`).join('\n')}` : '') +
     (sch.length ? `\n\nOn its own:\n${sch.map(([fn, w]) => `  ${fn.padEnd(28)}${w}`).join('\n')}` : '') +
+    (app.data && app.data.length ? `\n\nIts files (edit them directly with any tool: pyl apps files ${app.cmd}):\n${app.data.map((d) => `  data/${d.pattern.padEnd(26)}${d.about}`).join('\n')}` : '') +
     (Object.keys(app.uses).length ? `\n\nUses: ${Object.entries(app.uses).map(([r, u]) => `${r} (${u.kind}${u.like ? ' like ' + u.like : ''}, ${u.access})`).join(', ')}` : '');
 }
 

@@ -25,10 +25,13 @@ beyond the page's rules are not yet.
   page/             what it shows: index.html and its own CSS, JS and libraries (no CDNs)
   functions.js      what it does: data, connections, events
   icon.svg          optional; else a letter on a color
-  data/             its own data, kept by Pylon; functions read and write it
+  data/             its state, as plain files (JSON or Markdown): its functions and agents both edit them
   assets/           big files the page loads (models, textures, sound); not in git
   .pylon/           Pylon's: items.json (its items), local.json (which connection fills each role)
 ```
+
+Its state is files in `data/` (see Its data): an agent can change anything in the app with any tool,
+not only what its functions offer.
 
 `pyl apps new <cmd>` makes one from the template (templates/app), a small app that works as it is.
 `pyl apps check <cmd>` says what's wrong with one; `pyl apps shot <cmd>` takes pictures of its page as it runs;
@@ -52,6 +55,10 @@ changes can be undone.
   },
   "events": { "update.added": "someone posted their update (keys: date, by)" },
   "schedule": { "remind": "every weekday 9:00" },
+  "data": {
+    "days/*.json": { "about": "One day's updates: person → their update. The file's name is the day.",
+                     "schema": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } } }
+  },
   "share": { "label": "Standup" },
   "needs": []
 }
@@ -65,6 +72,7 @@ changes can be undone.
 | `functions` | each one's `about`, `args` and `does`: `read`, `change` or `danger` | `pyl standup <function>`, its help, the approval card |
 | `events` | `<thing>.<what>` and the keys it carries | `pyl triggers add standup "update.added" …` |
 | `schedule` | functions to run on their own, at a time, in the words `pyl triggers` takes | a trigger for each, made when the app is added; the user can pause or change them like any trigger |
+| `data` | each kind of file in `data/`: a pattern (`days/*.json`, `notes/**/*.md`), what one holds, and for JSON its `schema` | `pyl apps files`, `pyl <cmd> help`, and the checks on every write and edit (see Its data) |
 | `share` | what one shared item is called | the Share card (see Sharing) |
 | `needs` | extra powers its page needs (see Heavy apps) | loosens the page's rules for those only |
 
@@ -115,6 +123,7 @@ pylon.asset('model.glb')                                       // a URL for a fi
 pylon.frame.set({ title: 'Standup', meta: 'Fri, Dec 5', actions: [{ id: 'today', label: 'Today' }] })
 pylon.frame.on((id) => { … })                                  // a bar button was pressed
 pylon.on('update.added', (e) => { … })                         // its events, as they happen
+pylon.on('data.changed', ({ files }) => { … })                 // data/ files edited from outside (an agent); read them again
 pylon.on('item.changed', ({ item, by }) => { … })              // a shared item changed (anyone's edit)
 pylon.on('open', ({ item }) => { … })                          // opened from a notification or a link
 pylon.toast('Saved')
@@ -135,16 +144,18 @@ functions. `needs` adds more.
 
 ```js
 exports.day = async ({ date = today() }, ctx) => {
-  const updates = await ctx.items.get(date) || {};
+  const updates = await ctx.data.read(`days/${date}.json`, {});
   const r = await ctx.conn('linear').post('/graphql', { query: OPEN_ISSUES });
   return { updates, issues: r.data.issues.nodes };
 };
 exports.update = async ({ text, date = today() }, ctx) => {
-  await ctx.items.set(date, { [ctx.by.name]: text });   // merged: each person's own value
+  const day = await ctx.data.read(`days/${date}.json`, {});   // read fresh: an agent may have edited it
+  day[ctx.by.name] = text;
+  await ctx.data.write(`days/${date}.json`, day);
   ctx.emit('update.added', { date, by: ctx.by.name });
 };
 exports.remind = async (args, ctx) => {
-  const day = await ctx.items.get(today()) || {};
+  const day = await ctx.data.read(`days/${today()}.json`, {});
   if (!day[ctx.me]) ctx.notify('Standup', 'Post your update', { item: today() });
 };
 ```
@@ -152,8 +163,8 @@ exports.remind = async (args, ctx) => {
 | `ctx.` | |
 | --- | --- |
 | `conn(role)` | the connection filling that role in `uses`: `.get/.post/.put/.patch/.delete(path, body)`. Its address and sign-in come from the connection, so the path is enough. It answers with the parsed JSON (or text), and throws an `Error` with `.status` and `.body` when the site says no. Only `change` and `danger` functions can call a `write` connection |
-| `items` | its items, kept by Pylon: `get(id)`, `set(id, values)` (merged with what's there), `list()`, `remove(id)`. Values are named, and these are what's shared |
-| `data` | its `data/` folder, for files that aren't shared: `read(file, fallback)`, `write(file, value)` (a string, bytes, or a value kept as JSON), `list(folder)`, `remove(file)` |
+| `data` | its `data/` folder, where its state is: `read(file, fallback)`, `write(file, value)` (a string, bytes, or a value kept as JSON), `list(folder)`, `remove(file)`. A write that doesn't fit app.json's `data` throws, saying why |
+| `items` | its items, kept by Pylon in `.pylon/`: `get(id)`, `set(id, values)` (merged), `list()`, `remove(id)`. For sharing items, which isn't built yet: keep state in `data/` instead |
 | `emit(event, values)` | sends one of its events: to triggers, and to open pages |
 | `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
 | `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
@@ -161,6 +172,56 @@ exports.remind = async (args, ctx) => {
 
 Functions run in a process of their own, one per app, with nothing from Node beyond `ctx`. Bytes
 travel in calls of up to 50 MB. Bigger files go in `assets/`.
+
+## Its data
+
+An app's functions are shortcuts, not the only way in. However many there are, they can't cover
+everything an agent might be asked to do, so an app's state is plain files any agent can edit with
+any tool. Safety comes from checking the files after an edit, not from limiting what can be done.
+Every app follows these rules:
+
+1. **All its state is in `data/`,** as plain, readable files: JSON, or Markdown for text people
+   write. One obvious place for each kind of thing (`days/2026-12-06.json`, `tasks/<id>.json`), not
+   one big file. Nothing that only its functions can reach: no state in memory, in `.pylon/`
+   items, or encoded so it can't be read.
+2. **`app.json` says what each file holds,** in `data`, so an agent can edit one without reading
+   the code: a pattern, an `about`, and for JSON a `schema`.
+
+   ```json
+   "data": {
+     "days/*.json":   { "about": "One day's notes, oldest first; the file's name is the day", "schema": { … } },
+     "settings.json": { "about": "Its settings", "schema": "schemas/settings.json" },
+     "pages/**/*.md": { "about": "One page, in Markdown" }
+   }
+   ```
+
+   A pattern is a path in `data/`: `*` is any name, `**/` any folders. A schema is JSON Schema,
+   inline or a file in the app's folder: `type`, `properties`, `required`, `additionalProperties`,
+   `items`, `enum`, `const`, `minItems`/`maxItems`, `uniqueItems`, `minLength`/`maxLength`,
+   `pattern`, `format` (`date`, `time`, `date-time`, `email`, `uri`), `minimum`/`maximum`,
+   `anyOf`/`oneOf`, `$ref` to `#/$defs/…`, and `description`. `pyl apps check` says if it uses
+   anything else. Put `description` on fields whose meaning isn't plain from their name.
+   Once `data` is there, a file in `data/` that matches no pattern is an error.
+3. **It's checked, like a compiler.** After an agent edits files in `data/`, `pyl check-edits`
+   (run by the agent's own hooks) checks each one against its schema, then runs the app's own
+   `checkData` if it has one, and tells the agent what's wrong until it's fixed. For rules a schema
+   can't say (a file's name, an id another file must have), functions.js exports:
+
+   ```js
+   exports.checkData = async ({ files }, ctx) => [ /* what's wrong, a line each */ ];
+   ```
+
+   It isn't one of its functions (not in `app.json`), it gets every file in `data/`, and it only
+   reads. A function's own `ctx.data.write` gets the schema check too, and throws if it doesn't fit.
+4. **Its page shows changes from outside.** Read data when it's needed; keep no copy that a save
+   would write back over someone else's edit. A page that listens for `data.changed` reads again
+   itself (keeping what the person was typing); one that doesn't is reloaded.
+5. **Functions stay conveniences:** each reads the files fresh, does one thing, and writes them
+   back. `pyl apps files <cmd>` gives an agent the folder and each file's `about` and shape.
+6. **What runs on its own isn't trusted from data alone.** If something runs without the user
+   (a schedule, a trigger) and does what a file in `data/` says, it waits for the user to keep that
+   file's version, recorded outside `data/` where agents can't write (as Dashboards does for its
+   tiles). Apps don't run on their own yet; until they do, an app doesn't act on its data unattended.
 
 ## Sharing
 
@@ -212,7 +273,8 @@ always there. Apps made later come from the catalog: a GitHub repo that Pylon re
 
 `pyl help` lists Pylon's apps and every app installed in the task's workspace (built here, shared
 or from the catalog), a line each from `app.json`'s `about`; `pyl list` has them too, and
-`pyl help all` includes each one's own help. `pyl <cmd> help` has an app's commands. Installing or
+`pyl help all` includes each one's own help. `pyl <cmd> help` has an app's commands and its
+files, which `pyl apps files <cmd>` opens to editing. Installing or
 removing an app changes these at once.
 
 ## Heavy apps
@@ -263,7 +325,8 @@ asks about each part an app can have:
 
 1. **What it's for**, in a line, and who uses it: just you, or people you share it with.
 2. **Which connections** it uses, and whether it only reads or also changes things.
-3. **What it keeps,** and what one item is. Is that what gets shared?
+3. **What it keeps:** each kind of file in `data/`, what one holds and its shape (its `data` in
+   `app.json`). An agent should be able to make any change by editing them.
 4. **What agents should be able to do with it.** These become its functions and `pyl` commands.
 5. **What happens on its own:** a schedule, events, notifications.
 6. **How heavy it is:** a list or a form, or a 3D scene or a game. That sets its `needs`, and any
@@ -296,6 +359,8 @@ The tester gets this file, the design and the running app, and checks:
 - it uses the bar beside a task, and has no header of its own there;
 - it works at 480px and full width, and in dark mode;
 - its events fire, and its schedule is set;
+- its `data/` files can be edited directly: the page shows an edit, a bad one is reported by
+  `pyl check-edits`, and every file there matches its `data` in `app.json`;
 - shared: a change made as a second person shows on the first one's open page;
 - for heavy apps: it draws, holds its frame rate, and its controls respond.
 

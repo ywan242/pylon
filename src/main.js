@@ -572,6 +572,7 @@ function bundle(id) {
   B.drafts.watch();
   B.drafts.on('files', (ev) => { if (apps) apps.onFiles(B.id + '#draft', ev); if (here()) sendPages('builds', { cmd: ev.cmd }); });
   B.drafts.on('item', (ev) => { if (apps) apps.onItem(B.id + '#draft', ev); });
+  B.drafts.on('data', (ev) => { if (apps) apps.onData(B.id + '#draft', ev); });
   B.builds = new Builds(path.join(dir, 'App Builder'), B.drafts, B.apps);
   B.builds.on('change', () => { if (here()) sendPages('builds', null); });
   B.triggers.start();
@@ -2352,9 +2353,9 @@ function taskFiles(task) {
 // A task that builds an app made for Pylon with the person ("Build an app").
 const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in App Builder: a window with this conversation and, beside it, the app's Design, App and Files tabs. Read the guide first: pyl apps guide. Then:
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
-2. Write the design in Designs: pyl designs new "<app name>", one short spec artboard (what it's for, its data, its functions and what each changes, which connections it uses) and one artboard per screen. It shows in the Design tab. Ask the user with pyl ask whether to build it, or what to change.
-3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right.
-4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. The draft has data of its own: try things freely.
+2. Write the design in Designs: pyl designs new "<app name>", one short spec artboard (what it's for, its data: each kind of file in data/ and what it holds, its functions and what each changes, which connections it uses) and one artboard per screen. It shows in the Design tab. Ask the user with pyl ask whether to build it, or what to change.
+3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema (the guide's Its data), so any agent can change anything by editing them; its functions are shortcuts on top.
+4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
 Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
 function taskPrompt(task, text, first) {
   if (!first) return text;
@@ -4825,6 +4826,9 @@ async function start() {
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
+    // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
+    appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
+    appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
     appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {

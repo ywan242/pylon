@@ -8,5 +8,30 @@
     "add": { "about": "add a note to a day", "args": { "text": "text", "date": "date?" }, "does": "change" }
   },
   "events": { "note.added": "someone added a note (keys: date, by)" },
+  "data": {
+    "days/*.json": {
+      "about": "One day's notes, oldest first. The file's name is the day: days/2026-12-06.json. A day with no notes has no file.",
+      "schema": {
+        "type": "object",
+        "required": ["notes"],
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["text", "by", "at"],
+              "additionalProperties": false,
+              "properties": {
+                "text": { "type": "string", "minLength": 1, "description": "the note" },
+                "by": { "type": "string", "description": "who wrote it: a person, or a person · an agent" },
+                "at": { "type": "integer", "description": "when, in ms since 1970" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "needs": []
 }

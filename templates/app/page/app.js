@@ -23,5 +23,7 @@ $('#add').addEventListener('submit', async (e) => {
   $('#text').value = '';
   await pylon.call('add', { text, date });
 });
-pylon.on('item.changed', ({ item }) => { if (item === date) load(); });
+// Shown fresh whenever its data changes: a note added here or by an agent, or a file edited directly.
+pylon.on('note.added', (e) => { if (e.date === date) load(); });
+pylon.on('data.changed', ({ files }) => { if (files.includes(`days/${date}.json`)) load(); });
 load();

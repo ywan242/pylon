@@ -22,6 +22,8 @@ if (location.protocol === 'browser:') {
   const frameFns = [];
   const fire = (name, v) => { for (const fn of ev[name] || []) { try { fn(v); } catch (e) { console.error(e); } } };
   ipcRenderer.on('app:event', (e, d) => { if (d && d.event) fire(d.event, d.values); });
+  // Its data/ edited from outside: a page listening for data.changed reads it again; others reload.
+  ipcRenderer.on('app:data', (e, d) => { if ((ev['data.changed'] || []).length) fire('data.changed', { files: (d && d.files) || [] }); else location.reload(); });
   ipcRenderer.on('app:frame-action', (e, id) => { for (const fn of frameFns) { try { fn(String(id)); } catch (er) { console.error(er); } } });
   // Bytes for a file argument: a Blob, ArrayBuffer or typed array.
   const bytesOf = async (v) => (v instanceof Blob ? new Uint8Array(await v.arrayBuffer()) : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : v);

@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
+const { checkValue } = require('./app-data');
 
 const HOST = path.join(__dirname, 'app-host.js');
 const CALL_MS = 120000;
@@ -98,10 +99,19 @@ function makeAppRunner(o) {
         if (/\.json$/i.test(f)) { try { return JSON.parse(b.toString('utf8')); } catch (e) { /* as text */ } }
         return /\.(txt|md|csv|html?|css|js|svg|xml|ya?ml)$/i.test(f) ? b.toString('utf8') : b;
       }
+      if ((a.op === 'write' || a.op === 'remove') && (c.caller || {}).from === 'check') throw new Error('checkData only reads: it says what’s wrong, and the agent fixes it.');
       if (a.op === 'write') {
         const f = p(a.file);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const v = a.value;
+        // Kept to the shape app.json's "data" gives, the same check an outside edit gets.
+        if (h.app.data) {
+          const rel = path.relative(path.join(S.folder(cmd), 'data'), f).split(path.sep).join('/');
+          let val = v;
+          if (/\.json$/i.test(f) && (typeof v === 'string' || v instanceof Uint8Array)) { try { val = JSON.parse(Buffer.from(v).toString('utf8')); } catch (e) { throw new Error(`data/${rel} would not be valid JSON (${e.message}).`); } }
+          const bad = checkValue(h.app.data, rel, val);
+          if (bad.length) throw new Error(`Not written: ${bad.slice(0, 8).join(' ')}`);
+        }
         if (S.ours) S.ours.set(f, Date.now());
         fs.writeFileSync(f, typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v) : JSON.stringify(v, null, 2));
         return null;
@@ -131,10 +141,28 @@ function makeAppRunner(o) {
       h.child.send({ t: 'call', id, fn, args, by: (caller || {}).by || {}, me: (caller || {}).me || '' });
     });
   }
+  // Its own check of its data (an optional export, checkData({ files }, ctx) → a list of what's
+  // wrong), after its files were edited from outside; [] when it has none.
+  async function checkData(ws, cmd, files) {
+    let h = hosts.get(key(ws, cmd));
+    if (h && h.dead) h = null;
+    if (!h) h = start(ws, cmd);
+    const names = await h.ready;
+    if (!names.includes('checkData')) return [];
+    clearTimeout(h.idle);
+    const id = ++h.seq;
+    const v = await new Promise((res, rej) => {
+      const c = { id, fn: 'checkData', res, rej, caller: { by: { name: 'Pylon' }, from: 'check' }, does: 'read' };
+      c.timer = setTimeout(() => { c.timedOut = true; stop(h); }, 20000);
+      h.calls.set(id, c);
+      h.child.send({ t: 'call', id, fn: 'checkData', args: { files }, by: { name: 'Pylon' }, me: '' });
+    });
+    return Array.isArray(v) ? v.map(String).slice(0, 30) : v ? [String(v)] : [];
+  }
   // Its files changed (or it was removed): the next call starts it again with the new code.
   function reload(ws, cmd) { const h = hosts.get(key(ws, cmd)); if (h && !h.calls.size) stop(h); else if (h) h.stale = true; }
   function stopAll() { for (const h of [...hosts.values()]) stop(h); }
-  return { call, reload, stopAll };
+  return { call, checkData, reload, stopAll };
 }
 
 module.exports = { makeAppRunner };

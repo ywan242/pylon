@@ -2395,14 +2395,24 @@ function makePylon(o) {
       walk(sh.store.dir, 2, (p) => { if (/\.(xlsx|xlsm|csv|tsv)$/i.test(p) && newer(p)) files.push(p); });
       for (const f of files.slice(0, 10)) { try { await sh.store.get(f); } catch (e) { problems.push(`Sheet ${path.basename(f)}: it can't be read (${e.message}).`); } }
     }
-    // Pylon apps' data: JSON that no longer parses would break their functions.
-    const ap = o.appsStore && o.appsStore(ctx);
-    if (ap) {
+    // Pylon apps' data (live apps and App Builder's drafts): checked against app.json's "data",
+    // then by the app's own checkData, until it's right.
+    const stores = o.appsStores ? o.appsStores(ctx) : o.appsStore ? [{ store: o.appsStore(ctx), sp: '' }] : [];
+    for (const { store: ap, sp } of stores) {
+      if (!ap) continue;
       for (const cmd of ap.cmds()) {
-        walk(path.join(ap.folder(cmd), 'data'), 3, (p) => {
-          if (!/\.json$/i.test(p) || !newer(p) || Date.now() - (ap.ours.get(p) || 0) < 3000) return;
-          try { JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { problems.push(`${cmd}'s ${path.relative(ap.folder(cmd), p)} isn't valid JSON any more (${e.message.split('\n')[0]}): its functions can't read it.`); }
-        });
+        const k = `app:${sp}:${cmd}`;
+        let hit = false;
+        walk(path.join(ap.folder(cmd), 'data'), 6, (p) => { if (!/\.tmp$/.test(p) && newer(p) && Date.now() - (ap.ours.get(p) || 0) >= 3000) hit = true; });
+        if (hit) st.touched.add(k);
+        if (!st.touched.has(k)) continue;
+        let app = null;
+        try { app = ap.get(cmd); } catch (e) { /* app.json has problems: pyl apps check says */ }
+        const files = ap.dataFiles(cmd);
+        let bad = ap.dataProblems(cmd, files);
+        if (!bad.length && app && o.appsCheckData && sp) { try { bad = await o.appsCheckData(sp, cmd, files); } catch (e) { bad = [`its checkData failed: ${e.message}`]; } }
+        if (bad.length) problems.push(`${app ? app.name : cmd} (${path.join(ap.folder(cmd), 'data')}):\n${bad.slice(0, 10).map((e) => '  - ' + e).join('\n')}${bad.length > 10 ? `\n  … and ${bad.length - 10} more` : ''}`);
+        else st.touched.delete(k);
       }
     }
     if (!problems.length && !(end && pending.length)) return { out: '', code: 0 };
