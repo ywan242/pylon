@@ -2334,6 +2334,86 @@ function makePylon(o) {
     return { out: FILES_USAGE, code: 64 };
   }
 
+  /* ---------- pyl check-edits: the apps' files, checked after each edit ---------- */
+  // Run by the task's agent itself (Claude Code hooks), not by hand: after each edit or command,
+  // the app files that changed since are checked, like a compiler; what's wrong goes back to the
+  // agent at once (exit 2). With --end (the agent is about to finish): edits it never applied are
+  // named too, so it applies them or puts them back. It says nothing when all is well.
+  const editScan = new Map(); // task → { since, stops }
+  async function checkEdits(argv, who, ctx) {
+    if (!ctx.task) return { out: '', code: 0 };
+    const end = argv.includes('--end');
+    const task = conns.task(ctx.task);
+    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set() };
+    editScan.set(ctx.task, st);
+    const since = st.since;
+    st.since = Date.now();
+    const newer = (f) => { try { return fs.statSync(f).mtimeMs > since - 1000; } catch (e) { return false; } };
+    const walk = (dir, depth, fn) => { let n = []; try { n = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const p = path.join(dir, x.name); if (x.isDirectory()) { if (depth > 0) walk(p, depth - 1, fn); } else fn(p); } };
+    const problems = [], pending = [];
+    // Calendar
+    const cal = o.calendar && o.calendar(ctx);
+    if (cal) {
+      const S = cal.store;
+      if ([S.calFile, S.entFile].some(newer)) st.touched.add('calendar');
+      if (st.touched.has('calendar')) {
+        const n = S.readFiles();
+        if (n.errors) problems.push(`Calendar (${path.basename(S.entFile)}, ${path.basename(S.calFile)}):\n${n.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+        else if (!S.diffFrom(n).none) pending.push('the calendar: run pyl calendar check to apply your edits (the user approves), or put the files back as they were');
+        else st.touched.delete('calendar');
+      }
+    }
+    // Dashboards: checked and made safe as they are (a changed tile is New); only errors to say.
+    const dash = o.dashboards && o.dashboards(ctx);
+    if (dash) {
+      for (const d of dash.store.list()) {
+        let hit = false;
+        walk(dash.store.full(d.item), 1, (p) => { if (!p.includes(path.sep + 'data' + path.sep) && !/\.(tmp|kept)$/.test(p) && newer(p)) hit = true; });
+        if (!hit) continue;
+        const r = dash.store.check(d.item);
+        if (r.errors) problems.push(`Dashboard “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+      }
+    }
+    // Designs: checked without making versions; unapplied edits named at the end.
+    const des = o.designs && o.designs(ctx);
+    if (des) {
+      for (const d of des.store.list()) {
+        let hit = false;
+        walk(des.store.full(d.item), 1, (p) => { if (!p.includes(path.sep + 'history' + path.sep) && newer(p)) hit = true; });
+        if (hit) st.touched.add('design:' + d.item);
+        if (!st.touched.has('design:' + d.item)) continue;
+        const r = des.store.check(d.item, who, ctx, true);
+        if (r.errors) problems.push(`Design “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+        else if (r.pending.length) pending.push(`the design “${d.title}” (${r.pending.slice(0, 6).join(', ')}): run pyl designs check "${d.title}" so each change is a version`);
+        else st.touched.delete('design:' + d.item);
+      }
+    }
+    // Sheets edited as files: read again (shown live); one that can't be read is said.
+    const sh = o.sheets && o.sheets(ctx);
+    if (sh) {
+      const files = [];
+      walk(sh.store.dir, 2, (p) => { if (/\.(xlsx|xlsm|csv|tsv)$/i.test(p) && newer(p)) files.push(p); });
+      for (const f of files.slice(0, 10)) { try { await sh.store.get(f); } catch (e) { problems.push(`Sheet ${path.basename(f)}: it can't be read (${e.message}).`); } }
+    }
+    // Pylon apps' data: JSON that no longer parses would break their functions.
+    const ap = o.appsStore && o.appsStore(ctx);
+    if (ap) {
+      for (const cmd of ap.cmds()) {
+        walk(path.join(ap.folder(cmd), 'data'), 3, (p) => {
+          if (!/\.json$/i.test(p) || !newer(p) || Date.now() - (ap.ours.get(p) || 0) < 3000) return;
+          try { JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { problems.push(`${cmd}'s ${path.relative(ap.folder(cmd), p)} isn't valid JSON any more (${e.message.split('\n')[0]}): its functions can't read it.`); }
+        });
+      }
+    }
+    if (!problems.length && !(end && pending.length)) return { out: '', code: 0 };
+    // At the end, twice at most: then the agent may finish, and says what's left.
+    if (end) { if (st.stops >= 2) return { out: '', code: 0 }; st.stops++; }
+    const out = [];
+    if (problems.length) out.push(`Pylon checked the app files you changed, and some aren't right yet:\n${problems.join('\n')}\nFix them (the app's help gives the format).`);
+    if (end && pending.length) out.push(`You edited these files but haven't applied the edits: ${pending.join('; ')}.`);
+    return { out: out.join('\n\n'), code: 2 };
+  }
+
   /* ---------- Calendar: pyl calendar ---------- */
   // The user's calendar (the Calendar app). Entries in their calendars (Personal, Work…) are theirs;
   // one in Agents is something an agent does at its time (a trigger owned by Calendar), and adding
@@ -2860,6 +2940,12 @@ function makePylon(o) {
       let r;
       try { r = await sheetCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: 'sheets', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'check-edits') {
+      let r;
+      try { r = await checkEdits(argv.slice(1), who, ctx); } catch (e) { r = { out: '', code: 0 }; }
+      if (r.code) log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
     if (verb === 'calendar' || verb === 'cal') {

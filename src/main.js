@@ -2259,6 +2259,12 @@ function newRunner(agent, task) {
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
+    // The apps' files an agent edits directly are checked after each edit, like a compiler: what's
+    // wrong goes back to it at once. Before it finishes, edits it never applied are named.
+    hooks: {
+      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits', timeout: 60 }] }],
+      Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end', timeout: 60 }] }],
+    },
   };
   const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
@@ -4803,6 +4809,7 @@ async function start() {
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
+    appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {

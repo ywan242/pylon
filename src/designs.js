@@ -141,7 +141,8 @@ class Designs extends EventEmitter {
      still becomes a version, with the one before kept in the history like any other. */
   knownFile(item, id) { return path.join(this.full(item), 'history', `${id}.now.html`); }
   known(item, id, html) { const f = this.knownFile(item, id); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html); }
-  check(item, by, ctx) {
+  // dry: only say what's wrong and what would change; nothing is written.
+  check(item, by, ctx, dry) {
     const errors = [];
     let m;
     try { m = JSON.parse(fs.readFileSync(path.join(this.full(item), 'design.json'), 'utf8')); } catch (e) { return { errors: [`design.json isn't valid JSON (${e.message.split('\n')[0]}).`] }; }
@@ -166,6 +167,12 @@ class Designs extends EventEmitter {
     try { stray = fs.readdirSync(path.join(this.full(item), 'boards')).filter((n) => /\.html$/.test(n) && !ids.has(n.slice(0, -5)) && !fs.existsSync(this.knownFile(item, n.slice(0, -5)))); } catch (e) { /* none */ }
     if (stray.length) errors.push(`boards/${stray.join(', boards/')} ${stray.length === 1 ? 'isn\'t' : 'aren\'t'} in design.json's "boards": add ${stray.length === 1 ? 'it' : 'them'} there, or remove the file.`);
     if (errors.length) return { errors };
+    if (dry) {
+      const pending = [];
+      for (const b of m.boards) { const kf = this.knownFile(item, b.id); if (fs.existsSync(kf) && fs.readFileSync(kf, 'utf8') !== fs.readFileSync(this.boardFile(item, b.id), 'utf8')) pending.push(b.title); }
+      try { for (const n of fs.readdirSync(path.join(this.full(item), 'history'))) if (/\.now\.html$/.test(n) && !ids.has(n.slice(0, -9))) pending.push(n.slice(0, -9) + ' (removed)'); } catch (e) { /* none */ }
+      return { pending };
+    }
     // What changed against what Pylon knew: each changed artboard is a version.
     const changed = [], added = [], removed = [];
     let v = Number(m.version) || 0;
