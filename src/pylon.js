@@ -52,6 +52,13 @@ an agent as a task of its own; the agent's last words are its reply in the chang
   pyl designs open <design>                  show it (beside the task)
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                asks the user; it goes to Designs' trash
+  pyl designs files <design>                 to edit its files yourself (many artboards at once, a
+                                             change across them): its folder, design.json and
+                                             boards/<id>.html. Edit with any tool, then:
+  pyl designs check <design>                 checks them; each changed artboard is a new version,
+                                             the old one kept in its history
+  design.json  {"title": "Landing", "boards": [{"id": "home", "title": "Home", "w": 1280, "h": 0}, …]}
+               (the order of "boards" is the order shown; a new artboard: add it here and its page)
 
 How to write an artboard: a complete page (<!doctype html>, <style> in its head). Scripts don't run and
 nothing loads from the network: no CDNs, web fonts or remote images. Use system fonts
@@ -108,8 +115,12 @@ its numbers are ($, €, %, GB…). Pick --every
 to suit the source and its rate limits (5m for a shop's orders, 1h for slow totals); a sheet's default
 is 5m. Use real data only; never make numbers up.
 `,
-  notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). Edit them with these
-commands rather than writing the files; in a task, the note shows beside it:
+  notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). In a task, the note
+shows beside it. For many notes at once, or edits these commands don't do, edit the files yourself:
+  pyl notes files                            asks the user once, then gives the folder: each note is a
+                                             .md file (folders are subfolders; its title is its first
+                                             # heading). Write them with any tool; Pylon shows each change
+
   pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
   pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path)
   pyl notes search "<words>"
@@ -135,11 +146,15 @@ added files are named and sorted into folders by the agent):
   pyl files move <file> <folder> [--name <new name>]
   pyl files pin|unpin <folder>               a pinned folder is left as it is
   pyl files history                          recent sorts
+  pyl files folder                           to reorganise many files at once: asks the user once, then
+                                             gives the folder; make folders, move and rename with any tool
 `,
   sheets: `Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you
 edit; in a task the sheet shows beside it). <sheet> is a sheet's name in Sheets or a path to any
-.xlsx/.csv; <range> is like A1:D20, B:B, 3:5 or 'Q1 Sales'!A1:C9. Edit sheets with these commands
-rather than writing the file. Put totals and anything worked out in formulas, so the user's edits
+.xlsx/.csv; <range> is like A1:D20, B:B, 3:5 or 'Q1 Sales'!A1:C9. Edit sheets with these commands;
+for what they don't do (restructure tabs, rewrite many cells by a rule), edit the file itself:
+pyl sheet files <sheet> gives its path (asks the user once), then pyl sheet check <sheet> after your
+edit reads it again, shows it live and lists formula errors. Put totals and anything worked out in formulas, so the user's edits
 flow through; each change prints what its formulas now say and any formula errors: check them.
   pyl sheet list                             sheets, newest first
   pyl sheet new "<name>" [--file <rows>]     a new sheet (rows: .csv, .tsv, .json [[…]] or [{…}], .xlsx)
@@ -240,6 +255,9 @@ pyl apps guide has the whole spec.
   pyl apps shot <cmd> [--width 480]          pictures of its page as it runs, to look at
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
   pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
+  pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its
+                                             functions don't do what's needed: asks the user once;
+                                             its open pages show the change
   pyl apps guide                             how apps work: app.json, the page, functions
   pyl <cmd> help                             an app's functions, as pyl commands`,
 
@@ -1455,6 +1473,13 @@ function makePylon(o) {
     const no = { out: 'The user said no.', code: 2 };
     const shown = (rel) => { if (ctx.task && o.notesUi) o.notesUi.open(rel, ctx); };
     try {
+      // Direct editing: the notes are Markdown files; once the user lets this agent change them,
+      // it may write them with any tool (Pylon notices each edit, shows it and names the agent).
+      if (sub === 'files') {
+        if (!(await change('Edit the note files directly'))) return no;
+        store.editing = { who, until: Date.now() + 2 * 3600000 };
+        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it asks the user).`, code: 0 };
+      }
       if (sub === 'list' || sub === 'ls') {
         if (!(await read())) return no;
         const folder = valueOf(rest, '--folder');
@@ -1567,6 +1592,26 @@ function makePylon(o) {
     const boards = (m) => m.boards.map((b) => `  ${b.title}  [${b.id}] · ${b.w}px wide${b.h ? `, ${b.h}px tall` : ''}`).join('\n') || '  (no artboards yet)';
     const STATES = { queued: 'waiting its turn', working: 'being worked on', needs: 'waiting on the user', done: 'done', stopped: 'stopped', failed: 'failed', resolved: 'resolved' };
     try {
+      // Direct editing: design.json and boards/<id>.html with any tool, then check (each changed
+      // artboard becomes a version; the one before is in its history).
+      if (sub === 'files') {
+        const it = find();
+        locked(it);
+        if (!(await change('Edit the design\'s files directly'))) return no;
+        const m = store.meta(it);
+        for (const b of m.boards) if (!fs.existsSync(store.knownFile(it, b.id))) { try { store.known(it, b.id, store.html(it, b.id)); } catch (e) { /* no page */ } }
+        return { out: `${store.full(it)}\n  design.json\n${m.boards.map((b) => `  boards/${b.id}.html  (${b.title})`).join('\n')}\n\nEdit them with any tool, then run pyl designs check "${m.title}" (pyl designs help has the format).`, code: 0 };
+      }
+      if (sub === 'check') {
+        const it = find();
+        locked(it);
+        if (!(await change('Changes made to the design\'s files'))) return no;
+        const r = store.check(it, who, ctx);
+        if (r.errors) return { out: `Not right yet; fix these and run pyl designs check again:\n${r.errors.map((e) => '- ' + e).join('\n')}`, code: 1 };
+        D.open(it, ctx);
+        const parts = [].concat(r.changed.map((c) => `changed ${c.title}`), r.added.map((t) => `added ${t}`), r.removed.map((id) => `removed ${id} (kept in its history)`));
+        return { out: parts.length ? `OK: v${r.version}; ${parts.join(', ')}. Look at it with pyl designs shot.` : 'OK: nothing changed.', code: 0 };
+      }
       if (sub === 'list' || sub === 'ls') {
         if (!(await read())) return no;
         const all = store.list();
@@ -2034,6 +2079,17 @@ function makePylon(o) {
     const tabOf = (b) => b.sheetOr(flag('--tab') || undefined);
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
     try {
+      // Direct editing: the .xlsx or .csv itself, with any tool (openpyxl, csv); then check reads it
+      // again, shows it live and lists formula errors.
+      if (sub === 'files' || sub === 'check') {
+        const p = fileOf(pos[0]);
+        if (!(await changeOk(p, sub === 'files' ? 'Edit the file directly' : ''))) return no;
+        if (sub === 'files') return { out: `${p}\n\nEdit it with any tool (Python's openpyxl for .xlsx keeps formulas as "=SUM(B2:B9)"; Pylon works their values out). Then run pyl sheet check "${nameOf(p)}". Don't edit it while the user has unsaved typing in it: check first, edit, check again.`, code: 0 };
+        await store.flush(p);
+        const b = await store.get(p);
+        b.by = who;
+        return report(b, {}, `Read again: ${nameOf(p)} · ${b.sheets.map((sh) => sh.name).join(', ')}`);
+      }
       if (sub === 'list' || sub === 'ls') {
         if (!(await readOk())) return no;
         const l = store.list();
@@ -2222,6 +2278,12 @@ function makePylon(o) {
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
     try {
       if (['list', 'ls', 'tree', 'search', 'ask', 'read', 'path', 'history'].includes(sub) && !(await readOk())) return no;
+      // Direct editing: Files is a folder of real files; once the user lets this agent change it, it
+      // may make folders, move, rename and write files with any tool. Pylon reads and indexes them.
+      if (sub === 'folder') {
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} organise your files?`, what: 'Make folders, move, rename and write files in Files directly', yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
+        return { out: `${store.dir}\n\nMake folders, move, rename and write files there with any tool (mkdir, mv, a script); Pylon reads and indexes each change. Leave .pylon/ alone, leave pinned folders as they are (pyl files tree shows them), and don't delete: move what should go into a folder named "To delete" and tell the user.`, code: 0 };
+      }
       if (sub === 'list' || sub === 'ls') {
         const d = store.list(pos[0] || '');
         if (!d) return { out: `No folder “${pos[0]}”. pyl files tree shows them.`, code: 64 };

@@ -566,6 +566,7 @@ function bundle(id) {
   B.apps.watch();
   B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
   B.apps.on('item', (ev) => { if (apps) apps.onItem(B.id, ev); });
+  B.apps.on('data', (ev) => { if (apps) apps.onData(B.id, ev); });
   // App Builder: drafts of the apps being built, and what's known of each build.
   B.drafts = new Apps(path.join(dir, 'App Builder'));
   B.drafts.watch();
@@ -2176,9 +2177,10 @@ const TASK_SYSTEM = [
   '`pyl dashboards new|tile|read|run` (pyl dashboards help). A tile is a small script that reads one of their connections and prints JSON; Pylon',
   'refreshes it by itself once the user keeps it.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
-  'Calendar\'s and Dashboards\' data are files you may edit yourself, with any tool, when their commands don\'t fit the job (many changes at once,',
-  'something no command does): `pyl calendar files` / `pyl dashboards files <dashboard>` say where, their help gives the format, and',
-  '`pyl calendar check` / `pyl dashboards check <dashboard>` afterwards checks your edit and has the user approve it.',
+  'Every Pylon app keeps its data in files you may edit yourself, with any tool, when its commands don\'t fit the job (many changes at once,',
+  'something no command does): `pyl notes files`, `pyl sheet files <sheet>`, `pyl files folder`, `pyl calendar files`, `pyl dashboards files <d>`,',
+  '`pyl designs files <d>`, `pyl apps files <app>` ask the user once and say where (each app\'s help gives the format); then, where there is one, run',
+  'its check (`pyl sheet|calendar|dashboards|designs check …`): it checks your edit, shows it, and has the user approve it where needed.',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
   '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
   'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',

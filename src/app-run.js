@@ -102,11 +102,12 @@ function makeAppRunner(o) {
         const f = p(a.file);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const v = a.value;
+        if (S.ours) S.ours.set(f, Date.now());
         fs.writeFileSync(f, typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v) : JSON.stringify(v, null, 2));
         return null;
       }
       if (a.op === 'list') { const d = p(a.folder || '.'); try { return fs.readdirSync(d).filter((n) => !n.startsWith('.')).sort(); } catch (e) { return []; } }
-      if (a.op === 'remove') { const f = p(a.file); try { fs.rmSync(f, { recursive: true }); return true; } catch (e) { return false; } }
+      if (a.op === 'remove') { const f = p(a.file); if (S.ours) S.ours.set(f, Date.now()); try { fs.rmSync(f, { recursive: true }); return true; } catch (e) { return false; } }
     }
     throw new Error(`ctx has no ${op}.${a.op || ''}`);
   }

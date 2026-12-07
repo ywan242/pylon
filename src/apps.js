@@ -111,6 +111,7 @@ class Apps extends EventEmitter {
     this.dir = dir; // <workspace>/Apps
     this.watchers = new Map();
     this.timers = new Map();
+    this.ours = new Map(); // a data/ file → when its functions last wrote it (so outside edits stand out)
     this.cache = new Map(); // cmd → { at, app, problems }
   }
   folder(cmd) { return path.join(this.dir, cmd); }
@@ -206,7 +207,16 @@ class Apps extends EventEmitter {
     for (const cmd of seen) if (!this.watchers.has(cmd)) {
       try {
         const w = fs.watch(this.folder(cmd), { recursive: true }, (ev, f) => {
-          if (f && (String(f).startsWith('.pylon') || String(f).startsWith('data'))) return;
+          // Its data changed by something other than its functions (an agent editing it directly):
+          // its open pages show it again.
+          if (f && String(f).startsWith('data')) {
+            const p = path.join(this.folder(cmd), String(f));
+            if (Date.now() - (this.ours.get(p) || 0) < 2000) return;
+            clearTimeout(this.timers.get(cmd + ':data'));
+            this.timers.set(cmd + ':data', setTimeout(() => this.emit('data', { cmd, file: String(f) }), 400));
+            return;
+          }
+          if (f && String(f).startsWith('.pylon')) return;
           clearTimeout(this.timers.get(cmd));
           this.timers.set(cmd, setTimeout(() => { this.cache.delete(cmd); this.emit('files', { cmd, file: String(f || '') }); }, 250));
         });

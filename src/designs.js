@@ -117,6 +117,7 @@ class Designs extends EventEmitter {
     }
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, html);
+    this.known(item, b.id, html);
     m.by = by || 'You'; m.at = Date.now();
     if (ctx && ctx.task) m.task = ctx.task;
     this.saveMeta(item, m);
@@ -134,6 +135,67 @@ class Designs extends EventEmitter {
     this.saveMeta(item, m);
     this.emit('change', { item, by, board: b.id, what: 'removed' });
     return b;
+  }
+  /* Direct editing: an agent may edit design.json and boards/<id>.html itself, then check. Pylon
+     keeps each artboard as it last knew it (history/<id>.now.html), so an edit made outside it
+     still becomes a version, with the one before kept in the history like any other. */
+  knownFile(item, id) { return path.join(this.full(item), 'history', `${id}.now.html`); }
+  known(item, id, html) { const f = this.knownFile(item, id); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html); }
+  check(item, by, ctx) {
+    const errors = [];
+    let m;
+    try { m = JSON.parse(fs.readFileSync(path.join(this.full(item), 'design.json'), 'utf8')); } catch (e) { return { errors: [`design.json isn't valid JSON (${e.message.split('\n')[0]}).`] }; }
+    if (!m || !Array.isArray(m.boards)) return { errors: ['design.json is {"title": …, "boards": [{"id", "title", "w", "h"}, …]}.'] };
+    if (!String(m.title || '').trim()) errors.push('Give the design a "title".');
+    const ids = new Set();
+    m.boards.forEach((b, i) => {
+      const label = `boards[${i}]${b && b.title ? ` “${String(b.title).slice(0, 40)}”` : ''}`;
+      if (!b || !/^[a-z0-9][a-z0-9-]*$/.test(b.id || '')) { errors.push(`${label}: "id" is lowercase letters, digits and -, and its page is boards/<id>.html.`); return; }
+      if (ids.has(b.id)) { errors.push(`${label}: the id "${b.id}" is used twice.`); return; }
+      ids.add(b.id);
+      if (!String(b.title || '').trim()) errors.push(`${label}: give it a "title".`);
+      if (!(Number(b.w) >= 200 && Number(b.w) <= 4000)) errors.push(`${label}: "w" (its width in px) is 200 to 4000.`);
+      if (b.h !== undefined && !(Number(b.h) >= 0 && Number(b.h) <= 8000)) errors.push(`${label}: "h" is 0 (as tall as its content) to 8000.`);
+      const f = this.boardFile(item, b.id);
+      if (!fs.existsSync(f)) errors.push(`${label}: its page boards/${b.id}.html isn't there.`);
+      else if (fs.statSync(f).size > MAX_HTML) errors.push(`${label}: boards/${b.id}.html is over 2 MB.`);
+      else if (!fs.readFileSync(f, 'utf8').trim()) errors.push(`${label}: boards/${b.id}.html is empty.`);
+    });
+    let stray = [];
+    // A page Pylon knew, taken out of "boards": removed (below). One it never knew: say what to do.
+    try { stray = fs.readdirSync(path.join(this.full(item), 'boards')).filter((n) => /\.html$/.test(n) && !ids.has(n.slice(0, -5)) && !fs.existsSync(this.knownFile(item, n.slice(0, -5)))); } catch (e) { /* none */ }
+    if (stray.length) errors.push(`boards/${stray.join(', boards/')} ${stray.length === 1 ? 'isn\'t' : 'aren\'t'} in design.json's "boards": add ${stray.length === 1 ? 'it' : 'them'} there, or remove the file.`);
+    if (errors.length) return { errors };
+    // What changed against what Pylon knew: each changed artboard is a version.
+    const changed = [], added = [], removed = [];
+    let v = Number(m.version) || 0;
+    for (const b of m.boards) {
+      const html = fs.readFileSync(this.boardFile(item, b.id), 'utf8');
+      const kf = this.knownFile(item, b.id);
+      const was = fs.existsSync(kf) ? fs.readFileSync(kf, 'utf8') : null;
+      if (was === html) continue;
+      if (was === null) { added.push(b.title); this.known(item, b.id, html); continue; }
+      v++;
+      fs.copyFileSync(kf, path.join(this.full(item), 'history', `${b.id}.v${v}.html`));
+      this.known(item, b.id, html);
+      changed.push({ id: b.id, title: b.title, v });
+    }
+    let knownIds = [];
+    try { knownIds = fs.readdirSync(path.join(this.full(item), 'history')).filter((n) => /\.now\.html$/.test(n)).map((n) => n.slice(0, -9)); } catch (e) { /* none */ }
+    for (const id of knownIds) if (!ids.has(id)) {
+      v++;
+      fs.renameSync(this.knownFile(item, id), path.join(this.full(item), 'history', `${id}.v${v}.html`));
+      fs.rmSync(this.boardFile(item, id), { force: true });
+      removed.push(id);
+    }
+    m.boards = m.boards.map((b) => ({ id: b.id, title: String(b.title).trim().slice(0, 80), w: Math.round(Number(b.w)), h: Math.round(Number(b.h) || 0) }));
+    m.title = String(m.title).trim().slice(0, 80);
+    const any = changed.length || added.length || removed.length;
+    if (any) { m.version = v; m.by = by || m.by || 'You'; m.at = Date.now(); if (ctx && ctx.task) m.task = ctx.task; }
+    this.saveMeta(item, m);
+    for (const c of changed) this.emit('change', { item, by, board: c.id, v: c.v, task: (ctx && ctx.task) || '', what: 'changed' });
+    this.emit('change', { item, by, what: any ? 'changed' : 'checked' });
+    return { changed, added, removed, version: m.version || 0 };
   }
   // The whole design goes to Designs/.trash.
   remove(item, by) {

@@ -117,6 +117,10 @@ function setupApps(M) {
   function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
   // Its files changed: its functions load again and its pages reload (an app being built shows
   // each change as it's made).
+  function onData(sp, ev) {
+    if (wsOf(sp) !== M.wsNow()) return;
+    for (const wc of appViews(ev.cmd, isDraft(sp))) wc.reloadIgnoringCache();
+  }
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
     if (wsOf(sp) !== M.wsNow()) return;
@@ -313,7 +317,7 @@ function setupApps(M) {
     } catch (e) { return { out: e.message, code: 1 }; }
   }
 
-  async function appsCmd(argv, who, ctx) {
+  async function appsCmd(argv, who, ctx, h) {
     const [sub, cmd, ...rest] = argv;
     const b = buildOf(ctx);
     const ws = spaceFor(ctx, cmd);
@@ -345,6 +349,18 @@ function setupApps(M) {
     }
     if (!cmd) return { out: AREA, code: 64 };
     if (!St.exists(cmd)) return { out: `No app “${cmd}”. pyl apps lists them.`, code: 64 };
+    // Direct editing of its data: the files its functions keep in data/, with any tool. Its open
+    // pages show the change.
+    if (sub === 'files') {
+      let app;
+      try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
+      if (!(await h.appAllowed(app, 'change', who, `Edit ${app.name}'s data files directly`, ctx))) return { out: 'The user said no.', code: 2 };
+      const dir = path.join(St.folder(cmd), 'data');
+      const list = [];
+      const walk = (d, rel) => { let n = []; try { n = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const r = rel ? rel + '/' + x.name : x.name; if (x.isDirectory()) walk(path.join(d, x.name), r); else if (list.length < 60) list.push(`  data/${r}  (${fs.statSync(path.join(d, x.name)).size} bytes)`); } };
+      walk(dir, '');
+      return { out: `${dir}\n${list.join('\n') || '  (empty)'}\n\nThese are ${app.name}'s own files: its functions (${St.folder(cmd)}/functions.js) read and write them, so read that file first to see their format, and keep to it. Edit them with any tool; ${app.name}'s open pages show the change. Then check it looks right: pyl apps shot ${cmd}.`, code: 0 };
+    }
     if (sub === 'check') {
       const p = St.problems(cmd);
       return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
@@ -374,7 +390,7 @@ function setupApps(M) {
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, onData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

@@ -148,10 +148,13 @@ class Notes extends EventEmitter {
             let mt = 0;
             try { mt = fs.statSync(path.join(this.dir, rel)).mtimeMs; } catch (e) { /* removed */ }
             if (mt && mt - ours > 1500) {
-              this.info(rel).outside = mt;
+              // An agent that asked to edit the files (pyl notes files) is named; else it's from outside.
+              const ed = this.editing && this.editing.until > Date.now() ? this.editing.who : '';
+              if (ed) Object.assign(this.info(rel), { by: ed, at: mt, agent: true });
+              else this.info(rel).outside = mt;
               let text;
               try { text = fs.readFileSync(path.join(this.dir, rel), 'utf8'); } catch (e) { /* gone */ }
-              this.happened('note.changed', rel, 'Outside Pylon', null, text);
+              this.happened('note.changed', rel, ed || 'Outside Pylon', null, text);
             }
             this.emit('change', rel);
           }
