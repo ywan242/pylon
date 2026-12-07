@@ -2294,7 +2294,11 @@ function setupPrompt(c) {
     `5. Write what you learn into the memo as you go, not at the end: pyl memo ${id} add tip|where|pitfall "<text>", and pyl memo ${id} add function <name> "<how>" --tested (or --untested).`,
     '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
     `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
-    `7. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
+    ...(c.kind === 'web' ? [
+      '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, ask the user once:',
+      '   pyl ask "<Site> has an API: faster and more reliable for <what it covers> than the website. Add it? I\'ll make its key on the site." --option "Add it" --option "Not now"',
+      `   On yes: pyl add api <its base address> --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
+    `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder, and only if it's there.
 function taskFilePath(id, name) {
