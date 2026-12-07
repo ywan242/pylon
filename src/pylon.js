@@ -420,9 +420,14 @@ const SIGNIN_HOSTS = new Set(['signin', 'login', 'auth', 'sso', 'accounts', 'id'
 // An address that is part of signing in: a sign-in path (/login, /signin…), or a sign-in host
 // (us-east-2.signin.aws.amazon.com, login.microsoftonline.com, accounts.google.com), whose steps
 // without a password box (the account ID, a code, a passkey) still aren't signed in.
+// "auth" and "sso" mean signing in only first in the path (/auth/login, /en/sso) or last (Keycloak's
+// …/openid-connect/auth): in the middle they name a part of an app (Supabase's …/project/x/auth/users).
 function signInUrl(url) {
-  if (/\/(login|log-in|signin|sign-in|sign_in|auth|sso|session\/new|accounts\/login)([/?#]|$)/i.test(url)) return true;
-  try { return new URL(url).hostname.toLowerCase().split('.').slice(0, -2).some((l) => SIGNIN_HOSTS.has(l)); } catch (e) { return false; }
+  if (/\/(login|log-in|signin|sign-in|sign_in|session\/new|accounts\/login)([/?#]|$)/i.test(url)) return true;
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(auth|sso)(\/|$)/i.test(u.pathname) || /\/(auth|sso)\/?$/i.test(u.pathname)) return true;
+  return u.hostname.toLowerCase().split('.').slice(0, -2).some((l) => SIGNIN_HOSTS.has(l));
 }
 function classifySsh(cmd, production) {
   if (/(^|\s|;|&&|\|)sudo(\s|$)/.test(cmd)) return 'sudo';
