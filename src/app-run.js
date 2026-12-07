@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
 const { checkValue } = require('./app-data');
+const { exportsOf } = require('./apps');
 
 const HOST = path.join(__dirname, 'app-host.js');
 const CALL_MS = 120000;
@@ -146,9 +147,15 @@ function makeAppRunner(o) {
   async function checkData(ws, cmd, files) {
     let h = hosts.get(key(ws, cmd));
     if (h && h.dead) h = null;
-    if (!h) h = start(ws, cmd);
+    if (!h) {
+      // Most apps have none: don't start its functions just to find out.
+      let src = '';
+      try { src = fs.readFileSync(path.join(o.store(ws).folder(cmd), 'functions.js'), 'utf8'); } catch (e) { return []; }
+      if (!exportsOf(src).has('checkData')) return [];
+      h = start(ws, cmd);
+    }
     const names = await h.ready;
-    if (!names.includes('checkData')) return [];
+    if (!names.includes('checkData')) { idleLater(h); return []; }
     clearTimeout(h.idle);
     const id = ++h.seq;
     const v = await new Promise((res, rej) => {

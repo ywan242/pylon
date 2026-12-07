@@ -2344,7 +2344,7 @@ function makePylon(o) {
     if (!ctx.task) return { out: '', code: 0 };
     const end = argv.includes('--end');
     const task = conns.task(ctx.task);
-    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map() };
+    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map(), appFiles: new Map() };
     editScan.set(ctx.task, st);
     // Whose edits: Claude Code's hooks (--hook) say what the agent just did, so only its own edits
     // count: the file an edit tool named, or files changed while its command ran (from PreToolUse to
@@ -2364,23 +2364,35 @@ function makePylon(o) {
     const now = Date.now();
     st.since = now;
     const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return -1; } };
+    const paths = hook && flag('--path').length ? flag('--path').map(real) : null;
     let newer;
-    if (hook && flag('--path').length) {
-      const paths = new Set(flag('--path').map(real));
-      newer = (f) => paths.has(real(f));
-    } else if (hook && event === 'PostToolUse') {
+    if (paths) newer = (f) => paths.includes(real(f));
+    else if (hook && event === 'PostToolUse') {
       const t0 = st.pre.get(useId) || since;
       st.pre.delete(useId);
       newer = (f) => mtime(f) > t0 - 500;
-    } else if (hook) newer = () => false; // Stop: nothing new, only what it touched before
+    } else if (hook) newer = null; // Stop: nothing new, only what it touched before
     else newer = (f) => mtime(f) > since - 1000;
     const walk = (dir, depth, fn) => { let n = []; try { n = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const p = path.join(dir, x.name); if (x.isDirectory()) { if (depth > 0) walk(p, depth - 1, fn); } else fn(p); } };
+    // The files changed under dir, as paths inside it ('a/b.json'): the edit tool's own file when
+    // the hook named it (no walk), else those changed in time.
+    const changed = (dir, depth, keep = () => true) => {
+      const out = [];
+      if (!newer) return out;
+      if (paths) {
+        const d = real(dir) + path.sep;
+        for (const p of paths) { const r = p.startsWith(d) ? p.slice(d.length).split(path.sep).join('/') : ''; if (r && r.split('/').length <= depth + 1 && keep(r)) out.push(r); }
+        return out;
+      }
+      walk(dir, depth, (p) => { const r = path.relative(dir, p).split(path.sep).join('/'); if (keep(r) && newer(p)) out.push(r); });
+      return out;
+    };
     const problems = [], pending = [];
     // Calendar
     const cal = o.calendar && o.calendar(ctx);
     if (cal) {
       const S = cal.store;
-      if ([S.calFile, S.entFile].some(newer)) st.touched.add('calendar');
+      if (newer && [S.calFile, S.entFile].some(newer)) st.touched.add('calendar');
       if (st.touched.has('calendar')) {
         const n = S.readFiles();
         if (n.errors) problems.push(`Calendar (${path.basename(S.entFile)}, ${path.basename(S.calFile)}):\n${n.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
@@ -2392,9 +2404,7 @@ function makePylon(o) {
     const dash = o.dashboards && o.dashboards(ctx);
     if (dash) {
       for (const d of dash.store.list()) {
-        let hit = false;
-        walk(dash.store.full(d.item), 1, (p) => { if (!p.includes(path.sep + 'data' + path.sep) && !/\.(tmp|kept)$/.test(p) && newer(p)) hit = true; });
-        if (!hit) continue;
+        if (!changed(dash.store.full(d.item), 1, (r) => !r.startsWith('data/') && !/\.(tmp|kept)$/.test(r)).length) continue;
         const r = dash.store.check(d.item);
         if (r.errors) problems.push(`Dashboard “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
       }
@@ -2403,9 +2413,7 @@ function makePylon(o) {
     const des = o.designs && o.designs(ctx);
     if (des) {
       for (const d of des.store.list()) {
-        let hit = false;
-        walk(des.store.full(d.item), 1, (p) => { if (!p.includes(path.sep + 'history' + path.sep) && newer(p)) hit = true; });
-        if (hit) st.touched.add('design:' + d.item);
+        if (changed(des.store.full(d.item), 1, (r) => !r.startsWith('history/')).length) st.touched.add('design:' + d.item);
         if (!st.touched.has('design:' + d.item)) continue;
         const r = des.store.check(d.item, who, ctx, true);
         if (r.errors) problems.push(`Design “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
@@ -2416,28 +2424,28 @@ function makePylon(o) {
     // Sheets edited as files: read again (shown live); one that can't be read is said.
     const sh = o.sheets && o.sheets(ctx);
     if (sh) {
-      const files = [];
-      walk(sh.store.dir, 2, (p) => { if (/\.(xlsx|xlsm|csv|tsv)$/i.test(p) && newer(p)) files.push(p); });
+      const files = changed(sh.store.dir, 2, (r) => /\.(xlsx|xlsm|csv|tsv)$/i.test(r)).map((r) => path.join(sh.store.dir, r));
       for (const f of files.slice(0, 10)) { try { await sh.store.get(f); } catch (e) { problems.push(`Sheet ${path.basename(f)}: it can't be read (${e.message}).`); } }
     }
-    // Pylon apps' data (live apps and App Builder's drafts): checked against app.json's "data",
-    // then by the app's own checkData, until it's right.
-    const stores = o.appsStores ? o.appsStores(ctx) : o.appsStore ? [{ store: o.appsStore(ctx), sp: '' }] : [];
-    for (const { store: ap, sp } of stores) {
+    // Pylon apps' data (live apps and App Builder's drafts): the files this agent changed, checked
+    // against app.json's "data", then the app's own checkData (all its files), until they're right.
+    for (const { store: ap, sp } of (o.appsStores ? o.appsStores(ctx) : [])) {
       if (!ap) continue;
       for (const cmd of ap.cmds()) {
-        const k = `app:${sp}:${cmd}`;
-        let hit = false;
-        walk(path.join(ap.folder(cmd), 'data'), 6, (p) => { if (!/\.tmp$/.test(p) && newer(p) && Date.now() - (ap.ours.get(p) || 0) >= 3000) hit = true; });
-        if (hit) st.touched.add(k);
-        if (!st.touched.has(k)) continue;
+        const k = `${sp}:${cmd}`, dir = path.join(ap.folder(cmd), 'data');
+        const mine = st.appFiles.get(k) || new Set();
+        for (const r of changed(dir, 6, (r) => !/\.tmp$/.test(r) && Date.now() - (ap.ours.get(path.join(dir, r)) || 0) >= 3000)) mine.add(r);
+        if (!mine.size) continue;
+        st.appFiles.set(k, mine);
         let app = null;
         try { app = ap.get(cmd); } catch (e) { /* app.json has problems: pyl apps check says */ }
-        const files = ap.dataFiles(cmd);
-        let bad = ap.dataProblems(cmd, files);
-        if (!bad.length && app && o.appsCheckData && sp) { try { bad = await o.appsCheckData(sp, cmd, files); } catch (e) { bad = [`its checkData failed: ${e.message}`]; } }
-        if (bad.length) problems.push(`${app ? app.name : cmd} (${path.join(ap.folder(cmd), 'data')}):\n${bad.slice(0, 10).map((e) => '  - ' + e).join('\n')}${bad.length > 10 ? `\n  … and ${bad.length - 10} more` : ''}`);
-        else st.touched.delete(k);
+        let bad = ap.dataProblems(cmd, [...mine]);
+        if (!bad.length && app && o.appsCheckData) {
+          // It sees every file; what it says about files this agent didn't change isn't its to fix.
+          try { bad = (await o.appsCheckData(sp, cmd, ap.dataFiles(cmd))).filter((l) => !l.includes('data/') || [...mine].some((r) => l.includes('data/' + r))); } catch (e) { bad = [`its checkData failed: ${e.message}`]; }
+        }
+        if (bad.length) problems.push(`${app ? app.name : cmd} (${dir}):\n${bad.slice(0, 10).map((e) => '  - ' + e).join('\n')}${bad.length > 10 ? `\n  … and ${bad.length - 10} more` : ''}`);
+        else st.appFiles.delete(k);
       }
     }
     if (!problems.length && !(end && pending.length)) return { out: '', code: 0 };

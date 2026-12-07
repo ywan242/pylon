@@ -202,9 +202,9 @@ Every app follows these rules:
    `anyOf`/`oneOf`, `$ref` to `#/$defs/…`, and `description`. `pyl apps check` says if it uses
    anything else. Put `description` on fields whose meaning isn't plain from their name.
    Once `data` is there, a file in `data/` that matches no pattern is an error.
-3. **It's checked, like a compiler.** After an agent edits files in `data/`, `pyl check-edits`
-   (run by the agent's own hooks) checks each one against its schema, then runs the app's own
-   `checkData` if it has one, and tells the agent what's wrong until it's fixed. For rules a schema
+3. **It's checked, like a compiler.** After an agent edits files in `data/`, Pylon checks each
+   one it changed against its schema, then runs the app's own `checkData` if it has one, and tells
+   the agent what's wrong until it's fixed. For rules a schema
    can't say (a file's name, an id another file must have), functions.js exports:
 
    ```js
