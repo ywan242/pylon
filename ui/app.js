@@ -79,8 +79,8 @@ function menuItems() {
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
-    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? Its sign-in and memo are deleted.</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('task', 'plus', 'New task') + mi('unpin', 'pin', 'Remove from sidebar');
+    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? ${c.kind === 'app' ? 'Its data on this Mac is deleted. You can get it again.' : 'Its sign-in and memo are deleted.'}</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+    if (c.kind === 'app') return mi('task', 'plus', 'New task') + mi('unpin', 'pin', 'Remove from sidebar') + (c.fromCatalog ? sep + mi('remove', 'trash', 'Remove…') : '');
     const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
     return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
   }
@@ -137,7 +137,7 @@ async function rowAct(act) {
   else if (act === 'unpin') api.invoke('app-pin', { id, on: false });
   else if (act === 'go') api.invoke('row-conn-go', id);
   else if (act === 'copy') api.invoke('row-copy', id);
-  else if (act === 'remove-yes') api.invoke('row-conn-remove', id);
+  else if (act === 'remove-yes') api.invoke(c && c.kind === 'app' ? 'app-remove' : 'row-conn-remove', id);
   else if (act === 'stop') api.invoke('row-task-stop', id);
   else if (act === 'again') api.invoke('row-task-again', id);
   else if (act === 'files') api.invoke('row-task-files', id);
@@ -309,7 +309,7 @@ function tabLead(t) {
   if (t.kind === 'note') return `<span class="chip gearchip">${ICON.memo}</span>`;
   if (t.kind === 'connection') return chip(t);
   // A page of a connection shows the connection's icon, as in the left panel; others, their own.
-  if (t.conn && (t.icon || t.letter)) return chip(t);
+  if ((t.conn || t.kind === 'app') && (t.icon || t.letter)) return chip(t);
   if (t.favicon) return `<span class="chip fav"><img src="${esc(t.favicon)}" alt=""></span>`;
   return `<span class="chip gearchip">${ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`;
 }

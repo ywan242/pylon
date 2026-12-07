@@ -38,6 +38,7 @@ const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const { makeAppShare } = require('./app-share');
+const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
@@ -838,7 +839,8 @@ function tabView(t) {
     const cmd = apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '';
     const a = apps && apps.sidebar().find((x) => x.id === 'app:' + cmd);
     v.title = (a && a.name) || cmd || 'App';
-    Object.assign(v, look({ id: 'app:' + cmd, name: v.title }));
+    const cm = catalog ? catalog.mark(wsNow(), cmd) : null;
+    Object.assign(v, look({ id: 'app:' + cmd, name: v.title, icon: cm && cm.icon }));
     v.frame = t.wc.appFrame || null;
   }
   else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : 'Home';
@@ -865,7 +867,7 @@ function pylState() {
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
     conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
-      .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name }))) : []),
+      .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
   };
 }
@@ -1079,7 +1081,7 @@ const tabBg = (url) => (/^browser:/.test(String(url || '')) ? pageBg() : '#FFFFF
 
 /* ---------- Sharing (share.js): Sheets and Notes say what they share; the rest is here ---------- */
 let share = null;
-let appShare = null; // apps shared over the relay (app-share.js)
+let appShare, catalog = null; // apps shared over the relay (app-share.js)
 const shareBy = (by) => (!by || by === 'You' ? '' : by);
 // A sheet is shared by its name in its workspace's Sheets.
 function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
@@ -1138,6 +1140,13 @@ function startSharing() {
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   share.register('apps', appShare.adapter);
+  catalog = makeCatalog({
+    dataDir: app.getPath('userData'), bundle, wsNow, switchWs, prompt, workspaces: () => workspaces.list(),
+    openApp: (cmd) => apps && apps.openApp(cmd), appShare: () => appShare,
+    changed: () => { pushState(); sendPages('builds', null); },
+    toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
+  });
+  catalog.start();
   share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); sendPages('builds', null); });
   share.on('gone', (v) => {
     if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
@@ -2160,6 +2169,10 @@ function newRunner(agent, task) {
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
   const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: conf.token }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
+  // Any pyl command can wait for the user (an approval, a sign-in, a guide), as long as Pylon waits
+  // for an approval. Claude Code would give up on it after 10 minutes, move it to the background
+  // and end its turn, so nothing would hear the user finish.
+  env.BASH_DEFAULT_TIMEOUT_MS = env.BASH_MAX_TIMEOUT_MS = String(approvalWait() + 60000);
   // The task's own folder (its files, shown on its page) and the connections' folders (scripts and
   // files kept between tasks): the agent works in the first and may write in both, and run scripts
   // there (node, python3, jq). Everything a site or server needs still goes through pyl.
@@ -3684,7 +3697,9 @@ async function pageCommand(t, cmd, arg) {
       const models = settings.get('models') || {}, efforts = settings.get('efforts') || {};
       const agents = [['claude', 'Claude Code', cl], ['codex', 'Codex', cx], ['antigravity', 'Antigravity', ag]]
         .map(([id, name, f]) => ({ id, name, found: !!f.ok, model: models[id] || '', effort: efforts[id] || '', isDefault: settings.get('agent') === id }));
-      const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon, about: x.blurb || '', cat: x.cat || '' }));
+      const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon, about: x.blurb || '', cat: x.cat || '' }))
+        .concat(catalog ? catalog.available(wsNow()) : []);
+      if (catalog) catalog.refresh(false); // a look for new apps, at most once an hour
       return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })) };
     }
     case 'add-conn': send('add-conn', a || {}); return true;
@@ -4083,7 +4098,9 @@ async function pageCommand(t, cmd, arg) {
       openPage(`browser://task/?id=${encodeURIComponent(task.id)}`);
       return task.id;
     }
-    case 'app-add': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
+    case 'app-add': if (/^cat:/.test(String(a)) && catalog) { catalog.offerInstall(String(a).slice(4)); return true; }
+    // falls through: one of Pylon's own
+    case 'app-add-own': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
     case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
     case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
     case 'note-save': { notes.write(String(a.rel), String(a.text), 'You'); return { at: Date.now() }; }
@@ -4411,6 +4428,7 @@ async function command(cmd, arg) {
     case 'row-conn-go': return connGo(String(arg));
     case 'side-closed': return sideClosed(arg);
     case 'app-pin': return appPin(arg);
+    case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
     case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
     case 'row-conn-remove': {
       const id = String(arg);
@@ -4736,7 +4754,7 @@ async function start() {
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
-    appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a),
+    appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -4788,7 +4806,8 @@ async function start() {
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
-    shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); },
+    shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
+    onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
   setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);

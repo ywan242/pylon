@@ -201,7 +201,7 @@ function makeAppShare(M) {
     exists: (ws, cmd) => M.bundle(ws).apps.exists(cmd),
     read, write, create,
   };
-  return { adapter, offerInstall, offerUpdate, mark, stopped, isGuest };
+  return { adapter, offerInstall, offerUpdate, mark, stopped, isGuest, putFiles, cmdFor, roleField, pickedRoles, needs };
 }
 
 module.exports = { makeAppShare, safeRel };

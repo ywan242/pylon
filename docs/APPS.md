@@ -186,6 +186,35 @@ An item is whatever `ctx.items` keeps under one id: a day's standup, one review,
 `pylon.share(button, item)` will open the Share card for it; changes travel as named values, like
 Sheets, and every open page gets `item.changed`. Accepting one installs the app as above.
 
+## The catalog
+
+Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Dashboards, App Builder) are bundled and
+always there. Apps made later come from the catalog: a GitHub repo that Pylon reads (src/catalog.js).
+
+- **The repo:** `apps/<id>/` holds each app (its folder, as above) and a `catalog.json`:
+  `{ "v": 3, "blurb": "One line for people", "cat": "Work", "notes": "What's new", "icon": "icon.svg" }`.
+  `dist/` is what Pylon reads: `index.json`, `index.json.sig` and each app's bundle.
+- **Signed:** `node bin/pylon-catalog.js keygen <private-key-file> --url <dist address>` makes the
+  signing key once. The private key stays on your Mac, never in a repo; the public key and the
+  address go in `src/catalog-config.json`, which Pylon ships with. Until it has both, there's no catalog.
+- **Publishing:** `node bin/pylon-catalog.js build <repo> --key <private-key-file>` checks each app,
+  writes its bundle and signs a new index; push `dist/`. Pylon checks the index's signature and each
+  bundle's hash, so only what you signed installs.
+- **Getting one:** Home's New apps and All apps › Get more list the catalog's apps not installed in
+  the workspace. Get shows the Install card: the roles, each with a pick from their connections.
+  It installs in the workspace's Apps folder; `.pylon/catalog.json` says which catalog app and version.
+- **Updates:** Pylon looks once a day (and when All apps opens, at most hourly). Like a shared app's,
+  a version that needs nothing new comes in by itself; one with a new role, or one that needs a
+  newer Pylon, waits for a yes when the app is opened.
+- **Removing:** Remove… in its sidebar menu deletes it, data and all; it can be got again.
+
+## What agents see
+
+`pyl help` lists Pylon's apps and every app installed in the task's workspace (built here, shared
+or from the catalog), a line each from `app.json`'s `about`; `pyl list` has them too, and
+`pyl help all` includes each one's own help. `pyl <cmd> help` has an app's commands. Installing or
+removing an app changes these at once.
+
 ## Heavy apps
 
 The page is a Chromium page: WebGL, WebGPU, WASM, workers, audio and gamepads all work there, at full

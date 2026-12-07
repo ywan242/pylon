@@ -271,6 +271,11 @@ function setupApps(M) {
   function sidebar() {
     return S().list().map((a) => {
       const sh = M.shareMark ? M.shareMark(M.wsNow(), a.cmd) : null; // shared with you: whose, and a version waiting
+      const cat = !sh && M.catalogMark ? M.catalogMark(M.wsNow(), a.cmd) : null; // from Pylon's catalog
+      if (cat) {
+        const cnote = !a.ok ? 'Has problems' : cat.waiting ? (cat.newer ? `v${cat.waiting} needs a newer Pylon` : `v${cat.waiting} is waiting for you`) : `v${cat.v}`;
+        return { id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, fromCatalog: true, icon: cat.icon || undefined, state: a.ok && !cat.waiting ? 'ok' : 'needs', stateNote: cnote, about: a.about };
+      }
       const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : 'On this Mac';
       return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, shared: !!sh, state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
     });
@@ -284,6 +289,11 @@ function setupApps(M) {
   };
   const shown = (v) => (v === undefined || v === null ? 'Done.' : typeof v === 'string' ? v : JSON.stringify(v, (k, x) => (x && x.type === 'Buffer' && Array.isArray(x.data) ? `<${x.data.length} bytes>` : x), 2));
 
+  // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
+  function userApps(ctx) {
+    const St = M.bundle(M.wsFor(ctx)).apps;
+    return St.list().map((a) => { let help = ''; try { help = helpOf(St.get(a.cmd)); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help }; });
+  }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = spaceFor(ctx, cmd);
     const St = store(ws);
@@ -364,7 +374,7 @@ function setupApps(M) {
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;
