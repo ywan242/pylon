@@ -128,6 +128,27 @@ async function runWith(body, r, cmd) {
 
 (async () => {
   const argv = process.argv.slice(2);
+  // pyl check-edits --hook: run by Claude Code's hooks, which say on stdin what the agent just did
+  // (the tool, and the file it edited). Passed on as flags, so Pylon checks only that agent's edits.
+  if (argv[0] === 'check-edits' && argv.includes('--hook')) {
+    const raw = await new Promise((resolve) => {
+      let s = '';
+      const done = () => resolve(s);
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (d) => { s += d; });
+      process.stdin.on('end', done);
+      process.stdin.on('error', done);
+      setTimeout(done, 2000);
+    });
+    try {
+      const h = JSON.parse(raw || '{}');
+      const ti = h.tool_input || {};
+      if (h.hook_event_name) argv.push('--event', String(h.hook_event_name));
+      if (h.tool_name) argv.push('--tool', String(h.tool_name));
+      if (h.tool_use_id) argv.push('--id', String(h.tool_use_id));
+      for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
+    } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
+  }
   const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', cwd: process.cwd() };
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {

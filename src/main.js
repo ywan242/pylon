@@ -2263,8 +2263,10 @@ function newRunner(agent, task) {
     // The apps' files an agent edits directly are checked after each edit, like a compiler: what's
     // wrong goes back to it at once. Before it finishes, edits it never applied are named.
     hooks: {
-      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits', timeout: 60 }] }],
-      Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end', timeout: 60 }] }],
+      // PreToolUse marks when a command starts, so only files changed while it ran are its own.
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
+      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 60 }] }],
+      Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
   const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };

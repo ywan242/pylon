@@ -2344,11 +2344,36 @@ function makePylon(o) {
     if (!ctx.task) return { out: '', code: 0 };
     const end = argv.includes('--end');
     const task = conns.task(ctx.task);
-    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set() };
+    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map() };
     editScan.set(ctx.task, st);
+    // Whose edits: Claude Code's hooks (--hook) say what the agent just did, so only its own edits
+    // count: the file an edit tool named, or files changed while its command ran (from PreToolUse to
+    // now). Other agents have no hooks: files changed since their last pyl command count, which may
+    // include someone else's edit, so the message says so.
+    const flag = (n) => argv.filter((x, i) => argv[i - 1] === n);
+    const hook = argv.includes('--hook');
+    const event = flag('--event')[0] || '';
+    const useId = flag('--id')[0] || '';
+    const real = (f) => { try { return fs.realpathSync(f); } catch (e) { return path.resolve(f); } };
+    if (hook && event === 'PreToolUse') {
+      st.pre.set(useId, Date.now());
+      if (st.pre.size > 50) st.pre.delete(st.pre.keys().next().value);
+      return { out: '', code: 0 };
+    }
     const since = st.since;
-    st.since = Date.now();
-    const newer = (f) => { try { return fs.statSync(f).mtimeMs > since - 1000; } catch (e) { return false; } };
+    const now = Date.now();
+    st.since = now;
+    const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return -1; } };
+    let newer;
+    if (hook && flag('--path').length) {
+      const paths = new Set(flag('--path').map(real));
+      newer = (f) => paths.has(real(f));
+    } else if (hook && event === 'PostToolUse') {
+      const t0 = st.pre.get(useId) || since;
+      st.pre.delete(useId);
+      newer = (f) => mtime(f) > t0 - 500;
+    } else if (hook) newer = () => false; // Stop: nothing new, only what it touched before
+    else newer = (f) => mtime(f) > since - 1000;
     const walk = (dir, depth, fn) => { let n = []; try { n = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const p = path.join(dir, x.name); if (x.isDirectory()) { if (depth > 0) walk(p, depth - 1, fn); } else fn(p); } };
     const problems = [], pending = [];
     // Calendar
@@ -2419,7 +2444,9 @@ function makePylon(o) {
     // At the end, twice at most: then the agent may finish, and says what's left.
     if (end) { if (st.stops >= 2) return { out: '', code: 0 }; st.stops++; }
     const out = [];
-    if (problems.length) out.push(`Pylon checked the app files you changed, and some aren't right yet:\n${problems.join('\n')}\nFix them (the app's help gives the format).`);
+    if (problems.length) out.push(hook
+      ? `Pylon checked the app files you changed, and some aren't right yet:\n${problems.join('\n')}\nFix them (the app's help gives the format).`
+      : `Pylon checked the app files changed since your last pyl command, and some aren't right yet:\n${problems.join('\n')}\nFix the ones you changed (the app's help gives the format). If you didn't change a file, leave it and say so.`);
     if (end && pending.length) out.push(`You edited these files but haven't applied the edits: ${pending.join('; ')}.`);
     return { out: out.join('\n\n'), code: 2 };
   }
