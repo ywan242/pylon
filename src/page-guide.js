@@ -31,7 +31,7 @@ function guide() {
       return again || null;
     };
     const done = steps.map(() => false);
-    let closed = false;
+    let closed = false, said = false; // said: the user pressed Done
 
     const host = document.createElement('pyl-guide');
     host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
@@ -54,7 +54,9 @@ function guide() {
       .n{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid #D85A30;color:#993C1D;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-top:1px}
       li.now .n{background:#D85A30;color:#fff}
       li.done .n{background:#3B6D11;border-color:#3B6D11;color:#fff}
-      .foot{border-top:1px solid rgba(0,0,0,.08);padding-top:8px;margin-top:4px;color:#6B6E76;font-size:12px}
+      .foot{border-top:1px solid rgba(0,0,0,.08);padding-top:8px;margin-top:4px;color:#6B6E76;font-size:12px;display:flex;align-items:center;gap:8px}
+      .done-b{margin-left:auto;flex:none;font:500 12px -apple-system,system-ui,sans-serif;color:#16171A;background:#fff;border:1px solid rgba(0,0,0,.2);border-radius:6px;padding:4px 10px;cursor:pointer}
+      .done-b:hover{background:#F4F4F2}
       .ring{position:fixed;border-radius:8px;border:2px solid #D85A30;transition:all .15s ease-out}
       .ring.now{box-shadow:0 0 0 4px rgba(216,90,48,.2);animation:glow 1.6s ease-in-out infinite}
       .ring.later{border-style:dashed;opacity:.55}
@@ -67,11 +69,13 @@ function guide() {
     </style>
     <div class="note"><div class="from"><span class="dot"></span><span>${esc(o.who)}${o.why ? ' · ' + esc(o.why) : ''}</span><button class="x" aria-label="Close">×</button></div>
     <h1>${esc(o.title || (steps.length > 1 ? `Your turn: ${steps.length} steps` : 'Your turn'))}</h1><ol></ol>
-    <div class="foot">${esc(o.who)} carries on once you’ve done ${steps.length > 1 ? 'them' : 'it'}</div></div>
+    <div class="foot"><span>Carries on once you’ve done ${steps.length > 1 ? 'them' : 'it'}</span><button class="done-b">Done</button></div></div>
     <div class="marks"></div>`;
     document.documentElement.appendChild(host);
     const note = root.querySelector('.note'), list = root.querySelector('ol'), marks = root.querySelector('.marks');
     root.querySelector('.x').addEventListener('click', () => { closed = true; remove(); });
+    // Done: the user says it's done, whatever Pylon saw (the page may have done a step itself).
+    root.querySelector('.done-b').addEventListener('click', () => { said = true; remove(); });
 
     const now = () => done.indexOf(false);
     function draw() {
@@ -122,12 +126,12 @@ function guide() {
       document.removeEventListener('change', onChange, true);
       host.remove();
       // Closed or finished, its last state stays for the command to read; stopped, nothing does.
-      if (window.__pylGuide === g) window.__pylGuide = closed || now() < 0 ? { remove() {}, state: () => ({ done: done.slice(), closed }) } : null;
+      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, state: () => ({ done: done.slice(), closed, said }) } : null;
     }
     // gone: every step left has left the page (a dialog closed, or the page did the step itself,
     // like a code box that submits once it's full), so no one can do them any more.
     const gone = () => steps.some((s, i) => !done[i]) && steps.every((s, i) => done[i] || !elOf(s));
-    const g = window.__pylGuide = { remove, state: () => ({ done: done.slice(), closed, gone: gone() }) };
+    const g = window.__pylGuide = { remove, state: () => ({ done: done.slice(), closed, said, gone: gone() }) };
     draw();
     place();
     const firstEl = elOf(steps[0]);

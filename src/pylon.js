@@ -726,6 +726,7 @@ function makePylon(o) {
       try { st = await tab.evalIsolated(GUIDE.state(), 'pylon-tools'); } catch (e) { continue; } // loading
       if (!st) end = 'moved';
       else if (st.closed) end = 'closed';
+      else if (st.said) { last = st; end = st.done.every(Boolean) ? 'done' : 'said'; }
       else if (st.done.every(Boolean)) end = 'done';
       // The steps left went from the page and stayed gone (about 2 s): the page did them itself.
       else if (st.gone && ++goneFor >= 3) { last = st; end = 'went'; }
@@ -736,6 +737,7 @@ function makePylon(o) {
     // The last step often moves the page on (Submit): the page going with only that step left counts.
     if ((end === 'moved' || end === 'went') && last.done.slice(0, -1).every(Boolean)) end = 'done';
     if (end === 'done') return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 };
+    if (end === 'said') return { out: `The user pressed Done (Pylon saw ✓ only on the steps marked):\n${list(last.done)}\nRead the page to see where it is now.`, code: 0 };
     if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
     if (end === 'stopped') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: 'Stopped.', code: 130 }; }
     if (end === 'went') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
