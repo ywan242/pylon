@@ -27,9 +27,9 @@ const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.ico
 
 /* ---------- Left ---------- */
 // Connections: the first ten, the rest behind "Show more". Tasks: their own section, those that
-// need you first; the ones from the last day, the rest behind "All tasks".
+// need you first; the ones from the last day (or the latest few when none are), the rest behind "All tasks".
 const SHOW = { conns: false, tasks: false };
-const CONN_CAP = 10, TASK_CAP = 8;
+const CONN_CAP = 10, TASK_CAP = 8, TASK_RECENT = 4;
 const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
@@ -259,6 +259,8 @@ function renderSide() {
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;
   let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);
+  // Nothing recent: the latest few, so the section never reads as empty.
+  if (!list.length) list = all.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, TASK_RECENT);
   const open = all.find((t) => t.id === S.activeTask);
   if (open && !list.includes(open)) list = list.concat([open]);
   $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Show fewer' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
