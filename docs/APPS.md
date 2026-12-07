@@ -320,19 +320,42 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 
 ## Building one (the app builder)
 
-The builder is an agent. Before it designs anything, it reads this file and a template app, then
-asks about each part an app can have:
+The builder is an agent. Before it designs anything, it reads this file and a template app.
+
+**Agents do the work; people look and decide.** In Pylon, a person asks an agent in a task, and
+the agent does it with `pyl` and the app's files. So an app's page is for seeing the result,
+picking between options, approving and asking for a change, not a tool full of controls for
+making things by hand. Each control on the page should be something only the person can do.
+Where making something needs a human hand (drawing, dragging), say so in the design and keep it
+to that.
+
+It asks about each part an app can have:
 
 1. **What it's for**, in a line, and who uses it: just you, or people you share it with.
-2. **Which connections** it uses, and whether it only reads or also changes things.
-3. **What it keeps:** each kind of file in `data/`, what one holds and its shape (its `data` in
+2. **What agents do with it.** These become its functions and `pyl` commands, on top of its files.
+3. **What the person sees and decides:** what they look at, pick, approve or ask to change.
+4. **What it keeps:** each kind of file in `data/`, what one holds and its shape (its `data` in
    `app.json`). An agent should be able to make any change by editing them.
-4. **What agents should be able to do with it.** These become its functions and `pyl` commands.
-5. **What happens on its own:** a schedule, events, notifications.
-6. **How heavy it is:** a list or a form, or a 3D scene or a game. That sets its `needs`, and any
+5. **Which connections** it uses, and whether it only reads or also changes things. If one isn't
+   connected yet, say so plainly: what it's for, and that the user adds it.
+6. **What happens on its own:** a schedule, events, notifications.
+7. **How heavy it is:** a list or a form, or a 3D scene or a game. That sets its `needs`, and any
    files you'll provide.
 
-It writes the answers as the design (spec and screens), then builds.
+**Start small.** If the app is big, the design names a first version: the smallest part that's
+useful on its own. The rest is listed as later, and built once the first is in use.
+
+It writes the answers as the design, then builds:
+
+- **A spec artboard:** what it's for, what agents do, what the person decides, its files, its
+  functions, its connections, and the first version.
+- **An artboard per screen, of the app's own page only,** at the two widths it really has: 480px
+  (beside a task, under Pylon's bar) and the whole window. Pylon draws the bar, the task's
+  conversation, the sidebar and App Builder's window; the design never draws them. An app is
+  used in Pylon, not in App Builder, so its screens never show a builder's chat or tabs.
+
+To ask whether to build it, the builder asks "Build it?" with one option, Build it: the user
+types what to change in the same answer, so there's no second round trip.
 
 App Builder is one of Pylon's apps. Its page lists every app started there, with its version,
 status and the latest words in its conversation. Each one opens in a window of its own:
