@@ -432,10 +432,11 @@ function renderAdd(keep) {
   }
   else if (A.kind === 'api') {
     h += field('aBase', 'Base URL', { mono: true, value: v('aBase'), ph: 'https://api.example.com/v1' });
-    h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    h += `<span class="label">Sign-in</span><div class="seg small" id="authSeg">${[['bearer', 'Token'], ['header', 'Header'], ['basic', 'Basic'], ['aws', 'AWS key'], ['client', 'Client ID'], ['none', 'None']].map(([k, l]) => `<button type="button" data-auth="${k}" class="${A.auth === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (A.auth === 'header') h += field('aHeader', 'Header', { mono: true, value: v('aHeader') || 'X-API-Key' });
     if (A.auth === 'bearer' || A.auth === 'header') h += field('aToken', 'Token', { mono: true, type: 'password', value: v('aToken') });
     if (A.auth === 'basic') h += field('aUser', 'Username', { value: v('aUser') }) + field('aPass', 'Password', { type: 'password', value: v('aPass') });
+    if (A.auth === 'client') h += field('aTokenUrl', 'Token address', { mono: true, value: v('aTokenUrl'), ph: 'https://…/oauth/token' }) + field('aUser', 'Client ID', { mono: true, value: v('aUser') }) + field('aPass', 'Client secret', { mono: true, type: 'password', value: v('aPass') }) + field('aHeader', 'Send it as', { mono: true, value: v('aHeader'), ph: 'Authorization (Bearer)' });
     if (A.auth === 'aws') h += field('aUser', 'Access key ID', { mono: true, value: v('aUser'), ph: 'AKIA…' }) + field('aPass', 'Secret access key', { mono: true, type: 'password', value: v('aPass') });
   } else {
     h += field('aHost', 'Address', { mono: true, value: v('aHost'), ph: 'deploy@10.0.4.21' });
@@ -473,7 +474,7 @@ function spec() {
   const val = (id) => (($(id) || {}).value || '').trim();
   const s = { kind: A.kind, usedFor: val('aFor') };
   if (A.kind === 'web') { s.url = val('aUrl'); if (twinOf(s.url) && val('aName')) s.name = val('aName'); }
-  else if (A.kind === 'api') Object.assign(s, { baseUrl: val('aBase'), authType: A.auth, authHeader: val('aHeader'), token: ($('aToken') || {}).value || '', username: val('aUser'), password: ($('aPass') || {}).value || '' });
+  else if (A.kind === 'api') Object.assign(s, { baseUrl: val('aBase'), authType: A.auth, authHeader: val('aHeader'), tokenUrl: val('aTokenUrl'), token: ($('aToken') || {}).value || '', username: val('aUser'), password: ($('aPass') || {}).value || '' });
   else {
     // user@host:port, the user and port optional
     const m = val('aHost').replace(/^ssh\s+/, '').match(/^(?:([^@\s]+)@)?([^:\s@]+)(?::(\d+))?$/) || [];

@@ -2307,7 +2307,7 @@ function setupPrompt(c) {
     ...(c.kind === 'web' ? [
       '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, ask the user once:',
       '   pyl ask "<Site> has an API: faster and more reliable for <what it covers> than the website. Add it? I\'ll make its key on the site." --option "Add it" --option "Not now"',
-      `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
+      `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
     `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder, and only if it's there.
@@ -3572,6 +3572,11 @@ async function connCheck(c) {
     if (ok && !c.home && (await looksSignedIn(t))) { homeFrom(t, c); return null; }
     conns.setState(c.id, !ok ? { state: 'needs', note: 'Needs you to sign in' } : c.home ? { state: 'ok', note: 'Signed in' } : { state: '', note: 'Not signed in yet' });
   } else if (c.kind === 'api') {
+    // A client ID and secret: getting a token is the check.
+    if (!c.testPath && c.auth.type === 'client' && c.secretId) {
+      try { await pylon.renewToken(c.id); conns.setState(c.id, { state: 'ok', note: 'Token works' }); return null; }
+      catch (e) { conns.setState(c.id, { state: 'needs', note: 'Client ID or secret refused' }); return e.message; }
+    }
     if (!c.testPath) { conns.setState(c.id, c.secretId || c.auth.type === 'none' ? { state: 'ok', note: 'Token saved' } : { state: 'needs', note: 'No token yet' }); return null; }
     const r = await pylon.command(['api', c.id, 'GET', c.testPath], { who: 'You', onWait() {}, onResume() {} });
     return r.out.split('\n')[0];
@@ -3586,13 +3591,14 @@ async function connCheck(c) {
 function apiSecret(spec, name) {
   const type = spec.authType || 'bearer';
   if (type === 'none') return '';
-  if (type === 'basic' || type === 'aws') { if (!spec.username) return ''; return vault.add('login', { username: spec.username, password: spec.password || '' }, { site: hostOf(spec.baseUrl), title: name + (type === 'aws' ? ' (AWS access key)' : ' (API)') }).id; }
+  if (type === 'basic' || type === 'aws' || type === 'client') { if (!spec.username) return ''; return vault.add('login', { username: spec.username, password: spec.password || '' }, { site: hostOf(spec.baseUrl), title: name + (type === 'aws' ? ' (AWS access key)' : type === 'client' ? ' (client ID and secret)' : ' (API)') }).id; }
   if (!spec.token) return '';
   return vault.add('token', { value: spec.token }, { site: hostOf(spec.baseUrl), title: name + ' token' }).id;
 }
 async function connAdd(spec) {
   const s = Object.assign({}, spec, { ws: [wsNow()] });
   if (s.kind === 'api') {
+    if (s.authType === 'client' && !/^https?:\/\//i.test(String(s.tokenUrl || ''))) throw new Error('Give the token address, where tokens come from.');
     if (s.authType !== 'none' && !vault.available()) throw new Error('Keeping a token needs the macOS Keychain, which isn’t available.');
     s.secretId = apiSecret(s, s.name);
   }
@@ -3620,13 +3626,14 @@ function keyFields(c) {
   const t = (c.auth || {}).type;
   if (t === 'aws') return [{ name: 'username', label: 'Access key ID' }, { name: 'password', label: 'Secret access key', secret: true }];
   if (t === 'basic') return [{ name: 'username', label: 'Username' }, { name: 'password', label: 'Password', secret: true }];
+  if (t === 'client') return [{ name: 'username', label: 'Client ID' }, { name: 'password', label: 'Client secret', secret: true }];
   return [{ name: 'token', label: 'API key', secret: true }];
 }
 function keyCard({ conn, who, task, taskId, refused }) {
   return new Promise((resolve) => {
     const fields = keyFields(conn);
     const t = (conn.auth || {}).type;
-    const what = t === 'aws' ? 'AWS access key' : t === 'basic' ? 'username and password' : 'API key';
+    const what = t === 'aws' ? 'AWS access key' : t === 'basic' ? 'username and password' : t === 'client' ? 'client ID and secret' : 'API key';
     const host = hostOf(conn.baseUrl) || '';
     const site = /^[\d.]+$|^\[|^localhost$|^[^.]+$/.test(host) ? '' : host.split('.').slice(-2).join('.');
     let id = '';
@@ -3634,7 +3641,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
       // Two ways: paste one you have, or the agent makes a new one on the site, signed in as you
       // (not for a username and password, which can't be made).
       const canCreate = t !== 'basic' && !!site;
-      const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs ${t === 'basic' ? 'a' : 'an'} ${what}`;
+      const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs ${t === 'basic' || t === 'client' ? 'a' : 'an'} ${what}`;
       const detail = err || (canCreate ? `Paste yours, or let the agent make one on ${site}.` : '');
       id = prompt({ task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title, detail, fields, why: 'Kept in your vault. Agents never see it.',
@@ -3762,7 +3769,7 @@ function connView(id) {
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
   // Another account of a site: the connection whose sign-in it's kept apart from.
   const first = c.partition ? conns.forUrl(c.url) : null;
-  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, mode: settings.get('mode'),
+  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null, mode: settings.get('mode'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })() };
 }
@@ -3823,6 +3830,12 @@ async function pageCommand(t, cmd, arg) {
       conns.update(a.id, { secretId: id });
       const test = await connCheck(conns.get(a.id));
       return Object.assign(connView(a.id), { test });
+    }
+    // A client ID's token, got again now.
+    case 'conn-renew': {
+      const id = String(a);
+      try { await pylon.renewToken(id); conns.setState(id, { state: 'ok', note: 'Token renewed' }); pushState(); return Object.assign(connView(id), { test: '' }); }
+      catch (e) { return Object.assign(connView(id), { test: e.message }); }
     }
     // Any of Pylon's own pages (Sheets, Calendar, Files, Notes, a connection's page) can raise a card
     // of its own: shown in that page, like a website's. { title, detail, from, tone ('needs' | 'done'),

@@ -25,13 +25,22 @@ function signSection(c) {
       : c.state === 'needs' ? 'Sign in on its tab.' : '';
   } else if (c.kind === 'api') {
     const s = V.d.secret, t = c.auth.type;
-    const what = t === 'aws' ? 'Access key' : t === 'basic' ? 'Login' : t === 'header' ? 'Key' : 'Token';
+    const what = t === 'aws' ? 'Access key' : t === 'basic' ? 'Login' : t === 'client' ? 'Client ID' : t === 'header' ? 'Key' : 'Token';
     if (t === 'none') rows = kv('Sign-in', 'None needed');
     else if (V.replacing) {
-      rows = t === 'basic' || t === 'aws'
-        ? `<form class="xrow xform" id="secretForm"><input class="field${t === 'aws' ? ' mono' : ''}" name="username" placeholder="${t === 'aws' ? 'Access key ID' : 'Username'}" autocomplete="off" spellcheck="false"><input class="field${t === 'aws' ? ' mono' : ''}" name="password" type="password" placeholder="${t === 'aws' ? 'Secret access key' : 'Password'}" autocomplete="off"><button class="btn small primary">Save</button></form>`
+      const two = { aws: ['Access key ID', 'Secret access key'], client: ['Client ID', 'Client secret'], basic: ['Username', 'Password'] }[t];
+      rows = two
+        ? `<form class="xrow xform" id="secretForm"><input class="field${t !== 'basic' ? ' mono' : ''}" name="username" placeholder="${two[0]}" autocomplete="off" spellcheck="false"><input class="field${t !== 'basic' ? ' mono' : ''}" name="password" type="password" placeholder="${two[1]}" autocomplete="off"><button class="btn small primary">Save</button></form>`
         : `<form class="xrow xform" id="secretForm"><input class="field mono" name="token" type="password" placeholder="New ${what.toLowerCase()}" autocomplete="off" spellcheck="false"><button class="btn small primary">Save</button></form>`;
-    } else rows = kv(what, s ? esc(s.title) : '<span class="faint">None</span>', btn('replace', s ? 'Replace' : 'Add', !s));
+    } else {
+      rows = kv(what, s ? esc(s.title) : '<span class="faint">None</span>', btn('replace', s ? 'Replace' : 'Add', !s));
+      // A client ID's token: Pylon gets it, and a new one when it runs out.
+      if (t === 'client' && s) {
+        const k = V.d.token, ago = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+        const lasts = k ? Math.round((k.until - k.at) / 3600000) : 0;
+        rows += kv('Token', k ? `<span title="Lasts ${lasts >= 1 ? lasts + ' h' : Math.round((k.until - k.at) / 60000) + ' min'}. Pylon gets a new one when it runs out.">Renewed ${ago(Date.now() - k.at)}</span>` : '<span class="faint">Got on first use</span>', btn('renew', 'Renew now'));
+      }
+    }
     if (!s && t !== 'none' && !V.replacing) hint = t === 'aws' ? 'Use an IAM user with only the access agents need.' : '';
   } else {
     const open = c.state === 'ok', k = V.d.sshKey, pw = V.d.sshPassword;
@@ -181,6 +190,7 @@ document.addEventListener('click', async (e) => {
       try { const d = await call('conn-check', ID); V.d = d; V.test = d.test || ''; } finally { V.checking = false; render(); }
       break;
     }
+    case 'renew': { const d = await call('conn-renew', ID); V.d = d; V.test = d.test || ''; render(); if (!d.test) toast('Token renewed'); break; }
     case 'replace': V.replacing = true; render(); setTimeout(() => { const f = document.querySelector('#secretForm input'); if (f) f.focus(); }, 0); break;
     case 'close-session': await call('term-close', ID); await load(); break;
     case 'pw': e.preventDefault(); V.pwForm = true; render(); setTimeout(() => { const f = document.querySelector('#pwForm input[name=password]'); if (f) f.focus(); }, 0); break;

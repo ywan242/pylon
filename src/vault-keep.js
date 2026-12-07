@@ -37,7 +37,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (c.kind === 'api') {
       const t = (c.auth || {}).type;
       if (item.kind === 'token' && (t === 'bearer' || t === 'header')) return 'secretId';
-      if (item.kind === 'login' && (t === 'basic' || t === 'aws')) return 'secretId';
+      if (item.kind === 'login' && (t === 'basic' || t === 'aws' || t === 'client')) return 'secretId';
     }
     return null;
   }
@@ -45,7 +45,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (c.kind === 'web') return `${c.name} is a website: Pylon keeps its session; a sign-in in the vault is filled by the browser when needed, not tied to it.`;
     if (c.kind === 'ssh') return `${c.name} (SSH) uses an SSH key or a username and password, not ${/^[aeiou]/i.test(KIND_NAME[item.kind] || item.kind) ? 'an' : 'a'} ${KIND_NAME[item.kind] || item.kind}.`;
     const t = (c.auth || {}).type;
-    return `${c.name} signs in with ${t === 'aws' ? 'an AWS access key (a sign-in: key ID and secret)' : t === 'basic' ? 'a username and password' : t === 'none' ? 'nothing' : 'a token'}, not ${/^[aeiou]|^SSH/i.test(KIND_NAME[item.kind] || item.kind) ? 'an' : 'a'} ${KIND_NAME[item.kind] || item.kind}.`;
+    return `${c.name} signs in with ${t === 'aws' ? 'an AWS access key (a sign-in: key ID and secret)' : t === 'client' ? 'a client ID and secret (save it --as password --user <client ID>)' : t === 'basic' ? 'a username and password' : t === 'none' ? 'nothing' : 'a token'}, not ${/^[aeiou]|^SSH/i.test(KIND_NAME[item.kind] || item.kind) ? 'an' : 'a'} ${KIND_NAME[item.kind] || item.kind}.`;
   }
   async function tie(item, c) {
     const slot = slotFor(item, c);

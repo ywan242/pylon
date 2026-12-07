@@ -175,7 +175,9 @@ class Connections extends EventEmitter {
     } else if (kind === 'api') {
       if (!/^https?:\/\/[^\s]+$/i.test(String(spec.baseUrl || '').trim())) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
       c.baseUrl = String(spec.baseUrl).trim().replace(/\/+$/, '');
-      c.auth = { type: ['bearer', 'header', 'basic', 'aws', 'none'].includes(spec.authType) ? spec.authType : 'bearer', header: String(spec.authHeader || 'X-API-Key').trim() };
+      c.auth = { type: ['bearer', 'header', 'basic', 'aws', 'client', 'none'].includes(spec.authType) ? spec.authType : 'bearer', header: String(spec.authHeader || (spec.authType === 'client' ? '' : 'X-API-Key')).trim() };
+      // A client ID and secret: where tokens come from, and what to ask for.
+      if (c.auth.type === 'client') { c.auth.tokenUrl = String(spec.tokenUrl || '').trim(); if (spec.scope) c.auth.scope = String(spec.scope).trim(); }
       // AWS: the region and service, when the address doesn't say (it usually does: s3.us-east-2.amazonaws.com).
       if (c.auth.type === 'aws') { if (spec.region) c.auth.region = String(spec.region).trim(); if (spec.service) c.auth.service = String(spec.service).trim(); }
       c.secretId = spec.secretId || '';

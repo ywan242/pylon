@@ -397,7 +397,7 @@ twice; an address that doesn't answer isn't added.
                                              another account of a site there is a connection for
                                              (a second Gmail): give it a --name of its own; it gets
                                              its own sign-in, apart from the first.
-  pyl add api <base-url> [--auth none|bearer|header|basic|aws] [--header <name>] [--of <website conn>] [--name …] [--about …]
+  pyl add api <base-url> [--auth none|bearer|header|basic|aws|client] [--header <name>] [--of <website conn>] [--name …] [--about …]
                                              with no key yet, you make one on the site yourself
                                              (pyl says how); the user can also paste one on its page.
                                              --of: the website connection it belongs to (its key is
@@ -405,6 +405,10 @@ twice; an address that doesn't answer isn't added.
                                              (a project's own address): they're listed together.
                                              --key-later: you'll give it its key yourself (a download
                                              --for it), so the user isn't asked for one.
+                                             --auth client --token-url <address> [--scope …]: a client
+                                             ID and secret (OAuth client credentials, like a Shopify
+                                             Dev Dashboard app); Pylon gets the tokens and renews them.
+                                             --header: the header the token goes in (else Bearer).
                                              AWS (S3 and the rest): https://s3.us-east-2.amazonaws.com
                                              signs with an access key; --region/--service if the
                                              address doesn't say.
@@ -958,6 +962,7 @@ function makePylon(o) {
       const site = SV.serviceOf(conn, all) || (() => { try { return new URL(conn.baseUrl).hostname.split('.').slice(-2).join('.'); } catch (e) { return ''; } })();
       const web = (conn.of && conns.get(conn.of)) || all.find((c) => c.kind === 'web' && SV.serviceOf(c) === site);
       const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
+      if (t === 'client') return { out: `${conn.name} has no client ID and secret yet: get them yourself, don't ask the user. Do it ${on}: they're on the settings or credentials page of an app or API client made for Pylon. If there's none, make one named "Pylon" (for Shopify: an app in the Dev Dashboard, released and installed on the store). Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. The client ID isn't secret: read it. Never copy, print or type the secret yourself: save both with pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${conn.id}. Then run your call again. If you can't get to them, say so plainly: the user can paste them on ${conn.name}'s page in Pylon.`, code: 7 };
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
         : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id}.`;
@@ -967,15 +972,65 @@ function makePylon(o) {
       ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
       : { out: `The user chose Not now for ${conn.name}'s key, so it can't be called yet. Say so; don't ask them to add it somewhere else.`, code: 3 };
   }
-  // The sign-in for one call to an API, added to its headers here, never shown.
-  function signApi(conn, method, url, headers, body) {
+  // A client ID and secret (OAuth's client credentials): Pylon asks the token address for a token,
+  // keeps it until it's about to run out, and asks again. Shopify's Dev Dashboard apps work this
+  // way (a token lasts 24 hours), and many other APIs.
+  const clientTokens = new Map(); // connection id → { token, until, at, sid } or { wait: promise }
+  async function clientToken(conn, secret, fresh) {
+    const a = conn.auth || {};
+    const had = clientTokens.get(conn.id);
+    if (had && had.wait) return had.wait;
+    if (!fresh && had && had.sid === conn.secretId && had.until > Date.now() + 60000) return had.token;
+    const wait = (async () => {
+      if (!a.tokenUrl) throw new Error(`${conn.name} has no token address. Add it again with --token-url.`);
+      const { username: id, password: key } = secret.fields;
+      const ask = async (basic) => {
+        const body = new URLSearchParams({ grant_type: 'client_credentials' });
+        if (!basic) { body.set('client_id', id); body.set('client_secret', key); }
+        if (a.scope) body.set('scope', a.scope);
+        const headers = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
+        if (basic) headers.Authorization = 'Basic ' + Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(key)}`).toString('base64');
+        const res = await fetch(a.tokenUrl, { method: 'POST', headers, body, signal: AbortSignal.timeout(30000) });
+        let j = {};
+        try { j = JSON.parse(await res.text()); } catch (e) { /* not JSON */ }
+        return { res, j };
+      };
+      let r;
+      try {
+        r = await ask(false);
+        // Some token addresses want the ID and secret as a Basic sign-in instead.
+        if (!r.j.access_token && [400, 401].includes(r.res.status)) r = await ask(true);
+      } catch (e) { throw new Error(`${conn.name} couldn't reach its token address (${a.tokenUrl}): ${(e.cause && e.cause.message) || e.message}`); }
+      if (!r.j.access_token) {
+        conns.setState(conn.id, { state: 'needs', note: 'Client ID or secret refused' });
+        const why = String(r.j.error_description || r.j.error || r.j.errors || '').split(key).join('••••').slice(0, 200);
+        const e = new Error(`${conn.name}'s token address refused its client ID and secret (HTTP ${r.res.status}${why ? `: ${why}` : ''}).`);
+        e.refused = true;
+        throw e;
+      }
+      const t = { token: String(r.j.access_token), at: Date.now(), until: Date.now() + (Number(r.j.expires_in) > 0 ? Number(r.j.expires_in) : 3600) * 1000, sid: conn.secretId };
+      clientTokens.set(conn.id, t);
+      return t.token;
+    })();
+    clientTokens.set(conn.id, { wait });
+    try { return await wait; } catch (e) { if ((clientTokens.get(conn.id) || {}).wait === wait) clientTokens.delete(conn.id); throw e; }
+  }
+  // When its token was got, and how long it lasts (for its page). Never the token.
+  const tokenInfo = (id) => { const t = clientTokens.get(id); return t && t.token ? { at: t.at, until: t.until } : null; };
+  // The sign-in for one call to an API, added to its headers here, never shown. What it returns
+  // holds the values to mask in a reply.
+  async function signApi(conn, method, url, headers, body) {
     const a = conn.auth || {};
     let secret = null;
     if (a.type !== 'none' && conn.secretId) { try { secret = vault.get(conn.secretId); } catch (e) { throw new Error(`${conn.name}'s token isn't in the vault any more. The user can set it on the connection's page.`); } }
     if (a.type === 'bearer' && secret) headers.Authorization = 'Bearer ' + secret.fields.value;
     else if (a.type === 'header' && secret) headers[a.header || 'X-API-Key'] = secret.fields.value;
     else if (a.type === 'basic' && secret) headers.Authorization = 'Basic ' + Buffer.from(`${secret.fields.username}:${secret.fields.password}`).toString('base64');
-    else if (a.type === 'aws' && secret) {
+    else if (a.type === 'client' && secret) {
+      const token = await clientToken(conn, secret);
+      if (a.header) headers[a.header] = token; else headers.Authorization = 'Bearer ' + token;
+      return { fields: Object.assign({}, secret.fields, { token }) };
+    } else if (a.type === 'aws' && secret) {
       // AWS signs each request with the access key (kept as a sign-in: key ID and secret key).
       const s = AWS.sign({ method, url, headers, body: ['GET', 'HEAD'].includes(method) ? '' : body, key: secret.fields.username, secret: secret.fields.password, region: a.region, service: a.service });
       for (const k of Object.keys(headers)) delete headers[k];
@@ -1007,7 +1062,10 @@ function makePylon(o) {
     // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
     for (let i = 0; ; i++) {
       const h = Object.assign({}, req.headers);
-      secret = signApi(conn, method, url, h, body);
+      try { secret = await signApi(conn, method, url, h, body); } catch (e) {
+        if (e.refused && again && keyWait) { const k = await askKey(conn, who, ctx, true); if (!k) return send(conns.get(conn.id), req, who, ctx, false); return k; }
+        return { out: e.message, code: e.refused ? 3 : 1 };
+      }
       try {
         res = await fetch(url, { method, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
         buf = Buffer.from(await res.arrayBuffer());
@@ -1019,6 +1077,11 @@ function makePylon(o) {
       await sleep(wait);
     }
     const ms = Date.now() - t0;
+    // A token got from a client ID that's refused: it may have just run out, so a fresh one, once.
+    if (res.status === 401 && a.type === 'client' && !req.renewed) {
+      clientTokens.delete(conn.id);
+      return send(conn, Object.assign({}, req, { renewed: true }), who, ctx, again);
+    }
     if (res.status === 401 || res.status === 403) {
       conns.setState(conn.id, { state: 'needs', note: `Token refused (${res.status})` });
       // A key that's refused (wrong, revoked, expired): ask for a new one, then try once more.
@@ -1420,16 +1483,18 @@ function makePylon(o) {
     const send = async () => {
       const headers = {};
       for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
-      secret = signApi(conn, method, url, headers, body ? body.toString('utf8') : '');
+      try { secret = await signApi(conn, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
       try {
         const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
       } catch (e) { return { status: 0, error: (e.cause && e.cause.message) || e.message }; }
     };
-    const r = await politely(conn, run, send);
+    let r = await politely(conn, run, send);
+    // A token got from a client ID: a 401 may mean it just ran out, so a fresh one, once.
+    if (r.status === 401 && (conn.auth || {}).type === 'client') { clientTokens.delete(conn.id); r = await politely(conn, run, send); }
     if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
     let buf = r.buf;
-    if (r.status === 401) conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` });
+    if (r.status === 401) { conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` }); clientTokens.delete(conn.id); }
     const ct = r.res.headers.get('content-type') || '';
     if (secret && /json|text|xml|html/.test(ct)) {
       let t = buf.toString('utf8'), hit = false;
@@ -2742,7 +2807,7 @@ function makePylon(o) {
   // the user's approval, every time: no rule turns this off. It never carries a secret: an API's
   // token is added by the user on the connection's page, and an SSH key is only a path.
   const ADD_USAGE = 'pyl add web <address> | pyl add api <base-url> [--auth …] | pyl add ssh [user@]<host> [--port n] [--key path] [--production]  (all take --name and --about "<what it\'s for>")';
-  const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of']);
+  const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of', 'token-url', 'scope']);
   function flags(argv) {
     const pos = []; const f = {};
     for (let i = 0; i < argv.length; i++) {
@@ -2793,8 +2858,13 @@ function makePylon(o) {
       if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
       spec.baseUrl = where;
       spec.authType = f.auth || (/\.amazonaws\.com(\.cn)?(\/|$)/i.test(where.replace(/^https?:\/\//i, '')) ? 'aws' : 'bearer');
-      if (!['none', 'bearer', 'header', 'basic', 'aws'].includes(spec.authType)) return { out: '--auth is none, bearer, header, basic or aws.', code: 64 };
+      if (!['none', 'bearer', 'header', 'basic', 'aws', 'client'].includes(spec.authType)) return { out: '--auth is none, bearer, header, basic, aws or client.', code: 64 };
       if (f.header) spec.authHeader = f.header;
+      if (spec.authType === 'client') {
+        if (!/^https?:\/\//i.test(String(f['token-url'] || ''))) return { out: '--auth client needs --token-url <the address that hands out tokens>, like https://<shop>.myshopify.com/admin/oauth/access_token.', code: 64 };
+        spec.tokenUrl = String(f['token-url']);
+        if (f.scope) spec.scope = String(f.scope);
+      }
       // The website it belongs to: --of, or the website whose setup task adds it.
       const setupOf = ctx.task && conns.task(ctx.task);
       const of = f.of ? conns.find(String(f.of)) : setupOf && setupOf.setup ? conns.get(setupOf.connId) : null;
@@ -2809,7 +2879,7 @@ function makePylon(o) {
         if (!(spec.region || sc.region) || !(spec.service || sc.service)) return { out: `Can't tell the AWS region and service from ${where}: add --region <like us-east-2> --service <like s3>.`, code: 64 };
       }
       existing = conns.list().find((c) => c.kind === 'api' && sameUrl(c.baseUrl, where));
-      detail = `${where} · sign-in: ${spec.authType === 'aws' ? 'AWS access key' : spec.authType}${spec.authType !== 'none' ? ' (you add it on the connection’s page)' : ''}`;
+      detail = `${where} · sign-in: ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'client' ? 'client ID and secret' : spec.authType}${spec.authType !== 'none' ? ' (you add it on the connection’s page)' : ''}`;
     } else {
       const m = where.match(/^(?:([^@\s]+)@)?([^@\s:]+)(?::(\d+))?$/);
       if (!m) return { out: 'Give the SSH host as host or user@host, like ubuntu@3.91.20.4.', code: 64 };
@@ -2874,13 +2944,15 @@ function makePylon(o) {
       if (works) notes.push(`On the first pyl ssh ${c.id} -- …, the user signs in once in its terminal tab (and accepts the host key); your command waits for that.`);
     }
     if (kind === 'api' && spec.authType !== 'none' && !c.secretId && p.f['key-later']) {
-      notes.push(`It has no key yet. Give it one: pyl web <conn> download "<the key's download button>" --for ${c.id} (an AWS key's .csv), or pyl vault import <file> --for ${c.id}.`);
+      notes.push(spec.authType === 'client'
+        ? `It has no client ID and secret yet. Give it them: pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${c.id}. Pylon gets its tokens from then on, and a new one when one runs out.`
+        : `It has no key yet. Give it one: pyl web <conn> download "<the key's download button>" --for ${c.id} (an AWS key's .csv), or pyl vault import <file> --for ${c.id}.`);
       works = false;
     } else if (kind === 'api' && spec.authType !== 'none' && !c.secretId) {
       // Its key, asked for now (a card), so the connection is ready when this returns. An agent
       // about to hand it the key itself (--key-later) doesn't need the user asked.
       const k = keyWait ? await askKey(c, who, ctx, false) : { out: 'no way to ask' };
-      if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : 'key'}; it's in the vault. Try a read to check it works.`);
+      if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
     return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nWrite what you know about it into its memo: pyl memo ${c.id} add tip "…"`, code: works ? 0 : 5 };
@@ -3180,7 +3252,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, checkEdits, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, checkEdits, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
