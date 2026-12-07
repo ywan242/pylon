@@ -573,12 +573,27 @@ function makePylon(o) {
 
   /* ---------- Websites ---------- */
   // Signed in? A visible password box, or a sign-in address, says not.
-  async function signedIn(tab) {
+  // A page that asks for a password: one it can be typed into, on a page with no way to sign out.
+  // Not a secret the page shows masked (a Shopify app's client secret), or a change-password form.
+  const ASKS_PASSWORD = String.raw`(() => {
+    const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const label = (el) => [el.innerText || el.textContent, el.getAttribute('aria-label'), el.title, el.value].filter(Boolean).join(' ').trim();
+    const buttons = Array.from(document.querySelectorAll('a, button, input[type=submit], [role=button], [role=menuitem]'));
+    if (buttons.some((el) => /^(sign ?out|log ?out|logout)$/i.test(label(el)))) return false;
+    const go = buttons.some((el) => shown(el) && /^(sign ?in|log ?in|login|continue|next|submit|verify)/i.test(label(el)));
+    // A box already filled with no button to send it is a secret shown masked.
+    return Array.from(document.querySelectorAll('input[type=password]')).some((el) => shown(el) && !el.readOnly && !el.disabled && el.autocomplete !== 'new-password' && (!el.value || go));
+  })()`;
+  // A connection the user just signed in to: a password box on its pages for a while after is
+  // something else (a secret shown masked, a settings form), not the session gone.
+  const freshSignIn = new Map(); // connection id → when
+  async function signedIn(tab, conn) {
     if (tab.wc.isDestroyed()) return false;
     if (tab.wc.isLoading()) await tab.waitLoad(8000);
     if (signInUrl(tab.wc.getURL())) return false;
+    if (conn && Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000) return true;
     try {
-      return !(await tab.evalIsolated(`Array.from(document.querySelectorAll('input[type=password]')).some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })`, 'pylon-signin'));
+      return !(await tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'));
     } catch (e) { return true; }
   }
   // Wait for the user to sign in, with a card on the tab; carry on by itself once they have.
@@ -616,6 +631,7 @@ function makePylon(o) {
         }
         if (!tab.wc.isDestroyed()) tab.evalIsolated(HINT.hide(), 'pylon-hint').catch(() => {});
         card.close(ok);
+        if (ok) freshSignIn.set(conn.id, Date.now());
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         try {
           rememberSignIn(conn, { opened, pages: seen.pages, steps: seen.steps, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
@@ -625,7 +641,7 @@ function makePylon(o) {
       signInWaits.set(conn.id, w);
     }
     const ok = await w;
-    if (ctx.onResume) ctx.onResume();
+    if (ctx.onResume) ctx.onResume(ok);
     return ok;
   }
 
@@ -876,7 +892,7 @@ function makePylon(o) {
     let r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
-    if (!(await signedIn(tab))) {
+    if (!(await signedIn(tab, conn))) {
       waited = true;
       if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`, code: 3 };
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
@@ -1340,7 +1356,7 @@ function makePylon(o) {
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
       if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(conn.home || conn.url); await tab.waitLoad(15000); }
-      if (!(await signedIn(tab)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
+      if (!(await signedIn(tab, conn)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
       run.ready.add(conn.id);
     }
     const method = String(rq.method || 'GET').toUpperCase();

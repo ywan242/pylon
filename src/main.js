@@ -265,7 +265,7 @@ const LOOKS_SIGNED_IN = String.raw`(() => {
   const label = (el) => [el.innerText || el.textContent, el.getAttribute('aria-label'), el.title, el.getAttribute('data-tooltip')].filter(Boolean).join(' ').trim();
   const all = [...document.querySelectorAll('a, button, [role=button], [role=menuitem], [aria-label]')];
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  if (document.querySelector('input[type=password]') && [...document.querySelectorAll('input[type=password]')].some(shown)) return false;
+  if ([...document.querySelectorAll('input[type=password]')].some((el) => shown(el) && !el.readOnly && !el.disabled)) return false;
   if (all.some((el) => shown(el) && /^(sign ?in|log ?in|login)$/i.test(label(el)))) return false;
   return all.some((el) => /\b(sign ?out|log ?out|logout)\b/i.test(label(el)) || /^(google account|account|your profile|profile|my account)\b/i.test(el.getAttribute('aria-label') || '') || /@[\w-]+\.\w/.test(el.getAttribute('aria-label') || ''));
 })()`;
@@ -1961,7 +1961,17 @@ function pylContext(body, note) {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
       if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
-    onResume: () => { const now = task && conns.task(task.id); if (now && now.status === 'needs') conns.updateTask(task.id, { status: 'running', waiting: '' }); },
+    onResume: (signedIn) => {
+      const now = task && conns.task(task.id);
+      if (!now) return;
+      const r = taskRunners.get(task.id);
+      const was = now.waiting;
+      if (now.status === 'needs') conns.updateTask(task.id, { status: r && r.busy ? 'running' : 'done', waiting: '' });
+      // A sign-in that outlived its turn (the command ran out of time): it hears it can carry on.
+      if (signedIn === true && was === 'sign-in' && !(r && r.busy) && ['needs', 'done'].includes(now.status)) {
+        setTimeout(() => { try { runTask(conns.task(task.id), '[From Pylon, not the user] The user signed in, and the command you were waiting on carried on. Run it again if you need its output, then carry on with the task.', false, { text: 'Pylon: you signed in. Carrying on.' }); } catch (e) { /* busy */ } }, 1500);
+      }
+    },
   };
 }
 
