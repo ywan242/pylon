@@ -9,7 +9,8 @@ const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor
 const STATUS_WORDS = { building: 'Building', needs: 'Needs you', live: 'Live', changed: 'Live, draft changed', draft: 'Draft', stopped: 'Stopped' };
 function status(b) {
   const w = STATUS_WORDS[b.status] || b.status;
-  return `<span class="st ${esc(b.status)}">${b.status === 'building' ? '<span class="spin"></span>' : '<i></i>'}${esc(w)}</span>`;
+  const sh = b.shared && b.shared.role === 'owner' ? `<span class="sub">Shared${b.shared.people ? ' · ' + b.shared.people : ''}</span>` : '';
+  return `<span class="stc"><span class="st ${esc(b.status)}">${b.status === 'building' ? '<span class="spin"></span>' : '<i></i>'}${esc(w)}</span>${sh}</span>`;
 }
 function version(b) {
   const sub = b.status === 'changed' ? 'Draft has changes' : !b.live ? (b.cmd ? 'Not published' : 'Not built yet') : '';
@@ -23,7 +24,7 @@ function row(b) {
     <td>${status(b)}</td>
     <td>${l ? `<div class="latest"><span class="tx">${esc(l.asks ? 'Asks: ' + l.text : l.text)}</span>${l.by ? `<span class="who">${esc(l.by)}</span>` : ''}</div>` : '<span class="faint">—</span>'}</td>
     <td class="when">${esc(ago(b.updated))}</td>
-    <td><button class="more" data-more="${esc(b.id)}" aria-label="More for ${esc(b.name)}" aria-haspopup="menu">${MORE}</button></td>
+    <td class="acts">${b.live ? `<button class="btn small quiet" data-share="${esc(b.id)}" aria-haspopup="dialog">Share</button>` : ''}<button class="more" data-more="${esc(b.id)}" aria-label="More for ${esc(b.name)}" aria-haspopup="menu">${MORE}</button></td>
   </tr>`;
 }
 function render() {
@@ -51,6 +52,8 @@ const later = () => { clearTimeout(timer); timer = setTimeout(load, 200); };
 document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]');
   if (a && a.dataset.act === 'new') { call('build-new'); return; }
+  const sh = e.target.closest('[data-share]');
+  if (sh) { const b = L.list.find((x) => x.id === sh.dataset.share); if (b) sharePop(sh, 'apps', b.cmd, b.name); return; }
   const m = e.target.closest('[data-more]');
   if (m) {
     const b = L.list.find((x) => x.id === m.dataset.more);
@@ -70,5 +73,6 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('[data-open]'); if (r && e.key === 'Enter') call('build-open', { id: r.dataset.open }); });
 api.on('builds', later);
 api.on('tasks', later);
+api.on('share', later);
 setInterval(load, 15000);
 load();

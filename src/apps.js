@@ -24,6 +24,9 @@ const RESERVED = new Set(['help', 'list', 'ls', 'memo', 'about', 'add', 'remove'
   'browse', 'vault', 'triggers', 'trigger', 'on', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',
   'dashboards', 'dashboard', 'guide']);
 const MAX_ITEMS = 20 * 1024 * 1024;
+// The version of what Pylon gives apps (app.json, ctx, the page's pylon object). A shared app made
+// with a newer one asks for a newer Pylon.
+const APPS_API = 1;
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); };
@@ -313,4 +316,4 @@ function helpOf(app, only) {
     (Object.keys(app.uses).length ? `\n\nUses: ${Object.entries(app.uses).map(([r, u]) => `${r} (${u.kind}${u.like ? ' like ' + u.like : ''}, ${u.access})`).join(', ')}` : '');
 }
 
-module.exports = { Apps, check, argsOf, helpOf, exportsOf, CMD_RE, RESERVED, NEEDS };
+module.exports = { Apps, check, argsOf, helpOf, exportsOf, CMD_RE, RESERVED, NEEDS, APPS_API };

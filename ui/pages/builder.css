@@ -70,3 +70,8 @@ body.bhead { overflow: hidden; }
 .pubsheet .err { color: var(--bad); white-space: pre-wrap; }
 .pubsheet .vers { margin-top: 12px; }
 .hb .grow { flex: 1; }
+.stc { display: flex; flex-direction: column; gap: 1px; }
+.stc .sub { color: var(--faint); font-size: calc(var(--fs) - 1px); }
+.btable td.acts { white-space: nowrap; text-align: right; }
+.btable td.acts > * { vertical-align: middle; }
+.btable td.acts .more { display: inline-grid; }

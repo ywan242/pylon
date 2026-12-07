@@ -13,8 +13,9 @@ does the rest, the same way it does for Notes, Sheets, Calendar and Files:
 
 The app owns only its page (what it shows) and its functions (what it does).
 
-The framework is built (src/apps.js, app-run.js, app-host.js, apps-main.js); sharing, triggers on
-an app's events and schedule, and `needs` beyond the page's rules are not yet.
+The framework is built (src/apps.js, app-run.js, app-host.js, apps-main.js), and apps can be
+shared (src/app-share.js); sharing items, triggers on an app's events and schedule, and `needs`
+beyond the page's rules are not yet.
 
 ## A folder
 
@@ -163,18 +164,27 @@ travel in calls of up to 50 MB. Bigger files go in `assets/`.
 
 ## Sharing
 
-An app shares items, not itself. An item is whatever `ctx.items` keeps under one id: a day's
-standup, one review, one board. `pylon.share(button, item)` opens the Share card for it.
+### An app
 
-- **The other person gets the app too.** Accepting a shared item adds the app's folder (page and
-  functions; not `data/` or `assets/`) to their workspace, if they don't have it.
-- **It runs on their Mac,** with their own connections. When they add it, they pick which of their
-  connections fill its roles, and their approvals apply. A role they can't fill means its
-  functions fail for them with a clear error, and the rest still works.
-- **Changes travel as named values,** like Sheets (docs/SHARING.md). When anyone's `set` changes an
-  item, every open page gets `item.changed`.
-- **The app's code:** the person who shared it gets updates when they open it. A guest's copy
-  updates when the owner's app changes.
+Share in an app's row in App Builder gives a link: anyone with it can install the app
+(src/app-share.js, over the share relay in docs/SHARING.md).
+
+- **What goes:** its files (not `data/`, `assets/` or `.pylon/`), up to 700 KB, and what it is:
+  name, version, roles, and the version of Pylon's app framework it needs (`APPS_API`).
+- **Installing:** the card shows the roles, each with a pick from their connections of that kind.
+  It runs on their Mac, with their data. A command they already have gets their name after it
+  (`tally-alex`). `.pylon/shared.json` says whose it is.
+- **Updates:** each version you publish goes to everyone who has it. One that needs nothing new
+  comes in by itself. One with a new role (or a role that now changes things) asks first, and
+  one that needs a newer Pylon waits; until then they keep the version they have.
+- **Guests only receive.** They can't share it on, and their changes don't go back.
+- **Stop sharing:** they keep the version they have, without updates.
+
+### Its items (not yet)
+
+An item is whatever `ctx.items` keeps under one id: a day's standup, one review, one board.
+`pylon.share(button, item)` will open the Share card for it; changes travel as named values, like
+Sheets, and every open page gets `item.changed`. Accepting one installs the app as above.
 
 ## Heavy apps
 

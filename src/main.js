@@ -37,6 +37,7 @@ const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
+const { makeAppShare } = require('./app-share');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
@@ -1063,6 +1064,7 @@ const tabBg = (url) => (/^browser:/.test(String(url || '')) ? pageBg() : '#FFFFF
 
 /* ---------- Sharing (share.js): Sheets and Notes say what they share; the rest is here ---------- */
 let share = null;
+let appShare = null; // apps shared over the relay (app-share.js)
 const shareBy = (by) => (!by || by === 'You' ? '' : by);
 // A sheet is shared by its name in its workspace's Sheets.
 function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
@@ -1114,8 +1116,18 @@ function startSharing() {
     write: (ws, item, v, by) => { bundle(ws).designs.setValues(item, v, by); },
     create: (ws, title, v, by) => { const D = bundle(ws).designs; const item = D.create(title, by); D.setValues(item, v, by); return item; },
   });
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
-  share.on('gone', (v) => prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}));
+  appShare = makeAppShare({
+    bundle, conns: () => conns, share: () => share, prompt, wsNow, switchWs, version: () => app.getVersion(),
+    workspaces: () => workspaces.list(), openApp: (cmd) => apps && apps.openApp(cmd),
+    changed: () => { pushState(); sendPages('builds', null); },
+    toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
+  });
+  share.register('apps', appShare.adapter);
+  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); sendPages('builds', null); });
+  share.on('gone', (v) => {
+    if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
+    prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+  });
   share.startAll();
 }
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
@@ -1124,6 +1136,8 @@ function shareRef(appName, ref) {
   if (appName === 'sheets') return sheetItem(B, ref);
   if (appName === 'notes') { try { B.notes.full(ref); return String(ref); } catch (e) { return ''; } }
   if (appName === 'designs') return B.designs.exists(ref) ? String(ref) : '';
+  // An app: one of yours that's live (not one someone shared with you).
+  if (appName === 'apps') return B.apps.exists(ref) && !appShare.isGuest(B.id, ref) ? String(ref) : '';
   return '';
 }
 async function shareCommand(cmd, a) {
@@ -1151,6 +1165,7 @@ function openShared(v) {
   if (s.app === 'sheets') { const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(path.join(bundle(s.ws).sheets.dir, s.item)), 400); }
   if (s.app === 'notes') openNote(s.item);
   if (s.app === 'designs') openDesign(s.item);
+  if (s.app === 'apps' && apps) apps.openApp(s.item);
 }
 // Someone's link (opened in Pylon, from another app, or pasted): one card, then it's here.
 const linksOffered = new Map();
@@ -1160,6 +1175,11 @@ async function offerShare(link) {
   let info;
   try { info = await share.peek(link); } catch (e) { prompt({ title: 'That link doesn’t open', detail: e.message, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
   if (info.have) { openShared(info); return; }
+  if (info.app === 'apps' && info.can) {
+    try { const p = await share.preview(link); appShare.offerInstall(link, info, p.values); }
+    catch (e) { prompt({ title: 'That link doesn’t open', detail: e.message, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); }
+    return;
+  }
   if (!info.can) { prompt({ from: info.from, title: `This Pylon can’t open a ${info.label} yet`, detail: 'Update Pylon, then open the link again.', tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
   const wl = workspaces.list();
   prompt({ from: info.from, title: `Add “${info.title}”?`, plainRows: true, rows: [{ label: 'You can', value: info.role === 'edit' ? 'Edit' : 'View' }],
@@ -2544,6 +2564,7 @@ function buildRow(B, b) {
   let name = b.name || '';
   try { if (b.cmd) name = B.drafts.get(b.cmd).name; } catch (e) { /* has problems */ }
   return { id: b.id, cmd: b.cmd, name: name || (t ? taskName(t) : 'New app'), live, state, status, latest: latest ? Object.assign({}, latest, { text: String(latest.text || '').replace(/\s+/g, ' ').slice(0, 200) }) : null,
+    shared: live && share ? share.badge('apps', B.id, b.cmd) : null,
     updated: Math.max(b.updated || 0, t ? t.updated || 0 : 0), task: b.task, agent: t ? AGENT_LABEL[t.agent] || '' : '', versions: b.versions.map((v) => ({ v: v.v, at: v.at, notes: v.notes })), design: buildDesign(B, b) };
 }
 // A build's tab in its window: a Pylon tab, moved there.
@@ -2659,6 +2680,7 @@ function buildCommand(cmd, a) {
     if (t && t.status === 'running') throw new Error('Wait until the agent is done.');
     const was = b.versions.length;
     const x = B.builds.publish(b.id, a.notes, me());
+    if (share) share.changed('apps', B.id, b.cmd, me()); // to everyone it's shared with
     const v = x.versions[x.versions.length - 1].v;
     if (t) conns.updateTask(t.id, { steps: conns.task(t.id).steps.concat([{ kind: 'text', text: was ? `${me()} updated the app to v${v}.` : `${me()} published the app (v${v}). It's under Pylon's apps now.`, at: Date.now(), note: true }]) });
     pushState();
@@ -4747,6 +4769,7 @@ async function start() {
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
+    shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); },
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
   setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);

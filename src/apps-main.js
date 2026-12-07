@@ -248,6 +248,7 @@ function setupApps(M) {
   /* ---------- Opening it ---------- */
   function openApp(cmd, o) {
     o = o || {};
+    if (M.onOpen) M.onOpen(M.wsNow(), cmd); // a version waiting for a yes
     const T = M.tabs();
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
@@ -268,7 +269,11 @@ function setupApps(M) {
   }
   // The left panel's entries: each app in this workspace, with its state.
   function sidebar() {
-    return S().list().map((a) => ({ id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, state: a.ok ? 'ok' : 'needs', stateNote: a.ok ? 'On this Mac' : 'Has problems', about: a.about }));
+    return S().list().map((a) => {
+      const sh = M.shareMark ? M.shareMark(M.wsNow(), a.cmd) : null; // shared with you: whose, and a version waiting
+      const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : 'On this Mac';
+      return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
+    });
   }
 
   /* ---------- pyl apps, pyl <cmd> ---------- */

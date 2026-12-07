@@ -162,16 +162,18 @@ function sharePop(anchor, app, ref, title) {
   m.className = 'spop';
   m.owner = anchor;
   m.setAttribute('aria-label', 'Share');
-  let as = 'edit', v = null;
+  const isApp = app === 'apps'; // an app: anyone with the link can install it, and gets its updates
+  let as = isApp ? 'view' : 'edit', v = null;
   const person = (name, sub, right, here) => `<div class="sp-p"><span class="sp-av" style="background:${whoColor(name)}">${esc(String(name || '?').slice(0, 1).toUpperCase())}</span><div class="sp-n"><div>${esc(name)}</div>${sub ? `<div class="sp-s${here ? ' here' : ''}">${esc(sub)}</div>` : ''}</div><span class="sp-r">${esc(right)}</span></div>`;
-  const role = (r) => (r === 'owner' ? 'Owner' : r === 'edit' ? 'Can edit' : r === 'view' ? 'Can view' : '');
+  const role = (r) => (r === 'owner' ? 'Owner' : isApp ? 'Installed' : r === 'edit' ? 'Can edit' : r === 'view' ? 'Can view' : '');
+  const linkRow = () => `<div class="sp-link">${LINK_ICON}<span class="grow">${isApp ? 'Anyone with the link can install it' : `Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select>`}</span><button class="btn small" data-sp="copy">Copy link</button></div>`;
   async function draw() {
     v = await call('share-get', { app, ref }).catch(() => null);
     if (!v) { m.close(); return; }
     let h = `<div class="sp-h">Share “${esc(v.title || title || '')}”</div>`;
     if (v.none) {
       if (!v.can) h += `<p class="sp-note">${esc(v.why)}</p>`;
-      else h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit">edit</option><option value="view">view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+      else h += linkRow();
     } else {
       const owner = v.role === 'owner';
       h += '<div class="sp-ps">';
@@ -179,7 +181,7 @@ function sharePop(anchor, app, ref, title) {
       for (const p of v.people) if (p.role !== 'owner') h += person(p.name, p.here ? 'Here now' : '', role(p.role), true);
       if (!owner) h += person(v.me + ' (you)', '', role(v.role));
       h += '</div>';
-      if (v.edit || owner) h += `<div class="sp-link">${LINK_ICON}<span class="grow">Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select></span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+      if (v.edit || owner) h += linkRow();
       h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
     }
     m.innerHTML = h;
@@ -201,7 +203,7 @@ function sharePop(anchor, app, ref, title) {
       } finally { b.disabled = false; }
     } else if (b.dataset.sp === 'stop') {
       const owner = v.role === 'owner';
-      if (!confirm(owner ? `Stop sharing “${v.title}”? Everyone else keeps the copy they have.` : `Leave “${v.title}”? You keep your copy.`)) return;
+      if (!confirm(owner ? (isApp ? `Stop sharing ${v.title}? People who installed it keep it, without updates.` : `Stop sharing “${v.title}”? Everyone else keeps the copy they have.`) : `Leave “${v.title}”? You keep your copy.`)) return;
       await call('share-stop', { id: v.id });
       await draw();
     }

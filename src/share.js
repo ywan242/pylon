@@ -165,6 +165,16 @@ class Share extends EventEmitter {
     const a = this.apps.get(app);
     return { id: L.id, title, from, app, label: a ? a.label : app, role: L.write ? 'edit' : 'view', can: !!a };
   }
+  // What a link holds, before adding it: its values as they are now (an app's Install card).
+  async preview(link) {
+    const info = await this.peek(link);
+    if (info.have) return { info, values: this.values(this.S.get(info.id)) };
+    const L = parseLink(link);
+    const tmp = { id: L.id, relay: L.relay, key: L.key, state: {}, clock: 0, seq: 0, people: {}, role: 'guest' };
+    const { log } = await this.api(tmp, 'GET', '/m?after=0');
+    for (const m of log) this.take(tmp, m, true);
+    return { info, values: this.values(tmp) };
+  }
   async accept(link, ws) {
     const L = parseLink(link);
     if (!L) throw new Error('That isn’t a Pylon share link.');
@@ -281,7 +291,7 @@ class Share extends EventEmitter {
   }
   gone(s) {
     s.gone = true;
-    this.emit('gone', this.view(s));
+    this.emit('gone', Object.assign(this.view(s), { ws: s.ws, item: s.item }));
     this.drop(s);
   }
   // Listening: the log after what we have, then each change as it comes.
