@@ -148,7 +148,8 @@ const PALETTE = ['#2F5D50', '#2C4A7A', '#7A4E9C', '#9C4E4E', '#3A6B8C', '#8C6A2F
 function look(c) {
   if (!c) return { letter: '', color: '' };
   if (c.kind === 'ssh') return { letter: '›', color: '#334155', fg: '#7BD88F' };
-  if (c.icon) return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: '', fg: '', icon: c.icon };
+  const icon = c.kind === 'api' ? (siteIcon(c) || c.icon) : c.icon;
+  if (icon) return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: '', fg: '', icon };
   let h = 0;
   for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: c.color || PALETTE[h % PALETTE.length], fg: '#FFFFFF' };
@@ -159,6 +160,30 @@ function look(c) {
    even before the site is opened again. Learnt when one of its pages loads, or from the site's
    /favicon.ico when it's added. */
 const iconBusy = new Set();
+// An API's site: api.github.com → github.com. Its icon is the site's: the website connection's
+// when there is one, else the site's own /favicon.ico, learnt when it's added.
+function apiSite(url) {
+  const h = hostOf(url) || '';
+  return /^[\d.]+$|^\[|^[^.]+$/.test(h) ? '' : h.split('.').slice(-2).join('.');
+}
+// The icons a page names in its <link> tags, the largest first (its touch icon, then by size).
+async function pageIcons(url) {
+  try {
+    const r = await session.fromPartition(PARTITION).fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return [];
+    const html = (await r.text()).slice(0, 300000);
+    const attr = (tag, k) => { const m = new RegExp(`\\b${k}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m ? m[1] || m[2] || m[3] || '' : ''; };
+    return (html.match(/<link\b[^>]*>/gi) || []).map((tag) => ({ rel: attr(tag, 'rel').toLowerCase(), href: attr(tag, 'href'), size: parseInt(attr(tag, 'sizes'), 10) || 0 }))
+      .filter((l) => /(^|\s)(icon|apple-touch-icon)(\s|$)/.test(l.rel) && l.href && !/\.svg(\?|$)/i.test(l.href))
+      .map((l) => { try { return Object.assign(l, { href: new URL(l.href.replace(/&amp;/g, '&'), r.url || url).href, touch: /apple-touch/.test(l.rel) }); } catch (e) { return null; } })
+      .filter((l) => l && /^https?:/.test(l.href)).sort((a, b) => (b.touch - a.touch) || (b.size - a.size)).map((l) => l.href).slice(0, 3);
+  } catch (e) { return []; }
+}
+function siteIcon(c) {
+  const site = apiSite(c.baseUrl);
+  const web = site && conns.list().find((x) => x.kind === 'web' && x.icon && (x.hosts || []).some((h) => h === site || h.endsWith('.' + site)));
+  return web ? web.icon : '';
+}
 async function fetchIcon(url) {
   const r = await session.fromPartition(PARTITION).fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!r.ok) return '';
@@ -169,6 +194,19 @@ async function fetchIcon(url) {
   return `data:${type};base64,${buf.toString('base64')}`;
 }
 async function learnIcon(c, pageUrl) {
+  if (c && c.kind === 'api' && !c.icon && !iconBusy.has(c.id)) {
+    const site = apiSite(c.baseUrl);
+    if (!site) return;
+    iconBusy.add(c.id);
+    try {
+      for (const u of [`https://${site}/favicon.ico`].concat(await pageIcons(`https://${site}/`))) {
+        let data = '';
+        try { data = await fetchIcon(u); } catch (e) { /* next */ }
+        if (data) { conns.update(c.id, { icon: data, iconFrom: u }); pushState(); return; }
+      }
+    } finally { iconBusy.delete(c.id); }
+    return;
+  }
   if (!c || c.kind !== 'web' || iconBusy.has(c.id)) return;
   const home = (c.hosts || [])[0] || '';
   // Only pages at the connection's own address decide (aws.amazon.com, not its console or sign-in
@@ -187,7 +225,7 @@ async function learnIcon(c, pageUrl) {
             .sort((a, b) => (b.touch - a.touch) || (b.size - a.size)).map((x) => x.href); })()`, 'pylon-icon') || [];
       } catch (e) { /* the page went */ }
     }
-    if (!found.length) { try { found = [new URL('/favicon.ico', pageUrl || c.url).href]; } catch (e) { return; } }
+    if (!found.length) { try { found = [new URL('/favicon.ico', pageUrl || c.url).href].concat(await pageIcons(new URL('/', pageUrl || c.url).href)); } catch (e) { return; } }
     const best = found[0];
     if (c.iconFrom === best && c.icon) return;
     for (const u of found.slice(0, 3)) {
@@ -3504,7 +3542,7 @@ async function connAdd(spec) {
   if (s.kind === 'ssh') adoptKey(s);
   const c = conns.add(s);
   if (c.kind === 'ssh') checkSsh(c).catch((e) => console.error('SSH check:', e.message));
-  if (c.kind === 'web') learnIcon(c, '').catch(() => {});
+  if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
   if (!spec.setup) {
     pushState();
     openConn(c.id);
@@ -4771,7 +4809,7 @@ async function start() {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
       const c = conns.add(spec);
       pushState();
-      if (c.kind === 'web') learnIcon(c, '').catch(() => {});
+      if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
       if (c.kind !== 'ssh') connCheck(c).catch(() => {});
       return { conn: c, keyNote };
     },
@@ -4831,7 +4869,7 @@ async function start() {
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
   SSHKEYS.dropAll(pylon.sshDir);
-  for (const c of conns.list()) if (c.kind === 'web' && !c.icon) learnIcon(c, '').catch(() => {});
+  for (const c of conns.list()) if (c.kind !== 'ssh' && !c.icon) learnIcon(c, '').catch(() => {});
   for (const c of conns.list()) {
     if (c.kind !== 'ssh' || c.keyId) continue;
     try { const s = { host: c.host, user: c.user, keyPath: c.keyPath }; if (adoptKey(s) && s.keyId) conns.update(c.id, { keyId: s.keyId, keyPath: '', user: c.user || s.user }); } catch (e) { console.error('SSH key for', c.id + ':', e.message); }
