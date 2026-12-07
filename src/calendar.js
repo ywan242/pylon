@@ -92,6 +92,78 @@ class Calendar extends EventEmitter {
     return { title, cal, start: allDay ? dayKey(start) : stamp(start), end: allDay ? lastDay : stamp(end), allDay, repeat,
       remind: Math.max(0, Math.min(10080, Number(e.remind) || 0)), notes: String(e.notes || '').slice(0, 4000) };
   }
+  /* Direct editing: an agent may edit calendars.json and entries.json itself (any tool), then
+     `pyl calendar check` reads them, checks each entry by the same rules as add, and says what
+     would change against what Pylon has; the user approves, and only then is it Pylon's. */
+  readFiles() {
+    const errors = [];
+    const read = (f, what) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { errors.push(`${path.basename(f)} isn't valid JSON (${e.message.split('\n')[0]}): it holds ${what}.`); return null; } };
+    const rawCals = read(this.calFile, 'a list of calendars'), rawEnts = read(this.entFile, 'a list of entries');
+    if (errors.length) return { errors };
+    if (!Array.isArray(rawCals)) errors.push('calendars.json is a list: [{"id", "name", "color"}, …].');
+    if (!Array.isArray(rawEnts)) errors.push('entries.json is a list: [{"title", "cal", "start", …}, …].');
+    if (errors.length) return { errors };
+    const cals = [], seenCal = new Set();
+    rawCals.forEach((c, i) => {
+      const name = String((c && c.name) || '').trim().slice(0, 40);
+      if (!name) { errors.push(`calendars.json [${i}]: give it a "name".`); return; }
+      let id = String(c.id || '').trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
+      if (seenCal.has(id)) { errors.push(`calendars.json [${i}]: the id "${id}" is used twice.`); return; }
+      seenCal.add(id);
+      const was = this.cal(id);
+      const x = { id, name, color: /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : was ? was.color : COLORS[cals.length % COLORS.length] };
+      if (was && was.agents) x.agents = true;
+      if (c.hidden) x.hidden = true;
+      cals.push(x);
+    });
+    // The Agents calendar is Pylon's (what agents do on a schedule): it can't be removed or made.
+    const agents = this.cals.find((c) => c.agents);
+    if (agents && !cals.some((c) => c.id === agents.id)) cals.push(Object.assign({}, agents));
+    for (const c of cals) if (c.agents && !(agents && c.id === agents.id)) delete c.agents;
+    const entries = [], seen = new Set();
+    const calOk = (id) => cals.some((c) => c.id === id && !c.agents);
+    rawEnts.forEach((e, i) => {
+      if (!e || typeof e !== 'object') { errors.push(`entries.json [${i}]: each entry is an object.`); return; }
+      const label = `entries.json [${i}]${e.title ? ` “${String(e.title).slice(0, 40)}”` : ''}`;
+      if (e.cal && !calOk(e.cal)) { errors.push(`${label}: no calendar "${e.cal}" for your own entries (${cals.filter((c) => !c.agents).map((c) => c.id).join(', ')}).`); return; }
+      if (e.repeat && !REPEATS.includes(e.repeat)) { errors.push(`${label}: "repeat" is one of ${REPEATS.join(', ')} (or leave it out).`); return; }
+      if (e.start && !parseLocal(e.start)) { errors.push(`${label}: "start" is "YYYY-MM-DDTHH:MM", or "YYYY-MM-DD" for a whole day.`); return; }
+      if (e.end && !parseLocal(e.end)) { errors.push(`${label}: "end" is "YYYY-MM-DDTHH:MM" (a whole day's: its last day, "YYYY-MM-DD").`); return; }
+      let x;
+      try { x = this.clean(Object.assign({}, e, { cal: e.cal || (cals.find((c) => !c.agents) || {}).id })); } catch (err) { errors.push(`${label}: ${err.message}`); return; }
+      const id = /^ev_[0-9a-z]+$/i.test(e.id || '') && !seen.has(e.id) ? e.id : 'ev_' + crypto.randomBytes(4).toString('hex');
+      seen.add(id);
+      const was = this.get(id);
+      x.id = id;
+      x.created = was ? was.created : Date.now();
+      entries.push(x);
+    });
+    return errors.length ? { errors } : { cals, entries };
+  }
+  // What the files would change: entries added, changed (which fields), removed; calendars too.
+  diffFrom(next) {
+    const byId = new Map(this.entries.map((e) => [e.id, e]));
+    const added = [], changed = [], removed = [];
+    const FIELDS = ['title', 'cal', 'start', 'end', 'allDay', 'repeat', 'remind', 'notes'];
+    for (const e of next.entries) {
+      const o = byId.get(e.id);
+      if (!o) { added.push(e); continue; }
+      byId.delete(e.id);
+      const f = FIELDS.filter((k) => JSON.stringify(o[k] ?? '') !== JSON.stringify(e[k] ?? ''));
+      if (f.length) changed.push({ from: o, to: e, fields: f });
+    }
+    removed.push(...byId.values());
+    const cals = JSON.stringify(next.cals) !== JSON.stringify(this.cals);
+    return { added, changed, removed, cals, none: !added.length && !changed.length && !removed.length && !cals };
+  }
+  applyFiles(next) {
+    this.cals = next.cals;
+    this.entries = next.entries;
+    fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2));
+    this.saveEntries();
+  }
+  // The files back as Pylon has them (an edit the user said no to, or one never checked).
+  restoreFiles() { fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2)); fs.writeFileSync(this.entFile, JSON.stringify(this.entries, null, 2)); }
   // Each time an entry happens between two moments: { entry, start: Date, end: Date }.
   occurrences(from, to) {
     const out = [];

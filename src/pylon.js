@@ -81,6 +81,19 @@ agent, but only after the user keeps it: a tile you add or change shows as New u
   pyl dashboards remove <dashboard> <tile>   take a tile off
   pyl dashboards delete <dashboard>          asks the user; it goes to Dashboards' trash
 
+For anything these don't cover (reorder or resize many tiles, change several scripts, copy a dashboard),
+edit its files yourself, with any tool, then check:
+  pyl dashboards files <dashboard>           its folder: dashboard.json and tiles/<id>.js|py
+  pyl dashboards check <dashboard>           checks them and shows the result; a tile whose script or
+                                             source you changed is New again until the user keeps it
+  dashboard.json  {"title": "Sales", "range": "7d", "tiles": [{"id": "orders-today", "title": "Orders today",
+                   "as": "number|line|bar|table", "w": 1-4, "h": 1-4 (or leave out), "every": 900 (seconds),
+                   "range": "follow|today|7d|30d|month|year", "about": "…",
+                   "src": {"kind": "script", "ext": ".py", "conns": ["stripe"]}
+                        | {"kind": "sheet", "sheet": "Budget", "range": "A1:D8"}}, …]}
+                  The order of "tiles" is the order on the page. A script tile's code is tiles/<id><ext>.
+                  Leave "state" as it is: only the user keeps a tile.
+
 A tile's script (JavaScript run by Node 20, with fetch; or Python 3) reads through Pylon, signed in, like
 pyl run: PYL_URL_<CONN> is the connection (its id in capitals, - as _; PYL_URL is the first one), so
 fetch(process.env.PYL_URL_STRIPE + '/v1/charges?limit=100'). An SSH host: POST {PYL_URL_<CONN>}/exec with
@@ -157,6 +170,21 @@ Personal, Work, School; Agents shows what agents do on a schedule: add that with
   pyl calendar change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …]
   pyl calendar remove <id> [<id> …]          several at once: one question to the user
   pyl calendar calendars                     the calendars
+
+For anything these don't cover (move every Friday entry an hour, copy a term's timetable, tidy
+titles), edit the calendar's files yourself, with any tool, then check:
+  pyl calendar files                         where they are: calendars.json and entries.json
+  pyl calendar check                         reads them, says what's wrong or what would change, and
+                                             asks the user once for the lot; only then is it applied
+                                             (a no puts the files back)
+  calendars.json  [{"id": "work", "name": "Work", "color": "#2C6E91", "hidden": false}, …]
+                  (the one with "agents": true is Pylon's: leave it)
+  entries.json    [{"id": "ev_1a2b3c4d", "title": "Dentist", "cal": "personal",
+                    "start": "2026-12-10T15:00", "end": "2026-12-10T16:00", "allDay": false,
+                    "repeat": "" | "day" | "weekday" | "week" | "month" | "year",
+                    "remind": 10 (minutes before), "notes": ""}, …]
+                  A whole day: "start": "2026-12-24", "allDay": true, "end": "" or its last day.
+                  A new entry needs no id; keep the ids of the others.
 `,
 };
 
@@ -1663,7 +1691,7 @@ function makePylon(o) {
     return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
   }
   /* ---------- Dashboards: pyl dashboards ---------- */
-  const DASH_USAGE = 'pyl dashboards list | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
+  const DASH_USAGE = 'pyl dashboards list | files <dashboard> | check <dashboard> | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
   async function dashboardsCmd(argv, who, ctx) {
     const D = o.dashboards && o.dashboards(ctx);
     if (!D) return { out: 'Dashboards isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
@@ -1687,6 +1715,25 @@ function makePylon(o) {
     const read = () => allowed(conn, 'read', who, { ask: `Let ${who} look at your dashboards?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
     const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your dashboards?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
     const no = { out: 'The user said no.', code: 2 };
+    // Direct editing: the dashboard's folder, then check (checks it, and makes changed tiles New).
+    if (sub === 'files') {
+      const it = find();
+      if (!(await read())) return no;
+      return { out: `${store.full(it)}\n  dashboard.json\n${store.meta(it).tiles.filter((t) => t.src && t.src.kind === 'script').map((t) => `  tiles/${t.src.file}`).join('\n')}\n\nEdit them with any tool, then run pyl dashboards check "${store.meta(it).title}" (pyl dashboards help has the format).`, code: 0 };
+    }
+    if (sub === 'check') {
+      const it = find();
+      const r = store.check(it);
+      if (r.errors) return { out: `Not right yet; fix these and run pyl dashboards check again:\n${r.errors.slice(0, 20).map((e) => '- ' + e).join('\n')}`, code: 1 };
+      const gone = store.goneKept(it);
+      let note = '';
+      if (gone.length) {
+        const ok = await allowed(conn, 'danger', who, { ask: gone.length === 1 ? `Take “${gone[0].title}” off your dashboard?` : `Take ${gone.length} tiles off your dashboard?`, what: gone.map((t) => t.title).join('\n'), yes: 'Take off', no: 'Keep them' }, ctx);
+        store.settleGone(it, !ok);
+        note = ok ? `\nTook off: ${gone.map((t) => t.title).join(', ')}.` : `\nThe user kept ${gone.map((t) => '“' + t.title + '”').join(', ')}: put back.`;
+      }
+      return { out: `OK: ${r.tiles} tile${r.tiles === 1 ? '' : 's'}.${r.fresh.length ? ` New, waiting for the user to keep: ${r.fresh.join(', ')}. Run each once with pyl dashboards run to check its data.` : ''}${note}`, code: 0 };
+    }
     const ago = (t) => { if (!t) return 'never'; const x = (Date.now() - t) / 1000; return x < 60 ? 'just now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
     const STATE = { new: 'new: waiting for the user to keep it', kept: 'kept', making: 'being made', failed: 'not made' };
     const shows = (as, d) => {
@@ -2229,7 +2276,7 @@ function makePylon(o) {
   // The user's calendar (the Calendar app). Entries in their calendars (Personal, Work…) are theirs;
   // one in Agents is something an agent does at its time (a trigger owned by Calendar), and adding
   // one always asks the user.
-  const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
+  const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | files | check | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
   async function calendarCmd(argv, who, ctx) {
     const api = o.calendar && o.calendar(ctx);
     if (!api) return { out: 'Calendar isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
@@ -2240,6 +2287,29 @@ function makePylon(o) {
     const conn = conns.list().find((c) => c.kind === 'app' && c.app === 'calendar');
     const day = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? null : d; };
     const fmt = (s) => s.replace('T', ' ');
+    // Direct editing: where the files are, then check (which applies them once the user says yes).
+    if (sub === 'files') {
+      if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };
+      return { out: `${api.store.calFile}\n${api.store.entFile}\n\nEdit them with any tool, then run pyl calendar check: nothing changes for the user until then (pyl calendar help has their format).`, code: 0 };
+    }
+    if (sub === 'check') {
+      const next = api.store.readFiles();
+      if (next.errors) return { out: `Not applied; fix these and run pyl calendar check again:\n${next.errors.slice(0, 20).map((e) => '- ' + e).join('\n')}${next.errors.length > 20 ? `\n… and ${next.errors.length - 20} more` : ''}`, code: 1 };
+      const d = api.store.diffFrom(next);
+      if (d.none) return { out: 'No changes: the files match the calendar.', code: 0 };
+      const line = (e) => `${fmt(e.start)}${e.allDay && e.end ? ' to ' + e.end : ''}  ${e.title}${e.repeat ? ` (every ${e.repeat})` : ''}`;
+      const lines = [].concat(
+        d.added.map((e) => '+ ' + line(e)),
+        d.changed.map((c) => `~ ${line(c.to)}  (${c.fields.filter((f) => !(f === 'end' && c.fields.includes('start'))).map((f) => f === 'start' && c.from.start !== c.to.start ? `was ${fmt(c.from.start)}` : f === 'title' ? `was “${c.from.title}”` : f).join(', ')})`),
+        d.removed.map((e) => '− ' + line(e)),
+        d.cals ? ['~ the list of calendars'] : []);
+      const n = d.added.length + d.changed.length + d.removed.length + (d.cals ? 1 : 0);
+      const what = lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n… and ${lines.length - 14} more` : '');
+      const ok = await allowed(conn, d.removed.length ? 'danger' : 'change', who, { ask: n === 1 ? 'Make this change to your calendar?' : `Make ${n} changes to your calendar?`, what, mono: true, yes: 'Apply', no: 'Don’t apply' }, ctx);
+      if (!ok) { api.store.restoreFiles(); return { out: 'The user said no. The files are back as they were.', code: 2 }; }
+      api.store.applyFiles(next);
+      return { out: `Applied: ${d.added.length} added, ${d.changed.length} changed, ${d.removed.length} removed${d.cals ? ', calendars changed' : ''}.\n${lines.slice(0, 40).join('\n')}`, code: 0 };
+    }
     if (sub === 'calendars') return { out: api.store.cals.map((c) => `${c.id.padEnd(12)} ${c.name}${c.agents ? '  (what agents do on a schedule)' : ''}${c.hidden ? '  (hidden)' : ''}`).join('\n'), code: 0 };
     if (sub === 'list' || sub === 'ls') {
       if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };

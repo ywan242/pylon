@@ -558,7 +558,9 @@ function bundle(id) {
     const c = designsConn();
     if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.triggers.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
   });
-  B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'));
+  // What the user kept is recorded in Pylon's data folder, where agents can't write.
+  B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
+  B.dashboards.watch();
   B.dashboards.on('change', (ev) => { if (here()) { sendPages('dashboards', ev); if (ev.what !== 'data') pushState(); } });
   B.apps = new Apps(path.join(dir, 'Apps'));
   B.apps.watch();
@@ -2174,6 +2176,9 @@ const TASK_SYSTEM = [
   '`pyl dashboards new|tile|read|run` (pyl dashboards help). A tile is a small script that reads one of their connections and prints JSON; Pylon',
   'refreshes it by itself once the user keeps it.',
   'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
+  'Calendar\'s and Dashboards\' data are files you may edit yourself, with any tool, when their commands don\'t fit the job (many changes at once,',
+  'something no command does): `pyl calendar files` / `pyl dashboards files <dashboard>` say where, their help gives the format, and',
+  '`pyl calendar check` / `pyl dashboards check <dashboard>` afterwards checks your edit and has the user approve it.',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
   '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
   'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',
@@ -3104,7 +3109,7 @@ function dashTick() {
     let m;
     try { if (!B.dashboards.exists(item)) continue; m = B.dashboards.meta(item); } catch (e) { continue; }
     for (const t of m.tiles) {
-      if (t.state !== 'kept' || t.paused || !t.src) continue;
+      if (t.state !== 'kept' || t.paused || !t.src || !B.dashboards.trusted(item, t)) continue;
       const d = B.dashboards.data(item, t.id);
       const range = t.range && t.range !== 'follow' ? t.range : m.range;
       if (d && d.at && Date.now() - d.at < (t.every || 900) * 1000 && (d.range === range || t.src.kind === 'sheet')) continue;
@@ -4201,7 +4206,7 @@ async function pageCommand(t, cmd, arg) {
     case 'dash-tile-remove': dashboards.removeTile(String(a.item), String(a.id), me()); return true;
     case 'dash-refresh': {
       const item = String(a.item), m = dashboards.meta(item), B = bundle(wsNow());
-      const list = m.tiles.filter((t) => t.src && t.state !== 'making' && t.state !== 'failed' && (a.id ? t.id === a.id : t.state === 'kept'));
+      const list = m.tiles.filter((t) => t.src && t.state !== 'making' && t.state !== 'failed' && (a.id ? t.id === a.id : dashboards.trusted(item, t)));
       await Promise.all(list.map((t) => dashRefresh(B, item, t).catch(() => {})));
       return true;
     }
