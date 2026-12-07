@@ -349,6 +349,10 @@ It writes the answers as the design, then builds:
 
 - **A spec artboard:** what it's for, what agents do, what the person decides, its files, its
   functions, its connections, and the first version.
+- **Its home screen first:** what opens when the person clicks the app in the sidebar. Most
+  often a list of its projects or files: each one's name, state (working, needs you, done) and
+  when it last changed, what needs the person first, and how a new one starts (an agent makes
+  it; the page may take a line of brief). An empty home, before there's anything, too.
 - **An artboard per screen, of the app's own page only,** at the two widths it really has: 480px
   (beside a task, under Pylon's bar) and the whole window. Pylon draws the bar, the task's
   conversation, the sidebar and App Builder's window; the design never draws them. An app is
