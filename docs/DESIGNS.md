@@ -57,8 +57,10 @@ fonts, inline SVG, `data:` images.
   it's being changed a ring turns around the part. A finished change leaves no mark. Beside the
   design's task, a pin (or a row in the panel) brings its card in the task into view; on its own,
   a pin opens the change's thread beside it, with Reply, Stop and Undo.
-- In the design's task, each change is a card where it was asked: the part's picture, what was
-  asked, the agent's replies and yours, then Stop, or Undo and Reply. Reply makes the task's box
+- In the design's task, each change is one line where it was asked: the part's picture, its
+  number, what was asked and how it's going (with Stop while it runs). Clicking it opens the agent's
+  replies and yours, with Undo and Reply; it opens by itself when the agent asks something, when
+  you reply to it, or when its pin is clicked. Reply makes the task's box
   reply to that change (even while the task works). Hovering a card, or replying to it, outlines
   its part on the design. The canvas pans and zooms like a design tool: scroll or drag to
   pan (space-drag while asking), ⌘-scroll or pinch to zoom at the pointer, ⌘+ / ⌘− / ⌘0,

@@ -10,7 +10,7 @@ const T = {
   build: params.get('build') === '1', // Build an app: the agent builds one with the person
   b: params.get('b') || '', // in App Builder: the app being built
   solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
-  att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
+  openChanges: new Set(), att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
 // over the page; it draws the pill or the card, and the same dock as here.
@@ -622,23 +622,25 @@ function planHtml(t, pinned) {
 const ckey = (c) => c.item + '|' + c.id;
 function changeCard(c) {
   const k = ckey(c);
-  const on = T.replyTo && T.replyTo.key === k || T.hotChange === k;
+  const hot = T.replyTo && T.replyTo.key === k || T.hotChange === k;
+  // One line, until it's opened: clicked, replied to, its pin clicked, or the agent asks something.
+  const open = T.openChanges.has(k) || hot || c.state === 'needs';
   const where = c.on + (c.boards > 1 && c.board ? ` on ${c.board}` : '');
   const pic = c.thumb ? `<img class="chg-pic" src="${esc(c.thumb)}" alt="">` : '<span class="chg-pic none"></span>';
+  const last = [...c.msgs].reverse().find((m) => !m.note) || c.msgs[0];
+  const stop = `<button class="link" data-cstop="${esc(k)}">${c.state === 'queued' ? 'Cancel' : 'Stop'}</button>`;
+  const status = c.state === 'working' ? `<span class="chg-st w"><span class="spin"></span>Changing</span>${stop}`
+    : c.state === 'queued' ? `<span class="chg-st" title="Waits for the change before it on ${esc(c.board || 'this artboard')}">Waiting</span>${stop}`
+    : c.state === 'needs' ? '<span class="chg-st n"><i></i>Asks you</span>'
+    : `<span class="chg-st">${esc(c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`)}</span>`;
+  const head = `<div class="chg-line" data-ctoggle="${esc(k)}" role="button" aria-expanded="${open}" title="Change ${c.n} · ${esc(where)}">${pic}<span class="chg-n">${c.n}</span><span class="chg-ask">${esc(c.msgs[0].text)}</span>${status}<span class="chg-chev">${ICONS.chev}</span></div>`;
+  if (!open) return `<div class="chg" data-chg="${esc(k)}">${head}</div>`;
   const rest = c.msgs.slice(1).map((m) => (m.note ? `<div class="chg-note">${esc(m.text)}</div>`
     : m.agent ? `<div class="chg-msg${m.undone ? ' undone' : ''}">${esc(m.text)}</div>` : `<div class="chg-you"><span>${esc(m.text)}</span></div>`)).join('');
   const reply = `<button class="chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
-  let foot;
-  if (c.state === 'working') foot = `<div class="chg-foot w"><span class="spin"></span><span class="grow">Changing ${esc(c.board || 'the design')}…</span><button class="link" data-cstop="${esc(k)}">Stop</button></div>`;
-  else if (c.state === 'queued') foot = `<div class="chg-foot"><span class="grow">Waits for the change before it on ${esc(c.board || 'this artboard')}</span><button class="link" data-cstop="${esc(k)}">Cancel</button></div>`;
-  else {
-    const last = [...c.msgs].reverse().find((m) => !m.note) || c.msgs[0];
-    const said = c.state === 'needs' ? 'Needs your answer' : c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`;
-    foot = `<div class="chg-foot${c.state === 'needs' ? ' n' : ''}"><span class="grow">${esc(said)}</span>${c.undo >= 0 ? `<button class="link" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
-  }
-  return `<div class="chg${on ? ' hot' : ''}" data-chg="${esc(k)}">
-    <div class="chg-top">${pic}<div class="chg-b"><div class="chg-on"><span class="chg-n">${c.n}</span>Change · ${esc(where)}</div><div class="chg-ask">${esc(c.msgs[0].text)}</div></div></div>
-    ${rest}${foot}</div>`;
+  const foot = c.state === 'working' || c.state === 'queued' ? ''
+    : `<div class="chg-foot">${c.undo >= 0 ? `<button class="link" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
+  return `<div class="chg open${hot ? ' hot' : ''}" data-chg="${esc(k)}">${head}${rest}${foot}</div>`;
 }
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
@@ -946,11 +948,13 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-creply]'))) {
     const c = (T.task.changes || []).find((x) => ckey(x) === b.dataset.creply);
     T.replyTo = T.replyTo && T.replyTo.key === b.dataset.creply ? null : c ? { key: ckey(c) } : null;
+    if (T.replyTo) T.openChanges.add(T.replyTo.key);
     pointAt(T.replyTo ? T.replyTo.key : '');
     renderTask();
     if (T.replyTo && $('replyText')) $('replyText').focus();
     return;
   }
+  if ((b = el('[data-ctoggle]')) && !el('button')) { const k = b.dataset.ctoggle; if (T.openChanges.has(k)) { T.openChanges.delete(k); if (T.replyTo && T.replyTo.key === k) { T.replyTo = null; pointAt(''); } } else T.openChanges.add(k); renderTask(); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
@@ -1070,6 +1074,7 @@ document.addEventListener('mouseleave', () => pointAt(''));
 api.on('changefocus', (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   T.hotChange = m.item + '|' + m.id;
+  T.openChanges.add(T.hotChange);
   renderTask();
   const el = document.querySelector(`[data-chg="${CSS.escape(T.hotChange)}"]`);
   if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });

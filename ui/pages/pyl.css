@@ -551,21 +551,27 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 /* A change asked of a design this task drew: a card in the conversation. */
 .chg { border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); overflow: hidden; transition: box-shadow .15s, border-color .15s; }
 .chg.hot { border-color: var(--ember); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ember) 14%, transparent); }
-.chg-top { display: flex; gap: 12px; padding: 12px 14px; align-items: flex-start; }
-.chg-pic { width: 56px; height: 56px; flex: none; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--raise); }
-.chg-b { flex: 1; min-width: 0; }
-.chg-on { display: flex; align-items: center; gap: 7px; font-size: calc(var(--fs) - 1px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chg-line { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px 0 7px; cursor: default; font-size: calc(var(--fs) + 0.5px); }
+.chg-line:hover { background: var(--raise); }
+.chg-pic { width: 30px; height: 30px; flex: none; border-radius: 6px; border: 1px solid var(--line); object-fit: contain; background: var(--raise); }
 .chg-n { width: 18px; height: 18px; flex: none; border-radius: 50%; background: var(--ember); color: #fff; font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
-.chg-ask { margin-top: 4px; font-size: calc(var(--fs) + 0.5px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.chg-msg { padding: 10px 14px; border-top: 1px solid var(--line); font-size: calc(var(--fs) + 0.5px); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.chg-ask { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chg-st { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font-size: calc(var(--fs) - 1px); white-space: nowrap; }
+.chg-st.w, .chg-st.n { color: var(--ember); }
+.chg-st i { width: 7px; height: 7px; border-radius: 50%; background: var(--ember); }
+.chg-st .spin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ember) 25%, transparent); border-top-color: var(--ember); animation: askspin 0.9s linear infinite; }
+.chg-line .link { flex: none; color: var(--dim); font-size: calc(var(--fs) - 1px); }
+.chg-line .link:hover { color: var(--text); }
+.chg-chev { flex: none; color: var(--faint); display: flex; transform: rotate(-90deg); transition: transform .15s; }
+.chg.open .chg-chev { transform: none; }
+.chg.open .chg-line { border-bottom: 1px solid var(--line); }
+.chg + .chg { margin-top: -6px; }
+.chg-msg { padding: 10px 14px 10px 54px; font-size: calc(var(--fs) + 0.5px); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .chg-msg.undone { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--line3); }
-.chg-you { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; }
+.chg-you { padding: 4px 14px 10px 54px; display: flex; justify-content: flex-end; }
 .chg-you span { background: var(--raise); border-radius: 10px; padding: 7px 12px; max-width: 85%; font-size: calc(var(--fs) + 0.5px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.chg-note { padding: 7px 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.chg-foot { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: calc(var(--fs) - 0.5px); }
-.chg-foot.w { color: var(--ember); background: color-mix(in srgb, var(--ember) 6%, transparent); }
-.chg-foot.n { color: var(--ember); }
-.chg-foot .spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ember) 25%, transparent); border-top-color: var(--ember); animation: askspin 0.9s linear infinite; }
+.chg-note { padding: 4px 14px 8px 54px; color: var(--faint); font-size: calc(var(--fs) - 1px); }
+.chg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: calc(var(--fs) - 0.5px); }
 .chg-foot .link { color: var(--dim); }
 .chg-foot .link:hover { color: var(--text); }
 .chg-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); color: var(--text); font-size: calc(var(--fs) - 0.5px); }
