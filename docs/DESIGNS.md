@@ -2,8 +2,8 @@
 
 Screens and layouts that agents draw and people look at. An agent writes each artboard as a
 whole HTML page. A person points at a part of it (or drags over an area) and asks for a change;
-each change runs as its own task and is a thread with the agent working on it. People don't
-edit artboards here.
+each change runs on its own (several at once) and shows as a card in the task that drew the
+design. People don't edit artboards here.
 
 ## On disk
 
@@ -15,20 +15,29 @@ edit artboards here.
   label and box; a marked area; or the whole artboard), who asked, and a thread of messages from
   people and the agent. An agent's message lists the artboard versions it wrote (`edits`), for
   Undo. `state` is `queued`, `working`, `needs` (the agent asked something), `done`, `stopped`,
-  `failed` or `resolved`. `host` is the Pylon that runs it (whoever asked last) and `task` its
-  task there.
+  `failed` or `resolved` (older changes; nothing resolves them now). `host` is the Pylon that runs
+  it (whoever asked last) and `task` its task there. `thumb` is a small picture of the part asked
+  about, taken as it was asked.
 - `history/<id>.v<n>.html`: each artboard as it was before version n changed it.
 
 ## How a change runs
 
-- Asking starts a task for that change. Replying sends the reply to the same task, or starts a
-  new one with the thread so far if that task is gone or belongs to another Pylon.
+- Asking starts a task for that change. It's hidden (`hidden`, `under`: the design's task) and
+  shows only as the change's card in the design's task, which shows as working while it runs.
+  With no design task here (gone, or another workspace), the change's own task is shown instead.
+  A change's run writing the design doesn't make it the design's task, and the design stays
+  beside the design's task.
+- The run is told how to read the whole design (`pyl designs read` / `shot` with no artboard) and
+  the design task's conversation (`pyl tasks show <id>`).
+- Replying sends the reply to the same task, or starts a new one with the thread so far if that
+  task is gone or belongs to another Pylon.
 - Changes on one artboard take turns, so two agents never rewrite the same page at once.
   Changes on different artboards run side by side.
 - The change's status follows its task. When the task ends, the agent's last words become its
   reply, unless it replied itself with `pyl designs reply`. `--ask` leaves it waiting on the person.
 - Undo on an agent's reply puts back each artboard it wrote as it was before that run.
-- Resolve closes a change. Replying to a resolved or finished change reopens it.
+- Replying to a finished change runs it again. Nothing is resolved: a change that looks right is
+  left alone.
 
 ## For agents
 
@@ -44,8 +53,14 @@ fonts, inline SVG, `data:` images.
   working or need you.
 - `browser://design/?d=<design>`: the artboards on a canvas. Ask for a change (C): click a part
   or drag over an area. The Changes panel floats over the canvas and lists every change with its
-  status; closed, a small summary takes its place. A pin opens its change's thread beside it, with
-  Reply, Resolve, Stop and Undo. The canvas pans and zooms like a design tool: scroll or drag to
+  status; closed, a small summary takes its place. After asking, only the part's pin stays; while
+  it's being changed a ring turns around the part. A finished change leaves no mark. Beside the
+  design's task, a pin (or a row in the panel) brings its card in the task into view; on its own,
+  a pin opens the change's thread beside it, with Reply, Stop and Undo.
+- In the design's task, each change is a card where it was asked: the part's picture, what was
+  asked, the agent's replies and yours, then Stop, or Undo and Reply. Reply makes the task's box
+  reply to that change (even while the task works). Hovering a card, or replying to it, outlines
+  its part on the design. The canvas pans and zooms like a design tool: scroll or drag to
   pan (space-drag while asking), ⌘-scroll or pinch to zoom at the pointer, ⌘+ / ⌘− / ⌘0,
   Shift+1 to fit.
 

@@ -32,6 +32,7 @@ const ICONS = {
   min: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
   out: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M11.5 9.5V13H3V4.5h3.5"/></svg>',
   split: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/></svg>',
+  bubble: '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   files: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5c0-.8.7-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v6c0 .8-.7 1.5-1.5 1.5h-9c-.8 0-1.5-.7-1.5-1.5z"/></svg>',
 };
 // Only touch what changed, so scrolling, focus and images stay put.
@@ -542,8 +543,12 @@ function renderDock(t, cur, busy, working, w, signPage) {
     T.opt = 0;
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText';
-    const hint = T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), `<form class="bar2" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ic" data-act="attach" aria-label="Add files or photos" title="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
+    // Replying to a change: the box says which; it goes to that change, even while the task works.
+    const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
+    if (T.replyTo && !rt) T.replyTo = null;
+    if (rt) busy = false;
+    const hint = rt ? `Reply about change ${rt.n}` : T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
+    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ic" data-act="attach" aria-label="Add files or photos" title="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
@@ -611,7 +616,34 @@ function planHtml(t, pinned) {
   return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
 }
 // The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
+// A change asked of a design this task drew: a card in the conversation, where it was asked, with
+// the agent's replies, Undo and Reply. Each runs on its own (several at once); hovering a card, or
+// replying to it, lights its part up on the design beside.
+const ckey = (c) => c.item + '|' + c.id;
+function changeCard(c) {
+  const k = ckey(c);
+  const on = T.replyTo && T.replyTo.key === k || T.hotChange === k;
+  const where = c.on + (c.boards > 1 && c.board ? ` on ${c.board}` : '');
+  const pic = c.thumb ? `<img class="chg-pic" src="${esc(c.thumb)}" alt="">` : '<span class="chg-pic none"></span>';
+  const rest = c.msgs.slice(1).map((m) => (m.note ? `<div class="chg-note">${esc(m.text)}</div>`
+    : m.agent ? `<div class="chg-msg${m.undone ? ' undone' : ''}">${esc(m.text)}</div>` : `<div class="chg-you"><span>${esc(m.text)}</span></div>`)).join('');
+  const reply = `<button class="chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
+  let foot;
+  if (c.state === 'working') foot = `<div class="chg-foot w"><span class="spin"></span><span class="grow">Changing ${esc(c.board || 'the design')}…</span><button class="link" data-cstop="${esc(k)}">Stop</button></div>`;
+  else if (c.state === 'queued') foot = `<div class="chg-foot"><span class="grow">Waits for the change before it on ${esc(c.board || 'this artboard')}</span><button class="link" data-cstop="${esc(k)}">Cancel</button></div>`;
+  else {
+    const last = [...c.msgs].reverse().find((m) => !m.note) || c.msgs[0];
+    const said = c.state === 'needs' ? 'Needs your answer' : c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`;
+    foot = `<div class="chg-foot${c.state === 'needs' ? ' n' : ''}"><span class="grow">${esc(said)}</span>${c.undo >= 0 ? `<button class="link" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
+  }
+  return `<div class="chg${on ? ' hot' : ''}" data-chg="${esc(k)}">
+    <div class="chg-top">${pic}<div class="chg-b"><div class="chg-on"><span class="chg-n">${c.n}</span>Change · ${esc(where)}</div><div class="chg-ask">${esc(c.msgs[0].text)}</div></div></div>
+    ${rest}${foot}</div>`;
+}
 function stepsHtml(t) {
+  // The changes go in where they were asked, between the steps.
+  const cards = (t.changes || []).slice();
+  const until = (at) => { let h = ''; while (cards.length && at && cards[0].at <= at) h += changeCard(cards.shift()); return h; };
   const items = [];
   let last = null, where = '';
   // The connection a step was on, only when it changes.
@@ -631,6 +663,7 @@ function stepsHtml(t) {
   });
   let html = '';
   for (let j = 0; j < items.length;) {
+    html += until(items[j].s.at);
     if (!items[j].cmd) {
       const s = items[j].s;
       html += s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
@@ -652,7 +685,7 @@ function stepsHtml(t) {
     else if (busy) html += line(busy, ws.length !== 1);
     html += '</div>';
   }
-  return html;
+  return html + cards.map(changeCard).join('');
 }
 function renderTask() {
   const t = T.task;
@@ -910,8 +943,19 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
   if ((b = el('[data-nav]'))) { if (T.cur) call('pane-nav', { tab: T.cur.tab, what: b.dataset.nav }); return; }
   if ((b = el('[data-fr]'))) { const r = b.getBoundingClientRect(); if (T.cur) call('frame-act', { tab: T.cur.tab, id: b.dataset.fr, rect: { x: r.left, y: r.top, width: r.width, height: r.height } }); return; }
+  if ((b = el('[data-creply]'))) {
+    const c = (T.task.changes || []).find((x) => ckey(x) === b.dataset.creply);
+    T.replyTo = T.replyTo && T.replyTo.key === b.dataset.creply ? null : c ? { key: ckey(c) } : null;
+    pointAt(T.replyTo ? T.replyTo.key : '');
+    renderTask();
+    if (T.replyTo && $('replyText')) $('replyText').focus();
+    return;
+  }
+  if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
+  if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
+  if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
@@ -949,6 +993,16 @@ document.addEventListener('submit', async (e) => {
   if (!text && !T.att.length) return;
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
+  if (T.replyTo) {
+    if (!text) return;
+    const [item, id] = T.replyTo.key.split('|');
+    try { await call('design-change-reply', { item, id, text }); } catch (err) { return; }
+    $('replyText').value = '';
+    T.replyTo = null;
+    pointAt('');
+    await loadTask();
+    return;
+  }
   if (t && (t.status === 'running' || (t.status === 'needs' && t.working))) { toast('Still working. Stop it first, or wait.'); return; }
   try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
   T.att = [];
@@ -1000,6 +1054,28 @@ document.addEventListener('keydown', (e) => {
 let soon = null;
 const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
+api.on('designs', reload);
+// The part a change is on, lit up on the design: while its card is hovered, or replied to.
+let pointed = '';
+function pointAt(key) {
+  const want = key || (T.replyTo ? T.replyTo.key : '');
+  if (want === pointed) return;
+  pointed = want;
+  const [item, id] = want ? want.split('|') : ['', ''];
+  call('design-change-point', { item, id });
+}
+document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('[data-chg]'); pointAt(c ? c.dataset.chg : ''); });
+document.addEventListener('mouseleave', () => pointAt(''));
+// A change's pin clicked on the design: its card, brought into view and lit up for a moment.
+api.on('changefocus', (m) => {
+  if (!T.task || !m || m.task !== T.task.id) return;
+  T.hotChange = m.item + '|' + m.id;
+  renderTask();
+  const el = document.querySelector(`[data-chg="${CSS.escape(T.hotChange)}"]`);
+  if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  clearTimeout(T.hotT);
+  T.hotT = setTimeout(() => { T.hotChange = ''; renderTask(); }, 2200);
+});
 // What the agent is doing right now, and for how long: so a long step (writing a whole page)
 // doesn't look stuck. The line ticks every second.
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (!m.live) T.liveIdle = Date.now(); tickLive(); } });

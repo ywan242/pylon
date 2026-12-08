@@ -856,8 +856,12 @@ function taskPages(task) {
 // The panel's Tasks: those that need you first, then the newest.
 function taskList(keep) {
   const rank = (t) => (t.status === 'needs' ? 1 : 0);
+  // A design's task is working while one of its changes is (they run as hidden tasks under it).
+  const kids = new Map();
+  for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
+  const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -3277,6 +3281,9 @@ const designUrl = (item) => `browser://design/?d=${encodeURIComponent(item)}`;
 const designTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item);
 function openDesign(item, o) {
   o = o || {};
+  // A change's run (hidden under the design's task) writing to it: it stays beside that task.
+  const under = o.task && (conns.task(o.task) || {}).under;
+  if (under) { const t = designTab(item); if (t) { t.taskOf = under; pushState(); return t; } o = Object.assign({}, o, { task: under }); }
   const bd = o.task && buildOfTask(o.task);
   if (bd) { try { bundle(wsNow()).builds.edit(bd.id, (x) => { x.design = item; }); } catch (e) { /* gone */ } showBuild(bd.id, 'design'); const W = buildWins.get(bd.id); if (W && W.views.design) return W.views.design; }
   let t = designTab(item);
@@ -3511,11 +3518,22 @@ function changeWhere(m, c) {
   const b = m.boards.find((x) => x.id === c.board), bt = b ? b.title : c.board, a = c.anchor || {};
   return a.kind === 'el' ? `${a.label || a.tag} on the artboard “${bt}”` : a.kind === 'area' ? `an area of the artboard “${bt}”` : `the artboard “${bt}”`;
 }
+// The task a design's changes show in: the one that drew it. A change runs as a task of its own,
+// hidden under that one (several run at once), and its writes don't make it the design's task.
+// None when it's gone or in another workspace: the change's own task is shown then.
+function homeTask(m) {
+  let t = m && m.task ? conns.task(m.task) : null;
+  if (t && t.under) t = conns.task(t.under);
+  return t && wsOfTask(t) === wsNow() ? t : null;
+}
 function changePrompt(m, c, first) {
   const last = [...c.msgs].reverse().find((x) => !x.agent && !x.note) || c.msgs[0];
   const b = m.boards.find((x) => x.id === c.board), bt = b ? b.title : c.board;
+  const home = homeTask(m);
   const how = `pyl designs changes "${m.title}" ${c.n} shows exactly where it is; pyl designs read "${m.title}" "${bt}" gives the artboard's HTML and ` +
-    `pyl designs shot "${m.title}" "${bt}" shows it. Make the change with pyl designs write, touching only what this asks, and check it with a shot. ` +
+    `pyl designs shot "${m.title}" "${bt}" shows it. The rest of the design: pyl designs read "${m.title}" and pyl designs shot "${m.title}" give every artboard; look at them when this should match the others. ` +
+    (home ? `The design was drawn in task ${home.id}: pyl tasks show ${home.id} says what was asked and decided there. ` : '') +
+    `Make the change with pyl designs write, touching only what this asks, and check it with a shot. ` +
     `Then end with one or two short sentences saying what you changed: the person sees that as your reply. If you need them to decide something ` +
     `first, ask: pyl designs reply "${m.title}" ${c.n} "<question>" --ask, and stop there.`;
   if (!first) return `${last.by} replied on change #${c.n} (${changeWhere(m, c)}) of the design “${m.title}”:\n${last.text}\n\n${how}`;
@@ -3545,7 +3563,7 @@ function startChange(store, item, c) {
   if (first) task = conns.addTask({ connId: (designsConn() || {}).id || '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
   store.editChange(item, c.id, (x) => { x.state = 'working'; x.task = task.id; x.run = { v: m.version || 0, edits: [], at: Date.now() }; });
   changeRuns.set(task.id, { store, item, id: c.id });
-  if (first) conns.updateTask(task.id, { name: `${m.title} #${c.n}: ${short}` });
+  if (first) { const home = homeTask(m); conns.updateTask(task.id, Object.assign({ name: `${m.title} #${c.n}: ${short}` }, home ? { hidden: true, under: home.id } : {})); }
   runTask(task, text, first);
 }
 // An artboard an agent wrote while working on a change: kept on the change, for Undo.
@@ -3612,11 +3630,50 @@ function agentReply(store, item, id, text, ask, who, ctx) {
     else if (ask && c.state !== 'working') c.state = 'needs';
   }, who);
 }
-// The page and pyl ask for these.
-function askChange(item, board, anchor, text) {
+// The page and pyl ask for these. shot: where the part is on the asking page, for the change's
+// picture in the task (the page has hidden its own marks by then).
+async function askChange(item, board, anchor, text, page, shot) {
+  const thumb = page && shot ? await changeThumb(page, shot) : '';
   const c = designs.addChange(item, { board, anchor, text }, me(), hostId());
+  if (thumb) designs.editChange(item, c.id, (x) => { x.thumb = thumb; });
   pumpChanges(designs, item);
   return c;
+}
+async function changeThumb(page, r) {
+  try {
+    if (page.wc.isDestroyed()) return '';
+    const pad = 8, z = page.wc.getZoomFactor ? page.wc.getZoomFactor() : 1;
+    const x = Math.max(0, Math.round((Number(r.x) - pad) * z)), y = Math.max(0, Math.round((Number(r.y) - pad) * z));
+    const w = Math.round((Number(r.w) + pad * 2) * z), h = Math.round((Number(r.h) + pad * 2) * z);
+    if (!(w > 4 && h > 4)) return '';
+    let img = await page.wc.capturePage({ x, y, width: w, height: h });
+    if (img.isEmpty()) return '';
+    const s = img.getSize(), k = 160 / Math.max(s.width, s.height);
+    if (k < 1) img = img.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: 'good' });
+    return img.toDataURL();
+  } catch (e) { return ''; }
+}
+// The changes asked of the designs a task drew: shown as cards in its conversation.
+function changesOfTask(task) {
+  if (!designs) return [];
+  const out = [];
+  for (const d of designs.list()) {
+    let m;
+    try { m = designs.meta(d.item); } catch (e) { continue; }
+    const home = homeTask(m);
+    if (!home || home.id !== task.id) continue;
+    const busyBoards = new Set(designs.changes(d.item).filter((x) => x.state === 'working').map((x) => x.board));
+    for (const c of designs.changes(d.item)) {
+      const b = m.boards.find((x) => x.id === c.board), a = c.anchor || {};
+      let undo = -1;
+      c.msgs.forEach((x, i) => { if (x.edits && !x.undone) undo = i; });
+      out.push({ item: d.item, design: m.title, id: c.id, n: c.n, state: c.state, at: c.at, thumb: c.thumb || '',
+        on: a.kind === 'el' ? (a.label || a.tag || 'a part') : a.kind === 'area' ? 'an area' : 'the artboard', board: b ? b.title : '', boards: m.boards.length,
+        msgs: c.msgs.map((x) => ({ by: x.by, agent: !!x.agent, note: !!x.note, text: x.text, at: x.at, undone: !!x.undone })),
+        undo, undoBusy: undo >= 0 && (c.msgs[undo].edits || []).some((e) => busyBoards.has(e.board)) });
+    }
+  }
+  return out.sort((x, y) => x.at - y.at);
 }
 function replyChange(item, id, text) {
   text = String(text || '').trim().slice(0, 4000);
@@ -4284,7 +4341,7 @@ async function pageCommand(t, cmd, arg) {
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
-        files: taskFiles(task),
+        files: taskFiles(task), changes: changesOfTask(task),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -4560,11 +4617,19 @@ async function pageCommand(t, cmd, arg) {
     case 'design-get': {
       const item = String(a || '');
       if (!designs.exists(item)) return null;
-      const d = designs.summary(item), t = d.task && conns.task(d.task);
+      const d = designs.summary(item);
       const ch = designs.changes(item).map((c) => Object.assign(c, { mine: c.host === hostId() && !!(c.task && conns.task(c.task)) }));
-      return Object.assign(d, { changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
+      const home = homeTask(designs.meta(item));
+      return Object.assign(d, { home: home ? home.id : '', beside: !!(home && t && t.taskOf === home.id), changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
     }
-    case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text);
+    case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text, t && t.wc ? t : null, a.shot);
+    // A change's card in its task and its part on the design point at each other.
+    case 'design-change-point': sendPages('changepoint', { item: String(a.item || ''), id: String(a.id || '') }); return true;
+    case 'design-change-focus': {
+      const m = designs.exists(String(a.item)) && designs.meta(String(a.item)), home = m && homeTask(m);
+      if (home) sendPages('changefocus', { task: home.id, item: String(a.item), id: String(a.id) });
+      return !!home;
+    }
     case 'design-change-reply': return replyChange(String(a.item), String(a.id), a.text);
     case 'design-change-stop': stopChange(String(a.item), String(a.id)); return true;
     case 'design-change-resolve': return designs.editChange(String(a.item), String(a.id), (x) => { if (x.state === 'working' || x.state === 'queued') return false; x.state = a.open ? 'done' : 'resolved'; }, me());

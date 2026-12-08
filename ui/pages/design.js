@@ -9,7 +9,6 @@ const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4];
 const ZMIN = 0.1, ZMAX = 4;
 const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const X = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-const CHK = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.5 9.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SPIN = '<svg class="spin" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.6"/><path d="M6 1.5a4.5 4.5 0 0 1 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const canvas = $('canvas'), stage = $('stage');
 
@@ -74,12 +73,11 @@ function chip(c) {
     const ahead = S.ch.find((x) => x.board === c.board && x.state === 'working' && x.id !== c.id);
     return `<span class="cst">${ahead ? `Waits for ${ahead.n}` : 'Starting…'}</span>`;
   }
-  if (c.state === 'done') return `<span class="cst done">${CHK}Done</span>`;
-  if (c.state === 'resolved') return `<span class="cst">${CHK}Resolved</span>`;
+  if (c.state === 'done' || c.state === 'resolved') return '<span class="cst done">Done</span>';
   if (c.state === 'failed') return '<span class="cst bad">Failed</span>';
   return '<span class="cst">Stopped</span>';
 }
-const pinIn = (c) => (c.state === 'done' || c.state === 'resolved' ? CHK : c.n);
+const pinIn = (c) => c.n;
 function lastLine(c) {
   const m = [...c.msgs].reverse().find((x) => !x.note) || c.msgs[0];
   if (c.state === 'working') return `<b>${esc(S.d.agent)}</b> is working on it…`;
@@ -278,12 +276,18 @@ function marks() {
     const W = b.w;
     let h = '';
     for (const c of S.ch.filter((x) => x.board === b.id)) {
-      if (!live(c) && !S.all && S.open !== c.id) continue;
-      const r = rectOf(c);
-      const quiet = c.state === 'done' || c.state === 'resolved';
-      if (r && c.anchor.kind === 'area' && (!quiet || S.open === c.id)) h += `<div class="area ${c.state}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`;
-      if (r && c.anchor.kind === 'el' && S.open === c.id) h += `<div class="hl on" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`;
-      const x = r ? Math.min(r.x + r.w, W - 14) : W - 16, y = r ? Math.max(r.y, 14) : 16;
+      // A finished change leaves no mark; it shows while its thread is open, or its card in the
+      // task is hovered or replied to.
+      const shown = S.open === c.id || S.point === c.id;
+      const quiet = c.state === 'done' || c.state === 'resolved' || c.state === 'stopped';
+      if (quiet && !shown) continue;
+      const r0 = rectOf(c);
+      const r = r0 || { x: 0, y: 0, w: W, h: heightOf(b) };
+      // Being changed: a ring that turns around the part.
+      if (c.state === 'working') h += `<svg class="ring" style="left:${r.x - 5}px;top:${r.y - 5}px;width:${r.w + 10}px;height:${r.h + 10}px" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="8" pathLength="100"/><rect class="run" x="0" y="0" width="100%" height="100%" rx="8" pathLength="100"/></svg>`;
+      else if (r0 && c.anchor.kind === 'area' && !quiet) h += `<div class="area ${c.state}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`;
+      if (shown && c.state !== 'working') h += `<div class="hl on" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`;
+      const x = r0 ? Math.min(r.x + r.w, W - 14) : W - 16, y = r0 ? Math.max(r.y, 14) : 16;
       h += `<button class="pin ${c.state}${S.open === c.id ? ' hot' : ''}" data-pin="${esc(c.id)}" style="left:${x}px;top:${y}px" aria-label="Change ${c.n}">${pinIn(c)}</button>`;
     }
     t.querySelector('.mk').innerHTML = h;
@@ -338,7 +342,7 @@ function thread() {
   let state = '';
   if (c.state === 'working') state = `<div class="tstate w">${SPIN}<span>Changing ${esc((boardOf(c.board) || {}).title || 'the artboard')}…</span>${c.mine && !locked() ? '<button class="link" data-act="stop">Stop</button>' : ''}</div>`;
   else if (c.state === 'queued') state = `<div class="tstate">${chip(c)}${!locked() ? '<button class="link" data-act="stop">Cancel</button>' : ''}</div>`;
-  const foot = locked() ? '' : `<div class="tfoot"><textarea rows="1" placeholder="${c.state === 'needs' ? 'Answer' : 'Reply'}" aria-label="Reply"></textarea>${c.state === 'resolved' ? '<button class="btn small" data-act="reopen">Reopen</button>' : c.state !== 'working' && c.state !== 'queued' ? `<button class="btn small" data-act="resolve">${CHK} Resolve</button>` : ''}</div>`;
+  const foot = locked() ? '' : `<div class="tfoot"><textarea rows="1" placeholder="${c.state === 'needs' ? 'Answer' : 'Reply'}" aria-label="Reply"></textarea></div>`;
   el.innerHTML = `<div class="thd"><span class="cpin ${c.state}">${pinIn(c)}</span><span class="tt">${esc(whereOf(c))}</span>${chip(c)}<button class="pi" data-tmenu aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button><button class="pi" data-act="close" aria-label="Close">${X}</button></div>
     <div class="tbody">${msgs}${state}</div>${foot}`;
   el.hidden = false;
@@ -453,14 +457,27 @@ async function ask() {
   if (!text.trim()) { if (ta) ta.focus(); return; }
   const btn = stage.querySelector('.composer [data-act="ask"]');
   if (btn) btn.disabled = true;
+  // Where the part is on this page, for its picture in the task (Pylon takes it once the note has gone).
+  const ov = boardEl(dr.board) && boardEl(dr.board).querySelector('.ov'), a = dr.anchor;
+  let shot = null;
+  if (ov) {
+    const o = ov.getBoundingClientRect(), bb = boardOf(dr.board);
+    const r = a.kind === 'board' ? { x: 0, y: 0, w: bb.w, h: Math.min(heightOf(bb), bb.w) } : a;
+    shot = { x: o.left + r.x * S.zoom, y: o.top + r.y * S.zoom, w: r.w * S.zoom, h: r.h * S.zoom };
+  }
+  // Its own marks out of the picture.
+  document.body.classList.add('shooting');
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   try {
-    const c = await call('design-change-add', { item: ITEM, board: dr.board, anchor: dr.anchor, text });
+    await call('design-change-add', { item: ITEM, board: dr.board, anchor: dr.anchor, text, shot });
+    document.body.classList.remove('shooting');
+    // The note goes; only the part's ring stays, so the design can be seen changing.
     S.draft = null;
     placeComposer();
     setMode(null);
     await load();
-    if (c && c.id) openChange(c.id, false);
-  } catch (e) { if (btn) btn.disabled = false; }
+    if (S.d && S.d.beside) toast('Asked. Follow it in the task.');
+  } catch (e) { document.body.classList.remove('shooting'); if (btn) btn.disabled = false; }
 }
 async function reply(ta) {
   const text = ta.value.trim();
@@ -589,9 +606,9 @@ document.addEventListener('click', async (e) => {
   const md = t.closest('[data-mode]');
   if (md) { setMode(md.dataset.mode); return; }
   const pin = t.closest('[data-pin]');
-  if (pin) { if (S.open === pin.dataset.pin) closeChange(); else openChange(pin.dataset.pin, false); return; }
+  if (pin) { if (S.d.beside) { call('design-change-focus', { item: ITEM, id: pin.dataset.pin }); return; } if (S.open === pin.dataset.pin) closeChange(); else openChange(pin.dataset.pin, false); return; }
   const row = t.closest('[data-open]');
-  if (row) { openChange(row.dataset.open, true); return; }
+  if (row) { if (S.d.beside) { call('design-change-focus', { item: ITEM, id: row.dataset.open }); return; } openChange(row.dataset.open, true); return; }
   const u = t.closest('[data-undo]');
   if (u) { u.disabled = true; try { await call('design-change-undo', { item: ITEM, id: S.open, msg: Number(u.dataset.undo) }); toast('Undone'); } catch (err) { /* said */ } load(); return; }
   const tm = t.closest('[data-tmenu]');
@@ -683,6 +700,13 @@ api.on('designlive', (m) => {
   if (m.draft && (!S.live || S.live.n > m.draft.n || S.live.board !== m.draft.board)) S.liveV = S.d ? S.d.version : 0;
   S.live = m.draft;
   drawDraft();
+});
+// A change's card in the task hovered or replied to: its part lit up here.
+api.on('changepoint', (m) => {
+  const id = m && m.item === ITEM ? m.id : '';
+  if ((S.point || '') === id) return;
+  S.point = id;
+  marks();
 });
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
 api.on('share', later);
