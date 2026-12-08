@@ -147,6 +147,22 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 .rowmenu .cb .q:hover { color: var(--side-text); }
 body.dark .rowmenu .wsi.red, body.dark .rowmenu .wsi.red svg { color: #FF7A66; }
 body.dark .rowmenu .cb .r { background: #D9442E; }
+/* Several connections picked (⌘- or ⇧-click), and the menu that adds or moves them. */
+.row.picked, .row.picked:hover { background: rgba(47,124,246,0.14); }
+body.dark .row.picked, body.dark .row.picked:hover { background: rgba(110,160,255,0.2); }
+.rowmenu.wide { width: 300px; }
+.rowmenu .wsi[disabled] { opacity: 0.5; }
+.rowmenu .wsi .wsdot { width: 16px; height: 16px; font-size: 9px; }
+.rowmenu .wsi > svg:last-child:not(:first-child) { margin-left: 2px; }
+.rowmenu .brk { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 6px; max-height: 220px; overflow: auto; font-size: calc(var(--fs) - 1px); }
+.rowmenu .brk b { color: var(--side-text); font-weight: 600; }
+.rowmenu .brk span { color: var(--side-faint); }
+.rowmenu .brk i { display: block; font-style: normal; color: var(--side-dim); }
+.rowmenu .cb { flex-wrap: wrap; }
+.rowmenu .cb .p { background: var(--side-text); color: var(--side); }
+#sideToast { position: fixed; left: 12px; bottom: 12px; z-index: 40; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 9px 12px 9px 14px; border-radius: 10px; background: #1C1D21; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,0.22); font-size: calc(var(--fs) - 0.5px); }
+#sideToast button { color: #8CB4FF; font-weight: 500; white-space: nowrap; }
+#sideToast button:last-child { color: #fff; }
 .trow .mark, .tmark { width: 16px; display: grid; place-items: center; flex: none; }
 .tlist .row { width: 100%; margin: 0; }
 .tlist .empty-side { margin: 2px 12px 0; }

@@ -906,7 +906,7 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -3238,6 +3238,49 @@ function openDesign(item, o) {
 }
 /* ---------- Dashboards ---------- */
 // Tiles agents make; Pylon refreshes the kept ones on their schedule while their dashboard is open.
+// The sidebar's Add to / Move to: add: workspaces to put them in, remove: ones to take them out of.
+// Says which changed, so Undo puts back only those; a connection that would be in no workspace stays.
+function connsWs(a) {
+  const ids = (Array.isArray(a.ids) ? a.ids : []).map(String);
+  const add = (a.add || []).map(String).filter((w) => workspaces.get(w)), remove = (a.remove || []).map(String);
+  const out = { added: [], removed: [], kept: [] };
+  for (const id of ids) {
+    const c = conns.get(id);
+    if (!c || c.kind === 'app') continue;
+    const now = wsOf(c);
+    const all = Array.from(new Set(now.concat(add)));
+    let next = all.filter((w) => !remove.includes(w));
+    if (!next.length) { out.kept.push(c.name); next = all; }
+    if (add.some((w) => !now.includes(w))) out.added.push(id);
+    if (now.some((w) => !next.includes(w))) out.removed.push(id);
+    if (next.join() !== now.join()) conns.update(id, { ws: next });
+  }
+  pushState();
+  return out;
+}
+// What stops working in a workspace when these connections leave it: its dashboards' tiles, its
+// triggers and its Pylon apps that use them.
+function connsWsCheck(a) {
+  const ids = new Set((Array.isArray(a.ids) ? a.ids : []).map(String));
+  const B = bundle(String(a.from || wsNow()));
+  const names = (list) => [...new Set(list.map((id) => (conns.get(id) || {}).name || id))].join(', ');
+  const out = [];
+  try {
+    for (const d of B.dashboards.list()) {
+      const hit = B.dashboards.meta(d.item).tiles.filter((t) => t.src && t.src.kind === 'script' && (t.src.conns || []).some((c) => ids.has(c)));
+      if (hit.length) out.push({ kind: 'dashboard', name: d.title, what: `${hit.length === 1 ? 'Its tile' : `${hit.length} tiles:`} ${hit.slice(0, 3).map((t) => `“${t.title}”`).join(', ')}${hit.length > 3 ? '…' : ''} read${hit.length === 1 ? 's' : ''} ${names(hit.flatMap((t) => t.src.conns.filter((c) => ids.has(c))))}` });
+    }
+  } catch (e) { /* no dashboards */ }
+  for (const id of ids) for (const t of B.triggers.list(id)) out.push({ kind: 'trigger', name: t.name || 'A trigger', what: `Runs with ${names([id])}` });
+  try {
+    for (const x of B.apps.list()) {
+      const roles = (B.apps.local(x.cmd) || {}).roles || {};
+      const used = Object.values(roles).map(String).filter((c) => ids.has(c));
+      if (used.length) out.push({ kind: 'app', name: x.name, what: `Its functions use ${names(used)}` });
+    }
+  } catch (e) { /* no apps */ }
+  return { breaks: out };
+}
 const dashboardsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'dashboards') || null;
 const dashUrl = (item) => `browser://dashboard/?d=${encodeURIComponent(item)}`;
 const dashTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'dashboard' && param(x, 'd') === item);
@@ -4656,6 +4699,9 @@ async function command(cmd, arg) {
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
     case 'show-src': showSource(String(arg)); return true;
+    // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
+    case 'conns-ws': return connsWs(arg || {});
+    case 'conns-ws-check': return connsWsCheck(arg || {});
     case 'cli-quick': return cliQuick();
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;

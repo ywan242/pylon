@@ -76,6 +76,7 @@ function menuItems() {
     return '<div class="mh">Sort by</div>' + [['added', 'Date added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
       + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind');
   }
+  if (RM.kind === 'multi') return multiItems(mi, sep);
   if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
@@ -93,17 +94,141 @@ function menuItems() {
 }
 function renderRowMenu() {
   let m = $('rowMenu');
-  const row = RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
-  const html = row ? menuItems() : '';
+  const multi = RM.kind === 'multi' && SEL.size > 0;
+  const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
+  const html = multi || row ? menuItems() : '';
   if (!html) { if (m) m.remove(); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   m.innerHTML = html;
+  m.classList.toggle('wide', multi && RM.step === 'confirm');
+  if (multi) {
+    const h = m.offsetHeight, w = m.offsetWidth;
+    m.style.left = Math.max(8, Math.min(RM.at.x, window.innerWidth - w - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
+    return;
+  }
   const r = (row.closest('.row, .trow') || row).getBoundingClientRect();
   const h = m.offsetHeight;
   m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
 }
-function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; renderSide(); }
+function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.check = null; renderSide(); }
+
+/* Several connections at once: ⌘-click or ⇧-click rows in Connections to pick them, then right-click
+   (or right-click one) for Add to / Move to another workspace. A connection is shared, so Add keeps
+   it here too; Move takes it out of this workspace, and says first what here would stop working. */
+const SEL = new Set();
+let selAnchor = '';
+const unitOf = (el) => el && el.closest('#conns [data-src], #conns [data-svc]');
+function unitIds(el) {
+  if (el.dataset.svc) return S.conns.filter((c) => c.svc === el.dataset.svc && c.kind !== 'app').map((c) => c.id);
+  const c = S.conns.find((x) => x.id === el.dataset.src);
+  return c && c.kind !== 'app' ? [c.id] : [];
+}
+function pickUnit(el, range) {
+  const ids = unitIds(el);
+  if (!ids.length) return;
+  if (range && selAnchor) {
+    const order = [...document.querySelectorAll('#conns [data-src], #conns [data-svc]')].flatMap(unitIds);
+    let i = order.indexOf(selAnchor), j = order.indexOf(ids[0]);
+    if (i > j) [i, j] = [j, i];
+    if (i >= 0) order.slice(i, j + ids.length).forEach((id) => SEL.add(id));
+    ids.forEach((id) => SEL.add(id));
+  } else {
+    if (ids.every((id) => SEL.has(id))) ids.forEach((id) => SEL.delete(id));
+    else ids.forEach((id) => SEL.add(id));
+    selAnchor = ids[0];
+  }
+  renderSide();
+}
+const wsNameOf = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: id }).name;
+function selLabel(ids) {
+  if (ids.length === 1) return (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name;
+  return `${ids.length} connections`;
+}
+function multiItems(mi, sep) {
+  const ids = [...SEL], label = selLabel(ids), here = S.ws ? S.ws.cur : '';
+  const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
+  const go = (act, label, sub) => `<button class="wsi" role="menuitem" data-ract="${act}"><span class="name">${esc(label)}</span>${sub ? `<span class="k">${esc(sub)}</span>` : ''}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
+  if (RM.step === 'confirm') {
+    const to = wsNameOf(RM.to), from = wsNameOf(here);
+    return `<div class="conf">Move <b>${esc(label)}</b> to <b>${esc(to)}</b>? ${ids.length === 1 ? 'It leaves' : 'They leave'} ${esc(from)}, with ${ids.length === 1 ? 'its' : 'their'} sign-ins, keys and memos. In ${esc(from)}, these stop working until you add ${ids.length === 1 ? 'it' : 'them'} back:</div>`
+      + `<div class="brk">${RM.check.breaks.map((b) => `<div><b>${esc(b.name)}</b> <span>${esc({ dashboard: 'dashboard', trigger: 'trigger', app: 'app' }[b.kind] || '')}</span><i>${esc(b.what)}</i></div>`).join('')}</div>`
+      + `<div class="conf">Tasks, files and dashboards stay in ${esc(from)}.</div>`
+      + `<div class="cb"><button class="p" data-ract="move-yes">Move</button><button class="q" data-ract="add-instead">Add to ${esc(to)} instead</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  }
+  if (RM.step === 'add' || RM.step === 'move') {
+    const add = RM.step === 'add';
+    let h = `<div class="mh">${add ? 'Add' : 'Move'} ${esc(label)} to</div>`;
+    h += others.map((w) => {
+      const there = ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
+      return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${add && there ? ' disabled' : ''}>${wsDot(w)}<span class="name">${esc(w.name)}</span>${add && there ? `<span class="k">Already there</span>` : ''}</button>`;
+    }).join('');
+    return h + sep + `<button class="wsi" role="menuitem" data-ract="step:"><span class="name">‹ Back</span></button>`;
+  }
+  let h = `<div class="mh">${esc(label)}</div>`;
+  if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
+  else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
+  if (ids.length === 1) h += sep + mi('task', 'plus', 'New task');
+  return h;
+}
+async function multiAct(act) {
+  const ids = [...SEL], here = S.ws.cur;
+  if (act.startsWith('step:')) { RM.step = act.slice(5); renderRowMenu(); return; }
+  if (act === 'cancel') { closeMenu(); return; }
+  if (act === 'newws') { closeMenu(); WSM.open = true; WSM.edit = 'new'; renderWs(); return; }
+  if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
+  if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
+  if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
+  if (act.startsWith('ws:')) {
+    const to = act.slice(3);
+    if (RM.step === 'add') { closeMenu(); doAdd(ids, to); return; }
+    const check = await api.invoke('conns-ws-check', { ids, from: here }).catch(() => ({ breaks: [] }));
+    if (!check.breaks.length) { closeMenu(); doMove(ids, here, to); return; }
+    Object.assign(RM, { step: 'confirm', to, check });
+    renderRowMenu();
+  }
+}
+const cnt = (n) => `${n} connection${n === 1 ? '' : 's'}`;
+async function doAdd(ids, to) {
+  const label = selLabel(ids);
+  const r = await api.invoke('conns-ws', { ids, add: [to] });
+  SEL.clear(); renderSide();
+  if (!r.added.length) { sideToast(`${ids.length === 1 ? label + ' is' : 'They’re'} already in ${wsNameOf(to)}.`); return; }
+  sideToast(`Added ${r.added.length === 1 ? selLabel(r.added) : cnt(r.added.length)} to ${wsNameOf(to)}`, [
+    ['Undo', () => api.invoke('conns-ws', { ids: r.added, remove: [to] })],
+    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
+  ]);
+}
+async function doMove(ids, from, to) {
+  const label = selLabel(ids);
+  const r = await api.invoke('conns-ws', { ids, add: [to], remove: [from] });
+  SEL.clear(); renderSide();
+  sideToast(`Moved ${ids.length === 1 ? label : cnt(ids.length)} to ${wsNameOf(to)}`, [
+    ['Undo', async () => { await api.invoke('conns-ws', { ids: r.removed, add: [from] }); await api.invoke('conns-ws', { ids: r.added, remove: [to] }); }],
+    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
+  ]);
+}
+let toastTimer = null;
+function sideToast(text, actions) {
+  let t = $('sideToast');
+  if (!t) { t = document.createElement('div'); t.id = 'sideToast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.innerHTML = `<span>${esc(text)}</span>` + (actions || []).map((a, i) => `<button data-tact="${i}">${esc(a[0])}</button>`).join('');
+  t.onclick = (e) => { const b = e.target.closest('[data-tact]'); if (!b) return; const a = actions[Number(b.dataset.tact)]; t.remove(); a[1](); };
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), 9000);
+}
+document.addEventListener('contextmenu', (e) => {
+  const u = unitOf(e.target);
+  if (!u) return;
+  e.preventDefault();
+  const ids = unitIds(u);
+  if (!ids.length) return;
+  if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); selAnchor = ids[0]; }
+  Object.assign(RM, { kind: 'multi', id: '', confirm: false, step: '', check: null, at: { x: e.clientX, y: e.clientY } });
+  renderSide();
+});
 function startRename(kind, id) {
   const x = kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
@@ -126,6 +251,7 @@ async function endRename(save) {
   renderSide();
 }
 async function rowAct(act) {
+  if (RM.kind === 'multi') return multiAct(act);
   const { kind, id } = RM;
   const [ok, v] = act.split(':');
   if (kind === 'sort' && v) { S.prefs = await api.invoke('side-order', { [ok]: v }); renderSide(); return; } // the menu stays open: sort and group both
@@ -152,6 +278,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape' && RM.kind) { e.stopPropagation(); closeMenu(); }
+  else if (e.key === 'Escape' && SEL.size) { e.stopPropagation(); SEL.clear(); renderSide(); }
 }, true);
 document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
 document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('[data-rmenu]')) closeMenu(); });
@@ -289,7 +416,7 @@ function renderSide() {
     const off = !x.state && x.kind === 'ssh';
     const lead = sub ? `<span class="kglyph" title="${x.kind === 'api' ? 'API' : 'Website'}">${ICON[x.kind] || ''}</span>` : chip(x);
     if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id) + (sub ? ' sub' : ''), lead);
-    return `<button class="${rowCls(x.id)} ${sub ? 'sub' : ''} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${lead}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
+    return `<button class="${rowCls(x.id)} ${sub ? 'sub' : ''} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''} ${SEL.has(x.id) ? 'picked' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${lead}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
   }
   // A service: its row (the website's icon, its name), then its connections when it's open. Closed,
   // it says when one of them needs the user, and the one open in the window still shows.
@@ -299,7 +426,7 @@ function renderSide() {
     const needs = g.members.find((m) => m.state === 'needs' || m.ask), busy = g.members.some((m) => m.working);
     const chev = `<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>`;
     const row = RN.kind === 'svc' && RN.id === g.svc ? renameRow('row svc', lead)
-      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}${dots('svc', g.svc)}</button>`;
+      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''} ${g.members.every((m) => SEL.has(m.id)) ? 'picked' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}${dots('svc', g.svc)}</button>`;
     const list = isOpen ? g.members : g.members.filter((m) => m.id === S.src);
     return row + list.map((m) => connRow(m, true)).join('');
   }
@@ -585,8 +712,10 @@ document.addEventListener('click', async (e) => {
   const q = (sel) => e.target.closest(sel);
   let el;
   if ((el = q('[data-rmenu]'))) { e.stopPropagation(); if (menuOn(el.dataset.rmenu, el.dataset.rid)) closeMenu(); else { RM.kind = el.dataset.rmenu; RM.id = el.dataset.rid; RM.confirm = false; renderSide(); } return; }
-  if ((el = q('[data-ract]'))) { rowAct(el.dataset.ract); return; }
+  if ((el = q('[data-ract]'))) { if (!el.disabled) rowAct(el.dataset.ract); return; }
   if (q('.renaming')) return;
+  if ((el = unitOf(e.target)) && (e.metaKey || e.shiftKey)) { e.preventDefault(); pickUnit(el, e.shiftKey); return; }
+  if (SEL.size && !q('#sideToast')) { SEL.clear(); selAnchor = ''; renderSide(); }
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
