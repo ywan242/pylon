@@ -23,6 +23,11 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (cut at ${n} chara
 // Each app's own commands: pyl <app> help (or pyl help <app>). pyl help itself lists the apps in a
 // line each (from APPS), so it stays short however many apps there are.
 const APP_HELP = {
+  cards: `Cards (Pylon's Cards app: the user's saved payment cards, and what agents may pay with each).
+  pyl cards                                  the cards: name, last 4, whether agents may use it,
+                                             its limits and what was paid this month. Never the number.
+  To pay at a checkout: pyl web <conn> pay --amount <39.00> --to "<who>" [--for "<what>"] --button <Pay>
+  (pyl web help). The user says yes each time; a payment over a card's limits is refused.`,
   designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and ask changes of).
 A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
 the design shows beside it. When the user points at a part and asks for a change, that change comes to
@@ -311,9 +316,17 @@ The page's own API calls:
 The user's steps:
   pyl web <conn> guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "…"]
                                              a step only the user should take (agree to terms, type
-                                             their own details, pay): shows them where on the page,
+                                             their own details): shows them where on the page,
                                              numbered, and waits until they've done it. Use it instead
                                              of telling them in words; one page's steps at a time
+
+  pyl web <conn> pay --amount <39.00> --to "<who>" [--for "<what>"] [--currency USD] [--button <ref|"text">]
+                                             pay at a checkout with one of the user's saved cards:
+                                             they say yes on a card naming who and how much, and
+                                             Pylon fills the card into the page (its secure frames
+                                             too) and presses --button (the page's Pay). You never
+                                             see the number; never ask for it or type one. Run it
+                                             on the step that shows the card boxes, once.
 
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
@@ -516,7 +529,7 @@ function classifyApi(method, p) {
 }
 
 function makePylon(o) {
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser } = o;
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -841,6 +854,27 @@ function makePylon(o) {
   // Steps only the user should take on a page (agree to terms, type their own details, pay):
   // shown on the page itself (each control outlined and numbered, a note saying what to do), and
   // waited for, so the agent carries on once they're done, without the user coming back to say so.
+  // Pay at a checkout with one of the user's saved cards: the user says yes on a card naming who
+  // is paid and how much; Pylon fills the card into the page and presses the pay button.
+  async function payHere(conn, argv, who, ctx) {
+    const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to "<who is paid>" [--for "<what it's for>"] [--currency USD] [--button <ref|"text">]`;
+    const amount = Number(String(valueOf(argv, '--amount') || '').replace(/[^0-9.]/g, ''));
+    const to = valueOf(argv, '--to') || '';
+    if (!(amount > 0) || !to) throw new Error(USAGE);
+    if (!pay) return { out: 'Paying with a saved card isn’t available here.', code: 1 };
+    const tab = await ensureWebTab(conn);
+    const button = valueOf(argv, '--button');
+    const press = button ? async () => {
+      try {
+        const ref = await refFor(conn, tab, button, who, ctx);
+        const r = await tools.call(WEB.click.tool, { tab_id: tab.id, ref }, { who, task: ctx.taskTitle });
+        return !r.isError;
+      } catch (e) { return false; }
+    } : null;
+    showTab(tab);
+    return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press });
+  }
+
   async function guideUser(conn, argv, who, ctx) {
     const USAGE = `pyl web ${conn.id} guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "<title>"]`;
     const title = valueOf(argv, '--title') || '';
@@ -895,7 +929,7 @@ function makePylon(o) {
   // waits for the user) and wait don't hold the tab.
   const tabTurns = new Map();
   function web(conn, argv, who, ctx) {
-    if (['guide', 'wait', 'manual'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (['guide', 'wait', 'manual', 'pay'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
     const tail = mine.catch(() => {});
@@ -913,6 +947,7 @@ function makePylon(o) {
       if (!['open', 'read', 'text', 'screenshot', 'wait'].includes(action)) return { out: `The user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then repeat “${action}”.`, code: 4 };
     }
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
+    if (action === 'pay') return payHere(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
     if (action === 'save-secret' || action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
     if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
@@ -3229,6 +3264,15 @@ function makePylon(o) {
       try { r = await checkEdits(argv.slice(1), who, ctx); } catch (e) { r = { out: '', code: 0 }; }
       if (r.code) log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
+    }
+    if (verb === 'cards' || verb === 'card') {
+      const list = o.cardsList ? o.cardsList() : null;
+      const money = (n) => '$' + Number(n).toFixed(2);
+      const out = !list ? 'Cards aren’t available here.' : !list.cards.length ? 'No cards saved. The user adds them in the Cards app; never ask for a number in the chat.'
+        : list.cards.map((c) => `${c.title} ·· ${c.last4}${c.exp ? ' · expires ' + c.exp : ''} · ${c.rules.agents ? `agents may use it${c.rules.perPay ? ', up to ' + money(c.rules.perPay) + ' a payment' : ''}${c.rules.perMonth ? `, ${money(c.rules.perMonth)} a month (${money(c.spent)} spent)` : ''}` : 'only the user'}`).join('\n')
+          + '\nPay at a checkout with: pyl web <conn> pay --amount <n> --to "<who>" --button <Pay>';
+      log({ who, task: ctx.task || '', conn: 'cards', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 0, result: out.split('\n')[0].slice(0, 200) });
+      return { out, code: 0 };
     }
     if (verb === 'calendar' || verb === 'cal') {
       let r;

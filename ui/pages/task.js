@@ -494,6 +494,24 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const first = document.querySelector('#keyForm input');
       if (first) first.focus();
     }
+  } else if (!q && t.pay) {
+    // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from
+    // the vault into the page; only a security code, when the card asks for one, is typed here.
+    T.opts = null;
+    const p = t.pay;
+    const was = 'pay:' + p.title + '|' + p.detail;
+    if (T.keyFor !== was) {
+      T.keyFor = was;
+      const field = (f) => (f.options
+        ? `<label class="paypick"><span>${esc(f.label)}</span><select name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
+        : `<input name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
+      put($('dock'), `<form class="ask" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
+        + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
+        + `<span class="askh">${esc(p.title)}</span>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
+        + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
+        + `<div class="opts"><button class="opt primary" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="opt" data-pay="stop">Not now</button></div>`
+        + `<div class="paynote">${esc(p.note)}</div></form>`);
+    }
   } else if (!q && t.signin) {
     T.keyFor = '';
     // Waiting for a sign-in: the same card as a question. Where to sign in, and that it goes on
@@ -710,7 +728,7 @@ function renderTask() {
   } else if (t.status === 'needs' && t.waiting === 'manual') {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
     h += `<div class="quiet wait"><span class="caret"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="bbtn" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
+  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
   else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // What it made: the files in the task's folder, under its answer once it has finished (not at
@@ -862,6 +880,15 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
   if ((b = el('[data-qi]'))) { pickQ(Number(b.dataset.qi)); return; }
   if ((b = el('[data-q]'))) { sendQ(undefined, b.dataset.q === 'skip'); return; }
+  if ((b = el('[data-pay]'))) {
+    e.preventDefault();
+    const f = $('payForm');
+    const values = b.dataset.pay === 'pay' && f ? Object.fromEntries([...f.querySelectorAll('input, select')].map((i) => [i.name, i.value])) : {};
+    b.disabled = true;
+    T.keyFor = '';
+    call('task-pay', { id: T.id, choice: b.dataset.pay, values });
+    return;
+  }
   if ((b = el('[data-key]'))) {
     e.preventDefault();
     const f = $('keyForm');
@@ -915,6 +942,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (e.target.id === 'payForm') { const b = e.target.querySelector('[data-pay=pay]'); if (b) b.click(); return; }
   if (e.target.id === 'keyForm') { const b = e.target.querySelector('[data-key=save]'); if (b) b.click(); return; }
   if (e.target.id !== 'reply') return;
   const text = $('replyText').value.trim();

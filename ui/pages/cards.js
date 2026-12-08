@@ -1,0 +1,98 @@
+'use strict';
+// Cards: your saved cards, and what agents may pay with each. Numbers stay in the vault: this page
+// sends a new card's number once, when it's added, and only ever sees the last 4 after that.
+const C = { cards: [], payments: [], pick: '' };
+const COLORS = { Visa: '#1A1F71', Mastercard: '#252525', Amex: '#2E77BC', Discover: '#B4531F', Card: '#3A4150' };
+const SHORT = { Visa: 'VISA', Mastercard: 'MC', Amex: 'AMEX', Discover: 'DISC', Card: 'CARD' };
+const money = (n) => (n ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n) : '');
+const cur = (p) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: p.currency || 'USD' }).format(p.amount); } catch (e) { return String(p.amount); } };
+const PAY_STATUS = { paid: 'Paid', filled: 'Filled in', 'over-limit': 'Over limit' };
+
+async function load() {
+  const d = await call('cards-list');
+  C.cards = d.cards; C.payments = d.payments;
+  if (!C.cards.some((c) => c.id === C.pick)) C.pick = C.cards[0] ? C.cards[0].id : '';
+  draw();
+}
+function mark(c) { return `<span class="mark" style="background:${COLORS[c.brand] || COLORS.Card}">${SHORT[c.brand] || 'CARD'}</span>`; }
+function draw() {
+  $('list').innerHTML = C.cards.length ? C.cards.map((c) => `<button class="card${c.id === C.pick ? ' on' : ''}" data-card="${esc(c.id)}">${mark(c)}`
+    + `<span class="grow"><div class="t">${esc(c.title)} ·· ${esc(c.last4)}</div><div class="s">${c.exp ? 'Expires ' + esc(c.exp) : 'No expiry saved'}${c.rules.perPay ? ' · up to ' + money(c.rules.perPay) + ' a payment' : ''}</div></span>`
+    + `<span class="tag ${c.rules.agents ? 'yes' : 'no'}">${c.rules.agents ? 'Agents can use' : 'Only you'}</span></button>`).join('')
+    : '<div class="empty">No cards yet. Add one, and agents can pay at a checkout when you say yes.</div>';
+  $('pays').innerHTML = C.payments.length ? `<div class="pays">${C.payments.slice(0, 20).map((p) => `<div class="pay" title="${esc(new Date(p.at).toLocaleString())}">`
+    + `<span class="w">${esc(p.to)}${p.what ? ' · ' + esc(p.what) : ''}</span><span class="k">${esc(p.task || p.who || '')}</span>`
+    + `<span class="a">${esc(cur(p))}</span><span class="k" style="width:90px;text-align:right">${esc(p.cardLabel || '')}</span><span class="st ${esc(p.status)}">${esc(PAY_STATUS[p.status] || p.status)}</span></div>`).join('')}</div>`
+    : '<div class="empty">None yet. When an agent pays, it shows here.</div>';
+  drawSide();
+}
+function drawSide() {
+  const c = C.cards.find((x) => x.id === C.pick);
+  if (!c) { $('side').innerHTML = '<div class="none">Pick a card to set what agents may do with it.</div>'; return; }
+  const r = c.rules;
+  $('side').innerHTML = `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
+    + `<div class="n">•••• •••• •••• ${esc(c.last4)}</div><div class="r"><span>${esc((c.name || 'Name on card').toUpperCase())}</span><span>${esc(c.exp)}</span></div></div>`
+    + `<div class="rules">`
+    + `<div class="rule"><label for="rAgents">Agents can pay with it</label><input type="checkbox" id="rAgents" data-rule="agents"${r.agents ? ' checked' : ''}></div>`
+    + `<div class="rule"><label for="rPer">Most per payment</label><input class="money" id="rPer" data-rule="perPay" placeholder="No limit" value="${r.perPay ? esc(money(r.perPay)) : ''}"></div>`
+    + `<div class="rule"><label for="rMonth">Most a month</label><input class="money" id="rMonth" data-rule="perMonth" placeholder="No limit" value="${r.perMonth ? esc(money(r.perMonth)) : ''}"></div>`
+    + `<div class="rule"><label for="rCvc">Ask me for the security code</label><input type="checkbox" id="rCvc" data-rule="askCvc"${r.askCvc || !c.hasCvc ? ' checked' : ''}${c.hasCvc ? '' : ' disabled title="None saved, so you type it each time"'}></div>`
+    + `</div><p class="hint">You confirm every payment. Over a limit, agents are told no without asking you.${r.perMonth ? ` Spent this month: ${money(c.spent) || '$0.00'}.` : ''}</p>`
+    + `<div class="row"><button class="btn" data-act="edit">Edit card</button><button class="btn bad" data-act="remove">Remove</button></div>`;
+}
+async function setRule(el) {
+  const k = el.dataset.rule;
+  const v = el.type === 'checkbox' ? el.checked : el.value;
+  try { await call('cards-rules', { id: C.pick, patch: { [k]: v } }); } catch (e) { toast('Couldn’t save that.'); }
+}
+
+// Add or edit: a sheet. Editing never shows the number; a security code left empty stays as it is.
+function sheet(c) {
+  const v = $('veil');
+  v.hidden = false;
+  v.innerHTML = `<form class="sheet" id="sheet"><h2>${c ? 'Edit card' : 'Add a card'}</h2>`
+    + `<label>Name for it<input name="title" placeholder="Business Visa" value="${c ? esc(c.title) : ''}" autocomplete="off"></label>`
+    + (c ? '' : `<label>Card number<input name="number" inputmode="numeric" autocomplete="off" placeholder="1234 5678 9012 3456"></label>`)
+    + `<div class="two"><label>Expiry<input name="exp" placeholder="MM/YY" value="${c ? esc(c.exp) : ''}" autocomplete="off"></label>`
+    + `<label>Security code<input name="cvc" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="${c && c.hasCvc ? 'Saved' : 'Optional'}"></label></div>`
+    + `<label>Name on card<input name="name" value="${c ? esc(c.name) : ''}" autocomplete="off"></label>`
+    + `<div class="err" id="err"></div><div class="row"><button type="button" class="btn" data-act="cancel">Cancel</button><button class="btn primary">${c ? 'Save' : 'Add card'}</button></div></form>`;
+  const f = $('sheet');
+  setTimeout(() => f.querySelector('input').focus(), 30);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const val = (n) => (f.elements[n] ? f.elements[n].value.trim() : '');
+    if (val('exp') && !/^(0?[1-9]|1[0-2])\s*\/\s*\d{2}(\d{2})?$/.test(val('exp'))) { $('err').textContent = 'Expiry looks like 08/28.'; return; }
+    if (val('cvc') && !/^\d{3,4}$/.test(val('cvc'))) { $('err').textContent = 'The security code is 3 or 4 digits.'; return; }
+    try {
+      if (c) await call('cards-update', { id: c.id, title: val('title'), fields: { exp: val('exp'), name: val('name'), cvc: val('cvc') } });
+      else {
+        if (val('number').replace(/\D/g, '').length < 12) { $('err').textContent = 'Type the whole card number.'; return; }
+        C.pick = await call('cards-add', { title: val('title'), fields: { number: val('number'), exp: val('exp'), name: val('name'), cvc: val('cvc') } });
+      }
+      close();
+      load();
+    } catch (err) { $('err').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''); }
+  };
+}
+function close() { $('veil').hidden = true; $('veil').innerHTML = ''; }
+
+document.addEventListener('click', async (e) => {
+  const card = e.target.closest('[data-card]');
+  if (card) { C.pick = card.dataset.card; draw(); return; }
+  if (e.target.closest('#add')) { sheet(null); return; }
+  const act = e.target.closest('[data-act]');
+  if (!act) { if (e.target.id === 'veil') close(); return; }
+  const c = C.cards.find((x) => x.id === C.pick);
+  if (act.dataset.act === 'cancel') close();
+  else if (act.dataset.act === 'edit' && c) sheet(c);
+  else if (act.dataset.act === 'remove' && c) {
+    if (act.dataset.sure) { await call('cards-remove', c.id); C.pick = ''; load(); return; }
+    act.dataset.sure = '1'; act.textContent = 'Remove for good?';
+    setTimeout(() => { if (act.isConnected) { delete act.dataset.sure; act.textContent = 'Remove'; } }, 4000);
+  }
+});
+document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.rule) setRule(e.target); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('veil').hidden) close(); });
+api.on('cards', () => { if (!document.activeElement || !document.activeElement.classList.contains('money')) load(); });
+load();

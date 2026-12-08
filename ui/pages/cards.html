@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Cards</title>
+<link rel="stylesheet" href="page.css">
+<style>
+  /* Cards: the vault's cards, what agents may pay with each, and what they paid. */
+  html, body { height: 100%; }
+  body { background: var(--deep); overflow: hidden; }
+  .wrap { display: flex; height: 100%; }
+  .main { flex: 1; min-width: 0; overflow: auto; padding: 32px 36px 48px; display: flex; flex-direction: column; gap: 18px; }
+  .head { display: flex; align-items: flex-start; gap: 24px; }
+  .head h1 { margin: 0; font-size: 22px; font-weight: 650; }
+  .head p { margin: 4px 0 0; color: var(--dim); }
+  .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--text); color: var(--on-text); border-color: transparent; font-weight: 500; }
+  .btn.primary:hover { opacity: 0.88; }
+  .btn.bad { color: var(--bad); }
+  .btn svg { width: 14px; height: 14px; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); text-align: left; width: 100%; }
+  .card:hover { box-shadow: 0 0 0 1px var(--line3); }
+  .card.on { box-shadow: 0 0 0 1.5px #2F6FDB; }
+  .mark { width: 52px; height: 34px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; display: flex; align-items: center; justify-content: center; flex: none; }
+  .card .t { font-size: 14px; font-weight: 600; }
+  .card .s { color: var(--dim); margin-top: 2px; }
+  .tag { padding: 3px 9px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+  .tag.yes { background: rgba(59,109,17,0.12); color: #3B6D11; }
+  .tag.no { background: var(--soft); color: var(--dim); }
+  @media (prefers-color-scheme: dark) { .tag.yes { color: #9BD06A; background: rgba(155,208,106,0.14); } }
+  .sec { font-size: 11px; color: var(--dim); letter-spacing: 0.04em; text-transform: uppercase; margin: 6px 0 8px; }
+  .pays { border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); }
+  .pay { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid var(--line); }
+  .pay:first-child { border-top: 0; }
+  .pay .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pay .k { color: var(--dim); white-space: nowrap; }
+  .pay .a { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  .pay .st { width: 80px; text-align: right; }
+  .st.paid { color: var(--ok); } .st.over-limit { color: var(--bad); } .st.filled { color: var(--dim); }
+  .empty { color: var(--dim); padding: 28px 16px; text-align: center; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); }
+  .side { width: 360px; flex: none; overflow: auto; background: var(--bg); border-left: 1px solid var(--line); padding: 28px 24px; display: flex; flex-direction: column; gap: 18px; }
+  .plastic { height: 168px; border-radius: 14px; color: #fff; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between; }
+  .plastic .r { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.88; }
+  .plastic .n { font-size: 18px; letter-spacing: 0.12em; font-family: var(--mono); }
+  .rules { border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); }
+  .rule { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
+  .rule:first-child { border-top: 0; }
+  .rule input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--text); }
+  .rule .money { width: 96px; height: 28px; border-radius: 7px; border: 1px solid var(--line2); background: transparent; padding: 0 8px; text-align: right; outline: none; }
+  .rule .money:focus { border-color: var(--line3); }
+  .hint { color: var(--dim); font-size: 12px; margin: -8px 0 0; }
+  .row { display: flex; gap: 8px; margin-top: auto; }
+  .none { color: var(--dim); margin: auto; text-align: center; }
+  /* Add or edit a card: a sheet over the page. */
+  .veil { position: fixed; inset: 0; background: rgba(0,0,0,0.32); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .sheet { width: 400px; max-width: calc(100vw - 32px); background: var(--bg); border-radius: 14px; box-shadow: 0 0 0 1px var(--line2), 0 16px 40px rgba(0,0,0,0.25); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .sheet h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .sheet label { display: flex; flex-direction: column; gap: 5px; color: var(--dim); font-size: 12px; }
+  .sheet input { height: 36px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 11px; font-size: var(--fs); outline: none; }
+  .sheet input:focus { border-color: var(--line3); }
+  .sheet .two { display: flex; gap: 10px; } .sheet .two label { flex: 1; min-width: 0; }
+  .sheet .err { color: var(--bad); font-size: 12px; min-height: 16px; }
+  .sheet .row { margin-top: 4px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="main">
+    <div class="head">
+      <div class="grow"><h1>Cards</h1><p>Agents pay with these only when you say yes. They see a card’s name and last 4, never the number.</p></div>
+      <button class="btn primary" id="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add card</button>
+    </div>
+    <div class="list" id="list"></div>
+    <div><div class="sec">Recent payments by agents</div><div id="pays"></div></div>
+  </div>
+  <div class="side" id="side"></div>
+</div>
+<div class="veil" id="veil" hidden></div>
+<script src="common.js"></script>
+<script src="cards.js"></script>
+</body>
+</html>

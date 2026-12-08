@@ -20,6 +20,7 @@ const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
+const { Cards, money, WORDS: CARD_WORDS } = require('./cards');
 const { Memory } = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
@@ -42,7 +43,7 @@ const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
 const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
@@ -75,6 +76,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } },
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
+let cards;
 let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
 const signIns = {};
 const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
@@ -382,7 +384,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder']);
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -3823,6 +3825,77 @@ async function connAdd(spec) {
 // vault; the agent only hears that it's there. In the task's page too, while that's on show.
 // Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
 const keyWaits = new Map(); // task id → { id: the card's prompt id, fields, title, detail }
+const payWaits = new Map(); // task id → the pay card on show: { id, fields, title, detail, note }
+
+// An agent at a checkout (pyl web <conn> pay): the user says yes on a card naming who is paid and
+// how much, and picks the card; Pylon fills it into the page (into the payment company's frames
+// too) and presses the page's pay button. The agent only hears which card paid. The user's rules
+// in the Cards app come first: a card agents may not use, or a payment over its limits, is
+// turned down without asking.
+async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, press }) {
+  const c = ctx || {};
+  const cur = String(currency || 'USD').toUpperCase().slice(0, 3);
+  const sum = money(amount, cur);
+  const host = hostOf(tab.wc.getURL());
+  const fields = await cards.fieldsOn(tab.wc);
+  if (!fields.some((f) => f.g === 'cc-number')) return { out: `No card number box on this page (Pylon looked in every frame). Open the step of the checkout that asks for the card, then pay again.`, code: 1 };
+  const all = cards.cards();
+  if (!all.length) return { out: 'The user has no card saved. Ask them to add one in the Cards app, then try again. Don’t ask for the number in the chat.', code: 3 };
+  const ok = all.filter((i) => !cards.over(i, amount));
+  const task = c.task ? conns.task(c.task) : null;
+  const base = { to: String(to).slice(0, 80), what: String(what || '').slice(0, 120), amount, currency: cur, host, task: task ? taskName(task) : '', taskId: c.task || '', who };
+  if (!ok.length) {
+    const why = all.map((i) => `${cards.short(i)}: ${cards.over(i, amount)}`).join('; ');
+    cards.record(Object.assign({ card: all[0].id, cardLabel: cards.short(all[0]), status: 'over-limit' }, base));
+    return { out: `${sum} is over what the user lets agents pay (${why}). Don't pay another way: tell the user, and they can change the limits in the Cards app.`, code: 3 };
+  }
+  const options = ok.map((i) => { const r = cards.rules(i.id); return { value: i.id, label: `${cards.label(i)}${r.perPay ? ' · up to ' + money(r.perPay) : ''}` }; });
+  const needCvc = fields.some((f) => f.g === 'cc-csc') && ok.some((i) => cards.rules(i.id).askCvc || !i.fields.cvc);
+  const pf = [{ name: 'card', label: 'Card', options, value: ok[0].id }].concat(needCvc ? [{ name: 'cvc', label: 'Security code', secret: true }] : []);
+  const title = `Pay ${sum} to ${base.to}?`;
+  const detail = [base.what, host].filter(Boolean).join(' · ');
+  const note = press ? 'Pylon fills the card in and presses Pay. The agent never sees the number.' : 'Pylon fills the card in. The agent never sees the number.';
+  if (c.onWait) c.onWait('pay');
+  const ans = await new Promise((resolve) => {
+    const show = (err) => {
+      const id = prompt({ task: c.task || '', type: 'pay', tone: 'needs', from: task ? taskName(task) : agentName(who), state: '', title, detail: err || detail, fields: pf, why: note,
+        buttons: [{ id: 'pay', label: `Pay ${sum}`, primary: true }, { id: 'stop', label: 'Not now' }] }, (choice, values) => {
+        if (c.task && payWaits.get(c.task) && payWaits.get(c.task).id === id) { payWaits.delete(c.task); sendPages('tasks', null); }
+        if (choice !== 'pay') { resolve({ choice: choice === null || choice === undefined ? 'none' : 'stop' }); return; }
+        const v = values || {};
+        const item = ok.find((i) => i.id === v.card) || ok[0];
+        const cvc = String(v.cvc || '').replace(/\D/g, '');
+        if (needCvc && (cards.rules(item.id).askCvc || !item.fields.cvc) && !/^\d{3,4}$/.test(cvc)) { show('Type the card’s security code first.'); return; }
+        resolve({ choice: 'pay', item, cvc });
+      }, approvalWait());
+      if (c.task) { payWaits.set(c.task, { id, fields: pf, title, detail: err || detail, note }); sendPages('tasks', null); }
+    };
+    show();
+  });
+  if (c.onResume) c.onResume();
+  if (ans.choice === 'none') return { out: `No answer from the user about paying ${sum} to ${base.to} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 };
+  if (ans.choice !== 'pay') return { out: `The user said not now to paying ${sum} to ${base.to}. Don't pay another way: ask them how they'd like to go on.`, code: 2 };
+  const item = ans.item;
+  // The page may have moved on while the card was up.
+  const now = await cards.fieldsOn(tab.wc);
+  if (!now.some((f) => f.g === 'cc-number')) return { out: 'The card boxes went from the page before Pylon could fill them in. Read the page, open the card step again, then pay again.', code: 4 };
+  showTab(tab);
+  const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }));
+  vault.touch(item.id);
+  const filled = r.done.map((g) => CARD_WORDS[g]).join(', ');
+  if (!r.done.includes('cc-number') || r.failed.length) {
+    return { out: `Pylon filled ${cards.short(item)} into the page${filled ? ` (${filled})` : ''}, but ${r.failed.map((g) => CARD_WORDS[g]).join(', ') || 'the number'} wouldn't take it. Nothing was paid. Screenshot the page, and if a box is still empty, ask the user to finish it there (pyl web ${conn.id} guide).`, code: 1 };
+  }
+  if (!press) {
+    cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: 'filled' }, base));
+    return { out: `Filled ${cards.short(item)} into the card boxes (${filled}). You don't see the values. Press the page's pay button once, then read the page to check it went through.`, code: 0 };
+  }
+  await sleep(300);
+  const pressed = await press();
+  cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: pressed ? 'paid' : 'filled' }, base));
+  if (!pressed) return { out: `Filled ${cards.short(item)} into the card boxes (${filled}), but the pay button couldn't be pressed. Read the page and press it once yourself.`, code: 1 };
+  return { out: `Paid with ${cards.short(item)}: Pylon filled the card in (${filled}) and pressed the pay button. Read the page to check it went through (a bank may ask the user to confirm), and don't press it again.`, code: 0 };
+}
 function keyFields(c) {
   const t = (c.auth || {}).type;
   if (t === 'aws') return [{ name: 'username', label: 'Access key ID' }, { name: 'password', label: 'Secret access key', secret: true }];
@@ -4192,6 +4265,7 @@ async function pageCommand(t, cmd, arg) {
       const on = m && conns.find(m[2]);
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
+        pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         files: taskFiles(task),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
@@ -4305,6 +4379,30 @@ async function pageCommand(t, cmd, arg) {
       if (w && ['save', 'stop', 'create'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
       return true;
     }
+    case 'task-pay': {
+      const w = payWaits.get(String(a.id));
+      if (w && ['pay', 'stop'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
+      return true;
+    }
+    // Cards: the app's page. Numbers never come here: the vault keeps them.
+    case 'cards-list': return cards.forUser();
+    case 'cards-rules': return cards.setRules(String(a.id), a.patch || {});
+    case 'cards-add': {
+      const f = a.fields || {};
+      if (String(f.number || '').replace(/\D/g, '').length < 12) throw new Error('That card number is too short.');
+      const item = vault.add('card', f, { title: a.title });
+      sendPages('vault', vault.forUser()); sendPages('cards', null);
+      return item.id;
+    }
+    case 'cards-update': {
+      const patch = { title: a.title };
+      const f = Object.fromEntries(Object.entries(a.fields || {}).filter(([, v]) => v !== undefined && v !== ''));
+      if (Object.keys(f).length) patch.fields = f;
+      vault.update(String(a.id), patch);
+      sendPages('vault', vault.forUser()); sendPages('cards', null);
+      return true;
+    }
+    case 'cards-remove': { vault.remove(String(a)); cards.removed(String(a)); sendPages('vault', vault.forUser()); sendPages('cards', null); return true; }
     // Notes: the app's pages.
     // Files: the app's page.
     // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
@@ -4674,9 +4772,9 @@ async function pageCommand(t, cmd, arg) {
       if (!vault.available()) return { available: false, items: [] };
       return { available: true, items: vault.forUser(), never: settings.get('vaultNever') };
     }
-    case 'vault-add': { vault.add(a.kind, a.fields, { site: a.site, title: a.title }); sendPages('vault', vault.forUser()); return vault.forUser(); }
-    case 'vault-update': { vault.update(a.id, a.patch || {}); sendPages('vault', vault.forUser()); return vault.forUser(); }
-    case 'vault-remove': { vault.remove(a); sendPages('vault', vault.forUser()); return vault.forUser(); }
+    case 'vault-add': { vault.add(a.kind, a.fields, { site: a.site, title: a.title }); sendPages('vault', vault.forUser()); sendPages('cards', null); return vault.forUser(); }
+    case 'vault-update': { vault.update(a.id, a.patch || {}); sendPages('vault', vault.forUser()); sendPages('cards', null); return vault.forUser(); }
+    case 'vault-remove': { vault.remove(a); cards.removed(String(a)); sendPages('vault', vault.forUser()); sendPages('cards', null); return vault.forUser(); }
     case 'vault-reveal': {
       const item = vault.get(a);
       if (!(await confirmOwner(`show “${item.title}” from your vault`))) return null;
@@ -4945,6 +5043,8 @@ async function start() {
   innerToken = crypto.randomBytes(24).toString('hex');
   settings = new Settings(app.getPath('userData'));
   vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
+  cards = new Cards({ vault, dir: app.getPath('userData') });
+  cards.onChange = () => sendPages('cards', null);
   memory = new Memory(app.getPath('userData'));
   conns = new Connections(app.getPath('userData'));
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
@@ -5125,6 +5225,8 @@ async function start() {
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
     removeConn: (id) => removeConn(id),
     keyWait: (o) => keyCard(o),
+    pay: (o) => payOnPage(o),
+    cardsList: () => cards.forUser(),
     onAgentSsh: (c, who, cmd, code, seen) => {
       const one = cmd.replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 300);
       // You said Run it, outside a task (a task's page shows it already): see it run, and how it ended.
