@@ -92,22 +92,29 @@ function menuItems() {
   const working = t.status === 'running' || t.status === 'needs';
   return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + sep + mi('delete', 'trash', 'Delete…');
 }
+// A menu open in the sidebar may reach over the page, which is drawn above this window: while
+// it's open, this window's layer goes on top (see-through where it draws nothing).
+let menuUp = false;
+function menuOver(on) {
+  if (on === menuUp) return;
+  menuUp = on;
+  document.body.classList.toggle('over', on || !$('modal').hidden);
+  if (!on && !$('modal').hidden) return; // the Add dialog still wants the layer on top
+  api.invoke('overlay', { on, keep: true });
+}
 function renderRowMenu() {
   let m = $('rowMenu');
   const multi = RM.kind === 'multi' && SEL.size > 0;
   const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
   const html = multi || row ? menuItems() : '';
-  if (!html) { if (m) m.remove(); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!html) { if (m) m.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   m.innerHTML = html;
   m.classList.toggle('wide', multi && RM.step === 'confirm');
-  m.style.maxWidth = '';
   if (multi) {
-    // Kept inside the sidebar: past it, the page (drawn on top of this window) would cover it.
-    const sideR = $('side').getBoundingClientRect().right;
-    m.style.maxWidth = (sideR - 16) + 'px';
     const h = m.offsetHeight, w = m.offsetWidth;
-    m.style.left = Math.max(8, Math.min(RM.at.x, sideR - w - 8)) + 'px';
+    m.style.left = Math.max(8, Math.min(RM.at.x, window.innerWidth - w - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
     return;
   }
