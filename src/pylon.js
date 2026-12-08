@@ -4,7 +4,6 @@
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
-const { PAGE_LIB } = require('./page-lib');
 const fs = require('fs');
 const path = require('path');
 const HINT = require('./signin-hint');
@@ -895,41 +894,70 @@ function makePylon(o) {
     const steps = [];
     for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
     showTab(tab);
-    const run = (code) => tab.evalIsolated(PAGE_LIB + '\n' + code, 'pylon-tools');
-    const first = await run(GUIDE.start({ steps, title, who: who || 'An agent', why: ctx.taskTitle || '' }));
-    if (!first || first.missing.length) {
-      try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
-      const which = first ? first.missing.map((i) => `${rest[i * 2]} (“${steps[i].say}”)`).join(', ') : 'any of them';
+    // The tab itself draws the note and its own steps' rings; a frame from another site holding a
+    // step draws that step's rings (a part). Pylon reads every part and tells each what's done.
+    const parts = await tools.guideParts(tab, steps.map((s) => s.ref));
+    const main = parts[0], frames = parts.slice(1).filter((p) => !p.gone);
+    const partOf = (i) => tools.frameNo(steps[i].ref);
+    const stopAll = async () => { for (const p of [main].concat(frames)) { try { await p.run(GUIDE.stop()); } catch (e) { /* gone */ } } };
+    const firstPart = parts.find((p) => p.no === partOf(0));
+    if (firstPart && firstPart.show) await firstPart.show();
+    const missing = new Set();
+    steps.forEach((s, i) => { if (parts.find((p) => p.no === partOf(i)).gone) missing.add(i); });
+    for (const p of [main].concat(frames)) {
+      const own = steps.map((s, i) => (partOf(i) === p.no ? s : { ref: null, say: s.say }));
+      let r = null;
+      try { r = await p.run(GUIDE.start({ steps: own, title, who: who || 'An agent', why: ctx.taskTitle || '', part: p.no !== 0 })); } catch (e) { r = null; }
+      if (!r) steps.forEach((s, i) => { if (partOf(i) === p.no) missing.add(i); });
+      else r.missing.forEach((i) => missing.add(i));
+    }
+    if (missing.size) {
+      await stopAll();
+      const which = [...missing].sort((x, y) => x - y).map((i) => `${rest[i * 2]} (“${steps[i].say}”)`).join(', ');
       return { out: `Not on the page: ${which}. Read it again (pyl web ${conn.id} read --interactive), then guide with the refs it gives.`, code: 1 };
     }
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
-    let last = first, end = '', goneFor = 0;
+    let last = { done: steps.map(() => false) }, end = '', goneFor = 0, told = last.done.join();
     while (Date.now() < until && !end) {
-      await sleep(700);
+      await sleep(frames.length ? 300 : 700);
       if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
       if (tab.wc.isDestroyed()) { end = 'gone'; break; }
       let st;
-      try { st = await tab.evalIsolated(GUIDE.state(), 'pylon-tools'); } catch (e) { continue; } // loading
-      if (!st) end = 'moved';
-      else if (st.closed) end = 'closed';
-      else if (st.said) { last = st; end = st.done.every(Boolean) ? 'done' : 'said'; }
-      else if (st.done.every(Boolean)) end = 'done';
+      try { st = await main.run(GUIDE.state()); } catch (e) { continue; } // loading
+      if (!st) { end = 'moved'; break; }
+      // Every part's view put together: a step is done if any part saw it done.
+      const done = st.done.slice(), here = (st.here || steps.map(() => null)).slice();
+      for (const p of frames) {
+        let fs;
+        try { fs = await p.run(GUIDE.state()); } catch (e) { continue; } // loading: no news
+        if (!fs) { steps.forEach((s, i) => { if (partOf(i) === p.no && !done[i]) here[i] = false; }); continue; } // the frame loaded again
+        fs.done.forEach((d, i) => { if (d) done[i] = true; });
+        (fs.here || []).forEach((h, i) => { if (h !== null && partOf(i) === p.no) here[i] = h; });
+      }
+      if (st.closed) { last = { done }; end = 'closed'; break; }
+      if (st.said) { last = { done }; end = done.every(Boolean) ? 'done' : 'said'; break; }
+      if (done.join() !== told) { told = done.join(); for (const p of [main].concat(frames)) { try { await p.run(GUIDE.sync(done)); } catch (e) { /* loading */ } } }
+      last = { done };
+      if (done.every(Boolean)) { end = 'done'; break; }
       // The steps left went from the page and stayed gone (about 2 s): the page did them itself.
-      else if (st.gone && ++goneFor >= 3) { last = st; end = 'went'; }
-      else { last = st; if (!st.gone) goneFor = 0; }
+      const gone = steps.every((s, i) => done[i] || here[i] === false);
+      if (gone && ++goneFor >= (frames.length ? 7 : 3)) end = 'went';
+      else if (!gone) goneFor = 0;
     }
     if (ctx.onResume) ctx.onResume();
     const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${d[i] ? ' ✓' : ''}`).join('\n');
     // The last step often moves the page on (Submit): the page going with only that step left counts.
     if ((end === 'moved' || end === 'went') && last.done.slice(0, -1).every(Boolean)) end = 'done';
-    if (end === 'done') return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 };
+    // The frames' rings go now; the note (in the tab) finishes on its own.
+    for (const p of frames) { try { await p.run(GUIDE.stop()); } catch (e) { /* gone */ } }
+    if (end === 'done') { try { await main.run(GUIDE.sync(steps.map(() => true))); } catch (e) { /* gone */ } return { out: `The user did it:\n${list(steps.map(() => true))}`, code: 0 }; }
     if (end === 'said') return { out: `The user pressed Done (Pylon saw ✓ only on the steps marked):\n${list(last.done)}\nRead the page to see where it is now.`, code: 0 };
     if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
-    if (end === 'stopped') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: 'Stopped.', code: 130 }; }
-    if (end === 'went') { try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ } return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
+    if (end === 'stopped') { await stopAll(); return { out: 'Stopped.', code: 130 }; }
+    if (end === 'went') { await stopAll(); return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
     if (end === 'moved' || end === 'gone') return { out: `The page changed before all the steps were done:\n${list(last.done)}\nRead the page again, then guide what's left.`, code: 4 };
-    try { await tab.evalIsolated(GUIDE.stop(), 'pylon-tools'); } catch (e) { /* gone */ }
+    await stopAll();
     return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
   }
 

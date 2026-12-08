@@ -805,6 +805,23 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     },
     hideSecret: (v) => { if (v && String(v).length >= 4) secrets.add(String(v)); },
     inPage: page,
+    // Where a guide runs: the tab itself (no 0) and each frame from another site holding a ref.
+    // run(code) runs code after the page tools in that part; show() brings the frame into view.
+    frameNo: (ref) => Math.floor(Number(String(ref).replace(/^ref_/, '')) / FRAME_BASE) || 0,
+    guideParts: async (t, refs) => {
+      const nos = [...new Set([0].concat(refs.map((r) => Math.floor(Number(String(r).replace(/^ref_/, '')) / FRAME_BASE) || 0)))];
+      const fs = nos.length > 1 ? await framesOf(t) : [];
+      return nos.map((no) => {
+        if (!no) return { no, run: (code) => t.evalIsolated(PAGE_LIB + '\n' + code, 'pylon-tools'), show: async () => {} };
+        const f = fs.find((x) => x.no === no);
+        if (!f) return { no, gone: true };
+        return {
+          no,
+          run: (code) => t.evalFrame(f, `window.__cbBase = ${no * FRAME_BASE};\n` + PAGE_LIB + '\n' + code, 'pylon-tools'),
+          show: async () => { for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) await inOwner(t, fs, cur, `__cb.frameShow(${cur.no})`).catch(() => {}); },
+        };
+      });
+    },
   };
 }
 

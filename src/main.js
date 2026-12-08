@@ -5226,6 +5226,8 @@ async function start() {
         if (t) { t.agentNote = { who: agentName(ctx.who), label: friendly(name, args), task: ctx.task || '', at: Date.now() }; pushState(); setTimeout(pushState, 2600); }
         return tools.call(name, args, Object.assign({ gate: true }, ctx));
       },
+      frameNo: (ref) => tools.frameNo(ref),
+      guideParts: (t, refs) => tools.guideParts(t, refs),
     },
     showTab,
     onActivity: (e) => sendPages('activity', e),

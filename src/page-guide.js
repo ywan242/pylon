@@ -7,9 +7,13 @@
 // If the steps left vanish from the page (it did them itself), the wait ends too.
 // Runs in Pylon's tools world (it finds the controls by the refs agents read), drawn in a closed
 // shadow root that takes no clicks but the note's own close button.
+// A step in a frame from another site (Shopify's settings pages) is outlined by a part of the
+// guide running in that frame: rings only, no note. Pylon reads each part's state and tells every
+// part what's done (sync), so the note and the rings agree.
 
 function guide() {
-  // o: { steps: [{ ref, say }], title, who, why }. Returns the state: { done: [..], closed, gone }.
+  // o: { steps: [{ ref, say }], title, who, why, part }. A step with no ref is another part's;
+  // part: this is a frame's part (rings, no note). Returns the state: { done: [..], closed, gone, here }.
   return function (o) {
     const old = window.__pylGuide;
     if (old) old.remove();
@@ -22,7 +26,7 @@ function guide() {
     };
     const name = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     // Each step's control, found by its ref; one a page drew again is found by its kind and words.
-    const steps = o.steps.map((s) => { let el = null; try { el = window.__cb.el(s.ref); } catch (e) { /* gone */ } return { say: s.say, el, tag: el ? el.tagName : '', words: el ? name(el) : '' }; });
+    const steps = o.steps.map((s) => { if (!s.ref) return { say: s.say, el: null, tag: '', words: '', away: true }; let el = null; try { el = window.__cb.el(s.ref); } catch (e) { /* gone */ } return { say: s.say, el, tag: el ? el.tagName : '', words: el ? name(el) : '' }; });
     const elOf = (s) => {
       if (s.el && s.el.isConnected) return s.el;
       if (!s.tag) return null;
@@ -67,9 +71,9 @@ function guide() {
       @keyframes in{from{opacity:0;transform:translateY(-6px)}}
       @media (prefers-reduced-motion:reduce){.ring.now,.note{animation:none}}
     </style>
-    <div class="note"><div class="from"><span class="dot"></span><span>${esc(o.who)}${o.why ? ' · ' + esc(o.why) : ''}</span><button class="x" aria-label="Close">×</button></div>
+    ${o.part ? '' : `<div class="note"><div class="from"><span class="dot"></span><span>${esc(o.who)}${o.why ? ' · ' + esc(o.why) : ''}</span><button class="x" aria-label="Close">×</button></div>
     <h1>${esc(o.title || (steps.length > 1 ? `Your turn: ${steps.length} steps` : 'Your turn'))}</h1><ol></ol>
-    <div class="foot"><span>Carries on once you’ve done ${steps.length > 1 ? 'them' : 'it'}</span><button class="done-b">Done</button></div></div>
+    <div class="foot"><span>Carries on once you’ve done ${steps.length > 1 ? 'them' : 'it'}</span><button class="done-b">Done</button></div></div>`}
     <div class="marks"></div>`;
     // A modal dialog open on the page (a "verify it's you" box) sits above everything else, and
     // the rest of the page takes no clicks: the note goes inside it, so it shows and works.
@@ -77,12 +81,15 @@ function guide() {
     const settle = () => { const h = home(); if (host.parentNode !== h) h.appendChild(host); };
     settle();
     const note = root.querySelector('.note'), list = root.querySelector('ol'), marks = root.querySelector('.marks');
-    root.querySelector('.x').addEventListener('click', () => { closed = true; remove(); });
-    // Done: the user says it's done, whatever Pylon saw (the page may have done a step itself).
-    root.querySelector('.done-b').addEventListener('click', () => { said = true; remove(); });
+    if (!o.part) {
+      root.querySelector('.x').addEventListener('click', () => { closed = true; remove(); });
+      // Done: the user says it's done, whatever Pylon saw (the page may have done a step itself).
+      root.querySelector('.done-b').addEventListener('click', () => { said = true; remove(); });
+    }
 
     const now = () => done.indexOf(false);
     function draw() {
+      if (o.part) return;
       const cur = now();
       list.innerHTML = steps.map((s, i) => `<li class="${done[i] ? 'done' : i === cur ? 'now' : 'later'}"><span class="n">${done[i] ? '✓' : i + 1}</span><span>${esc(s.say)}</span></li>`).join('');
       if (cur < 0) {
@@ -122,7 +129,11 @@ function guide() {
     }
     // A step is done when the user does it: a click on it (or inside it), a box ticked, a field filled.
     const stepOf = (t) => steps.findIndex((s, i) => !done[i] && (() => { const el = elOf(s); return el && (el === t || el.contains(t) || (t.labels && Array.from(t.labels).some((l) => l === el || el.contains(l)))); })());
-    const mark = (i) => { if (i < 0) return; for (let j = 0; j <= i; j++) done[j] = true; draw(); place(); if (now() < 0) setTimeout(remove, 1800); };
+    let ending = false;
+    const after = () => { draw(); place(); if (now() < 0 && !ending) { ending = true; setTimeout(remove, 1800); } };
+    const mark = (i) => { if (i < 0) return; for (let j = 0; j <= i; j++) done[j] = true; after(); };
+    // What the other parts saw done.
+    const sync = (all) => { let more = false; all.forEach((d, i) => { if (d && !done[i]) { done[i] = true; more = true; } }); if (more) after(); return true; };
     const onClick = (e) => {
       const i = stepOf(e.target);
       if (i < 0) return;
@@ -145,24 +156,26 @@ function guide() {
       document.removeEventListener('change', onChange, true);
       host.remove();
       // Closed or finished, its last state stays for the command to read; stopped, nothing does.
-      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, state: () => ({ done: done.slice(), closed, said }) } : null;
+      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, sync() { return true; }, state: () => ({ done: done.slice(), closed, said, here: steps.map(() => null) }) } : null;
     }
     // gone: every step left has left the page (a dialog closed, or the page did the step itself,
     // like a code box that submits once it's full), so no one can do them any more.
     const gone = () => steps.some((s, i) => !done[i]) && steps.every((s, i) => done[i] || !elOf(s));
-    const g = window.__pylGuide = { remove, state: () => ({ done: done.slice(), closed, said, gone: gone() }) };
+    // here: for each of this part's steps, whether its control is still on the page (null: another part's).
+    const g = window.__pylGuide = { remove, sync, state: () => ({ done: done.slice(), closed, said, gone: gone(), here: steps.map((s) => (s.away ? null : !!elOf(s))) }) };
     draw();
     place();
-    const firstEl = elOf(steps[0]);
+    const firstEl = steps[0].away ? null : elOf(steps[0]);
     if (firstEl && !shown(firstEl)) firstEl.scrollIntoView({ block: 'center' });
     else if (firstEl) { const r = firstEl.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) firstEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-    return { done: done.slice(), missing: steps.map((s, i) => (s.el ? -1 : i)).filter((i) => i >= 0) };
+    return { done: done.slice(), missing: steps.map((s, i) => (s.el || s.away ? -1 : i)).filter((i) => i >= 0) };
   };
 }
 
 const start = (o) => `(${guide().toString()})(${JSON.stringify(o)})`;
 // The guide's state now; null when the page has gone (it moved on, or loaded again).
 const state = () => '(window.__pylGuide ? window.__pylGuide.state() : null)';
+const sync = (done) => `(window.__pylGuide ? window.__pylGuide.sync(${JSON.stringify(done)}) : null)`;
 const stop = () => '(() => { if (window.__pylGuide) window.__pylGuide.remove(); return true; })()';
 
-module.exports = { start, state, stop };
+module.exports = { start, state, sync, stop };
