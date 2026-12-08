@@ -277,3 +277,11 @@ body.dark .btn.primary { background: #F2F2F0; color: #09090B; }
 
 /* A tab with a card waiting for you (Save your password?): the orange dot, as on its row. */
 .tabask { width: 6px; height: 6px; border-radius: 50%; background: var(--ember-hi, var(--ember)); flex: none; margin-left: 2px; }
+
+/* A connection's page: Auto, or Manual when you drive it (amber), and Hand back while an agent waits. */
+.mode-pill { height: 24px; padding: 0 10px; border-radius: 12px; font-size: calc(var(--fs) - 1.5px); color: var(--faint); border: 1px solid var(--line2); white-space: nowrap; flex: none; }
+.mode-pill:hover { color: var(--text); background: var(--hover); }
+.mode-pill.manual { background: #FCEFD6; border-color: #F0C985; color: #7A4A06; font-weight: 500; }
+body.dark .mode-pill.manual { background: #3D2B0B; border-color: #6B4A12; color: #F6C976; }
+.hand-back { height: 24px; padding: 0 11px; border-radius: 7px; background: #16181D; color: #fff; font-size: calc(var(--fs) - 1px); font-weight: 500; white-space: nowrap; flex: none; }
+body.dark .hand-back { background: #F2F2F0; color: #09090B; }

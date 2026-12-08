@@ -505,6 +505,16 @@ function renderBar() {
   const live = n && Date.now() - n.at < 15000 && t.busy;
   $('agentPill').hidden = !live;
   if (live) $('agentText').textContent = `${n.who} is using this tab · ${n.label}${n.task ? ` · “${n.task}”` : ''}`;
+  // A connection's page: Auto (agents can use it) or Manual (you drive it; see tabs.js).
+  const mp = $('modePill'), onSite = t.kind === 'web' && !!t.conn && /^https?:/.test(t.url || '');
+  mp.hidden = !onSite;
+  mp.className = 'mode-pill' + (t.manual ? ' manual' : '');
+  mp.textContent = t.manual ? 'Manual' : 'Auto';
+  mp.title = t.manual ? 'You’re driving: agents can’t see or use this page. Click for Auto.' : 'Agents can use this page. Click to drive it yourself.';
+  mp.dataset.manual = t.manual ? '0' : '1';
+  mp.dataset.tab = t.id;
+  $('handBack').hidden = !(onSite && t.handBack);
+  $('handBack').dataset.tab = t.id;
   const b = $('addrConn');
   b.hidden = t.url === 'about:blank';
   if (t.conn) { b.className = 'addr-conn'; b.textContent = t.connName; b.dataset.conn = t.conn; delete b.dataset.connect; b.title = 'Open connection'; }
@@ -717,6 +727,8 @@ document.addEventListener('click', async (e) => {
   if ((el = unitOf(e.target)) && (e.metaKey || e.shiftKey)) { e.preventDefault(); pickUnit(el, e.shiftKey); return; }
   if (SEL.size && !q('#sideToast')) { SEL.clear(); selAnchor = ''; renderSide(); }
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
+  if ((el = q('#modePill'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: el.dataset.manual === '1' }); return; }
+  if ((el = q('#handBack'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: false, back: true }); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
   if (q('#wsBtn')) { WSM.open = !WSM.open; WSM.edit = ''; WSM.err = ''; renderWs(); return; }

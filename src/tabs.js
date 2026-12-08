@@ -81,8 +81,9 @@ class Tab {
   // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
   // `partition`: the cookie store its pages use. Every tab shares one, but a second account of a
   // site (a connection of its own beside the first) keeps its own; a tab can't change stores.
-  constructor(mgr, id, adopt, partition) {
+  constructor(mgr, id, adopt, partition, manual) {
     this.mgr = mgr;
+    this.manual = !!manual;
     this.id = id;
     this.partition = partition || PARTITION;
     this.view = new WebContentsView(adopt || {
@@ -114,9 +115,26 @@ class Tab {
   isInternal() { return /^browser:/.test(this.wc.getURL()); }
   history() { return this.wc.navigationHistory || this.wc; }
 
+  // Manual mode: the user drives the tab, and nothing of Pylon's is in the page. No debugger (an
+  // agent's clicks, reads and logs all go through it), no scripts added to the page (passkeys), no
+  // marks drawn on it. Pylon still knows where it is, and can look from a world of its own the page
+  // can't see (signed in yet?). The page loads again either way, so it starts clean.
+  setManual(on) {
+    on = !!on;
+    if (on === !!this.manual || this.wc.isDestroyed()) return;
+    this.manual = on;
+    this.worlds = {};
+    if (on) {
+      try { if (this.wc.debugger.isAttached()) this.wc.debugger.detach(); } catch (e) { /* not attached */ }
+      this.authenticator = null;
+      if (!this.isNewTab()) this.wc.reload();
+    } else this.attach();
+    this.mgr.changed(true);
+  }
+
   attach() {
     const d = this.wc.debugger;
-    if (this.wc.isDestroyed() || d.isAttached()) return;
+    if (this.manual || this.wc.isDestroyed() || d.isAttached()) return;
     try { d.attach('1.3'); } catch (e) { return; }
     for (const m of ['Runtime.enable', 'Log.enable', 'Page.enable']) d.sendCommand(m).catch(() => {});
     d.sendCommand('Network.enable', { maxTotalBufferSize: 50e6, maxResourceBufferSize: 10e6 }).catch(() => {});
@@ -131,6 +149,7 @@ class Tab {
   }
 
   cdp(method, params) {
+    if (this.manual) return Promise.reject(Object.assign(new Error('The user is driving this tab (manual mode).'), { manual: true }));
     this.attach();
     return this.wc.debugger.sendCommand(method, params || {});
   }
@@ -140,6 +159,12 @@ class Tab {
   // every frame has loaded, and some pages (Gmail) take long or never finish.
   async evalIsolated(code, name) {
     const key = name || 'pylon';
+    // Manual: Electron's own isolated world, no debugger. (It waits for the page to load.)
+    if (this.manual) {
+      let n = 0;
+      for (const ch of key) n = (n * 31 + ch.charCodeAt(0)) % 500;
+      return this.wc.executeJavaScriptInIsolatedWorld(1100 + n, [{ code }], true);
+    }
     this.worlds = this.worlds || {};
     for (let attempt = 0; ; attempt++) {
       if (!this.worlds[key]) {
@@ -339,7 +364,7 @@ class TabManager {
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
     const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);
-    const t = new Tab(this, 't' + (++this.n), o.adopt, partition);
+    const t = new Tab(this, 't' + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
     t.opener = o.adopt ? o.opener : null;
     // Opened from a page that sits somewhere else (beside a task): it goes there too.
     const placed = !!(o.opener && this.place(t, o.opener));

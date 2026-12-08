@@ -315,6 +315,12 @@ The user's steps:
                                              numbered, and waits until they've done it. Use it instead
                                              of telling them in words; one page's steps at a time
 
+  pyl web <conn> manual                     the site refuses a browser an agent drives ("your
+                                             browser is unusual", a bot check): the user drives the
+                                             tab instead and Pylon keeps out of the page. Tell them
+                                             the steps in your answer; your next pyl web command
+                                             waits until they're signed in or hand it back.
+
 Files and secrets:
   pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]
                                              click what downloads a file; Pylon catches it.
@@ -616,6 +622,8 @@ function makePylon(o) {
   // again after its own time limit) join it, rather than each opening a card of its own.
   const signInWaits = new Map(); // connection id → promise of signed in or not
   async function waitForSignIn(conn, tab, who, ctx, opened) {
+    // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
+    if (conn.manual) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
     if (!w) {
@@ -629,7 +637,7 @@ function makePylon(o) {
         // On the page: what to do, and where. Drawn again on each check, since every step of a
         // sign-in is a new page.
         const pointOut = () => {
-          if (tab.wc.isDestroyed()) return;
+          if (tab.wc.isDestroyed() || tab.manual) return; // the user drives it: nothing drawn on the page
           add(seen.pages, bare(tab.wc.getURL()));
           tab.evalIsolated(HINT.show({ site: conn.name, who: who || 'An agent' }), 'pylon-hint').then((say) => add(seen.steps, step(say))).catch(() => {});
         };
@@ -644,9 +652,10 @@ function makePylon(o) {
           if (yes >= 2) { ok = true; break; }
           if (!yes) pointOut();
         }
-        if (!tab.wc.isDestroyed()) tab.evalIsolated(HINT.hide(), 'pylon-hint').catch(() => {});
+        if (!tab.wc.isDestroyed() && !tab.manual) tab.evalIsolated(HINT.hide(), 'pylon-hint').catch(() => {});
         card.close(ok);
         if (ok) freshSignIn.set(conn.id, Date.now());
+        if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         try {
           rememberSignIn(conn, { opened, pages: seen.pages, steps: seen.steps, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
@@ -654,6 +663,48 @@ function makePylon(o) {
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
       signInWaits.set(conn.id, w);
+    }
+    const ok = await w;
+    if (ctx.onResume) ctx.onResume(ok);
+    return ok;
+  }
+
+  // Manual mode (tabs.js): the user drives the connection's tab and Pylon keeps out of the page, for
+  // a site that refuses a browser an agent drives (GoDaddy's sign-in). The agent tells them the
+  // steps in its answer; its next pyl web command waits until they hand the tab back, or until
+  // they're signed in (seen signed out, then in), when the tab goes back to the agent by itself.
+  // conn.manual: the site's sign-ins are done this way from now on, until the user turns it off.
+  const manualWaits = new Map(); // connection id → promise of handed back or not
+  const manualTold = (conn) => `${conn.name}'s tab is in manual mode now: the user drives it and Pylon keeps out of the page, so the site sees a person, not an agent. You can't read or use the page until they hand it back. Pylon tells them to sign in on the page. If there's more to it than a plain sign-in (an account or company to pick, a page to get to), write them those steps first, numbered. Don't use pyl web guide, which draws on the page. Then run pyl web ${conn.id} text: it waits until they're signed in or hand the tab back, and then reads the page.`;
+  function manualOn(conn, tab, ctx) {
+    tab.setManual(true);
+    showTab(tab);
+    if (!conn.manual) {
+      conns.update(conn.id, { manual: true });
+      const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon puts its tab in manual mode for the user to sign in: tell them the steps, then wait with any pyl web command.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
+    }
+    log({ who: (ctx && ctx.who) || '', task: (ctx && ctx.task) || '', conn: conn.id, cmd: `pyl web ${conn.id} manual`, code: 0, result: 'Manual mode' });
+  }
+  async function waitManual(conn, tab, who, ctx) {
+    if (ctx.onWait) ctx.onWait('manual');
+    let w = manualWaits.get(conn.id);
+    if (!w) {
+      w = (async () => {
+        conns.setState(conn.id, { state: 'needs', note: 'You’re driving its tab' });
+        showTab(tab);
+        const until = Date.now() + waitMs();
+        let ok = false, out = false, yes = 0;
+        while (Date.now() < until && !tab.wc.isDestroyed()) {
+          await sleep(1500);
+          if (!tab.manual) { ok = true; break; } // handed back
+          const inNow = await signedIn(tab).catch(() => false);
+          if (!inNow) { out = true; yes = 0; } else if (out && ++yes >= 2) { ok = true; freshSignIn.set(conn.id, Date.now()); tab.setManual(false); break; }
+        }
+        conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
+        return ok;
+      })().finally(() => manualWaits.delete(conn.id));
+      manualWaits.set(conn.id, w);
     }
     const ok = await w;
     if (ctx.onResume) ctx.onResume(ok);
@@ -795,6 +846,8 @@ function makePylon(o) {
     const title = valueOf(argv, '--title') || '';
     const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
     if (!rest.length || rest.length % 2) throw new Error(USAGE);
+    // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
     const steps = [];
     for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
@@ -842,7 +895,7 @@ function makePylon(o) {
   // waits for the user) and wait don't hold the tab.
   const tabTurns = new Map();
   function web(conn, argv, who, ctx) {
-    if (['guide', 'wait'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (['guide', 'wait', 'manual'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
     const tail = mine.catch(() => {});
@@ -852,6 +905,13 @@ function makePylon(o) {
   }
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] || 'open';
+    if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
+    // The user is driving it: wait until they hand it back (or are signed in), then go on.
+    const mt = await ensureWebTab(conn);
+    if (mt.manual) {
+      if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
+      if (!['open', 'read', 'text', 'screenshot', 'wait'].includes(action)) return { out: `The user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then repeat “${action}”.`, code: 4 };
+    }
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
     if (action === 'save-secret' || action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
@@ -907,6 +967,10 @@ function makePylon(o) {
     let r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
+    if (!(await signedIn(tab, conn)) && conn.manual) {
+      manualOn(conn, tab, Object.assign({ who }, ctx));
+      return { out: `${conn.name} needs a sign-in, and this site refuses a browser an agent drives. ${manualTold(conn)}`, code: 0 };
+    }
     if (!(await signedIn(tab, conn))) {
       waited = true;
       if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`, code: 3 };
@@ -3279,7 +3343,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, checkEdits, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

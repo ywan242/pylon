@@ -707,6 +707,9 @@ function renderTask() {
   if (t.status === 'needs' && t.waiting === 'sign-in') {
     // The sign-in itself is the card in the dock; here, only while there's no card.
     if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
+  } else if (t.status === 'needs' && t.waiting === 'manual') {
+    const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
+    h += `<div class="quiet wait"><span class="caret"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="bbtn" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
   } else if (t.status === 'needs' && !t.ask && !t.key) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
   else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
@@ -758,7 +761,9 @@ function barHtml(cur, listCount) {
     let addr = cur.url || '';
     try { const u = new URL(addr); addr = `<span class="host">${esc(u.host)}</span>${esc((u.pathname === '/' ? '' : u.pathname) + u.search)}`; } catch (e) { addr = esc(addr); }
     return `<button class="tool" data-nav="back" ${cur.back ? '' : 'disabled'} aria-label="Back" title="Back">${ICONS.back}</button><button class="tool" data-nav="reload" aria-label="Reload" title="Reload">${ICONS.reload}</button>
-      <div class="addr"><span class="u">${addr}</span></div>`;
+      <div class="addr"><span class="u">${addr}</span></div>`
+      + (cur.handBack ? `<button class="bbtn primary" data-manual="${esc(cur.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : '')
+      + (cur.conn ? `<button class="mode-pill${cur.manual ? ' manual' : ''}" data-manual="${esc(cur.tab)}" data-on="${cur.manual ? '0' : '1'}" title="${cur.manual ? 'You’re driving: the agent can’t see or use this page. Click for Auto.' : 'The agent can use this page. Click to drive it yourself.'}">${cur.manual ? 'Manual' : 'Auto'}</button>` : '');
   }
   const f = cur.frame || { title: cur.title || cur.name };
   let h = f.back ? `<button class="tool" data-fr="back" aria-label="Back" title="Back">${ICONS.back}</button>` : '';
@@ -845,6 +850,7 @@ document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
+  if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
   if ((b = el('[data-attopen]'))) { call('attach-open', b.dataset.attopen); return; }
   if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }

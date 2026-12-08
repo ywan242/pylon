@@ -703,7 +703,7 @@ function taskPages(task) {
   const page = (t, c, extra) => {
     const h = t.history();
     return Object.assign({ tab: t.id, kind: c.kind === 'web' ? 'web' : 'term', conn: c.id, name: c.name, url: t.url, title: t.title, favicon: t.favicon,
-      back: h.canGoBack(), loading: t.wc.isLoading() }, look(c), extra || {});
+      back: h.canGoBack(), loading: t.wc.isLoading(), manual: !!t.manual, handBack: !!(t.manual && pylon && pylon.manualWaiting(c.id)) }, look(c), extra || {});
   };
   for (const c of order) {
     const t = tabOf(c);
@@ -864,7 +864,7 @@ function tabView(t) {
   const v = { id: t.id, kind: k, conn: c ? c.id : '', connName: c ? c.name : '', loading: t.wc.isLoading(), favicon: t.favicon, url: t.url,
     back: h.canGoBack(), fwd: h.canGoForward(), busy: Date.now() - t.touched < 2500 || !!(t.agentNote && Date.now() - t.agentNote.at < 2500), error: !!t.error, ask: cardsWaiting().tabsOn.has(t.id) };
   Object.assign(v, look(c));
-  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; }
+  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
   else if (k === 'term') v.title = 'Terminal';
   else if (k === 'memo') v.title = 'Memo';
@@ -1959,7 +1959,7 @@ function pylContext(body, note) {
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       const now = task && conns.task(task.id);
@@ -1968,8 +1968,9 @@ function pylContext(body, note) {
       const was = now.waiting;
       if (now.status === 'needs') conns.updateTask(task.id, { status: r && r.busy ? 'running' : 'done', waiting: '' });
       // A sign-in that outlived its turn (the command ran out of time): it hears it can carry on.
-      if (signedIn === true && was === 'sign-in' && !(r && r.busy) && ['needs', 'done'].includes(now.status)) {
-        setTimeout(() => { try { runTask(conns.task(task.id), '[From Pylon, not the user] The user signed in, and the command you were waiting on carried on. Run it again if you need its output, then carry on with the task.', false, { text: 'Pylon: you signed in. Carrying on.' }); } catch (e) { /* busy */ } }, 1500);
+      if (signedIn === true && (was === 'sign-in' || was === 'manual') && !(r && r.busy) && ['needs', 'done'].includes(now.status)) {
+        const m = was === 'manual';
+        setTimeout(() => { try { runTask(conns.task(task.id), `[From Pylon, not the user] The user ${m ? 'handed the page back' : 'signed in'}, and the command you were waiting on carried on. Run it again if you need its output, then carry on with the task.`, false, { text: m ? 'Pylon: you handed the page back. Carrying on.' : 'Pylon: you signed in. Carrying on.' }); } catch (e) { /* busy */ } }, 1500);
       }
     },
   };
@@ -2512,6 +2513,18 @@ function partialField(json, key) {
 }
 const unq = (x) => String(x || '').replace(/^(["'])([\s\S]*)\1$/, '$2');
 // A task that has run a pyl designs command (or was asked for a design).
+// A tab's Manual pill and Hand back (from the window's bar or a task's panel). on: manual or not;
+// back: handed back to the agent, so the site stays one whose sign-ins are manual. Turned off
+// otherwise, the site is no longer one: its sign-ins go back to the agent.
+function tabManual(a) {
+  const t = tabs.get(String((a && a.id) || ''));
+  if (!t || typeof t.setManual !== 'function') return false;
+  const c = connOfTab(t);
+  if (a.on) { t.setManual(true); if (c && c.kind === 'web' && !c.manual) conns.update(c.id, { manual: true }); }
+  else { t.setManual(false); if (c && c.manual && !a.back) conns.update(c.id, { manual: false }); }
+  pushState();
+  return true;
+}
 const usesDesigns = (t) => !!t && (t.steps.some((s) => s.kind === 'cmd' && /^pyl designs\b/.test(s.cmd || '')) || /\bdesign/i.test(t.prompt || ''));
 // At a task's end: a design Pylon made for it that never got an artboard goes.
 function dropAutoDesign(id) {
@@ -4257,6 +4270,7 @@ async function pageCommand(t, cmd, arg) {
       else runTask(task, text, false);
       return true;
     }
+    case 'tab-manual': return tabManual(a);
     // Files for a task's message: dropped or pasted (a path, or the bytes), or picked.
     case 'attach-add': return attachSave(a);
     case 'attach-pick': {
@@ -4718,6 +4732,7 @@ async function command(cmd, arg) {
     case 'show-src': showSource(String(arg)); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
     case 'conns-ws': return connsWs(arg || {});
+    case 'tab-manual': return tabManual(arg);
     case 'conns-ws-check': return connsWsCheck(arg || {});
     case 'cli-quick': return cliQuick();
     case 'tab-select': selectTab(arg); return true;

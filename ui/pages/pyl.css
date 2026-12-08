@@ -534,3 +534,11 @@ body.dropping .bar2 { border-color: var(--accent, var(--line3)); box-shadow: 0 0
 body.float .bar2 .ic { width: 26px; height: 26px; }
 body.float .att, body.float .att.img, body.float .att.wait { height: 40px; }
 body.float .att.img, body.float .att.wait { width: 40px; }
+
+/* A connection's page in the panel: Auto, or Manual when you drive it. */
+.pbar .mode-pill { height: 24px; padding: 0 10px; margin: 0 4px; border-radius: 12px; font-size: calc(var(--fs) - 1.5px); color: var(--faint); border: 1px solid var(--line2); white-space: nowrap; flex: none; }
+.pbar .mode-pill:hover { color: var(--text); background: var(--hover); }
+.pbar .mode-pill.manual { background: #FCEFD6; border-color: #F0C985; color: #7A4A06; font-weight: 500; }
+.quiet.wait .bbtn { margin-left: 10px; }
+.quiet .bbtn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg); color: var(--text); font-size: calc(var(--fs) - 1px); font-weight: 500; white-space: nowrap; flex: none; }
+.quiet .bbtn:hover { border-color: var(--line3); }
