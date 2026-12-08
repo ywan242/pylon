@@ -2377,6 +2377,62 @@ const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in 
 3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files.
 4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
 Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
+// Files the person attaches to a task's message: copied (so the originals can go anywhere) to a
+// folder of Pylon's while the message is written, then moved into the task's folder, Attached/,
+// where its agent can read them (Pylon's own data is closed to it). The agent gets their paths.
+const ATT_DIR = file('attachments');
+const ATT_MAX = 50 * 1024 * 1024;
+const IMG_EXT = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
+function attachSave(a) {
+  const src = a && a.path ? String(a.path) : '';
+  let name = String((a && a.name) || (src ? path.basename(src) : '') || 'file').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 120) || 'file';
+  if (!path.extname(name) && a && /^image\/(png|jpeg|gif|webp)$/.test(a.type || '')) name += '.' + a.type.split('/')[1].replace('jpeg', 'jpg');
+  let size;
+  if (src) {
+    const st = fs.statSync(src);
+    if (!st.isFile()) throw new Error(`${name} is a folder. Attach files.`);
+    size = st.size;
+  } else size = a && a.data ? a.data.byteLength : 0;
+  if (size > ATT_MAX) throw new Error(`${name} is over 50 MB.`);
+  const dir = path.join(ATT_DIR, Date.now().toString(36) + crypto.randomBytes(3).toString('hex'));
+  fs.mkdirSync(dir, { recursive: true });
+  const to = path.join(dir, name);
+  if (src) fs.copyFileSync(src, to); else fs.writeFileSync(to, Buffer.from(a.data));
+  return attachInfo(to);
+}
+const staged = (f) => { const x = path.resolve(String(f || '')); return x.startsWith(path.resolve(ATT_DIR) + path.sep) && fs.existsSync(x) ? x : ''; };
+const ATTACHED = new RegExp(`\\${path.sep}Tasks\\${path.sep}t[0-9a-f]+\\${path.sep}Attached\\${path.sep}[^\\${path.sep}]+$`);
+const inAtt = (f) => { const x = path.resolve(String(f || '')); return staged(x) || (ATTACHED.test(x) && fs.existsSync(x) ? x : ''); };
+function attachInfo(f) {
+  const image = IMG_EXT.test(f);
+  return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? attachThumb(f) : '' };
+}
+function attachThumb(f) {
+  const img = nativeImage.createFromPath(f);
+  if (img.isEmpty()) return '';
+  const { width, height } = img.getSize();
+  const k = 240 / Math.max(width, height);
+  return (k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img).toDataURL();
+}
+// The files a message carries (only Pylon's own copies), moved into the task's folder.
+function attachMove(task, x) {
+  const list = (Array.isArray(x) ? x : []).map(staged).filter(Boolean).slice(0, 20);
+  if (!list.length) return [];
+  const dir = path.join(pylon.taskDir(task.id), 'Attached');
+  fs.mkdirSync(dir, { recursive: true });
+  return list.map((f) => {
+    const ext = path.extname(f), base = path.basename(f, ext);
+    let to = path.join(dir, base + ext);
+    for (let n = 2; fs.existsSync(to); n++) to = path.join(dir, `${base} ${n}${ext}`);
+    fs.renameSync(f, to);
+    try { fs.rmdirSync(path.dirname(f)); } catch (e) { /* not empty */ }
+    return to;
+  });
+}
+function attachLines(files) {
+  if (!files.length) return '';
+  return `[The user attached ${files.length === 1 ? 'a file' : `${files.length} files`} to this message. Open ${files.length === 1 ? 'it' : 'them'} to see what ${files.length === 1 ? 'it is' : 'they are'} (images: view them with your file-reading tool):\n${files.map((f) => `- ${f}`).join('\n')}]`;
+}
 function taskPrompt(task, text, first) {
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
@@ -2413,7 +2469,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const step = shown ? { kind: 'you', text: shown.text, on: shown.on, at: Date.now() } : { kind: 'you', text, at: Date.now() };
+    const step = shown ? { kind: 'you', text: shown.text, on: shown.on, ...(shown.files && shown.files.length ? { files: shown.files } : {}), at: Date.now() } : { kind: 'you', text, at: Date.now() };
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false });
   }
   r.run(taskPrompt(task, text, first), { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
@@ -4011,7 +4067,8 @@ async function pageCommand(t, cmd, arg) {
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
     case 'task-run': {
-      const text = String(a.prompt || '').trim();
+      const hasFiles = (Array.isArray(a.files) ? a.files : []).some(staged);
+      const text = String(a.prompt || '').trim() || (hasFiles ? 'See the attached files.' : '');
       if (!text) throw new Error('Say what the task is.');
       const agent = ['claude', 'codex', 'antigravity'].includes(a.agent) ? a.agent : settings.get('agent');
       if (a.agent && a.agent !== settings.get('agent')) settings.set('agent', agent);
@@ -4023,7 +4080,9 @@ async function pageCommand(t, cmd, arg) {
       const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
-      runTask(task, text, true);
+      const files = attachMove(task, a.files);
+      if (files.length) conns.updateTask(task.id, { attached: files });
+      runTask(task, files.length ? text + '\n\n' + attachLines(files) : text, true);
       if (bd) syncBuild(bd.id);
       return task;
     }
@@ -4130,11 +4189,25 @@ async function pageCommand(t, cmd, arg) {
     case 'task-reply': {
       const task = conns.task(a.id);
       if (!task) throw new Error('No such task');
+      if ((taskRunners.get(task.id) || {}).busy) throw new Error('This task is still working.');
+      const files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
-      if (!text) return false;
-      runTask(task, text, false);
+      if (!text && !files.length) return false;
+      if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
+      else runTask(task, text, false);
       return true;
     }
+    // Files for a task's message: dropped or pasted (a path, or the bytes), or picked.
+    case 'attach-add': return attachSave(a);
+    case 'attach-pick': {
+      const r = await dialog.showOpenDialog(win, { title: 'Add files or photos', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] });
+      if (r.canceled) return [];
+      const out = [];
+      for (const f of r.filePaths.slice(0, 20)) { try { out.push(attachSave({ path: f })); } catch (e) { out.push({ error: e.message }); } }
+      return out;
+    }
+    case 'attach-thumb': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f) : ''; }
+    case 'attach-open': { const f = inAtt(a); if (f) shell.openPath(f); return !!f; }
     // The user answering a task's question on its page, as on the card.
     case 'task-key': {
       const w = keyWaits.get(String(a.id));

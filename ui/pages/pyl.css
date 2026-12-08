@@ -503,3 +503,34 @@ body.float .send, body.float .stopb { width: 26px; height: 26px; }
 /* In App Builder's window: the conversation alone. */
 .tp.solo .pane, .tp.solo .resizer, .tp.solo .ptoggle { display: none !important; }
 .tp.solo .left { flex: 1 1 auto; width: auto !important; max-width: none; }
+
+/* Files attached to a message: above the text in the box, and above the message once sent. */
+.bar2 { flex-wrap: wrap; }
+.attwrap { order: -1; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px; }
+.attwrap:empty { display: none; }
+.att { position: relative; height: 56px; border-radius: 10px; border: 1px solid var(--line2); background: var(--raise); flex: none; }
+.att.img { width: 56px; overflow: visible; }
+.att.img img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
+.att.file { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; max-width: 220px; }
+.att .afi { color: var(--dim); display: grid; place-items: center; }
+.att .an { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.att .nm { font-size: calc(var(--fs) - 0.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att .as { font-size: calc(var(--fs) - 2px); color: var(--faint); }
+.att.wait { width: 56px; background: var(--hover); animation: attpulse 1s ease-in-out infinite alternate; }
+@keyframes attpulse { from { opacity: 0.5; } to { opacity: 1; } }
+.attx { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); color: var(--bg); display: none; place-items: center; }
+.attx svg { width: 10px; height: 10px; }
+.att:hover .attx, .attx:focus-visible { display: grid; }
+.plusmenu { position: absolute; left: 4px; bottom: calc(100% + 8px); width: 220px; padding: 6px; background: #16181D; color: #F2F2F0; border-radius: 12px; box-shadow: 0 20px 50px rgba(20,20,24,0.28); z-index: 6; }
+.plusmenu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; color: inherit; }
+.plusmenu button:hover { background: rgba(255,255,255,0.1); }
+body.dropping .bar2 { border-color: var(--accent, var(--line3)); box-shadow: 0 0 0 3px rgba(80,120,255,0.18); }
+.youfiles { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 80%; margin-bottom: -4px; }
+.yimg { width: 88px; height: 88px; border-radius: 10px; overflow: hidden; background: var(--raise); border: 1px solid var(--line2); padding: 0; }
+.yimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.yfile { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg); font-size: calc(var(--fs) - 0.5px); max-width: 240px; }
+.yfile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yimg:hover, .yfile:hover { border-color: var(--line3); }
+body.float .bar2 .ic { width: 26px; height: 26px; }
+body.float .att, body.float .att.img, body.float .att.wait { height: 40px; }
+body.float .att.img, body.float .att.wait { width: 40px; }

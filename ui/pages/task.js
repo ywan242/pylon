@@ -10,6 +10,7 @@ const T = {
   build: params.get('build') === '1', // Build an app: the agent builds one with the person
   b: params.get('b') || '', // in App Builder: the app being built
   solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
+  att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
 // over the page; it draws the pill or the card, and the same dock as here.
@@ -22,6 +23,8 @@ const ICONS = {
   chev: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>',
   computer: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8" rx="1.5"/><path d="M1.5 13.5h13"/></svg>',
   x: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  clip: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 7.5l-5.3 5.3a3.3 3.3 0 0 1-4.7-4.7l5.6-5.6a2.2 2.2 0 0 1 3.1 3.1l-5.5 5.5a1.1 1.1 0 0 1-1.6-1.6L9.7 4.4"/></svg>',
+  at: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1a1.9 1.9 0 0 0 3.8 0V8A6.4 6.4 0 1 0 12 13"/></svg>',
   back: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
   reload: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>',
   expand: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>',
@@ -49,7 +52,9 @@ function buildNew() {
     <div class="mid"><div class="pick" id="pick"></div></div>
     <div class="dock">
       <div class="bar2" id="box">
-        <button class="ic" data-act="at" aria-label="Mention a connection" title="Mention a connection (@)">${ICONS.plus}</button>
+        <div class="attwrap" id="attsNew"></div>
+        <button class="ic" data-act="plus" aria-label="Add" aria-haspopup="menu" title="Add files or mention a connection">${ICONS.plus}</button>
+        <div class="plusmenu" id="plusmenu" role="menu" hidden><button role="menuitem" data-act="attach">${ICONS.clip}Add files or photos</button><button role="menuitem" data-act="at">${ICONS.at}Mention a connection</button></div>
         <textarea id="prompt" rows="1" spellcheck="true"></textarea>
         <button class="send" id="run" aria-label="Run" title="Run (↵)">${ICONS.up}</button>
         <div id="menu" class="mentions" hidden></div>
@@ -109,7 +114,61 @@ function liveText(t) {
   const took = Date.now() - (L.since || Date.now());
   return [L.label, L.kb, took > 2000 ? clock(took) : ''].filter(Boolean).join(' · ');
 }
-const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim()); };
+const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim() && !T.att.length); };
+
+/* ---------- Files attached to a message ---------- */
+// Dropped, pasted or picked: main keeps a copy and the agent gets its path. Images show small.
+const fsize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const IS_IMG = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
+const attBox = () => $('prompt') || $('replyText');
+function attHtml() {
+  if (!T.att.length && !T.attWait) return '';
+  const x = (i, f) => `<button type="button" class="attx" data-unatt="${i}" aria-label="Remove ${esc(f.name)}" title="Remove">${ICONS.x}</button>`;
+  return T.att.map((f, i) => (f.thumb
+    ? `<span class="att img" title="${esc(f.name)}"><img src="${esc(f.thumb)}" alt="${esc(f.name)}">${x(i, f)}</span>`
+    : `<span class="att file" title="${esc(f.name)}"><span class="afi">${ICONS.file}</span><span class="an"><span class="nm">${esc(f.name)}</span><span class="as">${fsize(f.size)}</span></span>${x(i, f)}</span>`)).join('')
+    + '<span class="att wait"></span>'.repeat(T.attWait);
+}
+function drawAtt() {
+  if ($('attsNew')) { put($('attsNew'), attHtml()); sendable(); }
+  else if (T.task) renderTask();
+}
+async function addFiles(list) {
+  for (const f of Array.from(list || [])) {
+    if (T.att.length + T.attWait >= 20) { toast('Up to 20 files a message.'); break; }
+    const where = api.pathOf ? api.pathOf(f) : '';
+    if (!where && f.size > 50 * 1024 * 1024) { toast(`${f.name} is over 50 MB.`); continue; }
+    T.attWait++;
+    drawAtt();
+    try {
+      T.att.push(await call('attach-add', where ? { path: where } : { name: f.name || 'Pasted', type: f.type, data: new Uint8Array(await f.arrayBuffer()) }));
+    } catch (e) { /* call() said why */ } finally { T.attWait--; drawAtt(); }
+  }
+  const b = attBox();
+  if (b) b.focus();
+}
+async function pickFiles() {
+  T.plusOpen = false;
+  if ($('plusmenu')) $('plusmenu').hidden = true;
+  const got = await call('attach-pick').catch(() => []);
+  for (const r of got || []) { if (r.error) toast(r.error); else if (T.att.length < 20) T.att.push(r); }
+  drawAtt();
+  const b = attBox();
+  if (b) b.focus();
+}
+// In the conversation: what a message carried. Click one to open it.
+function youFiles(list) {
+  if (!list || !list.length) return '';
+  return `<div class="youfiles">${list.map((p) => {
+    const name = p.split('/').pop();
+    if (IS_IMG.test(p)) {
+      const src = T.thumbs[p];
+      if (src === undefined) { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; renderTask(); }).catch(() => { T.thumbs[p] = null; }); }
+      if (src !== null) return `<button class="yimg" data-attopen="${esc(p)}" title="${esc(name)}">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
+    }
+    return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
+  }).join('')}</div>`;
+}
 const isOn = (id) => id === T.connId || T.picked.has(id);
 // A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
 // middle shows recent tasks; @ in the box still names a connection, and a task started from a
@@ -185,10 +244,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && T.modeOp
 document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pick(Number(b.dataset.pick)); } });
 async function run() {
   const text = $('prompt').value.trim();
-  if (!text) { $('prompt').focus(); return; }
+  if (!text && !T.att.length) { $('prompt').focus(); return; }
+  if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, agent: $('agent').value, mode: T.mode, build: T.build, b: T.b });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, build: T.build, b: T.b });
+    T.att = [];
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
     await loadTask();
@@ -334,7 +395,7 @@ function describe(cmd, out) {
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 function stepHtml(s, i, t, n, showWhere) {
-  if (s.kind === 'you') return `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>`;
+  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${md(s.text)}</div>`;
   const read = s.cmd.match(/^read (\S+)$/);
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';
@@ -464,13 +525,13 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText';
     const hint = T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), `<form class="bar2" id="reply"><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
+    put($('dock'), `<form class="bar2" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ic" data-act="attach" aria-label="Add files or photos" title="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
     if (r.value !== keep) { r.value = keep; grow(r); }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
-    if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim());
+    if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim() && !T.att.length);
   }
 }
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
@@ -639,7 +700,7 @@ function renderTask() {
   // The conversation
   const scroller = $('scroller');
   const atEnd = T.atEnd;
-  let h = `<div class="you">${esc(t.prompt)}</div>`;
+  let h = youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
@@ -784,6 +845,9 @@ document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
+  if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
+  if ((b = el('[data-attopen]'))) { call('attach-open', b.dataset.attopen); return; }
+  if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
@@ -830,6 +894,8 @@ document.addEventListener('click', async (e) => {
   else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
   else if (act === 'mode') toggleMode();
   else if (act === 'add') call('add-conn', {});
+  else if (act === 'plus') { T.plusOpen = !T.plusOpen; $('plusmenu').hidden = !T.plusOpen; }
+  else if (act === 'attach') pickFiles();
   else if (act === 'at') {
     const p = $('prompt');
     const at = p.selectionStart;
@@ -846,17 +912,28 @@ document.addEventListener('submit', async (e) => {
   if (e.target.id === 'keyForm') { const b = e.target.querySelector('[data-key=save]'); if (b) b.click(); return; }
   if (e.target.id !== 'reply') return;
   const text = $('replyText').value.trim();
-  if (!text) return;
+  if (!text && !T.att.length) return;
+  if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   if (t && (t.status === 'running' || (t.status === 'needs' && t.working))) { toast('Still working. Stop it first, or wait.'); return; }
-  try { await call('task-reply', { id: T.id, text }); } catch (err) { return; }
+  try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
+  T.att = [];
   $('replyText').value = '';
   T.saidNo = false;
   T.stick = true;
   await loadTask();
 });
+// Files dropped anywhere on the page, or pasted into the box, go with the message.
+const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+document.addEventListener('dragover', (e) => { if (hasFiles(e) && attBox()) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dropping'); } });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+document.addEventListener('drop', (e) => { document.body.classList.remove('dropping'); if (hasFiles(e) && attBox()) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
+document.addEventListener('paste', (e) => {
+  const files = e.clipboardData && Array.from(e.clipboardData.files || []);
+  if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
+});
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qopt'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim()); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim() && !T.att.length); } });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
   // The agent's question: numbers pick (or tick), ↑/↓ move, return answers, esc skips.
