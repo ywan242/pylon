@@ -3832,6 +3832,18 @@ const payWaits = new Map(); // task id → the pay card on show: { id, fields, t
 // too) and presses the page's pay button. The agent only hears which card paid. The user's rules
 // in the Cards app come first: a card agents may not use, or a payment over its limits, is
 // turned down without asking.
+// A card's billing address from the Cards page: a saved one ({ id }), a new one ({ fields }: saved
+// to the vault, so the next card can pick it), or none (null).
+function billingFrom(cardId, a) {
+  if (a === undefined) return;
+  let id = a && a.id ? String(a.id) : '';
+  if (!id && a && a.fields) {
+    const f = a.fields;
+    if (!String(f.line1 || '').trim() || !String(f.postal || '').trim()) throw new Error('A new address needs at least the street and the ZIP.');
+    id = vault.add('address', f).id;
+  }
+  cards.setBilling(cardId, id);
+}
 async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, press }) {
   const c = ctx || {};
   const cur = String(currency || 'USD').toUpperCase().slice(0, 3);
@@ -3880,11 +3892,17 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   const now = await cards.fieldsOn(tab.wc);
   if (!now.some((f) => f.g === 'cc-number')) return { out: 'The card boxes went from the page before Pylon could fill them in. Read the page, open the card step again, then pay again.', code: 4 };
   showTab(tab);
-  const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }));
+  const addr = cards.billingOf(item.id);
+  const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }), addr);
   vault.touch(item.id);
   const filled = r.done.map((g) => CARD_WORDS[g]).join(', ');
   if (!r.done.includes('cc-number') || r.failed.length) {
     return { out: `Pylon filled ${cards.short(item)} into the page${filled ? ` (${filled})` : ''}, but ${r.failed.map((g) => CARD_WORDS[g]).join(', ') || 'the number'} wouldn't take it. Nothing was paid. Screenshot the page, and if a box is still empty, ask the user to finish it there (pyl web ${conn.id} guide).`, code: 1 };
+  }
+  // A billing address the page asks for and Pylon couldn't give: don't press Pay on a form that will refuse.
+  if (r.noAddr.length) {
+    cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: 'filled' }, base));
+    return { out: `Filled ${cards.short(item)} into the card boxes (${filled}), but the billing ${r.noAddr.map((g) => CARD_WORDS[g]).join(', ')} is still empty: ${addr ? 'the page wouldn\'t take it' : 'this card has no billing address saved'}. Nothing was paid. Tell the user ${addr ? 'to type it on the page' : 'to add a billing address to the card in the Cards app, then pay again'}. Don't type an address yourself.`, code: 1 };
   }
   if (!press) {
     cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: 'filled' }, base));
@@ -4391,6 +4409,7 @@ async function pageCommand(t, cmd, arg) {
       const f = a.fields || {};
       if (String(f.number || '').replace(/\D/g, '').length < 12) throw new Error('That card number is too short.');
       const item = vault.add('card', f, { title: a.title });
+      billingFrom(item.id, a.address);
       sendPages('vault', vault.forUser()); sendPages('cards', null);
       return item.id;
     }
@@ -4399,6 +4418,7 @@ async function pageCommand(t, cmd, arg) {
       const f = Object.fromEntries(Object.entries(a.fields || {}).filter(([, v]) => v !== undefined && v !== ''));
       if (Object.keys(f).length) patch.fields = f;
       vault.update(String(a.id), patch);
+      if (a.address !== undefined) billingFrom(String(a.id), a.address);
       sendPages('vault', vault.forUser()); sendPages('cards', null);
       return true;
     }

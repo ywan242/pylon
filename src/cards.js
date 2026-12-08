@@ -12,13 +12,30 @@ const money = (n, cur) => { try { return new Intl.NumberFormat('en-US', { style:
 const CARD_KINDS = new Set(['cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-name']);
 // Filled in this order: some forms move on to the next box once one is full.
 const ORDER = ['cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-name'];
+// The card's billing address, filled into boxes the checkout leaves empty (never a shipping one).
+const ADDR_KINDS = ['line1', 'line2', 'city', 'region', 'postal', 'country'];
+const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
+const COUNTRIES = [['US', 'USA', 'United States', 'United States of America'], ['CA', 'CAN', 'Canada'], ['GB', 'UK', 'United Kingdom', 'Great Britain'], ['AU', 'Australia'], ['DE', 'Germany'], ['FR', 'France'], ['JP', 'Japan'], ['CN', 'China'], ['IN', 'India'], ['MX', 'Mexico']];
+// The ways a page may write a state or country: "CA" or "California"; "US" or "United States".
+function addrVals(g, v) {
+  const s = String(v || '').trim();
+  if (!s) return [];
+  if (g === 'region') {
+    const up = s.toUpperCase();
+    if (US_STATES[up]) return [up, US_STATES[up]];
+    const code = Object.keys(US_STATES).find((k) => US_STATES[k].toLowerCase() === s.toLowerCase());
+    return code ? [US_STATES[code], code] : [s];
+  }
+  if (g === 'country') { const row = COUNTRIES.find((r) => r.some((x) => x.toLowerCase() === s.toLowerCase())); return row ? [s].concat(row.filter((x) => x !== s)) : [s]; }
+  return [s];
+}
 
 // Run in each frame of the page.
 const FIELDS = 'document.querySelectorAll(\'input, select\')';
 const SCAN = `(() => {
   const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled; };
   const labelOf = (el) => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.getAttribute('data-placeholder') || '').slice(0, 80);
-  return Array.from(${FIELDS}).map((el, i) => ({ i, tag: el.tagName, type: el.type || '', name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: labelOf(el), placeholder: el.placeholder || '', maxLength: el.maxLength, shown: vis(el) }));
+  return Array.from(${FIELDS}).map((el, i) => ({ i, tag: el.tagName, type: el.type || '', name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: labelOf(el), placeholder: el.placeholder || '', maxLength: el.maxLength, shown: vis(el), filled: el.tagName !== 'SELECT' && !!el.value, ship: /ship|deliver/i.test((el.getAttribute('autocomplete') || '') + ' ' + el.name + ' ' + el.id) }));
 })()`;
 const focusIn = (i) => `(() => { const el = ${FIELDS}[${i}]; if (!el) return false; el.focus(); if (el.select) { try { el.select(); } catch (e) { /* not text */ } } return document.activeElement === el; })()`;
 const lengthIn = (i) => `(() => { const el = ${FIELDS}[${i}]; return el ? String(el.value || '').replace(/\\s/g, '').length : -1; })()`;
@@ -92,11 +109,23 @@ class Cards {
   }
   forUser() {
     return {
-      cards: this.cards().map((i) => ({ id: i.id, title: i.title, brand: brand(i.fields.number), last4: digits(i.fields.number).slice(-4), exp: i.fields.exp || '', name: i.fields.name || '', hasCvc: !!i.fields.cvc, rules: this.rules(i.id), spent: this.spent(i.id), used: i.used || 0 })),
+      cards: this.cards().map((i) => ({ id: i.id, title: i.title, brand: brand(i.fields.number), last4: digits(i.fields.number).slice(-4), exp: i.fields.exp || '', name: i.fields.name || '', hasCvc: !!i.fields.cvc, rules: this.rules(i.id), spent: this.spent(i.id), used: i.used || 0,
+        address: ((a) => (a ? { id: a.id, title: a.title, line: Cards.line(a) } : null))(this.billingOf(i.id)) })),
+      addresses: this.addresses().map((a) => ({ id: a.id, title: a.title, line: Cards.line(a) })),
       payments: this.data().payments.slice(0, 50),
     };
   }
-  removed(id) { const d = this.data(); if (d.rules[id]) { delete d.rules[id]; this.save(); } }
+  removed(id) { const d = this.data(); delete d.rules[id]; if (d.billing) delete d.billing[id]; this.save(); }
+  // A card's billing address: an address item in the vault, so other cards can use it too.
+  addresses() { return this.vault.load().filter((i) => i.kind === 'address'); }
+  billingOf(id) { const a = (this.data().billing || {})[id]; return a ? this.addresses().find((i) => i.id === a) || null : null; }
+  setBilling(id, addressId) {
+    const d = this.data();
+    d.billing = d.billing || {};
+    if (addressId) { this.vault.get(addressId); d.billing[id] = addressId; } else delete d.billing[id];
+    this.save();
+  }
+  static line(a) { const f = a.fields || {}; return [[f.line1, f.line2].filter(Boolean).join(', '), f.city, [f.region, f.postal].filter(Boolean).join(' '), f.country].filter(Boolean).join(', '); }
 
   // The card fields on a tab's page, in every frame: [{ frame, i, g, maxLength }].
   async fieldsOn(wc) {
@@ -109,22 +138,32 @@ class Cards {
       for (const d of list || []) {
         if (!d.shown) continue;
         const g = guess(d);
-        if (CARD_KINDS.has(g) && !out.some((x) => x.g === g)) out.push({ frame, i: d.i, g, maxLength: d.maxLength, tag: d.tag });
+        if (out.some((x) => x.g === g)) continue;
+        if (CARD_KINDS.has(g)) out.push({ frame, i: d.i, g, maxLength: d.maxLength, tag: d.tag });
+        else if (ADDR_KINDS.includes(g) && !d.ship && !d.filled) out.push({ frame, i: d.i, g, maxLength: d.maxLength, tag: d.tag, addr: true });
       }
     }
-    return out.sort((a, b) => ORDER.indexOf(a.g) - ORDER.indexOf(b.g));
+    const at = (g) => (ORDER.includes(g) ? ORDER.indexOf(g) : 10 + ADDR_KINDS.indexOf(g));
+    return out.sort((a, b) => at(a.g) - at(b.g));
   }
   // Fill a card into the fields found. cvc: one typed for this payment (else the vault's).
   // typeText: types into the box that has focus, through the browser's own input (the debugger's
   // Input.insertText; WebContents.insertText crashes a page when the box is in another site's frame).
-  // Returns the kinds filled and the ones that wouldn't take a value.
-  async fill(fields, item, cvc, typeText) {
+  // addr: the card's billing address, for the address boxes. Returns the kinds filled, the card
+  // boxes that wouldn't take a value, and the address boxes left empty (none saved, or refused).
+  async fill(fields, item, cvc, typeText, addr) {
     const card = Object.assign({}, item, { fields: Object.assign({}, item.fields, cvc ? { cvc } : {}) });
-    const done = [], failed = [];
+    const done = [], failed = [], noAddr = [];
     for (const f of fields) {
-      let v = valueFor(card, f.g, { maxLength: f.maxLength });
-      if (v === null || v === undefined || v === '') continue;
-      const vals = Array.isArray(v) ? v : [String(v)];
+      let vals;
+      if (f.addr) {
+        vals = addr ? addrVals(f.g, addr.fields[f.g]) : [];
+        if (!vals.length) { if (f.g === 'postal' || f.g === 'line1') noAddr.push(f.g); continue; }
+      } else {
+        const v = valueFor(card, f.g, { maxLength: f.maxLength });
+        if (v === null || v === undefined || v === '') continue;
+        vals = Array.isArray(v) ? v : [String(v)];
+      }
       let ok = false;
       try {
         if (f.tag === 'SELECT') ok = await run(f.frame, setIn(f.i, vals), true);
@@ -134,18 +173,19 @@ class Cards {
             await typeText(vals[0]);
             await sleep(150);
             const len = await run(f.frame, lengthIn(f.i));
-            ok = f.g === 'cc-name' ? len > 0 : len > 0 && len >= digits(vals[0]).length;
+            ok = f.g === 'cc-name' || f.addr ? len > 0 : len > 0 && len >= digits(vals[0]).length;
           }
           if (!ok) ok = await run(f.frame, setIn(f.i, vals), true);
         }
       } catch (e) { ok = false; }
-      (ok ? done : failed).push(f.g);
+      if (ok) done.push(f.g); else if (f.addr) noAddr.push(f.g); else failed.push(f.g);
       await sleep(120);
     }
-    return { done, failed };
+    return { done, failed, noAddr };
   }
 }
 
-const WORDS = { 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'expiry month', 'cc-exp-year': 'expiry year', 'cc-csc': 'security code', 'cc-name': 'name on card' };
+const WORDS = { 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'expiry month', 'cc-exp-year': 'expiry year', 'cc-csc': 'security code', 'cc-name': 'name on card',
+  line1: 'street', line2: 'apartment', city: 'city', region: 'state', postal: 'ZIP', country: 'country' };
 
 module.exports = { Cards, money, WORDS };

@@ -102,6 +102,23 @@
   .sheet input { height: 36px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 11px; font-size: var(--fs); outline: none; }
   .sheet input:focus { border-color: var(--line3); }
   .sheet .two { display: flex; gap: 10px; } .sheet .two label { flex: 1; min-width: 0; }
+  .sheet { max-height: calc(100vh - 32px); overflow: auto; }
+  .billpick { display: flex; flex-direction: column; gap: 5px; }
+  .billpick .lbl { color: var(--dim); font-size: 12px; }
+  .billpick .opts { border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); }
+  .billpick .opt { flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--text); font-size: var(--fs); cursor: pointer; }
+  .billpick .opt:first-child { border-top: 0; }
+  .billpick .opt input { height: auto; width: auto; padding: 0; border: 0; margin: 2px 0 0; accent-color: var(--text); }
+  .billpick .opt b { font-weight: 600; margin-right: 6px; }
+  .billpick .opt.link { color: #2F6FDB; }
+  .billpick .newaddr { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 34px; }
+  .billpick .newaddr[hidden] { display: none; }
+  .billpick.only .opts { box-shadow: none; } .billpick.only .newaddr { padding: 0; }
+  .billpick .three { display: flex; gap: 8px; } .billpick .three input { flex: 1; min-width: 0; } .billpick .three .st { flex: none; width: 72px; } .billpick .three .zip { flex: none; width: 96px; }
+  .dim { color: var(--dim); } .small { font-size: 12px; }
+  .bill { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); line-height: 1.45; }
+  .bill .k { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+  .btn.sm { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
   .sheet .err { color: var(--bad); font-size: 12px; min-height: 16px; }
   .sheet .row { margin-top: 4px; justify-content: flex-end; }
 </style>
