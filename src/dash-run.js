@@ -41,14 +41,14 @@ function errorOf(err) {
 
 function makeRunner(o) {
   // o: tileRun (pylon's), sheetsFor(store) → the Sheets store of the dashboard's workspace, base (folder for sheet paths)
-  async function runScript(store, item, tile, range, run) {
+  async function runScript(store, item, tile, range, run, ws) {
     const f = store.script(item, tile);
     if (!fs.existsSync(f)) throw new Error('Its script is missing.');
     const py = tile.src.ext === '.py';
     const bin = py ? python() : process.execPath;
     if (!bin) throw new Error('python3 isn’t on this Mac: write the tile in JavaScript (.js) instead.');
     const { from, to } = rangeDates(range);
-    const r = o.tileRun(tile.src.conns || [], `${tile.title} (a tile on ${store.meta(item).title})`, run.who, run.ctx, run.quiet);
+    const r = o.tileRun(tile.src.conns || [], `${tile.title} (a tile on ${store.meta(item).title})`, run.who, run.ctx, run.quiet, ws);
     const env = Object.assign({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', HOME: require('os').homedir(), LANG: 'en_US.UTF-8', TZ: process.env.TZ || '',
       PYL_RANGE: range, PYL_FROM: ymd(from), PYL_TO: ymd(to), PYL_FROM_MS: String(from.getTime()), PYL_TO_MS: String(to.getTime()) }, r.env);
     if (!py) env.ELECTRON_RUN_AS_NODE = '1';
@@ -92,7 +92,7 @@ function makeRunner(o) {
         const r = await runSheet(tile, ws);
         out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: fromRows(tile.as, r.data, tile.src.unit) };
       } else {
-        const r = await runScript(store, item, tile, range, run || {});
+        const r = await runScript(store, item, tile, range, run || {}, ws);
         out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: checkData(tile.as, r.data), calls: r.calls };
       }
     } catch (e) {

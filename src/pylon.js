@@ -520,6 +520,12 @@ function makePylon(o) {
   // The workspace a command works in: its task's (the one shown in Pylon when it isn't a task's).
   const wsOf = (ctx) => (o.wsOf ? o.wsOf(ctx || {}) : 'personal');
   const wsName = (ws) => (o.wsName ? o.wsName(ws) : ws);
+  // A task works only with the connections in its workspace: what it's told, and the log line.
+  function notHere(c, ctx, cmd, who) {
+    const ws = wsOf(ctx);
+    log({ who, task: (ctx && ctx.task) || '', conn: c.id, cmd: String(cmd).slice(0, 300), code: 2, result: 'Not in this workspace' });
+    return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
+  }
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
   const taskDir = (id) => { const t = conns.task(String(id)); const d = path.join(o.wsDir ? o.wsDir(t && t.ws) : filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -1216,6 +1222,8 @@ function makePylon(o) {
     for (const name of String(names || '').split(',').map((x) => x.trim()).filter(Boolean)) {
       const c = conns.find(name);
       if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
+      // Each one, not only the first: pyl run here,elsewhere is checked as a whole name, which matches none.
+      if (!inWs(c, wsOf(ctx))) return notHere(c, ctx, `pyl run ${names}`, who);
       if (!cs.includes(c)) cs.push(c);
     }
     if (!cs.length) return { out: 'pyl run <conn>[,<conn>…] <script.py|script.js|command …>', code: 64 };
@@ -1230,11 +1238,13 @@ function makePylon(o) {
   }
   // A dashboard tile's run: read-only, and (once the user kept the tile) quiet: it never asks, opens
   // a sign-in or waits; what it can't do, it fails with. Ended with runEnd.
-  function tileRun(names, label, who, ctx, quiet) {
+  // ws: the dashboard's workspace; a tile reads only connections in it.
+  function tileRun(names, label, who, ctx, quiet, ws) {
     const cs = [];
     for (const name of names) {
       const c = conns.find(name);
       if (!c || c.kind === 'app') throw new Error(`No connection “${name}”. pyl list shows them.`);
+      if (ws && !inWs(c, ws)) throw new Error(`${c.name} isn't in the workspace “${wsName(ws)}”, so this tile can't read it. Add it to this workspace from its page in Pylon.`);
       if (!cs.includes(c)) cs.push(c);
     }
     const key = require('crypto').randomBytes(16).toString('hex');
@@ -1941,6 +1951,7 @@ function makePylon(o) {
             const c = conns.find(n);
             if (!c) return { out: `No connection “${n}”. These exist:\n${list('', ctx).out}`, code: 64 };
             if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: for a sheet use --sheet; tiles read websites, APIs and SSH hosts.`, code: 64 };
+            if (!inWs(c, wsOf(ctx))) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
             cs.push(c.id);
           }
           src = { kind: 'script', ext: path.extname(f).toLowerCase(), code, conns: cs };
@@ -3065,10 +3076,7 @@ function makePylon(o) {
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
     if (CONN_VERBS.has(verb) && name) {
       const c = conns.find(name), ws = wsOf(ctx);
-      if (c && !inWs(c, ws)) {
-        log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 2, result: 'Not in this workspace' });
-        return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
-      }
+      if (c && !inWs(c, ws)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
     }
     if (verb === 'ask') {
       let r;
