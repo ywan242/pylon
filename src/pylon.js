@@ -26,8 +26,9 @@ const APP_HELP = {
   cards: `Cards (Pylon's Cards app: the user's saved payment cards, and what agents may pay with each).
   pyl cards                                  the cards: name, last 4, whether agents may use it,
                                              its limits and what was paid this month. Never the number.
-  To pay at a checkout: pyl web <conn> pay --amount <39.00> --to "<who>" [--for "<what>"] --button <Pay>
-  (pyl web help). The user says yes each time; a payment over a card's limits is refused.`,
+  To pay at a checkout: pyl web <conn> pay --amount <39.00> --to '<who>' [--for '<what>'] --button <Pay>
+  (pyl web help). The user says yes each time; a payment over a card's limits is refused.
+  Single quotes: in double quotes the shell drops "$39" and the user sees a blank price.`,
   designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and ask changes of).
 A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
 the design shows beside it. When the user points at a part and asks for a change, that change comes to
@@ -320,13 +321,14 @@ The user's steps:
                                              numbered, and waits until they've done it. Use it instead
                                              of telling them in words; one page's steps at a time
 
-  pyl web <conn> pay --amount <39.00> --to "<who>" [--for "<what>"] [--currency USD] [--button <ref|"text">]
+  pyl web <conn> pay --amount <39.00> --to '<who>' [--for '<what>'] [--currency USD] [--button <ref|"text">]
                                              pay at a checkout with one of the user's saved cards:
                                              they say yes on a card naming who and how much, and
                                              Pylon fills the card into the page (its secure frames
                                              too) and presses --button (the page's Pay). You never
                                              see the number; never ask for it or type one. Run it
-                                             on the step that shows the card boxes, once.
+                                             on the step that shows the card boxes, once. Quote
+                                             --to and --for in single quotes, so a "$" stays.
 
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
@@ -857,11 +859,18 @@ function makePylon(o) {
   // Pay at a checkout with one of the user's saved cards: the user says yes on a card naming who
   // is paid and how much; Pylon fills the card into the page and presses the pay button.
   async function payHere(conn, argv, who, ctx) {
-    const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to "<who is paid>" [--for "<what it's for>"] [--currency USD] [--button <ref|"text">]`;
+    const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to '<who is paid>' [--for '<what it is for>'] [--currency USD] [--button <ref|"text">]`;
     const amount = Number(String(valueOf(argv, '--amount') || '').replace(/[^0-9.]/g, ''));
     const to = valueOf(argv, '--to') || '';
     if (!(amount > 0) || !to) throw new Error(USAGE);
     if (!pay) return { out: 'Paying with a saved card isn’t available here.', code: 1 };
+    // In double quotes the agent's shell drops "$1" and "$39" before Pylon sees them: "($1/mo, then $39/mo)"
+    // arrives as "(/mo, then /mo)". Don't put that in front of the user; ask for it again.
+    const lost = (t) => /(^|[\s(])\/\s?(mo|month|yr|year|wk|week|day)\b/i.test(t) || /\(\s*\)/.test(t) || /\b(for|then|at|from|only|just|of|is)\s{2,}\S/i.test(t);
+    for (const k of ['--to', '--for']) {
+      const t = valueOf(argv, k) || '';
+      if (t && lost(t)) return { out: `The ${k} text reads "${t}": a price in it was dropped by your shell, which reads $1 or $39 inside double quotes as a variable. Run it again with that text in single quotes, as in --for 'Basic plan ($1/mo for 3 months, then $39/mo)'.`, code: 2 };
+    }
     const tab = await ensureWebTab(conn);
     const button = valueOf(argv, '--button');
     const press = button ? async () => {
@@ -3270,7 +3279,7 @@ function makePylon(o) {
       const money = (n) => '$' + Number(n).toFixed(2);
       const out = !list ? 'Cards aren’t available here.' : !list.cards.length ? 'No cards saved. The user adds them in the Cards app; never ask for a number in the chat.'
         : list.cards.map((c) => `${c.title} ·· ${c.last4}${c.exp ? ' · expires ' + c.exp : ''} · ${c.rules.agents ? `agents may use it${c.rules.perPay ? ', up to ' + money(c.rules.perPay) + ' a payment' : ''}${c.rules.perMonth ? `, ${money(c.rules.perMonth)} a month (${money(c.spent)} spent)` : ''}` : 'only the user'}`).join('\n')
-          + '\nPay at a checkout with: pyl web <conn> pay --amount <n> --to "<who>" --button <Pay>';
+          + "\nPay at a checkout with: pyl web <conn> pay --amount <n> --to '<who>' --button <Pay>";
       log({ who, task: ctx.task || '', conn: 'cards', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 0, result: out.split('\n')[0].slice(0, 200) });
       return { out, code: 0 };
     }
