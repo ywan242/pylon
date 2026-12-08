@@ -8,7 +8,9 @@ function lib() {
   const refOf = new WeakMap();
   const vaulted = new WeakSet(); // fields the browser filled from the vault: their values are never read out
   const byRef = new Map();
-  let count = 0;
+  // A frame from another site numbers its refs from its own base (frame 2: ref_200001…), so a ref
+  // says which frame it's in.
+  let count = window.__cbBase || 0;
 
   const ref = (el) => {
     let r = refOf.get(el);
@@ -116,6 +118,19 @@ function lib() {
     return r.width > 0 && r.height > 0;
   }
 
+  // A box for a card's number, code or expiry (Pylon fills these from the Cards app, outside this
+  // reader): its value is never read out. Nor is anything that looks like a card number.
+  function cardBox(el) {
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (/cc-(number|csc|exp)/.test(ac)) return true;
+    const hay = [el.name, el.id, el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.getAttribute('data-elements-stable-field-name')].join(' ').toLowerCase();
+    if (/card.?num|cardnumber|cc.?num|\bcvc|\bcvv|\bcsc|security.?code|verification.?value|exp.?date|expir/.test(hay)) return true;
+    const d = String(el.value || '').replace(/[\s-]/g, '');
+    if (!/^\d{13,19}$/.test(d)) return false;
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) { let n = Number(d[d.length - 1 - i]); if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
+    return sum % 10 === 0;
+  }
   function extra(el, role) {
     const bits = [];
     if (role === 'heading') {
@@ -129,6 +144,7 @@ function lib() {
     } else if (['textbox', 'searchbox', 'spinbutton', 'slider', 'combobox'].includes(role)) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
         if (vaulted.has(el) && el.value) bits.push('value=(filled from the vault)');
+        else if (el.value && cardBox(el)) bits.push('value=(card details, hidden)');
         else if (el.type === 'password') { if (el.value) bits.push('value=(hidden)'); }
         else if (el.value) bits.push('value=' + q(clip(el.value, 80)));
         if (el.type && !['text', 'search', 'textarea'].includes(el.type)) bits.push('type=' + el.type);
@@ -231,6 +247,7 @@ function lib() {
           let doc = null;
           try { doc = el.contentDocument; } catch (e) { doc = null; }
           if (doc && doc.body) walk(doc.body, d, inter);
+          else if (el.__pylFrame) push(d, '@@frame:' + el.__pylFrame + '@@'); // Pylon reads it there
           else if (!onlyInteractive) push(d, 'text: "(content from another site, not readable here)"');
           return;
         }
@@ -507,7 +524,19 @@ function lib() {
     vaulted.add(el);
     return v;
   };
-  window.__cb = { tree, find, point, spotsOf, stillOn, at, select, setValue, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
+  // Where a frame from another site shows, in this document's viewport (its content box).
+  function frameBox(n) {
+    const el = deepAll(document).find((x) => x.tagName === 'IFRAME' && x.__pylFrame === n);
+    if (!el) return null;
+    const b = el.getBoundingClientRect(), st = getComputedStyle(el);
+    return { x: b.left + el.clientLeft + parseFloat(st.paddingLeft || 0), y: b.top + el.clientTop + parseFloat(st.paddingTop || 0), w: el.clientWidth, h: el.clientHeight };
+  }
+  function frameShow(n) {
+    const el = deepAll(document).find((x) => x.tagName === 'IFRAME' && x.__pylFrame === n);
+    if (el) { const b = el.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
+    return !!el;
+  }
+  window.__cb = { frameBox, frameShow, tree, find, point, spotsOf, stillOn, at, select, setValue, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }
 
 module.exports = { PAGE_LIB: '(' + lib.toString() + ')();' };

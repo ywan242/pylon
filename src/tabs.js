@@ -124,7 +124,7 @@ class Tab {
     on = !!on;
     if (on === !!this.manual || this.wc.isDestroyed()) return;
     this.manual = on;
-    this.worlds = {};
+    this.worlds = {}; this.fworlds = {};
     if (on) {
       try { if (this.wc.debugger.isAttached()) this.wc.debugger.detach(); } catch (e) { /* not attached */ }
       this.authenticator = null;
@@ -140,6 +140,10 @@ class Tab {
     for (const m of ['Runtime.enable', 'Log.enable', 'Page.enable']) d.sendCommand(m).catch(() => {});
     d.sendCommand('Network.enable', { maxTotalBufferSize: 50e6, maxResourceBufferSize: 10e6 }).catch(() => {});
     d.sendCommand('Runtime.addBinding', { name: '__pylPasskey' }).catch(() => {});
+    // Frames from other sites run apart from the page (Shopify's admin shows each settings page in
+    // one): the debugger hands each its own session, so the page tools can read and act in them.
+    this.kids = new Map();
+    d.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
     d.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: passkeyScript(this.mgr.touchID) }).catch(() => {});
     // Pylon passkeys: Chromium's authenticator for this tab, empty until a request is approved.
     if (!this.mgr.touchID) {
@@ -149,10 +153,85 @@ class Tab {
     }
   }
 
-  cdp(method, params) {
+  cdp(method, params, session) {
     if (this.manual) return Promise.reject(Object.assign(new Error('The user is driving this tab (manual mode).'), { manual: true }));
     this.attach();
-    return this.wc.debugger.sendCommand(method, params || {});
+    return session ? this.wc.debugger.sendCommand(method, params || {}, session) : this.wc.debugger.sendCommand(method, params || {});
+  }
+
+  // A frame from another site came or went (its session is its own; nested ones attach to it).
+  onKid(method, p, parent) {
+    this.kids = this.kids || new Map();
+    if (method === 'Target.attachedToTarget' && p.targetInfo && p.targetInfo.type === 'iframe') {
+      this.kids.set(p.sessionId, { frameId: p.targetInfo.targetId, parent: parent || '' });
+      this.wc.debugger.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, p.sessionId).catch(() => {});
+    } else if (method === 'Target.detachedFromTarget') this.kids.delete(p.sessionId);
+  }
+
+  // The frames of the page whose content its own scripts can't reach (another site's), in page
+  // order: [{ frameId, session (the debugger session it runs in), owner (the frame holding it),
+  // ownerSession, no (a number of its own, for its refs) }].
+  async frames() {
+    if (this.manual) return [];
+    this.attach();
+    this.frameNos = this.frameNos || new Map();
+    const kids = [...(this.kids || new Map())];
+    const out = [];
+    const walk = async (session, depth) => {
+      let tree;
+      try { tree = (await this.cdp('Page.getFrameTree', {}, session)).frameTree; } catch (e) { return; }
+      const seen = new Set();
+      const visit = async (node) => {
+        for (const ch of node.childFrames || []) {
+          const id = ch.frame.id;
+          seen.add(id);
+          const kid = kids.find(([, k]) => k.frameId === id);
+          const f = { frameId: id, session: kid ? kid[0] : session, owner: node.frame.id, ownerSession: session, url: ch.frame.url || '' };
+          out.push(f);
+          if (kid) { if (depth < 4) await walk(kid[0], depth + 1); } else await visit(ch);
+        }
+      };
+      await visit(tree);
+      // A frame from another site may be left out of its parent's tree: its session says where it is.
+      for (const [sid, k] of kids) {
+        if (k.parent !== (session || '') || seen.has(k.frameId)) continue;
+        out.push({ frameId: k.frameId, session: sid, owner: tree.frame.id, ownerSession: session, url: '' });
+        if (depth < 4) await walk(sid, depth + 1);
+      }
+    };
+    await walk(undefined, 0);
+    for (const f of out) {
+      if (!this.frameNos.has(f.frameId)) this.frameNos.set(f.frameId, this.frameNos.size + 1);
+      f.no = this.frameNos.get(f.frameId);
+    }
+    return out;
+  }
+
+  // Code in an isolated world of one frame (see evalIsolated).
+  async evalFrame(f, code, name) {
+    const key = f.frameId + '|' + (name || 'pylon');
+    this.fworlds = this.fworlds || {};
+    for (let attempt = 0; ; attempt++) {
+      if (!this.fworlds[key]) this.fworlds[key] = (await this.cdp('Page.createIsolatedWorld', { frameId: f.frameId, worldName: name || 'pylon' }, f.session)).executionContextId;
+      let r;
+      try { r = await this.cdp('Runtime.evaluate', { expression: code, contextId: this.fworlds[key], awaitPromise: true, returnByValue: true, userGesture: true }, f.session); }
+      catch (e) { delete this.fworlds[key]; if (attempt < 1) continue; throw e; }
+      if (r.exceptionDetails) { const ex = r.exceptionDetails.exception; throw new Error((ex && ex.description) || r.exceptionDetails.text || 'The frame threw an error.'); }
+      return r.result ? r.result.value : undefined;
+    }
+  }
+
+  // Tells the frame's owner element (the iframe, in the world named) which frame it is, so the
+  // page tools reading the owner know where to look: el.__pylFrame = f.no.
+  async markOwner(f, name) {
+    const { backendNodeId } = await this.cdp('DOM.getFrameOwner', { frameId: f.frameId }, f.ownerSession);
+    const main = !f.ownerSession && (await this.cdp('Page.getFrameTree')).frameTree.frame.id === f.owner;
+    let ctx;
+    if (main) { await this.evalIsolated('1', name); ctx = this.worlds[name]; }
+    else { const of = { frameId: f.owner, session: f.ownerSession }; await this.evalFrame(of, '1', name); ctx = this.fworlds[f.owner + '|' + name]; }
+    const { object } = await this.cdp('DOM.resolveNode', { backendNodeId, executionContextId: ctx }, f.ownerSession);
+    await this.cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function (n) { this.__pylFrame = n; }', arguments: [{ value: f.no }] }, f.ownerSession);
+    this.cdp('Runtime.releaseObject', { objectId: object.objectId }, f.ownerSession).catch(() => {});
   }
 
   // Run code in an isolated world of the page (its own globals; the page can't see or change them).
@@ -207,7 +286,7 @@ class Tab {
       if (main && !same) { this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
     });
     wc.on('did-navigate', (e, url, code, text) => {
-      this.worlds = {};
+      this.worlds = {}; this.fworlds = {};
       this.status = code; this.statusText = text || '';
       this.view.setBackgroundColor(this.mgr.background(url));
       this.mgr.onVisit(url);
@@ -233,7 +312,10 @@ class Tab {
     // The page closed itself (window.close), or its opener did.
     wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined); });
     wc.on('context-menu', (e, p) => this.menu(p));
-    wc.debugger.on('message', (e, method, params) => this.onCdp(method, params));
+    wc.debugger.on('message', (e, method, params, session) => {
+      if (method === 'Target.attachedToTarget' || method === 'Target.detachedFromTarget') this.onKid(method, params, session);
+      if (!session) this.onCdp(method, params);
+    });
   }
 
   menu(p) {

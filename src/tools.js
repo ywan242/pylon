@@ -59,15 +59,103 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   // task it's for, when that's open (reveal), else as the tab on show.
   const show = async (t) => { if (tabs.activeId !== t.id && !(reveal && reveal(t))) { tabs.select(t.id); await sleep(120); } };
 
-  const page = async (t, call) => {
-    const code = PAGE_LIB + `\n(async () => { try { return { ok: await (${call}) }; } catch (e) { return { err: String(e && e.message || e) }; } })()`;
-    let r;
-    try { r = await t.evalIsolated(code, 'pylon-tools'); }
-    catch (e) { throw new ToolError('The page could not run that: ' + e.message); }
+  const wrap = (call, base) => (base ? `window.__cbBase = ${base};\n` : '') + PAGE_LIB + `\n(async () => { try { return { ok: await (${call}) }; } catch (e) { return { err: String(e && e.message || e) }; } })()`;
+  const answer = (r) => {
     if (!r) throw new ToolError('The page did not answer. It may still be loading.');
     if (r.err) throw new ToolError(r.err);
     return r.ok;
   };
+  const pageMain = async (t, call) => {
+    let r;
+    try { r = await t.evalIsolated(wrap(call), 'pylon-tools'); }
+    catch (e) { throw new ToolError('The page could not run that: ' + e.message); }
+    return answer(r);
+  };
+
+  // Frames from another site (Shopify's admin shows each settings page in one) run apart from the
+  // page, so its own scripts can't reach in: the tools run in each such frame themselves. A frame's
+  // refs start at its number × FRAME_BASE (ref_200012 is in frame 2), so a ref says where it is.
+  const FRAME_BASE = 100000;
+  const inFrame = async (t, f, call) => {
+    let r;
+    try { r = await t.evalFrame(f, wrap(call, f.no * FRAME_BASE), 'pylon-tools'); }
+    catch (e) { throw new ToolError('The frame could not run that: ' + e.message); }
+    return answer(r);
+  };
+  // The frames, each told to its owner element, so the reader can say where each one sits.
+  const framesOf = async (t) => {
+    let fs = [];
+    try { fs = await t.frames(); } catch (e) { return []; }
+    for (const f of fs) await t.markOwner(f, 'pylon-tools').catch(() => {});
+    // Only frames someone can see: not a tracker's 1×1 or a hidden one.
+    for (const f of fs) { const b = await inOwner(t, fs, f, `__cb.frameBox(${f.no})`).catch(() => null); f.seen = !!b && b.w >= 30 && b.h >= 30; }
+    return fs.filter((f) => f.seen || fs.some((k) => k.seen && k.owner === f.frameId));
+  };
+  const inOwner = (t, fs, f, call) => { const up = fs.find((x) => x.frameId === f.owner); return up ? inFrame(t, up, call) : pageMain(t, call); };
+  // Where the frame's content starts in the tab's viewport: its box in each frame around it, added up.
+  async function frameAt(t, fs, f) {
+    let x = 0, y = 0;
+    for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) {
+      const b = await inOwner(t, fs, cur, `__cb.frameBox(${cur.no})`);
+      if (!b) throw new ToolError('That frame is no longer on the page. Read the page again for fresh refs.');
+      x += b.x; y += b.y;
+    }
+    return { x, y };
+  }
+  const page = async (t, call) => {
+    const m = /"ref_(\d+)"/.exec(call);
+    const no = m ? Math.floor(Number(m[1]) / FRAME_BASE) : 0;
+    if (!no) return pageMain(t, call);
+    const fs = await framesOf(t);
+    const f = fs.find((x) => x.no === no);
+    if (!f) throw new ToolError(`ref_${m[1]} was in a frame that has gone from the page. Read the page again for fresh refs.`);
+    for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) await inOwner(t, fs, cur, `__cb.frameShow(${cur.no})`).catch(() => {});
+    // Points go in and out in the tab's viewport; inside, the frame has its own.
+    const st = /^__cb\.stillOn\(("ref_\d+"), (-?[\d.]+), (-?[\d.]+)\)$/.exec(call);
+    if (st) { const o = await frameAt(t, fs, f); return inFrame(t, f, `__cb.stillOn(${st[1]}, ${Number(st[2]) - o.x}, ${Number(st[3]) - o.y})`); }
+    const r = await inFrame(t, f, call);
+    if (/^__cb\.point\(/.test(call) && r) { const o = await frameAt(t, fs, f); return Object.assign({}, r, { x: Math.round(r.x + o.x), y: Math.round(r.y + o.y) }); }
+    if (/^__cb\.spotsOf\(/.test(call) && Array.isArray(r)) { const o = await frameAt(t, fs, f); return r.map(([x, y]) => [Math.round(x + o.x), Math.round(y + o.y)]); }
+    return r;
+  };
+  // The page's outline with each frame from another site read in where it sits.
+  async function treeAll(t, opts) {
+    const fs = await framesOf(t);
+    const call = `__cb.tree(${JSON.stringify(opts)})`;
+    const fill = async (text, depth) => {
+      const lines = String(text || '').split('\n');
+      const out = [];
+      for (const l of lines) {
+        const m = /^(\s*)- @@frame:(\d+)@@$/.exec(l);
+        if (!m) { out.push(l); continue; }
+        const f = fs.find((x) => x.no === Number(m[2]));
+        let sub = '';
+        if (f && depth < 4) { try { sub = await fill(await inFrame(t, f, call), depth + 1); } catch (e) { sub = ''; } }
+        if (!sub) { if (opts.filter !== 'interactive') out.push(m[1] + '- text: "(a frame from another site, still loading or empty)"'); continue; }
+        for (const s of sub.split('\n')) out.push(opts.filter === 'interactive' ? s : m[1] + s);
+      }
+      return out.join('\n');
+    };
+    return fill(await pageMain(t, call), 0);
+  }
+  async function findAll(t, query, limit) {
+    let found = await pageMain(t, `__cb.find(${JSON.stringify(query)}, ${limit})`);
+    for (const f of await framesOf(t)) {
+      if (found.length >= limit) break;
+      try { found = found.concat(await inFrame(t, f, `__cb.find(${JSON.stringify(query)}, ${limit - found.length})`)); } catch (e) { /* loading */ }
+    }
+    return found;
+  }
+  async function textAll(t, max) {
+    let s = await pageMain(t, `__cb.text(${max})`);
+    for (const f of await framesOf(t)) {
+      if (s.length >= max) break;
+      let sub = '';
+      try { sub = await inFrame(t, f, `__cb.text(${max - s.length})`); } catch (e) { continue; }
+      if (sub && sub.trim()) s += `\n\n[In a frame from ${(() => { try { return new URL(f.url).host || 'another site'; } catch (e) { return 'another site'; } })()}]\n` + sub;
+    }
+    return s;
+  }
 
   const where = (t) => `${t.id} · ${t.isNewTab() ? 'New tab' : (t.title || '(no title)')} · ${t.url || 'new tab'}`;
 
@@ -287,7 +375,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const t = pick(a); tabs.touch(t);
     await t.waitLoad(10000);
     const vp = await page(t, '__cb.viewport()');
-    const tree = await page(t, `__cb.tree(${JSON.stringify({ filter: a.filter || 'all', max: a.max_chars || 40000 })})`);
+    const tree = await treeAll(t, { filter: a.filter || 'all', max: a.max_chars || 40000 });
     return txt(`${where(t)}\nViewport ${vp.w}×${vp.h}, scrolled to ${vp.y} of ${vp.H}\n\n${tree || '(the page is empty)'}`);
   });
 
@@ -295,7 +383,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     query: { type: 'string', description: 'Words to look for, like "sign in" or "price".' },
   }, TAB), ['query'], async (a) => {
     const t = pick(a); tabs.touch(t);
-    const found = await page(t, `__cb.find(${JSON.stringify(a.query)}, 25)`);
+    const found = await findAll(t, a.query, 25);
     return txt(found.length ? found.map((s) => '- ' + s).join('\n') : `Nothing on ${t.id} matches "${a.query}".`);
   });
 
@@ -304,7 +392,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   }, TAB), [], async (a) => {
     const t = pick(a); tabs.touch(t);
     await t.waitLoad(10000);
-    return txt(`${where(t)}\n\n${await page(t, `__cb.text(${a.max_chars || 50000})`)}`);
+    return txt(`${where(t)}\n\n${await textAll(t, a.max_chars || 50000)}`);
   });
 
   def('screenshot', 'Take a screenshot of what the tab shows. The image is in page pixels, so x and y read from it can go straight to click, hover or scroll. full_page captures the whole page instead (JPEG, up to 8000 px tall). The image comes back in the result and is also saved to a file, whose path is given.', Object.assign({
@@ -440,7 +528,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const until = Date.now() + Math.min(60, a.timeout || 10) * 1000;
     const what = JSON.stringify({ text: a.text, selector: a.selector });
     while (Date.now() < until) {
-      if (await page(t, `__cb.present(${what})`).catch(() => false)) return txt(`Found ${a.text ? JSON.stringify(a.text) : a.selector}.`);
+      let here = await pageMain(t, `__cb.present(${what})`).catch(() => false);
+      if (!here) for (const f of await framesOf(t)) if (await inFrame(t, f, `__cb.present(${what})`).catch(() => false)) { here = true; break; }
+      if (here) return txt(`Found ${a.text ? JSON.stringify(a.text) : a.selector}.`);
       await sleep(300);
     }
     throw new ToolError(`${a.text ? JSON.stringify(a.text) : a.selector} did not appear within ${Math.min(60, a.timeout || 10)} s.`);
