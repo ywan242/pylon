@@ -101,9 +101,13 @@ function renderRowMenu() {
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   m.innerHTML = html;
   m.classList.toggle('wide', multi && RM.step === 'confirm');
+  m.style.maxWidth = '';
   if (multi) {
+    // Kept inside the sidebar: past it, the page (drawn on top of this window) would cover it.
+    const sideR = $('side').getBoundingClientRect().right;
+    m.style.maxWidth = (sideR - 16) + 'px';
     const h = m.offsetHeight, w = m.offsetWidth;
-    m.style.left = Math.max(8, Math.min(RM.at.x, window.innerWidth - w - 8)) + 'px';
+    m.style.left = Math.max(8, Math.min(RM.at.x, sideR - w - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
     return;
   }
