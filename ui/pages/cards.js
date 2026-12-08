@@ -11,11 +11,20 @@ const PAY_STATUS = { paid: 'Paid', filled: 'Filled in', 'over-limit': 'Over limi
 async function load() {
   const d = await call('cards-list');
   C.cards = d.cards; C.payments = d.payments;
-  if (!C.cards.some((c) => c.id === C.pick)) C.pick = C.cards[0] ? C.cards[0].id : '';
+  if (!C.cards.some((c) => c.id === C.pick)) C.pick = ''; // the side panel opens when you pick a card
   draw();
 }
 function mark(c) { return `<span class="mark" style="background:${COLORS[c.brand] || COLORS.Card}">${SHORT[c.brand] || 'CARD'}</span>`; }
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+const HERO = '<div class="hero"><div class="art" aria-hidden="true"><div class="back"></div><div class="front"><div class="chip"></div><div class="dots">•••• •••• •••• ••••</div></div></div>'
+  + '<h1>Add a card for agents to pay with</h1><p>When a task reaches a checkout, you get a card to say yes. Pylon fills the card in. Agents never see the number.</p>'
+  + '<button class="btn primary" data-add><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add card</button>'
+  + `<div class="pts"><span>${TICK}You confirm each payment</span><span>${TICK}Set limits per card</span><span>${TICK}Kept in the vault</span></div></div>`;
 function draw() {
+  const none = !C.cards.length && !C.payments.length;
+  $('head').hidden = none;
+  $('paysWrap').hidden = none;
+  if (none) { $('list').innerHTML = HERO; drawSide(); return; }
   $('list').innerHTML = C.cards.length ? C.cards.map((c) => `<button class="card${c.id === C.pick ? ' on' : ''}" data-card="${esc(c.id)}">${mark(c)}`
     + `<span class="grow"><div class="t">${esc(c.title)} ·· ${esc(c.last4)}</div><div class="s">${c.exp ? 'Expires ' + esc(c.exp) : 'No expiry saved'}${c.rules.perPay ? ' · up to ' + money(c.rules.perPay) + ' a payment' : ''}</div></span>`
     + `<span class="tag ${c.rules.agents ? 'yes' : 'no'}">${c.rules.agents ? 'Agents can use' : 'Only you'}</span></button>`).join('')
@@ -28,9 +37,11 @@ function draw() {
 }
 function drawSide() {
   const c = C.cards.find((x) => x.id === C.pick);
-  if (!c) { $('side').innerHTML = '<div class="none">Pick a card to set what agents may do with it.</div>'; return; }
+  $('side').hidden = !c;
+  if (!c) { $('side').innerHTML = ''; return; }
   const r = c.rules;
-  $('side').innerHTML = `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
+  $('side').innerHTML = `<div class="top"><b>Card settings</b><button class="x" data-act="shut" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
+    + `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
     + `<div class="n">•••• •••• •••• ${esc(c.last4)}</div><div class="r"><span>${esc((c.name || 'Name on card').toUpperCase())}</span><span>${esc(c.exp)}</span></div></div>`
     + `<div class="rules">`
     + `<div class="rule"><label for="rAgents">Agents can pay with it</label><input type="checkbox" id="rAgents" data-rule="agents"${r.agents ? ' checked' : ''}></div>`
@@ -79,12 +90,13 @@ function close() { $('veil').hidden = true; $('veil').innerHTML = ''; }
 
 document.addEventListener('click', async (e) => {
   const card = e.target.closest('[data-card]');
-  if (card) { C.pick = card.dataset.card; draw(); return; }
-  if (e.target.closest('#add')) { sheet(null); return; }
+  if (card) { C.pick = C.pick === card.dataset.card ? '' : card.dataset.card; draw(); return; }
+  if (e.target.closest('#add, [data-add]')) { sheet(null); return; }
   const act = e.target.closest('[data-act]');
   if (!act) { if (e.target.id === 'veil') close(); return; }
   const c = C.cards.find((x) => x.id === C.pick);
   if (act.dataset.act === 'cancel') close();
+  else if (act.dataset.act === 'shut') { C.pick = ''; draw(); }
   else if (act.dataset.act === 'edit' && c) sheet(c);
   else if (act.dataset.act === 'remove' && c) {
     if (act.dataset.sure) { await call('cards-remove', c.id); C.pick = ''; load(); return; }
@@ -93,6 +105,10 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.rule) setRule(e.target); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('veil').hidden) close(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('veil').hidden) close();
+  else if (C.pick) { C.pick = ''; draw(); }
+});
 api.on('cards', () => { if (!document.activeElement || !document.activeElement.classList.contains('money')) load(); });
 load();
