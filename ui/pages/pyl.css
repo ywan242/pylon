@@ -272,9 +272,9 @@ button.phead:hover { background: var(--hover); border-radius: 10px; }
 @media (prefers-reduced-motion: reduce) { .pmk.run { animation: none; } }
 
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.keyfields input { height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.07); color: #fff; padding: 0 11px; font: 13px var(--mono); outline: none; }
-.keyfields input:focus { border-color: #E8572B; box-shadow: 0 0 0 3px rgba(232,87,43,0.25); }
-.keyfields input::placeholder { color: rgba(255,255,255,0.4); font-family: inherit; }
+.keyfields input { height: 34px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 11px; font: 13px var(--mono); outline: none; }
+.keyfields input:focus { border-color: color-mix(in srgb, var(--ember) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 16%, transparent); }
+.keyfields input::placeholder { color: var(--faint); font-family: -apple-system, system-ui, sans-serif; }
 
 /* ---------- Home ---------- */
 .wrap.home { padding: 0; max-width: none; gap: 0; }

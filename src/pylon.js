@@ -1064,6 +1064,9 @@ function makePylon(o) {
   // keeps it until it's about to run out, and asks again. Shopify's Dev Dashboard apps work this
   // way (a token lasts 24 hours), and many other APIs.
   const clientTokens = new Map(); // connection id → { token, until, at, sid } or { wait: promise }
+  // connection id → the saved key a call has gone through with. A refusal after that is about the
+  // one call (a token not allowed that endpoint, like GoDaddy's 401 for /v1/orders), not the key.
+  const keyWorked = new Map();
   async function clientToken(conn, secret, fresh) {
     const a = conn.auth || {};
     const had = clientTokens.get(conn.id);
@@ -1170,7 +1173,8 @@ function makePylon(o) {
       clientTokens.delete(conn.id);
       return send(conn, Object.assign({}, req, { renewed: true }), who, ctx, again);
     }
-    if (res.status === 401 || res.status === 403) {
+    const worked = !!conn.secretId && keyWorked.get(conn.id) === conn.secretId;
+    if ((res.status === 401 || res.status === 403) && !worked) {
       conns.setState(conn.id, { state: 'needs', note: `Token refused (${res.status})` });
       // A key that's refused (wrong, revoked, expired): ask for a new one, then try once more.
       // Only when the key itself is wrong: a 401, or AWS saying the key is unknown or doesn't sign
@@ -1180,7 +1184,10 @@ function makePylon(o) {
         const k = await askKey(conn, who, ctx, true);
         if (!k) return send(conns.get(conn.id), req, who, ctx, false);
       }
-    } else conns.setState(conn.id, { state: 'ok', note: 'Token works' });
+    } else if (res.ok || !(res.status === 401 || res.status === 403)) {
+      if (res.ok && conn.secretId) keyWorked.set(conn.id, conn.secretId);
+      conns.setState(conn.id, { state: 'ok', note: 'Token works' });
+    }
     const ct = res.headers.get('content-type') || '';
     let text = buf.toString('utf8');
     if (/json/.test(ct)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
@@ -1188,7 +1195,8 @@ function makePylon(o) {
     if (secret) for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4) text = text.split(String(v)).join('••••');
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
-    if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
+    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.`;
+    else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
   }
