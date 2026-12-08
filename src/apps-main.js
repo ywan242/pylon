@@ -24,7 +24,8 @@ function setupApps(M) {
   const store = (sp) => (isDraft(sp) ? M.bundle(wsOf(sp)).drafts : M.bundle(sp).apps);
   const S = () => store(M.wsNow());
   // The build a task is (App Builder), and so the draft its pyl commands work on.
-  const buildOf = (ctx) => { try { return ctx && ctx.task ? M.bundle(M.wsFor(ctx)).builds.byTask(ctx.task) : null; } catch (e) { return null; } };
+  // A change's run (hidden under the build's task) works on the build's draft too.
+  const buildOf = (ctx) => { try { if (!ctx || !ctx.task) return null; const t = M.conns().task(ctx.task); return M.bundle(M.wsFor(ctx)).builds.byTask(t && t.under ? t.under : ctx.task); } catch (e) { return null; } };
   const spaceFor = (ctx, cmd) => { const b = buildOf(ctx); return b && b.cmd === cmd ? M.wsFor(ctx) + DRAFT : M.wsFor(ctx); };
   const urlOf = (sp, cmd) => `app://${cmd}${isDraft(sp) ? '.draft' : ''}/`;
 
@@ -220,7 +221,10 @@ function setupApps(M) {
     if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
     // Pylon's point-and-ask tools on the page (page-preload.js), beside a task that builds it.
     if (op === 'builder') return M.builderOf(e.sender);
-    if (op === 'ask') return M.ask(e.sender, cmd, a || {});
+    if (op === 'ask') return M.ask(e.sender, cmd, a || {}, ws);
+    // Its changes, for the rings on what's being changed; a click on one shows its card in the task.
+    if (op === 'asks') { M.sendAsks(wsOf(ws), cmd); return true; }
+    if (op === 'ask-focus') return M.askFocus(cmd, String(a && a.id || ''));
     // pylon.agent.ask: the person hands something to an agent (see M.agentAsk).
     if (op === 'agent-ask') return M.agentAsk(e.sender, ws, cmd, a || {});
     if (op === 'share') throw new Error('Sharing an app’s items isn’t here yet.');
@@ -265,7 +269,9 @@ function setupApps(M) {
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
     else if (!o.quiet) T.select(t.id);
-    // Beside a task (one that builds it): its page gets the point-and-ask tools.
+    // Beside a task (one that builds it): its page gets the point-and-ask tools. A change's run
+    // (hidden under that task) leaves it beside that task.
+    if (o.task) { const k = M.conns().task(o.task); if (k && k.under) o = Object.assign({}, o, { task: k.under }); }
     // (A tab another task has keeps it, unless this task opens it itself: pyl apps open|new.)
     if (o.task && t.taskOf !== o.task && (o.claim || !t.taskOf || !M.conns().task(t.taskOf))) {
       t.taskOf = o.task;
@@ -336,6 +342,20 @@ function setupApps(M) {
       const l = St.list();
       if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
       return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
+    }
+    // A change asked on its page (Ask for a change, or pylon.agent.ask): what was asked, and the
+    // agent's reply in its thread; --ask leaves it waiting on the person.
+    if (sub === 'changes') {
+      if (!cmd) return { out: 'pyl apps changes <cmd> [<n>]', code: 64 };
+      const all = M.bundle(M.wsFor(ctx)).appAsks.ofApp(cmd).filter((x) => !rest[0] || String(x.n) === String(rest[0]).replace(/^#/, ''));
+      if (!all.length) return { out: rest[0] ? `No change ${rest[0]} on ${cmd}.` : `No changes asked on ${cmd}.`, code: rest[0] ? 64 : 0 };
+      return { out: all.slice(-20).map((x) => `#${x.n} [${x.state}] ${x.on}\n    ${x.extra}\n` + x.msgs.map((m) => `    ${m.note ? '·' : m.by + ':'} ${String(m.text).replace(/\n/g, '\n      ')}`).join('\n')).join('\n'), code: 0 };
+    }
+    if (sub === 'reply') {
+      const text = rest[1];
+      if (!cmd || !rest[0] || !text) return { out: 'pyl apps reply <cmd> <n> "<text>" [--ask]', code: 64 };
+      const x = M.askAgentReply(M.wsFor(ctx), cmd, rest[0], text, rest.includes('--ask'), who, ctx);
+      return { out: rest.includes('--ask') ? `Asked in change #${x.n}. Stop here: the user's answer comes back to you.` : `Replied in change #${x.n}.`, code: 0 };
     }
     if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }
     if (sub === 'new') {

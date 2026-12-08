@@ -33,6 +33,7 @@ const { Designs } = require('./designs');
 const DB = require('./dashboards');
 const { Apps } = require('./apps');
 const { Builds } = require('./builds');
+const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
 const DX = require('./design-export');
@@ -574,6 +575,9 @@ function bundle(id) {
   B.drafts.on('item', (ev) => { if (apps) apps.onItem(B.id + '#draft', ev); });
   B.drafts.on('data', (ev) => { if (apps) apps.onData(B.id + '#draft', ev); });
   B.builds = new Builds(path.join(dir, 'App Builder'), B.drafts, B.apps);
+  // Changes asked on apps' pages, in Pylon's data folder (src/asks.js).
+  B.appAsks = new Asks(path.join(app.getPath('userData'), 'app-asks', B.id + '.json'));
+  B.appAsks.on('change', (x) => { if (here()) sendPages('asks', { item: 'app:' + x.app.cmd, id: x.id, home: x.home }); sendAsks(B.id, x.app.cmd); });
   B.builds.on('change', () => { if (here()) sendPages('builds', null); });
   B.triggers.start();
   return B;
@@ -2398,9 +2402,9 @@ function taskFiles(task) {
 const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in App Builder: a window with this conversation and, beside it, the app's Design, App and Files tabs. App Builder is only where it's made: the app itself is used in Pylon, in its sidebar and beside tasks. Read the guide first: pyl apps guide (Building one, and Its data). Then:
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
 2. Design it in Designs: pyl designs new "<app name>". Agents do the work in Pylon; the person looks and decides. So the page is for seeing results, picking, approving and asking for a change, not controls for making things by hand. Write one spec artboard (what it's for, what agents do, what the person decides, each kind of file in data/, its functions, its connections, and the first version if the app is big), then one artboard per screen, shown in Pylon: write only the app's own page and add --frame window (opened from the sidebar) or --frame task (beside a task, with --bar-title/--bar-meta/--bar-actions for Pylon's bar), and Pylon draws its window around it. Start with its home screen (--frame window), what opens from the sidebar: usually a list of its projects or files with each one's state and what needs the person, how a new one starts, and how it looks empty. Don't skip it. Then the main screens, and the ones used while an agent works (--frame task). Never draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself. Ask with pyl ask "<one line on the design>. Build it?" --option "Build it" and no other option: they type what to change instead, in the same answer.
-3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files.
+3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files, and show it as pyl apps guide says under Asking an agent: a thin ring turning around that part while its change is made (pylon.on('asks')), clicking it calls pylon.agent.show; no Working or Sent labels, no Resolve or check marks, no thread on the page (Reply is in the task).
 4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
-Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: that comes to you here as a message, with where they pointed and a picture of it.]`;
+Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: each runs as a change of its own beside you (a hidden task, shown here as one line) and edits this draft's files too.]`;
 // Files the person attaches to a task's message: copied (so the originals can go anywhere) to a
 // folder of Pylon's while the message is written, then moved into the task's folder, Attached/,
 // where its agent can read them (Pylon's own data is closed to it). The agent gets their paths.
@@ -2935,114 +2939,228 @@ function buildCommand(cmd, a) {
   throw new Error('Unknown command');
 }
 setInterval(() => { for (const id of buildWins.keys()) syncBuild(id); }, 2000);
-// An app's page beside a task (the one building it) has Pylon's point-and-ask tools: what the
-// person asks goes to that task as their message, with where they pointed and a picture of it.
-const appAsks = new Map(); // task id → messages waiting for it to finish what it's doing
+// Asking for a change on an app's page: Pylon's Ask for a change pill (beside the task building
+// it), or the app's own pylon.agent.ask. Like a design's changes: each runs as a task of its own,
+// hidden under the app's task (several at once), and shows there as a one-line card; the part it's
+// about has a ring while it runs. The store: src/asks.js.
+const askRuns = new Map(); // run's task id → { ws, id }
 function builderOf(wc) {
   const t = tabs && tabs.all().find((x) => x.wc === wc);
   const task = t && t.taskOf && conns.task(t.taskOf);
   return task ? { on: true, agent: AGENT_LABEL[task.agent] || 'The agent' } : { on: false };
 }
-async function appAsk(wc, cmd, a) {
+// The task an app's changes show in: the one it's beside, or that built it (a run maps to its home).
+function askHome(id) {
+  let t = id ? conns.task(id) : null;
+  if (t && t.under) t = conns.task(t.under);
+  return t || null;
+}
+function appOfSpace(sp, cmd) {
+  const draft = String(sp).endsWith('#draft'), ws = String(sp).replace(/#draft$/, '');
+  const B = bundle(ws), St = draft ? B.drafts : B.apps;
+  let name = cmd, dir = '';
+  try { dir = St.folder(cmd); name = St.get(cmd).name; } catch (e) { /* has problems */ }
+  return { B, ws, draft, St, name, dir };
+}
+// A picture for the agent (a file in its task's folder) and a small one for the card.
+async function askPictures(wc, r, dirTask) {
+  let pic = '', thumb = '';
+  try {
+    const z = wc.getZoomFactor() || 1;
+    const rr = r ? { x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.round(r.w * z), height: Math.round(r.h * z) } : null;
+    const img = rr && rr.width > 4 && rr.height > 4 ? await wc.capturePage(rr) : await wc.capturePage();
+    if (!img.isEmpty()) {
+      const dir = path.join(pylon.taskDir(dirTask), 'Asked');
+      fs.mkdirSync(dir, { recursive: true });
+      pic = path.join(dir, `${Date.now().toString(36)}.png`);
+      fs.writeFileSync(pic, img.toPNG());
+      let t = img;
+      const s = t.getSize(), k = 160 / Math.max(s.width, s.height);
+      if (k < 1) t = t.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: 'good' });
+      thumb = t.toDataURL();
+    }
+  } catch (e) { /* no picture */ }
+  return { pic, thumb };
+}
+// The pill: where they pointed and what they said.
+async function appAsk(wc, cmd, a, sp) {
   const t = tabs.all().find((x) => x.wc === wc);
-  const task = t && t.taskOf && conns.task(t.taskOf);
-  if (!task) throw new Error('No task is building this app now.');
+  const home = askHome(t && t.taskOf);
+  if (!home) throw new Error('No task is building this app now.');
   const text = String(a.text || '').trim().slice(0, 4000);
   if (!text) throw new Error('Say what should change.');
   const an = a.anchor && typeof a.anchor === 'object' ? a.anchor : {};
   const num = (v) => Math.max(0, Math.round(Number(v) || 0));
   const box = { x: num(an.x), y: num(an.y), w: num(an.w), h: num(an.h) };
-  // A picture of where they pointed, with some of what's around it.
-  let pic = '';
-  try {
-    const z = wc.getZoomFactor() || 1, pad = 24;
-    const vw = num(a.vw) || 4000, vh = num(a.vh) || 4000;
-    const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
-    const r = { x: Math.round(x * z), y: Math.round(y * z), width: Math.round((Math.min(vw, box.x + box.w + pad) - x) * z), height: Math.round((Math.min(vh, box.y + box.h + pad) - y) * z) };
-    if (r.width > 4 && r.height > 4) {
-      const img = await wc.capturePage(r);
-      const dir = pylon.taskDir(task.id);
-      fs.mkdirSync(dir, { recursive: true });
-      pic = path.join(dir, `.asked-${Date.now().toString(36)}.png`); // not among the task's files
-      fs.writeFileSync(pic, img.toPNG());
-    }
-  } catch (e) { pic = ''; }
-  let name = cmd, dir = '';
-  try { dir = bundle(wsOfTask(task)).apps.folder(cmd); name = bundle(wsOfTask(task)).apps.get(cmd).name; } catch (e) { /* has problems */ }
-  const where = an.kind === 'area' ? `an area of its page (${box.w}×${box.h} at ${box.x},${box.y})` : `${String(an.label || 'a part').slice(0, 80)} on its page`;
-  const msg = `${text}\n\n[Pointed at ${where}, in the app “${name}” (${cmd}${dir ? `, its folder: ${dir}` : ''}).${an.path ? ` Element: ${String(an.path).slice(0, 300)}.` : ''}${an.text ? ` Its text: “${String(an.text).slice(0, 120)}”.` : ''}${pic ? ` Picture: ${pic}` : ''}]`;
-  const r = taskRunners.get(task.id);
-  const on = `${an.kind === 'area' ? 'An area' : String(an.label || 'A part').slice(0, 80)} in ${name}`;
-  const ask = { msg, text, on: on.charAt(0).toUpperCase() + on.slice(1) };
-  if ((r && r.busy) || appAsks.has(task.id)) { appAsks.set(task.id, (appAsks.get(task.id) || []).concat([ask])); return { queued: true }; }
-  runTask(task, msg, false, ask);
-  return { queued: false };
+  const pad = 16, vw = num(a.vw) || 4000, vh = num(a.vh) || 4000;
+  const x0 = Math.max(0, box.x - pad), y0 = Math.max(0, box.y - pad);
+  const { pic, thumb } = await askPictures(wc, { x: x0, y: y0, w: Math.min(vw, box.x + box.w + pad) - x0, h: Math.min(vh, box.y + box.h + pad) - y0 }, home.id);
+  const A = appOfSpace(sp || wsOfTask(home), cmd);
+  const label = an.kind === 'area' ? 'An area' : String(an.label || 'A part').slice(0, 80);
+  const where = an.kind === 'area' ? `an area of its page (${box.w}×${box.h} at ${box.x},${box.y} in a ${vw}×${vh} window)` : `${label} on its page`;
+  const extra = `${me()} pointed at ${where}${an.path ? `. Element: ${String(an.path).slice(0, 300)}` : ''}${an.text ? `. Its text: “${String(an.text).slice(0, 120)}”` : ''}.${pic ? ` Picture of it: ${pic}` : ''}`;
+  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home.id, on: label.charAt(0).toUpperCase() + label.slice(1), text, by: me(), thumb, extra,
+    anchor: Object.assign({ kind: an.kind, path: an.path, label: an.label, sx: num(a.sx), sy: num(a.sy) }, box) });
+  pumpAsks(A.ws);
+  return { id: x.id, n: x.n };
 }
-// pylon.agent.ask on any app's page: what the person asks goes to the task working on it, with a
-// picture of the page if the app wants one. Which task: the one the page is beside; else the one
-// that last worked on the files it names (or on the app, when it names none: Apps.workerOf); else
-// the build's, for a draft; else a new task. A task that's busy gets it when it's done.
+// pylon.agent.ask on any app's page: what the person asks becomes a change, shown in the task that
+// works on the app (the one the page is beside; else the one that last worked on the files it names,
+// or on the app: Apps.workerOf; else the build's, for a draft). With none, it starts a task of its own.
 async function agentAsk(wc, sp, cmd, a) {
-  const draft = String(sp).endsWith('#draft'), ws = String(sp).replace(/#draft$/, '');
-  const B = bundle(ws), St = draft ? B.drafts : B.apps;
-  const app = St.get(cmd);
+  const A = appOfSpace(sp, cmd);
   const text = String(a.text || '').trim().slice(0, 4000);
   if (!text) throw new Error('Say what you’d like done.');
   const files = (Array.isArray(a.files) ? a.files : a.files ? [a.files] : []).map((x) => String(x).replace(/^\/+|^data\//g, '').slice(0, 300)).filter(Boolean).slice(0, 20);
   const title = String(a.title || '').trim().slice(0, 80);
-  const alive = (id) => { const t = conns.task(id); return !!t && wsOfTask(t) === ws; };
+  const alive = (id) => { const t = conns.task(id); return !!t && wsOfTask(t) === A.ws; };
   const tab = tabs.all().find((x) => x.wc === wc);
-  let task = tab && tab.taskOf && alive(tab.taskOf) ? conns.task(tab.taskOf) : null;
-  if (!task) { const id = St.workerOf(cmd, files, alive); if (id) task = conns.task(id); }
-  if (!task && draft) { const b = B.builds.byCmd(cmd); if (b && b.task && alive(b.task)) task = conns.task(b.task); }
-  const started = !task;
-  if (!task) task = conns.addTask({ connId: '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws });
-  // A picture: the part of the page it names, or the whole of what shows.
-  let pic = '';
-  try {
-    const p = a.picture;
-    if (p) {
-      const z = wc.getZoomFactor() || 1;
-      const num = (v) => Math.max(0, Math.round(Number(v) || 0));
-      const r = p && typeof p === 'object' ? { x: Math.round(num(p.x) * z), y: Math.round(num(p.y) * z), width: Math.round(num(p.w) * z), height: Math.round(num(p.h) * z) } : null;
-      const img = r && r.width > 4 && r.height > 4 ? await wc.capturePage(r) : await wc.capturePage();
-      const dir = pylon.taskDir(task.id);
-      fs.mkdirSync(dir, { recursive: true });
-      pic = path.join(dir, `.asked-${Date.now().toString(36)}.png`);
-      fs.writeFileSync(pic, img.toPNG());
-    }
-  } catch (e) { pic = ''; }
-  const dataDir = path.join(St.folder(cmd), 'data');
-  const msg = `${text}\n\n[${M_ME()} asked this on the page of the app “${app.name}”${title ? `, about “${title}”` : ''}${draft ? ' (the draft being built)' : ''}. ` +
-    (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}. ` : `Its data: ${dataDir}. `) +
-    `pyl ${cmd} help has its commands and files; edit the files directly where that's simpler (pyl apps files ${cmd}). Its page shows what you change.${pic ? ` Picture of the page: ${pic}` : ''}]`;
-  const ask = { msg, text, on: `From ${app.name}${title ? ' · ' + title : ''}` };
-  St.worked(cmd, files, task.id);
-  const r = taskRunners.get(task.id);
-  let queued = false;
-  if (!started && ((r && r.busy) || appAsks.has(task.id))) { appAsks.set(task.id, (appAsks.get(task.id) || []).concat([ask])); queued = true; }
-  else runTask(task, msg, started, ask);
-  const name = taskName(conns.task(task.id) || task);
-  // Where it went, on the app's own page, for a moment; Open shows the task.
-  prompt({ tab: tab ? tab.id : '', type: 'ack', tone: 'done', from: '', state: '', title: started ? `Started a task for ${app.name}` : `Sent to ${AGENT_LABEL[task.agent] || 'the agent'} · ${name}`, detail: queued ? 'It gets it when it finishes what it’s doing.' : '',
-    buttons: [{ id: 'open', label: 'Open', primary: true }] }, (c) => { if (c === 'open') openTask(task.id); }, 10000);
+  let home = tab && tab.taskOf && alive(tab.taskOf) ? askHome(tab.taskOf) : null;
+  if (!home) { const id = A.St.workerOf(cmd, files, alive); if (id) home = askHome(id); }
+  if (!home && A.draft) { const b = A.B.builds.byCmd(cmd); if (b && b.task && alive(b.task)) home = conns.task(b.task); }
+  const num = (v) => Math.max(0, Math.round(Number(v) || 0));
+  const p = a.picture && typeof a.picture === 'object' ? { x: num(a.picture.x), y: num(a.picture.y), w: num(a.picture.w), h: num(a.picture.h) } : null;
+  const dirTask = home ? home.id : `ask-${Date.now().toString(36)}`;
+  const { pic, thumb } = a.picture || p ? await askPictures(wc, p, dirTask) : { pic: '', thumb: '' };
+  const dataDir = path.join(A.dir, 'data');
+  const extra = `${me()} asked this on the page of the app “${A.name}”${title ? `, about “${title}”` : ''}${A.draft ? ' (the draft being built)' : ''}. ` +
+    (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}.` : `Its data: ${dataDir}.`) + (pic ? ` Picture of the page: ${pic}` : '');
+  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra,
+    anchor: p ? Object.assign({ kind: 'area' }, p) : null });
+  A.St.worked(cmd, files, home ? home.id : '');
+  pumpAsks(A.ws);
+  const y = A.B.appAsks.get(x.id);
+  if (!home && y.task) { A.St.worked(cmd, files, y.task); }
+  const shownIn = conns.task(y.home || y.task);
+  const name = shownIn ? taskName(shownIn) : A.name;
+  prompt({ tab: tab ? tab.id : '', type: 'ack', tone: 'done', from: '', state: '', title: home ? `Asked · ${name}` : `Started a task for ${A.name}`, detail: '',
+    buttons: [{ id: 'open', label: 'Open', primary: true }] }, (c) => { if (c === 'open' && shownIn) { openTask(shownIn.id); sendPages('changefocus', { task: shownIn.id, item: 'app:' + cmd, id: x.id }); } }, 8000);
   pushState();
-  return { task: task.id, name, started, queued };
+  return { id: x.id, n: x.n, task: shownIn ? shownIn.id : '', started: !home };
 }
 const M_ME = () => settings.get('yourName') || 'The person';
-
-// Asks that came while it worked go to it, together, once it's done.
-setInterval(() => {
-  for (const [id, list] of appAsks) {
-    const task = conns && conns.task(id);
-    if (!task) { appAsks.delete(id); continue; }
-    const r = taskRunners.get(id);
-    if (r && r.busy) continue;
-    appAsks.delete(id);
-    const shown = list.length === 1 ? list[0] : { text: list.map((x) => x.text).join('\n\n'), on: list.map((x) => x.on).join(' · ') };
-    try { runTask(task, list.map((x) => x.msg).join('\n\n'), false, shown); } catch (e) { appAsks.set(id, list); }
+function askPrompt(B, x, first) {
+  if (x.kind === 'dash') {
+    const last = [...x.msgs].reverse().find((m) => !m.agent && !m.note) || x.msgs[0];
+    return first ? x.extra : `${last.by} replied on that tile's change:\n${last.text}\n\nWhat was asked first:\n${x.extra}`;
   }
-}, 1500);
+  const St = x.app.draft ? B.drafts : B.apps;
+  let name = x.app.cmd, dir = '';
+  try { dir = St.folder(x.app.cmd); name = St.get(x.app.cmd).name; } catch (e) { /* has problems */ }
+  const home = x.home && x.home !== x.task ? conns.task(x.home) : null;
+  const cmd = x.app.cmd;
+  const how = `The app “${name}” (${cmd}${x.app.draft ? ', the draft being built' : ''}): its folder is ${dir}; pyl ${cmd} help has its commands and files. ` +
+    (home ? `It's worked on in task ${home.id}: pyl tasks show ${home.id} says what was asked and decided there. ` : '') +
+    `Make the change, touching only what this asks (its data files directly where that's simpler), then pyl apps check ${cmd}, and look at it with pyl apps shot ${cmd}. ` +
+    `End with one or two short sentences saying what you changed: the person sees that as your reply. If you need them to decide something first, ask: ` +
+    `pyl apps reply ${cmd} ${x.n} "<question>" --ask, and stop there.`;
+  const last = [...x.msgs].reverse().find((m) => !m.agent && !m.note) || x.msgs[0];
+  if (!first) return `${last.by} replied on change #${x.n} (${x.on}) of the app “${name}”:\n${last.text}\n\n${how}`;
+  const earlier = x.msgs.slice(0, -1).filter((m) => !m.note);
+  const thread = earlier.length ? `\n\nThe thread so far:\n${earlier.map((m) => `${m.by}: ${m.text}`).join('\n')}\n\nNow ${last.by} says:\n${last.text}` : `\n${last.text}`;
+  return `Change #${x.n} on the app “${name}”, asked by ${x.msgs[0].by}:${thread}\n\n[${x.extra}]\n\n${how}`;
+}
+// Starts the changes waiting, side by side (agents' edits re-read a file that changed under them).
+function pumpAsks(ws) {
+  const B = bundle(ws);
+  for (const x of B.appAsks.list) {
+    if (x.state !== 'queued') continue;
+    try { startAsk(B, x); } catch (e) { B.appAsks.edit(x.id, (y) => { y.state = 'failed'; y.msgs.push({ note: true, text: `Couldn’t start: ${e.message}`, at: Date.now() }); }); }
+  }
+}
+function startAsk(B, x) {
+  let task = x.task && conns.task(x.task);
+  const runner = task && taskRunners.get(task.id);
+  if (task && runner && runner.busy) task = null;
+  const first = !task;
+  const text = askPrompt(B, x, first);
+  const short = String(x.msgs[0].text).replace(/\s+/g, ' ').slice(0, 40);
+  const home = x.home && conns.task(x.home);
+  if (first) task = conns.addTask({ connId: x.kind === 'dash' ? (dashboardsConn() || {}).id || '' : '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: B.id });
+  B.appAsks.edit(x.id, (y) => { y.state = 'working'; y.task = task.id; if (!y.home) y.home = task.id; y.run = { at: Date.now() }; });
+  askRuns.set(task.id, { ws: B.id, id: x.id });
+  if (first) conns.updateTask(task.id, Object.assign({ name: `${x.on} #${x.n}: ${short}` }, home ? { hidden: true, under: home.id } : {}));
+  if (x.kind === 'dash') dashStarted(B, B.appAsks.get(x.id), task.id);
+  runTask(task, text, first);
+}
+// A change's status follows its run's: working, needs you, then done (the agent's last words are its
+// reply, unless it replied itself) or stopped.
+function syncAsks() {
+  if (!syncAsks.scanned && workspaces) {
+    syncAsks.scanned = true;
+    for (const w of workspaces.list()) { let B; try { B = bundle(w.id); } catch (e) { continue; } for (const x of B.appAsks.list) if (x.task && x.run && (x.state === 'working' || x.state === 'needs')) askRuns.set(x.task, { ws: B.id, id: x.id }); }
+  }
+  for (const [tid, r] of askRuns) {
+    const t = conns.task(tid);
+    const S = bundle(r.ws).appAsks, x = S.get(r.id);
+    if (!x || x.task !== tid || !x.run) { askRuns.delete(tid); continue; }
+    let st = !t ? 'stopped' : t.status === 'running' ? 'working' : t.status;
+    if (st === 'working' || st === 'needs') { if (x.state !== st) S.edit(x.id, (y) => { y.state = st; }); continue; }
+    askRuns.delete(tid);
+    S.edit(x.id, (y) => {
+      const run = y.run;
+      if (run.stop && st !== 'done') st = 'stopped';
+      delete y.run;
+      if (run.reply === undefined && st === 'done' && t && String(t.answer || '').trim()) y.msgs.push({ by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: String(t.answer).trim().slice(0, 4000), at: Date.now() });
+      if (st === 'failed') y.msgs.push({ note: true, text: `It stopped with an error${t && t.error ? `: ${String(t.error).slice(0, 300)}` : '.'}`, at: Date.now() });
+      if (st === 'stopped') y.msgs.push({ note: true, text: 'Stopped.', at: Date.now() });
+      y.state = st === 'done' ? (run.ask ? 'needs' : 'done') : st === 'failed' ? 'failed' : 'stopped';
+      if (y.pending) { delete y.pending; if (st === 'done') y.state = 'queued'; }
+    });
+    pumpAsks(r.ws);
+  }
+}
+// pyl apps reply: the agent's reply in a change's thread; --ask leaves it waiting on the person.
+function askAgentReply(ws, cmd, n, text, ask, who, ctx) {
+  text = String(text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Write the reply.');
+  const S = bundle(ws).appAsks;
+  const x = S.ofApp(cmd).find((y) => String(y.n) === String(n).replace(/^#/, ''));
+  if (!x) throw new Error(`No change #${n} on ${cmd}.`);
+  const r = ctx && ctx.task && askRuns.get(ctx.task);
+  return S.edit(x.id, (y) => {
+    y.msgs.push({ by: agentName(who), agent: true, text, at: Date.now() });
+    if (r && r.id === y.id && y.run) { y.run.reply = y.msgs.length - 1; if (ask) y.run.ask = true; }
+    else if (ask && y.state !== 'working') y.state = 'needs';
+  });
+}
+function askOf(id) { for (const w of workspaces.list()) { let B; try { B = bundle(w.id); } catch (e) { continue; } const x = B.appAsks.get(id); if (x) return { S: B.appAsks, x, ws: B.id }; } return null; }
+function askReply(id, text) {
+  text = String(text || '').trim().slice(0, 4000);
+  if (!text) throw new Error('Write a reply.');
+  const f = askOf(id);
+  if (!f) throw new Error('That change is gone.');
+  const x = f.S.edit(id, (y) => { y.msgs.push({ by: me(), text, at: Date.now() }); if (y.state !== 'working') y.state = 'queued'; else y.pending = true; });
+  pumpAsks(f.ws);
+  return x;
+}
+function askStop(id) {
+  const f = askOf(id);
+  if (!f) return;
+  if (f.x.state === 'working' && f.x.task) {
+    f.S.edit(id, (y) => { if (!y.run) return false; y.run.stop = true; });
+    const r = taskRunners.get(f.x.task);
+    if (r && r.busy) r.stop(); else conns.updateTask(f.x.task, { status: 'stopped' });
+  } else if (f.x.state === 'queued') f.S.edit(id, (y) => { y.state = 'stopped'; y.msgs.push({ note: true, text: 'Stopped before it started.', at: Date.now() }); });
+}
+// The app changes shown in a task, as the task page draws a design's.
+function asksOfTask(task) {
+  let B;
+  try { B = bundle(wsOfTask(task)); } catch (e) { return []; }
+  return B.appAsks.ofHome(task.id).map((x) => ({ item: 'app:' + x.app.cmd, design: x.app.cmd, id: x.id, n: x.n, state: x.state, at: x.at, thumb: x.thumb || '', on: x.on, board: '', boards: 1,
+    msgs: x.msgs.map((m) => ({ by: m.by, agent: !!m.agent, note: !!m.note, text: m.text, at: m.at })), undo: -1, undoBusy: false }));
+}
+// To an app's open pages: its changes (for rings on what's being changed), and which one a card points at.
+function sendAsks(ws, cmd, point) {
+  if (!tabs || !apps) return;
+  const list = bundle(ws).appAsks.ofApp(cmd).filter((x) => x.state === 'working' || x.state === 'queued' || x.state === 'needs' || x.id === point)
+    .map((x) => ({ id: x.id, n: x.n, state: x.state, anchor: x.anchor, title: x.title, files: x.files }));
+  for (const t of tabs.all()) {
+    if (t.wc.isDestroyed()) continue;
+    const h = apps.hostIn(t.wc.getURL() || '');
+    if (h === cmd || h === cmd + '.draft') t.wc.send('app:asks', { list, point: point || '' });
+  }
+}
 const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
 
 
@@ -3345,6 +3463,9 @@ function openDashboard(item, o) {
   let t = dashTab(item);
   if (!t) t = tabs.open(dashUrl(item), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
+  // A change's run (hidden under the dashboard's task) leaves it beside that task.
+  const under = o.task && (conns.task(o.task) || {}).under;
+  if (under) { t.taskOf = under; pushState(); return t; }
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
   return t;
 }
@@ -3378,7 +3499,7 @@ function dashTick() {
 }
 // Asking for a tile, or a change to one: a task for the agent, shown on the tile while it works.
 const dashRuns = new Map(); // task id → { ws, item, id, kind: make|change }
-function dashAsk(item, text, id) {
+async function dashAsk(item, text, id, page, shot) {
   const B = bundle(wsNow()), S = B.dashboards;
   text = String(text || '').trim();
   if (!text) throw new Error('Say what you want to see.');
@@ -3398,13 +3519,25 @@ function dashAsk(item, text, id) {
       `Find where that data is: the user's connections (pyl list) or their sheets (pyl sheet list). Write a small script that reads it and prints the tile's JSON, then add it with\n` +
       `  pyl dashboards tile "${m.title}" "<a short title>" --id ${tid} --as number|line|bar|table --script <file> --conn <conn> [--every …] [--about "<what it reads>"]\n` +
       `(or --sheet <sheet> --range <cells> for a sheet). ${how}`;
-  const task = conns.addTask({ connId: (dashboardsConn() || {}).id || '', prompt, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
-  if (t) S.setTile(item, tid, { change: { ask: text, task: task.id, state: 'working', by: me(), at: Date.now() } }, me());
-  else S.edit(item, (mm) => { const x = mm.tiles.find((y) => y.id === tid); if (x) x.task = task.id; }, me());
-  dashRuns.set(task.id, { ws: B.id, item, id: tid, kind: t ? 'change' : 'make' });
-  conns.updateTask(task.id, { name: `${m.title}: ${text.replace(/\s+/g, ' ').slice(0, 50)}` });
-  runTask(task, prompt, true);
+  // A change of its own, like an app's: hidden under the dashboard's task (shown there as a line,
+  // with Reply), with a ring on the tile while it's made.
+  const home = askHome(m.task);
+  const thumb = t && page && shot ? await changeThumb(page, shot) : '';
+  const x = B.appAsks.add({ app: { cmd: 'dash:' + item }, dash: { item, tile: tid }, home: home && wsOfTask(home) === B.id ? home.id : '', on: t ? t.title : 'New tile', text, by: me(), thumb, extra: prompt });
+  startAsk(B, x);
+  const task = conns.task(B.appAsks.get(x.id).task);
   return { tile: tid, task: task.id };
+}
+// A tile's change run starting (asked, or replied to): the tile shows it.
+function dashStarted(B, x, taskId) {
+  const S = B.dashboards, d = x.dash;
+  if (!S.exists(d.item)) return;
+  const t = S.meta(d.item).tiles.find((y) => y.id === d.tile);
+  if (!t) return;
+  const last = [...x.msgs].reverse().find((m) => !m.agent && !m.note) || x.msgs[0];
+  if (t.state === 'making') S.edit(d.item, (mm) => { const y = mm.tiles.find((z) => z.id === d.tile); if (y) y.task = taskId; }, me());
+  else S.setTile(d.item, d.tile, { change: { ask: last.text, task: taskId, state: 'working', by: me(), at: Date.now(), n: x.n, id: x.id } }, me());
+  dashRuns.set(taskId, { ws: B.id, item: d.item, id: d.tile, kind: t.state === 'making' ? 'make' : 'change' });
 }
 // When a tile's task ends: a tile it didn't make says so; a change it didn't make says so.
 function syncDashTasks() {
@@ -4341,7 +4474,7 @@ async function pageCommand(t, cmd, arg) {
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
-        files: taskFiles(task), changes: changesOfTask(task),
+        files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -4624,14 +4757,19 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text, t && t.wc ? t : null, a.shot);
     // A change's card in its task and its part on the design point at each other.
-    case 'design-change-point': sendPages('changepoint', { item: String(a.item || ''), id: String(a.id || '') }); return true;
+    case 'design-change-point': {
+      const it = String(a.item || '');
+      if (it.startsWith('app:')) { const f = a.id && askOf(String(a.id)); for (const w of f ? [f.ws] : [wsNow()]) sendAsks(w, it.slice(4), String(a.id || '')); return true; }
+      sendPages('changepoint', { item: it, id: String(a.id || '') }); return true;
+    }
     case 'design-change-focus': {
+      if (String(a.item).startsWith('app:')) { const f = askOf(String(a.id)); const h = f && askHome(f.x.home); if (h) { if (String(a.item).startsWith('app:dash:')) openTask(h.id); sendPages('changefocus', { task: h.id, item: String(a.item), id: String(a.id) }); } return !!h; }
       const m = designs.exists(String(a.item)) && designs.meta(String(a.item)), home = m && homeTask(m);
       if (home) sendPages('changefocus', { task: home.id, item: String(a.item), id: String(a.id) });
       return !!home;
     }
-    case 'design-change-reply': return replyChange(String(a.item), String(a.id), a.text);
-    case 'design-change-stop': stopChange(String(a.item), String(a.id)); return true;
+    case 'design-change-reply': if (String(a.item).startsWith('app:')) return askReply(String(a.id), a.text); return replyChange(String(a.item), String(a.id), a.text);
+    case 'design-change-stop': if (String(a.item).startsWith('app:')) { askStop(String(a.id)); return true; } stopChange(String(a.item), String(a.id)); return true;
     case 'design-change-resolve': return designs.editChange(String(a.item), String(a.id), (x) => { if (x.state === 'working' || x.state === 'queued') return false; x.state = a.open ? 'done' : 'resolved'; }, me());
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
     case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
@@ -4644,7 +4782,7 @@ async function pageCommand(t, cmd, arg) {
     case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
     case 'dash-rename': dashboards.rename(String(a.item), String(a.title || ''), me()); return true;
     case 'dash-delete': { const item = String(a); const t = dashTab(item); dashboards.remove(item, me()); if (t) closeTab(t.id); return true; }
-    case 'dash-ask': return dashAsk(String(a.item), a.text, a.tile ? String(a.tile) : '');
+    case 'dash-ask': return dashAsk(String(a.item), a.text, a.tile ? String(a.tile) : '', t && t.wc ? t : null, a.shot);
     case 'dash-keep': {
       const item = String(a.item), id = String(a.id);
       if (!dashboards.keep(item, id, me())) return false;
@@ -5337,7 +5475,7 @@ async function start() {
   });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
@@ -5358,7 +5496,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { watchTasks(); syncChanges(); syncDashTasks(); pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); pushState(); sendPages('tasks', null); });
   setInterval(dashTick, 20000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's

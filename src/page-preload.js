@@ -7,7 +7,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'builds', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus'];
+  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'builds', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus', 'asks'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
@@ -24,6 +24,13 @@ if (location.protocol === 'browser:') {
   ipcRenderer.on('app:event', (e, d) => { if (d && d.event) fire(d.event, d.values); });
   // Its data/ edited from outside: a page listening for data.changed reads it again; others reload.
   ipcRenderer.on('app:data', (e, d) => { if ((ev['data.changed'] || []).length) fire('data.changed', { files: (d && d.files) || [] }); else location.reload(); });
+  // Its changes (asked with Ask for a change or pylon.agent.ask): the app hears of them (asks), and
+  // Pylon rings the part each was asked about while it's being made.
+  let askList = [];
+  const pub = (x) => ({ id: x.id, n: x.n, state: x.state, title: x.title || '', files: (x.files || []).slice() });
+  ipcRenderer.on('app:asks', (e, d) => { askList = (d && d.list) || []; fire('asks', { list: askList.map(pub) }); askRings(askList, (d && d.point) || ''); });
+  const askNow = () => ipcRenderer.invoke('app', 'asks', {}).catch(() => {});
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', askNow); else askNow();
   ipcRenderer.on('app:frame-action', (e, id) => { for (const fn of frameFns) { try { fn(String(id)); } catch (er) { console.error(er); } } });
   // Bytes for a file argument: a Blob, ArrayBuffer or typed array.
   const bytesOf = async (v) => (v instanceof Blob ? new Uint8Array(await v.arrayBuffer()) : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : v);
@@ -50,6 +57,10 @@ if (location.protocol === 'browser:') {
         try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic }); }
         catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, '')); }
       },
+      // The changes asked on this app that are waiting or being made: { id, n, state, title, files }.
+      asks: () => askList.map(pub),
+      // Shows a change's card in the task it's in (its thread, Reply), e.g. when its ring is clicked.
+      show: (id) => ipcRenderer.invoke('app', 'ask-focus', { id: String(id || '') }).catch(() => false),
     },
     share: () => ipcRenderer.invoke('app', 'share', {}),
   });
@@ -58,6 +69,49 @@ if (location.protocol === 'browser:') {
   const builder = (b) => { if (b && b.on) pointTools(b); };
   ipcRenderer.on('app:builder', (e, b) => builder(b));
   ipcRenderer.invoke('app', 'builder', {}).then(builder, () => {});
+}
+
+// Rings on the parts of an app's page being changed (the ones pointed at with Ask for a change),
+// in a closed shadow root of Pylon's own; a click on one shows its card in the task. The card a
+// person points at in the task (point) gets an outline.
+function askRings(list, point) {
+  const S = askRings.s || (askRings.s = { host: null, root: null, list: [], point: '', t: 0 });
+  S.list = list.filter((x) => x.anchor && (x.anchor.w || x.anchor.path) && (x.state === 'working' || x.id === point));
+  S.point = point;
+  if (!S.host) {
+    S.host = document.createElement('pylon-rings');
+    S.host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none';
+    S.root = S.host.attachShadow({ mode: 'closed' });
+    S.root.innerHTML = `<style>
+      svg{position:fixed;overflow:visible;pointer-events:none}
+      rect{fill:none;stroke:#E8572B;stroke-opacity:.2;stroke-width:2.5px}
+      rect.run{stroke-opacity:1;stroke-linecap:round;stroke-dasharray:22 78;animation:run 1.6s linear infinite}
+      svg.pt rect{stroke-opacity:1}
+      a{position:fixed;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#E8572B;color:#fff;font:600 11px/18px -apple-system,system-ui,sans-serif;text-align:center;pointer-events:auto;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+      @keyframes run{to{stroke-dashoffset:-100}}
+      @media (prefers-reduced-motion:reduce){rect.run{animation:none;stroke-dasharray:none}}
+    </style><div id="r"></div>`;
+    S.root.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[data-id]'); if (a) ipcRenderer.invoke('app', 'ask-focus', { id: a.dataset.id }).catch(() => {}); });
+  }
+  if (S.list.length && !S.host.isConnected) document.documentElement.appendChild(S.host);
+  const box = (a) => {
+    if (a.path) { try { const el = document.querySelector(a.path); if (el) { const r = el.getBoundingClientRect(); if (r.width || r.height) return { x: r.left, y: r.top, w: r.width, h: r.height }; } } catch (e) { /* not a selector here */ } }
+    return { x: a.x - (scrollX - (a.sx || 0)), y: a.y - (scrollY - (a.sy || 0)), w: a.w, h: a.h };
+  };
+  const draw = () => {
+    S.t = 0;
+    const out = S.root.getElementById('r');
+    if (!S.list.length) { out.innerHTML = S.last = ''; S.host.remove(); return; }
+    const h = S.list.map((x) => {
+      const b = box(x.anchor), run = x.state === 'working';
+      return `<svg class="${run ? '' : 'pt'}" style="left:${b.x - 5}px;top:${b.y - 5}px;width:${b.w + 10}px;height:${b.h + 10}px"><rect width="100%" height="100%" rx="8" pathLength="100"/>${run ? '<rect class="run" width="100%" height="100%" rx="8" pathLength="100"/>' : ''}</svg>` +
+        `<a data-id="${String(x.id).replace(/[^\w-]/g, '')}" title="Change ${x.n}: show it in the task" style="left:${b.x + b.w + 3}px;top:${b.y - 3}px">${x.n}</a>`;
+    }).join('');
+    if (h !== S.last) out.innerHTML = S.last = h;
+    S.t = setTimeout(draw, 120); // follows scrolling and the page changing
+  };
+  clearTimeout(S.t);
+  draw();
 }
 
 // The point-and-ask tools on an app's page (shown when a task builds it).
@@ -149,7 +203,7 @@ function pointTools(b) {
     host.style.visibility = 'hidden';
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     let res;
-    try { res = await ipcRenderer.invoke('app', 'ask', { text, anchor, vw: innerWidth, vh: innerHeight }); }
+    try { res = await ipcRenderer.invoke('app', 'ask', { text, anchor, vw: innerWidth, vh: innerHeight, sx: Math.round(scrollX), sy: Math.round(scrollY) }); }
     catch (e) {
       host.style.visibility = '';
       btn.disabled = false;
@@ -159,7 +213,7 @@ function pointTools(b) {
     }
     host.style.visibility = '';
     cancel();
-    note(res && res.queued ? `Sent. ${P.agent} gets it when it finishes what it’s doing.` : `Sent to ${P.agent}.`);
+    note('Asked. Follow it in the task.');
   }
   root.addEventListener('click', (e) => {
     const t = e.target;

@@ -269,6 +269,8 @@ pyl apps guide has the whole spec.
   pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its
                                              functions don't do what's needed: asks the user once;
                                              its open pages show the change
+  pyl apps changes <cmd> [<n>]               changes asked on its page, with their threads
+  pyl apps reply <cmd> <n> "<text>" [--ask]  say something in change n's thread; --ask: a question
   pyl apps guide                             how apps work: app.json, the page, functions
   pyl <cmd> help                             an app's functions, as pyl commands`,
 

@@ -147,8 +147,9 @@ function tileHtml(t) {
   } else if (broken) {
     h += `<div class="tbar"><span class="why"></span><button class="btn small" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
   }
-  if (work) h += `<div class="banner"><span class="spin" aria-hidden="true">◌</span><span class="grow">${esc(S.d.agent)} is changing it: “${esc(t.change.ask)}”</span>${t.change.task ? `<button class="link" data-act="task" data-task="${esc(t.change.task)}">Open its task</button>` : ''}<button class="link" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
-  else if (cfail) h += `<div class="banner"><span class="grow" title="${esc(t.change.note)}">The change “${esc(t.change.ask)}” wasn’t made. ${esc(t.change.note || '')}</span><button class="link" data-act="clearchange" data-id="${esc(t.id)}">Dismiss</button></div>`;
+  // Being changed: a ring turns around the tile; its number shows the change in the task.
+  if (work) h += `<svg class="ring" aria-hidden="true"><rect width="100%" height="100%" rx="10" pathLength="100"/><rect class="run" width="100%" height="100%" rx="10" pathLength="100"/></svg>` +
+    (t.change.id ? `<button class="rn" data-act="askfocus" data-id="${esc(t.change.id)}" title="Change ${esc(t.change.n)}: show it in the task">${esc(t.change.n)}</button>` : '');
   if (!making && !failed) h += `<span class="grip" data-grip="${esc(t.id)}" title="Drag to resize · double-click for its usual size" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>`;
   return h + '</section>';
 }
@@ -448,7 +449,11 @@ async function sendAsk() {
   if (!text) { $('askText').focus(); return; }
   const tile = S.asking.tile;
   closeAsk();
-  try { await call('dash-ask', { item: ITEM, text, tile }); } catch (e) { toast(e.message); }
+  // Where the tile is, for its picture on the change's line in the task.
+  const el = tile && document.querySelector(`[data-tile="${CSS.escape(tile)}"]`);
+  const r = el && el.getBoundingClientRect();
+  const shot = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+  try { await call('dash-ask', { item: ITEM, text, tile, shot }); } catch (e) { toast(e.message); }
   load();
 }
 document.addEventListener('keydown', (e) => { if (e.target.id === 'askText' && e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); sendAsk(); } });
@@ -484,6 +489,7 @@ document.addEventListener('click', async (e) => {
     case 'keep': go('dash-keep'); break;
     case 'discard': if (!t || t.state !== 'making' || confirm('Stop the agent and discard this tile?')) go('dash-discard'); break;
     case 'stop': go('dash-stop'); break;
+    case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
     case 'clearchange': go('dash-change-clear'); break;
     case 'askchange': openAsk(a, id); break;
     case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;

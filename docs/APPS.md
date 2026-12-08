@@ -129,6 +129,8 @@ pylon.on('open', ({ item }) => { … })                          // opened from 
 pylon.toast('Saved')
 await pylon.agent.ask('Make the fox calmer', { files: ['projects/fox/'], title: 'The Lighthouse Fox', picture: true })
                                                                // hand it to an agent (see Asking an agent)
+pylon.on('asks', ({ list }) => { … })                          // its changes waiting or being made: ring those parts
+pylon.agent.show(id)                                           // show a change's card in its task
 pylon.share(button, item)                                      // the Share card for one item
 ```
 
@@ -148,22 +150,36 @@ change, a new project, an approval that means "go on"), the page hands it to an 
 ```js
 button.onclick = async () => {
   const r = await pylon.agent.ask(note.value, { files: [`projects/${id}/`], title: project.title, picture: true });
-  // r: { task, name, started, queued }: Pylon shows where it went
+  // r: { id, n, task, started }: the change, its number, and the task it shows in
 };
 ```
 
-- **Which agent:** the task the page is beside; else the task that last worked on those files
-  (called its functions or edited them); else, for a draft, the task building it; else a new task,
-  with the person's default agent and approval mode. A busy task gets it when it's done.
-- **What it gets:** the person's words, the app, its files (`files`: paths or folders in `data/`),
-  and a picture of the page (`picture: true`) or of a part of it (`{ x, y, w, h }`).
+- **Each ask is a change of its own.** It runs as a task of its own, hidden under the task that
+  works on the app, so several run at once. That task shows it as one line: a picture, its number,
+  what was asked and how it's going. Clicking the line opens the agent's reply and Reply. It
+  opens by itself when the agent asks something. Pylon tells the person where it went.
+- **Which task it shows in:** the one the page is beside; else the task that last worked on those
+  files (called its functions or edited them); else, for a draft, the task building it; else a new
+  task, with the person's default agent and approval mode.
+- **What the agent gets:** the person's words, the app, its files (`files`: paths or folders in
+  `data/`), and a picture of the page (`picture: true`) or of a part of it (`{ x, y, w, h }`).
+  `pyl apps changes <cmd>` shows the change and its thread; the agent's last words are its reply;
+  it asks the person with `pyl apps reply <cmd> <n> "<question>" --ask`.
 - **Only after a click or a key:** it fails otherwise, so a page can't start agents on its own.
-- **The answer is the files.** The agent changes `data/`, and the page shows it. Keep what was
-  asked in `data/` too (a note with its status: open, working, done, and the agent's reply), so the
-  page shows it and any agent can find it.
 
-Its events can start a task as well: `pyl triggers add <cmd> "<event>" do task "…"`, which asks
-the user first.
+**How the page shows it** (the same as Pylon's own Ask for a change, in Designs and on an app's
+page):
+
+- While a change is being made, a thin ring turns around the part it's about (the project's card,
+  the row, the picture): `pylon.on('asks', ({ list }) => …)` gives the changes waiting or being
+  made (`{ id, n, state, title, files }`, `state` `queued`, `working` or `needs`); match them
+  to your parts by `files` or `title`, and draw the ring while `state` is `working`. A click on the
+  ring calls `pylon.agent.show(id)`, which shows its card in the task.
+- No "Working…" or "Sent" labels, spinners in buttons, or status text on the page. The ring is
+  enough, and the conversation is in the task.
+- No Resolve, Done or check marks. A change is done when it looks right; the person leaves it.
+- No thread, reply box or history of asks on the page: Reply is on the change's line in the task.
+- After asking, close the box and leave the page as it was, so the person sees it change.
 
 ## The functions
 
@@ -389,7 +405,8 @@ It writes the answers as the design, then builds:
   draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself.
 
 Each "ask for a change", "approve" or "new" on the page hands the request to an agent with
-`pylon.agent.ask` (see Asking an agent), naming the files it's about.
+`pylon.agent.ask` (see Asking an agent), naming the files it's about, and shows it as that section
+says: a ring on the part while it's made, nothing else on the page.
 
 To ask whether to build it, the builder asks "Build it?" with one option, Build it: the user
 types what to change in the same answer, so there's no second round trip.
@@ -400,7 +417,8 @@ status and the latest words in its conversation. Each one opens in a window of i
 - the conversation with the agent on the left;
 - **Design**: the design, in Designs;
 - **App**: the draft, running as it will in Pylon. Point at any part of it and ask for a change;
-  it goes to the agent as your message, with a picture of the part;
+  each runs as a change of its own beside the build's task (several at once), shown in the
+  conversation as one line, with a ring on the part while it's made;
 - **Files**: the draft's files, and its versions.
 
 The agent works on a draft in `<workspace>/App Builder/<cmd>`, with its own data, away from the

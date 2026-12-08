@@ -1059,11 +1059,14 @@ let soon = null;
 const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 api.on('designs', reload);
+api.on('asks', reload);
 // The part a change is on, lit up on the design: while its card is hovered, or replied to.
 let pointed = '';
 function pointAt(key) {
   const want = key || (T.replyTo ? T.replyTo.key : '');
   if (want === pointed) return;
+  // An app's page stops outlining the one pointed at before.
+  if (pointed.startsWith('app:') && !want.startsWith(pointed.split('|')[0] + '|')) call('design-change-point', { item: pointed.split('|')[0], id: '' });
   pointed = want;
   const [item, id] = want ? want.split('|') : ['', ''];
   call('design-change-point', { item, id });
