@@ -1728,6 +1728,23 @@ async function ensureWebTab(conn) {
   pushState();
   return t;
 }
+// A click in a connection's tab opened another (a link to a new tab, a window.open): the agent's
+// commands go on in that one, or it would carry on in the old page not knowing (Shopify's Create
+// store ran a whole sign-up in a tab no one was watching). When it closes, back to the first.
+function followTab(conn, tab, since) {
+  const n = tabs.all().find((x) => x.opener === tab && !x.wc.isDestroyed() && (x.born || 0) >= since);
+  if (!n) return null;
+  tab.agentTab = false;
+  n.conn = conn.id;
+  n.agentTab = true;
+  n.wc.once('destroyed', () => {
+    if (tab.wc.isDestroyed() || tabs.all().some((x) => x !== n && x.conn === conn.id && x.agentTab && !x.wc.isDestroyed())) return;
+    tab.agentTab = true;
+    pushState();
+  });
+  pushState();
+  return n;
+}
 // The card on a connection's tab while Pylon waits for the user to sign in. It goes away by
 // itself once they have; "Stop waiting" gives up and tells the agent.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -5059,7 +5076,7 @@ async function start() {
   for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
-    conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
     // show is opened only when that workspace is the one shown.

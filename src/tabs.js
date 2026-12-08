@@ -84,6 +84,7 @@ class Tab {
   constructor(mgr, id, adopt, partition, manual) {
     this.mgr = mgr;
     this.manual = !!manual;
+    this.born = Date.now();
     this.id = id;
     this.partition = partition || PARTITION;
     this.view = new WebContentsView(adopt || {

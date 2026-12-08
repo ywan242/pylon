@@ -342,8 +342,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     await POINTER.move(t, p.x, p.y, c.who);
     p = await aim(t, a, p);
     POINTER.click(t, p.x, p.y);
-    await clickAt(t, p.x, p.y, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers) });
-    const moved = await settle(t, before);
+    await clickAt(t, p.x, p.y, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers) }).catch((e) => { if (!t.wc.isDestroyed()) throw e; });
+    // It closed its own tab (a popup's Close): the click worked.
+    const moved = await settle(t, before).catch((e) => { if (t.wc.isDestroyed()) return ''; throw e; });
+    if (t.wc.isDestroyed()) return txt(`Clicked ${p.desc}.`);
     return txt(`Clicked ${p.desc}.${p.covered ? ` Note: ${p.covered} was on top of it at that point.` : ''}${moved}`);
   });
 

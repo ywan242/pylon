@@ -516,7 +516,7 @@ function classifyApi(method, p) {
 }
 
 function makePylon(o) {
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser } = o;
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -964,7 +964,20 @@ function makePylon(o) {
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
     }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    const since = Date.now();
     let r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+    // It opened a new tab: say so, and go on there.
+    let opened = null;
+    if (['click', 'key', 'type'].includes(action) && followTab) {
+      await sleep(400);
+      opened = followTab(conn, tab, since);
+      if (opened) {
+        await opened.waitLoad(15000).catch(() => {});
+        return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now (read it next); when it closes, they go back to ${tab.id}.`, code: r.isError ? 1 : 0 };
+      }
+    }
+    // The click closed its own tab (a popup's Close, a sign-in window that finished).
+    if (tab.wc.isDestroyed()) { const back = await ensureWebTab(conn); return { out: `${textOf(r)}\nThat closed the tab. Your pyl web ${conn.id} commands work in ${back.id} · ${back.title || '(no title)'} · ${back.url} again.`, code: r.isError ? 1 : 0 }; }
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
     if (!(await signedIn(tab, conn)) && conn.manual) {
