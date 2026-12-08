@@ -89,6 +89,12 @@ class Designs extends EventEmitter {
     return path.join(this.full(item), 'boards', id + '.html');
   }
   html(item, id) { return fs.readFileSync(this.boardFile(item, id), 'utf8'); }
+  // As it's shown: an app's page in Pylon's window when the artboard says so (design-frame.js).
+  shown(item, id) {
+    const html = this.html(item, id);
+    const b = (this.meta(item).boards || []).find((x) => x.id === id);
+    return b && b.frame ? require('./design-frame').framed(html, b.frame) : html;
+  }
   // Add an artboard, or replace one: its whole HTML. o: title, w, h (h 0: as tall as its content).
   writeBoard(item, name, html, o, by, ctx) {
     o = o || {};
@@ -108,6 +114,15 @@ class Designs extends EventEmitter {
     if (o.title) b.title = String(o.title).trim().slice(0, 80);
     if (o.w) b.w = Math.max(200, Math.min(4000, Math.round(Number(o.w)) || 480));
     if (o.h !== undefined && o.h !== null && o.h !== '') b.h = Math.max(0, Math.min(8000, Math.round(Number(o.h)) || 0));
+    // In Pylon's window: its size is the window's; the page is the part the app draws.
+    if (o.frame === 'none') delete b.frame;
+    else if (o.frame) {
+      const F = require('./design-frame');
+      if (!F.KINDS.includes(o.frame.kind)) throw new Error(`--frame is ${F.KINDS.join(' or ')}.`);
+      b.frame = o.frame;
+      b.w = F.W[o.frame.kind];
+      if (!b.h) b.h = F.H;
+    }
     const f = this.boardFile(item, b.id);
     m.version = (m.version || 0) + 1;
     if (!isNew && fs.existsSync(f)) {

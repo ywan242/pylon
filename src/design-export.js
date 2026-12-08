@@ -234,12 +234,12 @@ const keepColors = (html) => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>
 async function pdfOf(store, item, boards, csp) {
   const { BrowserWindow } = require('electron');
   const sizes = [];
-  for (const b of boards) { const { w, full } = await load(store.html(item, b.id), b, csp); sizes.push(full); w.destroy(); }
+  for (const b of boards) { const { w, full } = await load(store.shown(item, b.id), b, csp); sizes.push(full); w.destroy(); }
   const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   const html = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
     boards.map((b, i) => `@page p${i}{size:${b.w}px ${sizes[i]}px;margin:0}.p${i}{page:p${i};width:${b.w}px;height:${sizes[i]}px}`).join('') +
     '.pg{display:block;overflow:hidden;break-after:page}.pg:last-child{break-after:auto}iframe{display:block;border:0;width:100%;height:100%}</style></head><body>' +
-    boards.map((b, i) => `<div class="pg p${i}"><iframe sandbox="" srcdoc="${attr(keepColors(store.html(item, b.id)))}"></iframe></div>`).join('') + '</body></html>';
+    boards.map((b, i) => `<div class="pg p${i}"><iframe sandbox="" srcdoc="${attr(keepColors(store.shown(item, b.id)))}"></iframe></div>`).join('') + '</body></html>';
   const w = new BrowserWindow({ show: false, width: Math.max(...boards.map((b) => b.w)), height: 900, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
   try {
     w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob|about):/.test(d.url) }));
@@ -274,8 +274,8 @@ async function exportDesign(store, item, o) {
     let f = target(b);
     // Two artboards with the same title don't overwrite each other.
     if (!single) { const k = f.toLowerCase(); names.set(k, (names.get(k) || 0) + 1); if (names.get(k) > 1) f = f.replace(/(\.[a-z]+)$/, ` ${names.get(k)}$1`); }
-    if (as === 'html') { fs.writeFileSync(f, store.html(item, b.id)); files.push(f); continue; }
-    const { w, full } = await load(store.html(item, b.id), b, o.csp);
+    if (as === 'html') { fs.writeFileSync(f, store.shown(item, b.id)); files.push(f); continue; }
+    const { w, full } = await load(store.shown(item, b.id), b, o.csp);
     try {
       if (as === 'svg') fs.writeFileSync(f, '<?xml version="1.0" encoding="UTF-8"?>\n' + await svgOf(w, b, full));
       else fs.writeFileSync(f, await picture(w.webContents, b, full, as, o.scale));
