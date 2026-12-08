@@ -91,6 +91,17 @@ function guide() {
         root.querySelector('.foot').textContent = `${o.who} is carrying on`;
       }
     }
+    // Under something else (a warning the page put over it): no ring, which would point at the
+    // cover. It comes back when the cover goes.
+    const covered = (el) => {
+      const b = el.getBoundingClientRect();
+      return [0.5, 0.2, 0.8].every((x) => {
+        const px = b.left + b.width * x, py = b.top + b.height / 2;
+        if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) return false;
+        const t = document.elementFromPoint(px, py);
+        return !!t && t !== el && !el.contains(t) && !t.contains(el) && t !== host && !host.contains(t);
+      });
+    };
     // Outline every step still to do, following the page as it scrolls and redraws.
     function place() {
       settle();
@@ -101,7 +112,7 @@ function guide() {
       steps.forEach((s, i) => {
         if (done[i]) return;
         const el = elOf(s);
-        if (!shown(el)) return;
+        if (!shown(el) || covered(el)) return;
         const b = el.getBoundingClientRect(), pad = 4, k = i === cur ? 'now' : 'later';
         const r = { left: b.left - o.left, top: b.top - o.top, width: b.width, height: b.height };
         h += `<div class="ring ${k}" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>`
