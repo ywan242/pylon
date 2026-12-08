@@ -2511,6 +2511,17 @@ function partialField(json, key) {
   return out;
 }
 const unq = (x) => String(x || '').replace(/^(["'])([\s\S]*)\1$/, '$2');
+// A task that has run a pyl designs command (or was asked for a design).
+const usesDesigns = (t) => !!t && (t.steps.some((s) => s.kind === 'cmd' && /^pyl designs\b/.test(s.cmd || '')) || /\bdesign/i.test(t.prompt || ''));
+// At a task's end: a design Pylon made for it that never got an artboard goes.
+function dropAutoDesign(id) {
+  const B = bundle(wsOfTask(conns.task(id)) || wsNow());
+  const d = B.designs && B.designs.autoOf(id);
+  if (!d) return;
+  const t = designTab(d.item);
+  if (t) closeTab(t.id);
+  try { B.designs.remove(d.item, 'Pylon'); } catch (e) { /* gone */ }
+}
 function onLive(id, it, keepDraft) {
   const kb = (n) => (n >= 1024 ? `${Math.round(n / 1024)} KB` : '');
   let label = 'Working', draft = null;
@@ -2534,8 +2545,13 @@ function onLive(id, it, keepDraft) {
       const file = path.basename(partialField(it.input, 'file_path')).replace(/\.html?$/i, '');
       const B = bundle(wsOfTask(conns.task(id)) || wsNow());
       const tab = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === id);
-      const item = (tab && param(tab, 'd')) || (B.designs && (B.designs.list().filter((d) => d.task === id).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || {}).item);
+      let item = (tab && param(tab, 'd')) || (B.designs && (B.designs.list().filter((d) => d.task === id).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || {}).item);
       const html = it.name === 'Write' ? partialField(it.input, 'content') : '';
+      // No design yet, in a task working with Designs: one is made now, so the page shows as it's
+      // written. The agent's pyl designs new takes it over; if it never does, it goes at the end.
+      if (!item && html && B.designs && designsConn() && B.id === wsNow() && usesDesigns(conns.task(id))) {
+        try { item = B.designs.create(taskName(conns.task(id)) || 'Design', AGENT_LABEL[(conns.task(id) || {}).agent] || 'Agent', { task: id, auto: true }); openDesign(item, { task: id }); } catch (e) { item = null; }
+      }
       const m = item && B.designs.meta(item);
       const near = m && m.boards.find((b) => b.id === file || b.title.toLowerCase() === file.toLowerCase());
       label = it.name === 'Edit' ? `Editing ${file}` : near ? `Redrawing ${near.title}` : `Drawing ${file}`;
@@ -2652,6 +2668,7 @@ function wireTask(id, r) {
     else if (it.kind === 'end') {
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      dropAutoDesign(id);
       pushState();
       endCheck(id);
     }

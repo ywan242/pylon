@@ -71,8 +71,8 @@ nothing loads from the network: no CDNs, web fonts or remote images. Use system 
 (-apple-system, "Inter", system-ui), inline SVG for icons, and data: URLs for small pictures. Lay it out
 with flex and grid so it holds at its width. Use real words and plausible data, never lorem ipsum.
 
-The user watches the design beside the task as you draw it. Write the page's file in one go (your
-Write tool), then pyl designs write it; for a big page, write a first full version early (layout,
+The user watches the design beside the task as you draw it: make the design (pyl designs new) before
+you write its first page. Write the page's file in one go (your Write tool), then pyl designs write it; for a big page, write a first full version early (layout,
 headings, real copy), then look at it with shot and improve it with more writes.
 `,
   dashboards: `Dashboards (Pylon's Dashboards app: live tiles — a number, a line or bar chart, or a table — from the user's
@@ -1722,7 +1722,8 @@ function makePylon(o) {
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl designs new "<title>"', code: 64 };
         if (!(await change(`New design: ${pos[0]}`))) return no;
-        const it = store.create(pos[0], who, ctx);
+        const pre = store.autoOf(ctx && ctx.task);
+        const it = pre ? store.adopt(pre.item, pos[0]) : store.create(pos[0], who, ctx);
         D.open(it, ctx);
         return { out: `Added the design “${store.meta(it).title}”. Add artboards: pyl designs write "${store.meta(it).title}" "<artboard>" --file <page.html> [--width 480]`, code: 0 };
       }

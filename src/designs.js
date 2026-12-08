@@ -52,7 +52,7 @@ class Designs extends EventEmitter {
     const m = this.meta(item);
     const ch = this.changes(item), count = (st) => ch.filter((x) => x.state === st).length;
     return { item, title: m.title || item, boards: m.boards.map((b) => ({ id: b.id, title: b.title, w: b.w, h: b.h || 0 })),
-      version: m.version || 0, by: m.by || '', task: m.task || '', at: m.at || 0, working: count('working'), needs: count('needs'), queued: count('queued') };
+      version: m.version || 0, by: m.by || '', task: m.task || '', at: m.at || 0, ...(m.auto ? { auto: true } : {}), working: count('working'), needs: count('needs'), queued: count('queued') };
   }
   // A design by its folder name or title, as agents name them.
   resolve(name) {
@@ -62,6 +62,20 @@ class Designs extends EventEmitter {
     const all = this.list(), low = q.toLowerCase();
     const hit = all.find((d) => d.title.toLowerCase() === low) || all.find((d) => d.item.toLowerCase() === low) || all.find((d) => d.title.toLowerCase().startsWith(low));
     return hit ? hit.item : null;
+  }
+  // A design Pylon made to show a page the agent began before making one (auto): pyl designs new in
+  // the same task takes it over, with its own title, while it has no artboards.
+  autoOf(task) { return (task && this.list().find((d) => d.auto && d.task === task && !d.boards.length)) || null; }
+  adopt(item, title) {
+    const m = this.meta(item);
+    const want = String(title || '').trim() || m.title;
+    const taken = new Set(this.list().filter((d) => d.item !== item).map((d) => d.title.toLowerCase()));
+    let t = want;
+    for (let n = 2; taken.has(t.toLowerCase()); n++) t = `${want} ${n}`;
+    delete m.auto;
+    this.saveMeta(item, Object.assign(m, { title: t }));
+    this.emit('change', { item, what: 'renamed' });
+    return item;
   }
   create(title, by, ctx) {
     const base = folderName(title);
@@ -75,7 +89,7 @@ class Designs extends EventEmitter {
     const taken = new Set(this.list().map((d) => d.title.toLowerCase()));
     let t = want;
     for (let n = 2; taken.has(t.toLowerCase()); n++) t = `${want} ${n}`;
-    this.saveMeta(item, { title: t, boards: [], version: 0, by: by || 'You', task: (ctx && ctx.task) || '', at: Date.now() });
+    this.saveMeta(item, { title: t, boards: [], version: 0, by: by || 'You', task: (ctx && ctx.task) || '', at: Date.now(), ...(ctx && ctx.auto ? { auto: true } : {}) });
     this.emit('change', { item, by, what: 'created' });
     return item;
   }
