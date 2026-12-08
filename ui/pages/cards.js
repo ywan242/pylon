@@ -25,6 +25,10 @@ function draw() {
   $('head').hidden = none;
   $('paysWrap').hidden = none;
   if (none) { $('list').innerHTML = HERO; drawSide(); return; }
+  drawList();
+  drawSide();
+}
+function drawList() {
   $('list').innerHTML = C.cards.length ? C.cards.map((c) => `<button class="card${c.id === C.pick ? ' on' : ''}" data-card="${esc(c.id)}">${mark(c)}`
     + `<span class="grow"><div class="t">${esc(c.title)} ·· ${esc(c.last4)}</div><div class="s">${c.exp ? 'Expires ' + esc(c.exp) : 'No expiry saved'}${c.rules.perPay ? ' · up to ' + money(c.rules.perPay) + ' a payment' : ''}</div></span>`
     + `<span class="tag ${c.rules.agents ? 'yes' : 'no'}">${c.rules.agents ? 'Agents can use' : 'Only you'}</span></button>`).join('')
@@ -33,28 +37,58 @@ function draw() {
     + `<span class="w">${esc(p.to)}${p.what ? ' · ' + esc(p.what) : ''}</span><span class="k">${esc(p.task || p.who || '')}</span>`
     + `<span class="a">${esc(cur(p))}</span><span class="k" style="width:90px;text-align:right">${esc(p.cardLabel || '')}</span><span class="st ${esc(p.status)}">${esc(PAY_STATUS[p.status] || p.status)}</span></div>`).join('')}</div>`
     : '<div class="empty">None yet. When an agent pays, it shows here.</div>';
-  drawSide();
 }
 function drawSide() {
   const c = C.cards.find((x) => x.id === C.pick);
-  $('side').hidden = !c;
-  if (!c) { $('side').innerHTML = ''; return; }
+  const side = $('side');
+  side.classList.toggle('open', !!c);
+  side.setAttribute('aria-hidden', c ? 'false' : 'true');
+  document.querySelector('.main').classList.toggle('withside', !!c);
+  if (!c) return; // what it showed stays while it slides out
   const r = c.rules;
-  $('side').innerHTML = `<div class="top"><b>Card settings</b><button class="x" data-act="shut" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
+  $('side').innerHTML = `<div class="top"><b>Card settings</b>${savedTag()}<button class="x" data-act="shut" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
     + `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
     + `<div class="n">•••• •••• •••• ${esc(c.last4)}</div><div class="r"><span>${esc((c.name || 'Name on card').toUpperCase())}</span><span>${esc(c.exp)}</span></div></div>`
     + `<div class="rules">`
     + `<div class="rule"><label for="rAgents">Agents can pay with it</label><input type="checkbox" id="rAgents" data-rule="agents"${r.agents ? ' checked' : ''}></div>`
-    + `<div class="rule"><label for="rPer">Most per payment</label><input class="money" id="rPer" data-rule="perPay" placeholder="No limit" value="${r.perPay ? esc(money(r.perPay)) : ''}"></div>`
-    + `<div class="rule"><label for="rMonth">Most a month</label><input class="money" id="rMonth" data-rule="perMonth" placeholder="No limit" value="${r.perMonth ? esc(money(r.perMonth)) : ''}"></div>`
+    + `<div class="rule"><label for="rPer">Most per payment</label><span class="val">${tick('perPay')}<input class="money${C.flash && C.flash.key === 'perPay' && C.flash.ok ? ' ok' : ''}" id="rPer" data-rule="perPay" placeholder="No limit" value="${r.perPay ? esc(money(r.perPay)) : ''}"></span></div>`
+    + `<div class="rule"><label for="rMonth">Most a month</label><span class="val">${tick('perMonth')}<input class="money${C.flash && C.flash.key === 'perMonth' && C.flash.ok ? ' ok' : ''}" id="rMonth" data-rule="perMonth" placeholder="No limit" value="${r.perMonth ? esc(money(r.perMonth)) : ''}"></span></div>`
     + `<div class="rule"><label for="rCvc">Ask me for the security code</label><input type="checkbox" id="rCvc" data-rule="askCvc"${r.askCvc || !c.hasCvc ? ' checked' : ''}${c.hasCvc ? '' : ' disabled title="None saved, so you type it each time"'}></div>`
     + `</div><p class="hint">You confirm every payment. Over a limit, agents are told no without asking you.${r.perMonth ? ` Spent this month: ${money(c.spent) || '$0.00'}.` : ''}</p>`
     + `<div class="row"><button class="btn" data-act="edit">Edit card</button><button class="btn bad" data-act="remove">Remove</button></div>`;
 }
+// Saving shows: a "Saved" tag by the title, and a tick by the amount just changed. Kept in C.flash
+// so a redraw while it shows keeps it.
+function savedTag() {
+  const f = C.flash;
+  return `<span class="saved${f ? ' on ' + (f.ok ? 'ok' : 'bad') : ''}" id="saved">${f && !f.ok ? 'Couldn’t save' : TICK + 'Saved'}</span>`;
+}
+function tick(k) { return `<span class="tick${C.flash && C.flash.ok && C.flash.key === k ? ' on' : ''}">${TICK}</span>`; }
+function flash(key, ok) {
+  clearTimeout(C.flashT);
+  C.flash = { key, ok };
+  const tag = $('saved');
+  if (tag) tag.outerHTML = savedTag();
+  document.querySelectorAll('.rule .tick').forEach((t) => t.classList.remove('on'));
+  document.querySelectorAll('.rule .money').forEach((m) => m.classList.toggle('ok', ok && m.dataset.rule === key));
+  const el = document.querySelector(`[data-rule="${key}"]`);
+  if (ok && el && el.previousElementSibling && el.previousElementSibling.classList.contains('tick')) el.previousElementSibling.classList.add('on');
+  C.flashT = setTimeout(() => {
+    C.flash = null;
+    document.querySelectorAll('#saved, .rule .tick').forEach((t) => t.classList.remove('on'));
+    document.querySelectorAll('.rule .money.ok').forEach((m) => m.classList.remove('ok'));
+  }, 2000);
+}
 async function setRule(el) {
   const k = el.dataset.rule;
   const v = el.type === 'checkbox' ? el.checked : el.value;
-  try { await call('cards-rules', { id: C.pick, patch: { [k]: v } }); } catch (e) { toast('Couldn’t save that.'); }
+  try {
+    const r = await call('cards-rules', { id: C.pick, patch: { [k]: v } });
+    if (el.classList.contains('money')) el.value = r[k] ? money(r[k]) : ''; // 50 shows as $50.00
+    const c = C.cards.find((x) => x.id === C.pick);
+    if (c) { c.rules = r; drawList(); }
+    flash(k, true);
+  } catch (e) { flash(k, false); }
 }
 
 // Add or edit: a sheet. Editing never shows the number; a security code left empty stays as it is.
@@ -106,6 +140,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.rule) setRule(e.target); });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('money')) { e.target.blur(); return; }
   if (e.key !== 'Escape') return;
   if (!$('veil').hidden) close();
   else if (C.pick) { C.pick = ''; draw(); }

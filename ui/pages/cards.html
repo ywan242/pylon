@@ -9,8 +9,8 @@
   /* Cards: the vault's cards, what agents may pay with each, and what they paid. */
   html, body { height: 100%; }
   body { background: var(--deep); overflow: hidden; }
-  .wrap { display: flex; height: 100%; }
-  .main { flex: 1; min-width: 0; overflow: auto; padding: 32px 36px 48px; display: flex; flex-direction: column; gap: 18px; }
+  .wrap { display: flex; height: 100%; position: relative; }
+  .main { flex: 1; min-width: 0; overflow: auto; padding: 32px 36px 48px; transition: padding-right 0.2s ease; display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; align-items: flex-start; gap: 24px; }
   .head h1 { margin: 0; font-size: 22px; font-weight: 650; }
   .head p { margin: 4px 0 0; color: var(--dim); }
@@ -41,7 +41,27 @@
   .pay .st { width: 80px; text-align: right; }
   .st.paid { color: var(--ok); } .st.over-limit { color: var(--bad); } .st.filled { color: var(--dim); }
   .empty { color: var(--dim); padding: 28px 16px; text-align: center; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); }
-  .side { width: 360px; flex: none; overflow: auto; background: var(--bg); border-left: 1px solid var(--line); padding: 28px 24px; display: flex; flex-direction: column; gap: 18px; }
+  /* Card settings: a panel floating over the page's right side; it slides in when you pick a card. */
+  .main.withside { padding-right: 408px; }
+  .side { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 360px; overflow: auto; background: var(--bg); border-radius: 16px;
+    box-shadow: 0 0 0 1px var(--line2), 0 18px 48px -12px rgba(20,22,30,0.28), 0 4px 12px -4px rgba(20,22,30,0.12);
+    padding: 20px 22px; display: flex; flex-direction: column; gap: 18px;
+    opacity: 0; transform: translateX(28px); pointer-events: none; visibility: hidden;
+    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.2s; }
+  .side.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @media (prefers-color-scheme: dark) { .side { box-shadow: 0 0 0 1px var(--line3), 0 18px 48px -12px rgba(0,0,0,0.6); } }
+  @media (prefers-reduced-motion: reduce) { .side, .side.open, .main { transition: none; } }
+  .saved { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 400; opacity: 0; transition: opacity 0.2s; }
+  .saved.on { opacity: 1; }
+  .saved.ok { background: rgba(59,109,17,0.12); color: #3B6D11; }
+  .saved.bad { background: rgba(163,45,45,0.1); color: var(--bad); }
+  .saved svg { width: 12px; height: 12px; }
+  .rule .money.ok { border-color: #9CC46F; }
+  .rule .tick { color: #3B6D11; display: inline-flex; margin-right: 6px; opacity: 0; transition: opacity 0.2s; }
+  .rule .tick.on { opacity: 1; }
+  .rule .tick svg { width: 12px; height: 12px; }
+  .rule .val { display: flex; align-items: center; }
+  @media (prefers-color-scheme: dark) { .saved.ok, .rule .tick { color: #9BD06A; } .saved.ok { background: rgba(155,208,106,0.14); } }
   .plastic { height: 168px; border-radius: 14px; color: #fff; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between; }
   .plastic .r { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.88; }
   .plastic .n { font-size: 18px; letter-spacing: 0.12em; font-family: var(--mono); }
@@ -54,9 +74,9 @@
   .hint { color: var(--dim); font-size: 12px; margin: -8px 0 0; }
   .row { display: flex; gap: 8px; margin-top: auto; }
   .list:has(.hero) { flex: 1; }
-  .side[hidden], .head[hidden], #paysWrap[hidden] { display: none; }
-  .side .top { display: flex; align-items: center; justify-content: space-between; margin: -6px 0 -4px; }
-  .side .top b { font-size: 14px; font-weight: 600; }
+  .head[hidden], #paysWrap[hidden] { display: none; }
+  .side .top { display: flex; align-items: center; gap: 10px; margin: -2px 0 -4px; }
+  .side .top b { font-size: 14px; font-weight: 600; flex: 1; }
   .x { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--dim); }
   .x:hover { background: var(--hover); color: var(--text); }
   .x svg { width: 14px; height: 14px; }
@@ -96,7 +116,7 @@
     <div class="list" id="list"></div>
     <div id="paysWrap"><div class="sec">Recent payments by agents</div><div id="pays"></div></div>
   </div>
-  <div class="side" id="side" hidden></div>
+  <div class="side" id="side" aria-hidden="true"></div>
 </div>
 <div class="veil" id="veil" hidden></div>
 <script src="common.js"></script>
