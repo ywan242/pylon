@@ -13,18 +13,25 @@ const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 // Pinned apps first (as the sidebar has them), then the rest.
 const appsOrdered = () => { const off = new Set((S.prefs || {}).unpinned || []); const a = apps(); return a.filter((x) => !off.has(x.id)).concat(a.filter((x) => off.has(x.id))); };
 const catOf = (a) => (a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
+// The page header (ui-page-head): the title, then on the right at most one primary button. With
+// several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
 const head = (title, extra) => {
   const ws = S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
-  return `<header class="hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}</h1>${!title && ws ? `<button class="wsfolder" data-act="ws-folder" title="Show in Finder">${esc(ws.folder)}</button>` : ''}<span class="grow"></span>${extra}</header>`;
+  return `<header class="ui-page-head hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}</h1>${!title && ws ? `<button class="ui-button ui-icon-button sm" data-act="ws-more" data-align="start" aria-label="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>` : ''}<span class="ui-spacer"></span>${extra}</header>`;
 };
-const newTask = '<button class="btn small primary" data-act="task">New task<span class="kbd">⌘N</span></button>';
-const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-const PIN = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/></svg>';
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
+const PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/></svg>';
+const newTask = `<button class="ui-button primary" data-act="task">${PLUS}New task<span class="ui-kbd">⌘N</span></button>`;
+// A connection's or app's icon: the small drawing at 16 to 20px, the full one from 28px.
+const iconOf = (c, size) => chipOf(c && size < 28 && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c, size);
 const waitNote = (a) => (a.state === 'needs' ? a.stateNote || 'Needs you' : '');
+const KIND_WORD = { web: 'Website', api: 'API', ssh: 'SSH' };
 function card(a, action) {
   const note = waitNote(a);
-  return `<div class="appc" ${a.kind === 'app' ? `data-conn="${esc(a.id)}"` : ''}>${chipOf(a, 40)}<div class="appcol"><b>${esc(a.name)}</b>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait">${esc(note)}</span>` : ''}</div>${action}</div>`;
+  return `<div class="ui-card appc${a.kind === 'app' ? ' open' : ''}" ${a.kind === 'app' ? `data-conn="${esc(a.id)}"` : ''}>${iconOf(a, 40)}<div class="appcol"><span class="an">${esc(a.name)}</span>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait"><span class="ui-dot agent"></span>${esc(note)}</span>` : ''}</div>${action}</div>`;
 }
+const sectionHead = (id, title, count, right) => `<div class="ui-section-head"><h2 id="${id}">${title}</h2>${count !== '' ? `<span class="ui-count">${count}</span>` : ''}<span class="ui-spacer"></span>${right || ''}</div>`;
 
 function render() {
   if (!S) return;
@@ -34,13 +41,13 @@ function render() {
   // Your apps: a launcher. An app that needs you has a dot and says why.
   const mine = appsOrdered();
   if (mine.length) {
-    h += `<section aria-labelledby="h-apps"><div class="shead"><h2 id="h-apps">Your apps</h2><span class="faint">${mine.length}</span><span class="grow"></span><button class="link" data-act="allapps">All apps</button></div>
-      <div class="launch">${mine.slice(0, LAUNCH).map((a) => { const note = waitNote(a); return `<button class="lapp" data-conn="${esc(a.id)}" title="${esc(a.about || a.name)}"><span class="lic">${chipOf(a, 48)}${note ? '<span class="ldot" aria-label="Needs you"></span>' : ''}</span><span class="lnm">${esc(a.name.replace(/ · .*$/, ''))}</span>${!note && / · /.test(a.name) ? `<span class="lfrom">${esc(a.name.split(' · ').pop())}</span>` : ''}${note ? `<span class="lnote">${esc(note)}</span>` : ''}</button>`; }).join('')}</div></section>`;
+    h += `<section class="ui-section" aria-labelledby="h-apps">${sectionHead('h-apps', 'Apps', mine.length, '<button class="ui-button quiet" data-act="allapps">All apps</button>')}
+      <div class="launch">${mine.slice(0, LAUNCH).map((a) => { const note = waitNote(a); return `<button class="lapp" data-conn="${esc(a.id)}" title="${esc(note || a.about || a.name)}"><span class="lic">${iconOf(a, 40)}${note ? '<span class="ui-dot agent ldot" aria-label="Needs you"></span>' : ''}</span><span class="lnm">${esc(a.name.replace(/ · .*$/, ''))}</span>${!note && / · /.test(a.name) ? `<span class="lfrom">${esc(a.name.split(' · ').pop())}</span>` : ''}${note ? `<span class="lfrom">${esc(note)}</span>` : ''}</button>`; }).join('')}</div></section>`;
   }
   // New apps: Pylon's apps not added yet.
   if (X && X.apps && X.apps.length) {
-    h += `<section aria-labelledby="h-new"><div class="shead"><h2 id="h-new">New apps</h2><span class="grow"></span>${X.apps.length > 3 ? '<button class="link" data-act="allapps">See all</button>' : ''}</div>
-      <div class="agrid">${X.apps.slice(0, 3).map((a) => card(a, `<button class="btn small" data-app="${esc(a.id)}">Get</button>`)).join('')}</div></section>`;
+    h += `<section class="ui-section" aria-labelledby="h-new">${sectionHead('h-new', 'New apps', '', X.apps.length > 3 ? '<button class="ui-button quiet" data-act="allapps">See all</button>' : '')}
+      <div class="agrid">${X.apps.slice(0, 3).map((a) => card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)).join('')}</div></section>`;
   }
 
   const conns = S.conns.filter((c) => c.kind !== 'app');
@@ -50,20 +57,19 @@ function render() {
   if (!kinds.some(([k]) => k === H.filter)) H.filter = 'all';
   const shown = conns.filter((c) => H.filter === 'all' || c.kind === H.filter);
   const cut = H.connsAll ? shown : shown.slice(0, CONN_ROWS);
-  h += `<section aria-labelledby="h-conn"><div class="shead"><h2 id="h-conn">Connections</h2><span class="faint">${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}</span><span class="grow"></span>
-    ${kinds.length > 2 ? `<div class="segbar" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" aria-pressed="${H.filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>` : ''}
-    <button class="btn small" data-act="add">${PLUS}Add</button></div>`;
-  h += conns.length ? `<div class="tbl"><table><thead><tr><th>Name</th><th class="w-kind">Kind</th><th class="w-st">Status</th><th class="w-last">Used</th></tr></thead><tbody>
+  h += `<section class="ui-section" aria-labelledby="h-conn">${sectionHead('h-conn', 'Connections', conns.length ? `${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}` : '',
+    `${kinds.length > 2 ? `<div class="ui-seg sm" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" aria-pressed="${H.filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>` : ''}
+    <button class="ui-button" data-act="add">${PLUS}Add</button>`)}`;
+  h += conns.length ? `<div class="ui-rows conns">
       ${cut.map((c) => {
         const r = row(c.id);
-        const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off';
-        return `<tr data-conn="${esc(c.id)}" class="${st === 'off' && c.kind === 'ssh' ? 'dimrow' : ''}">
-          <td><div class="nmcell">${chipOf(c)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="wk" title="In use by a task"></span>' : ''}<span class="where">${esc(r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '')}</span></div></td>
-          <td class="mono k">${esc(c.kind)}</td>
-          <td><span class="stt ${st}"><span class="dot ${st}"></span>${esc(STATE_WORD(c))}</span></td>
-          <td class="faint">${r && r.lastAt ? esc(short(r.lastAt)) : '—'}</td></tr>`;
-      }).join('')}</tbody></table></div>${shown.length > CONN_ROWS ? `<button class="link showall" data-act="conns-all">${H.connsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}`
-    : '<p class="faint">No connections yet.</p>';
+        const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
+        const where = r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
+        return `<div class="crow${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
+          ${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
+          <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
+      }).join('')}</div>${shown.length > CONN_ROWS ? `<button class="ui-button quiet showall" data-act="conns-all">${H.connsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}`
+    : '<p class="ui-hint">No connections yet.</p>';
   h += '</section></div>';
   $('main').innerHTML = h;
 }
@@ -79,22 +85,23 @@ function renderApps() {
   const shown = list.filter((a) => (!H.cat || (H.tab === 'more' ? a.cat : catOf(a)) === H.cat) && (!q || (a.name + ' ' + (a.about || '')).toLowerCase().includes(q)));
   const off = new Set((S.prefs || {}).unpinned || []);
   const builder = apps().find((a) => /builder/i.test(a.name) && !a.userApp);
-  let h = head('Apps', `<label class="asearch"><span class="sr">Search apps</span><input id="aq" type="search" placeholder="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>${builder ? `<button class="btn small" data-conn="${esc(builder.id)}">${PLUS}Build one</button>` : ''}`) + '<div class="hbody">';
+  let h = head('Apps', `<label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="aq" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>${builder ? `<button class="ui-button primary" data-conn="${esc(builder.id)}">${PLUS}Build one</button>` : ''}`) + '<div class="hbody">';
   if (more.length || cats.length > 1) {
     h += '<div class="abar">';
-    if (more.length) h += `<div class="segbar" role="tablist">${[['yours', 'Yours', apps().length], ['more', 'Get more', more.length]].map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="faint">${n}</span></button>`).join('')}</div>`;
-    if (cats.length > 1) h += `<div class="cats">${[''].concat(cats).map((c) => `<button class="catb ${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div>`;
+    if (more.length) h += `<div class="ui-seg" role="tablist">${[['yours', 'Yours', apps().length], ['more', 'Get more', more.length]].map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>`).join('')}</div>`;
+    if (cats.length > 1) h += `<div class="ui-tabs cats">${[''].concat(cats).map((c) => `<button class="${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div>`;
     h += '</div>';
   }
   h += shown.length ? `<div class="agrid">${shown.map((a) => (H.tab === 'more'
-    ? card(a, `<button class="btn small" data-app="${esc(a.id)}">Get</button>`)
-    : card(a, `<button class="pinb ${off.has(a.id) ? '' : 'on'}" data-pin="${esc(a.id)}" aria-pressed="${!off.has(a.id)}" title="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}" aria-label="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}">${PIN}</button>`))).join('')}</div>`
-    : `<p class="faint">${q ? 'No app matches.' : 'Nothing here yet.'}</p>`;
+    ? card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)
+    : card(a, `<button class="ui-button ui-icon-button pinb ${off.has(a.id) ? '' : 'on'}" data-pin="${esc(a.id)}" aria-pressed="${!off.has(a.id)}" aria-label="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}">${PIN}</button>`))).join('')}</div>`
+    : `<div class="ui-empty"><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
   h += '</div>';
   const had = document.activeElement && document.activeElement.id === 'aq';
   $('main').innerHTML = h;
   if (had) { const i = $('aq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('crow')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'aq') { H.q = e.target.value; renderApps(); } });
 document.addEventListener('click', (e) => {
   const ap = e.target.closest('[data-app]');
@@ -114,7 +121,7 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
   if (act === 'task') call('task-new', '');
-  if (act === 'ws-folder') call('ws-reveal', S.ws.cur);
+  if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'conns-all') { H.connsAll = !H.connsAll; render(); }
 });

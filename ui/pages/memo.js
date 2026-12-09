@@ -13,7 +13,7 @@ async function load() {
   if (!d) { box.value = ''; box.disabled = true; status('This connection was removed.'); return; }
   document.title = `${d.name} · Memo`;
   $('name').textContent = `${d.name} · Memo`;
-  $('chip').innerHTML = chipOf(d.look, 22);
+  $('chip').innerHTML = chipOf(d.look, 24);
   M.at = d.at;
   const typing = document.activeElement === box && box.value !== M.saved;
   if (!typing) {

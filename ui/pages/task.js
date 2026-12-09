@@ -40,7 +40,9 @@ function put(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html;
 function grow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
 // How long it took: seconds under a minute, then minutes, then hours and minutes.
 const took = (ms) => { const s = Math.round(ms / 1000), m = Math.round(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
-const MARK = (st) => (st === 'running' ? '<i></i>' : st === 'needs' ? '<b></b>' : `<s class="${esc(st)}"></s>`);
+// A connection's icon at 14 to 20px: the app's small drawing when it has one.
+const small = (c) => (c && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c);
+const MARK = (st) => (st === 'running' ? '<span class="ui-caret"></span>' : st === 'needs' ? '<span class="ui-dot agent"></span>' : `<span class="ui-dot${st === 'failed' ? ' bad' : ''}"></span>`);
 
 /* ---------- A new task ---------- */
 function buildNew() {
@@ -54,16 +56,16 @@ function buildNew() {
     <div class="dock">
       <div class="bar2" id="box">
         <div class="attwrap" id="attsNew"></div>
-        <button class="ic" data-act="plus" aria-label="Add" aria-haspopup="menu" title="Add files or mention a connection">${ICONS.plus}</button>
-        <div class="plusmenu" id="plusmenu" role="menu" hidden><button role="menuitem" data-act="attach">${ICONS.clip}Add files or photos</button><button role="menuitem" data-act="at">${ICONS.at}Mention a connection</button></div>
+        <button class="ui-button ui-icon-button ic" data-act="plus" aria-label="Add files or mention a connection" aria-haspopup="menu">${ICONS.plus}</button>
+        <div class="plusmenu boxmenu" id="plusmenu" role="menu" hidden><button role="menuitem" data-act="attach">${ICONS.clip}Add files or photos</button><button role="menuitem" data-act="at">${ICONS.at}Mention a connection</button></div>
         <textarea id="prompt" rows="1" spellcheck="true"></textarea>
-        <button class="send" id="run" aria-label="Run" title="Run (↵)">${ICONS.up}</button>
-        <div id="menu" class="mentions" hidden></div>
+        <button class="send" id="run" aria-label="Run" data-tip="Run (↵)">${ICONS.up}</button>
+        <div id="menu" class="mentions boxmenu" hidden></div>
       </div>
       <div class="under">
         <span class="it" id="selLabel"></span>
         <span class="sp"></span>
-        <label class="it agentsel"><select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select><span class="dim" id="agentHow"></span></label>
+        <label class="it agentsel"><select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select><span class="how" id="agentHow"></span></label>
         <span class="modewrap" id="modeNew"></span>
       </div>
     </div>
@@ -93,7 +95,7 @@ const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vau
 function modePicker(mode) {
   const cur = MODES.find((m) => m[0] === mode) || MODES[1];
   return `<button class="it modebtn" data-act="mode" aria-haspopup="menu" aria-expanded="${T.modeOpen ? 'true' : 'false'}" title="What the agent asks you before">${esc(cur[1])}${ICONS.chev}</button>`
-    + (T.modeOpen ? `<div class="modemenu" role="menu">${MODES.map(([k, n, d]) => `<button role="menuitemradio" aria-checked="${k === cur[0]}" data-mode="${k}"><span class="mt"><span>${esc(n)}</span><span class="md">${esc(d)}</span></span>${k === cur[0] ? ICONS.check : '<i></i>'}</button>`).join('')}<button class="mset" data-act="approval">Approval settings</button></div>` : '');
+    + (T.modeOpen ? `<div class="modemenu boxmenu" role="menu">${MODES.map(([k, n, d]) => `<button role="menuitemradio" aria-checked="${k === cur[0]}" data-mode="${k}"><span class="mt"><span>${esc(n)}</span><span class="md">${esc(d)}</span></span>${k === cur[0] ? ICONS.check : '<i class="nochk"></i>'}</button>`).join('')}<button class="mset" data-act="approval">Approval settings</button></div>` : '');
 }
 function setMode(mode) {
   T.modeOpen = false;
@@ -124,11 +126,11 @@ const IS_IMG = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
 const attBox = () => $('prompt') || $('replyText');
 function attHtml() {
   if (!T.att.length && !T.attWait) return '';
-  const x = (i, f) => `<button type="button" class="attx" data-unatt="${i}" aria-label="Remove ${esc(f.name)}" title="Remove">${ICONS.x}</button>`;
+  const x = (i, f) => `<button type="button" class="attx" data-unatt="${i}" aria-label="Remove ${esc(f.name)}">${ICONS.x}</button>`;
   return T.att.map((f, i) => (f.thumb
     ? `<span class="att img" title="${esc(f.name)}"><img src="${esc(f.thumb)}" alt="${esc(f.name)}">${x(i, f)}</span>`
     : `<span class="att file" title="${esc(f.name)}"><span class="afi">${ICONS.file}</span><span class="an"><span class="nm">${esc(f.name)}</span><span class="as">${fsize(f.size)}</span></span>${x(i, f)}</span>`)).join('')
-    + '<span class="att wait"></span>'.repeat(T.attWait);
+    + '<span class="att wait"><span class="ui-spinner sm"></span></span>'.repeat(T.attWait);
 }
 function drawAtt() {
   if ($('attsNew')) { put($('attsNew'), attHtml()); sendable(); }
@@ -176,14 +178,14 @@ const isOn = (id) => id === T.connId || T.picked.has(id);
 // connection's page has that one.
 function renderPick() {
   let h = '';
-  if (T.build) h += '<div class="pfoot static">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
+  if (T.build) h += '<div class="pfoot">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
   else if (T.recent.length) {
-    h += `<div class="pfoot static">Recent tasks</div>`;
-    h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="mark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
+    h += `<div class="pfoot">Recent tasks</div>`;
+    h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="rmark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
   }
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
-  put($('selLabel'), sel.length ? `${chipOf(sel[0])}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
+  put($('selLabel'), sel.length ? `${chipOf(small(sel[0]))}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
   $('prompt').placeholder = T.build ? 'What should the app do?' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
@@ -197,7 +199,7 @@ function mentionMenu() {
   const list = T.conns.filter((c) => c.name.toLowerCase().includes(q) || c.id.includes(q)).slice(0, 6);
   if (!list.length) { menu.hidden = true; T.menu = null; return; }
   T.menu = { list, at: before.length - m[2].length - 1, i: T.menu && T.menu.q === q ? Math.min(T.menu.i, list.length - 1) : 0, q };
-  menu.innerHTML = list.map((c, i) => `<button class="${i === T.menu.i ? 'on' : ''}" data-pick="${i}">${chipOf(c)}<span style="flex:1">${esc(c.name)}</span><span class="kind">${esc(c.kind)}</span><span class="dot ${c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'needs' : 'off'}"></span></button>`).join('');
+  menu.innerHTML = list.map((c, i) => `<button class="${i === T.menu.i ? 'on' : ''}" data-pick="${i}">${chipOf(small(c))}<span class="ui-name">${esc(c.name)}</span><span class="ui-detail">${esc(c.kind)}</span><span class="ui-dot ${c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'}"></span></button>`).join('');
   const at = caretAt(p, T.menu.at);
   const box = $('box').getBoundingClientRect();
   const r = p.getBoundingClientRect();
@@ -267,10 +269,10 @@ function buildTask() {
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
     </div>
-    <button class="cat ptoggle" id="ptoggle" data-act="show" hidden>${ICONS.split}</button>
-    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel" title="Drag to resize"></div>
+    <button class="ui-button ui-icon-button ptoggle" id="ptoggle" data-act="show" aria-label="Show the panel" hidden>${ICONS.split}</button>
+    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel"></div>
     <div class="pane" id="pane">
-      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span><button class="cat" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout" title="Panel layout">${ICONS.expand}</button></div>
+      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span><button class="ui-button ui-icon-button" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout">${ICONS.expand}</button></div>
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
       <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div><div class="paway" id="paway" hidden></div></div>
     </div>
@@ -444,17 +446,17 @@ function agentHtml(a, i, t) {
   const run = a.state === 'run', bad = a.state === 'error';
   const did = cmds.length ? sumText(cmds) : run ? 'Starting' : 'No steps';
   const meta = ['Subagent', run ? 'working' : bad ? 'failed' : '', did.charAt(0).toLowerCase() + did.slice(1), !run && a.ms ? mins(a.ms) : ''].filter(Boolean).join(' · ');
-  const icon = run ? '<span class="aspin"></span>' : bad ? '<span class="amark bad">!</span>' : '<span class="amark ok">✓</span>';
+  const icon = run ? '<span class="ui-spinner sm"></span>' : bad ? '<span class="amark bad">!</span>' : '<span class="amark ok">✓</span>';
   let body = '';
   if (open) {
     body = `<div class="abody">${inner.map((x) => (x.s.kind === 'agent' ? agentHtml(x.s, x.k, t) : stepHtml(x.s, x.k, t, 1))).join('')}`
       + (a.out ? `<div class="aans"><div class="aanl">Answer</div><div class="say">${md(a.out)}</div></div>` : '') + '</div>';
   } else if (run) {
     const now = [...inner].reverse().find((x) => x.s.kind === 'cmd');
-    if (now) body = `<div class="anow"><span class="adot"></span>${esc(describe(now.s.cmd, now.s.out).text)}</div>`;
+    if (now) body = `<div class="anow"><span class="ui-caret"></span>${esc(describe(now.s.cmd, now.s.out).text)}</div>`;
   }
   return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">${icon}`
-    + `<span class="atx"><span class="att">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
+    + `<span class="atx"><span class="atl">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
 }
 // The dock, under the conversation (and in the floating card): its question, when it has one; else the reply box.
 function renderDock(t, cur, busy, working, w, signPage) {
@@ -473,11 +475,11 @@ function renderDock(t, cur, busy, working, w, signPage) {
       T.q = { sel: 0, on: new Set(), q: qq };
       const n = qq.options.length;
       put($('dock'), `<div class="ask question" role="dialog" aria-label="${esc(qq.ask)}">`
-        + `<div class="askfrom"><span class="mark"></span><span>${esc(qq.from || 'The agent asks')}</span></div>`
+        + `<div class="askfrom"><span class="ui-dot agent"></span><span>${esc(qq.from || 'The agent asks')}</span></div>`
         + `<span class="askh">${esc(qq.ask)}</span>`
         + (n ? `<div class="qopts">${qq.options.map((o, i) => `<button class="qopt" data-qi="${i}"><span class="qnum">${qq.multi ? '' : i + 1}</span><span class="qtxt"><span class="qlabel">${esc(o.label)}</span>${o.desc ? `<span class="qdesc">${esc(o.desc)}</span>` : ''}</span></button>`).join('')}</div>` : '')
-        + `<form class="qother" id="qOtherForm"><input id="qOther" placeholder="${n ? 'Other answer' : 'Your answer'}" autocomplete="off" spellcheck="true"></form>`
-        + `<div class="opts">${qq.multi ? '<button class="opt primary" data-q="submit">Submit</button>' : ''}<button class="opt quiet" data-q="skip" title="Let the agent decide (Esc)">Skip</button></div></div>`);
+        + `<form class="qother" id="qOtherForm"><input class="ui-field" id="qOther" placeholder="${n ? 'Other answer' : 'Your answer'}" autocomplete="off" spellcheck="true"></form>`
+        + `<div class="opts">${qq.multi ? '<button class="ui-button primary opt" data-q="submit">Submit</button>' : ''}<button class="ui-button quiet opt" data-q="skip" data-tip="Let the agent decide (esc)">Skip</button></div></div>`);
       markQ();
       if (!n) $('qOther').focus();
     }
@@ -488,10 +490,10 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.keyFor !== k.title) {
       T.keyFor = k.title;
       put($('dock'), `<form class="ask" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
-        + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
+        + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
         + `<span class="askh">${esc(k.title)}</span><div class="askwhat">${esc(k.detail)}</div>`
-        + `<div class="keyfields">${k.fields.map((f) => `<input name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
-        + `<div class="opts"><button class="opt primary" data-key="save">Save</button>${k.create ? '<button type="button" class="opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="opt" data-key="stop">Not now</button></div></form>`);
+        + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
+        + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
       const first = document.querySelector('#keyForm input');
       if (first) first.focus();
     }
@@ -504,13 +506,13 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.keyFor !== was) {
       T.keyFor = was;
       const field = (f) => (f.options
-        ? `<label class="paypick"><span>${esc(f.label)}</span><select name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
-        : `<input name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
+        ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
+        : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
       put($('dock'), `<form class="ask" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
-        + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
+        + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
         + `<span class="askh">${esc(p.title)}</span>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
         + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
-        + `<div class="opts"><button class="opt primary" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="opt" data-pay="stop">Not now</button></div>`
+        + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
         + `<div class="paynote">${esc(p.note)}</div></form>`);
     }
   } else if (!q && t.signin) {
@@ -520,12 +522,12 @@ function renderDock(t, cur, busy, working, w, signPage) {
     T.opts = null;
     // On show beside it: the page, or one it opened to sign in with (a "Continue with Google").
     const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
-    const go = signPage ? (onIt ? '' : `<button class="opt primary" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
-      : w ? `<button class="opt primary" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
+    const go = signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
+      : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
     put($('dock'), `<div class="ask" role="dialog" aria-label="Sign in">`
-      + `<div class="askfrom"><span class="mark"></span><span>Needs you</span></div>`
-      + `<span class="askh">Sign in${w ? ` to ${esc(w.name)}` : ''}</span><div class="askwhat"><span class="spin"></span>Continues once you’re in.</div>`
-      + `<div class="opts">${go}${t.signin.google ? `<button class="opt ${go ? '' : 'primary'}" data-signin="google">Continue with Google</button>` : ''}${t.signin.fill ? `<button class="opt ${go || t.signin.google ? '' : 'primary'}" data-signin="fill">Fill it in</button>` : ''}<button class="opt" data-signin="stop">Stop waiting</button></div></div>`);
+      + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
+      + `<span class="askh">Sign in${w ? ` to ${esc(w.name)}` : ''}</span><div class="askwhat"><span class="ui-spinner sm"></span>Continues once you’re in.</div>`
+      + `<div class="opts">${go}${t.signin.google ? `<button class="ui-button opt ${go ? '' : 'primary'}" data-signin="google">Continue with Google</button>` : ''}${t.signin.fill ? `<button class="ui-button opt ${go || t.signin.google ? '' : 'primary'}" data-signin="fill">Fill it in</button>` : ''}<button class="ui-button opt" data-signin="stop">Stop waiting</button></div></div>`);
   } else if (q) {
     T.keyFor = '';
     const opts = [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [], [{ v: 'deny', label: q.no || 'No' }]);
@@ -534,9 +536,9 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same card as the one in the corner of the window: who asks, the question, the one thing
     // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
     put($('dock'), `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
-      + `<div class="askfrom"><span class="mark"></span><span>${esc(q.from || 'The agent asks')}</span>${q.risky ? '<span class="risk">Risky</span>' : ''}</div>`
+      + `<div class="askfrom"><span class="ui-dot ${q.risky ? 'bad' : 'agent'}"></span><span>${esc(q.from || 'The agent asks')}</span>${q.risky ? '<span class="ui-badge bad risk">Risky</span>' : ''}</div>`
       + `<span class="askh">${esc(q.ask || q.title)}</span>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
-      + `<div class="opts">${opts.map((o, i) => `<button class="opt ${i === 0 ? "primary" : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" title="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
+      + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
   } else {
     T.keyFor = '';
     T.opts = null;
@@ -548,7 +550,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt) busy = false;
     const hint = rt ? `Reply about change ${rt.n}` : T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ic" data-act="attach" aria-label="Add files or photos" title="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" title="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" title="Send (↵)">${ICONS.up}</button>`}</form>`
+    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
@@ -572,18 +574,18 @@ function renderFloat() {
     T.built = want; T.qFor = ''; T.keyFor = '';
     $('main').innerHTML = T.fopen
       ? `<div class="fcard" id="fbox"><div class="fhead" id="fhead"></div><div class="fsay" id="fsay"></div><div class="fplan" id="fplan"></div><div class="dock" id="dock"></div></div>`
-      : `<button class="fpill" id="fbox" data-act="fopen" title="Show the conversation"></button>`;
+      : `<button class="fpill" id="fbox" data-act="fopen" aria-label="Show the conversation"></button>`;
     new ResizeObserver(sizeFloat).observe($('fbox'));
   }
   const st = t.status === 'running' ? 'Working' : needs ? 'Needs you' : t.status === 'done' ? 'Done' : t.status === 'failed' ? 'Failed' : 'Stopped';
   const plan = t.plan || [];
   const done = plan.filter((x) => x.state === 'done').length;
   const now = plan.find((x) => x.state === 'run');
-  const dot = `<span class="fdot ${esc(t.status)}"></span>`;
+  const dot = t.status === 'running' ? '<span class="ui-caret"></span>' : `<span class="ui-dot ${needs ? 'agent' : t.status === 'done' ? 'ok' : t.status === 'failed' ? 'bad' : ''}"></span>`;
   if (!T.fopen) { put($('fbox'), `${dot}${esc([st, plan.length ? `Plan ${done} of ${plan.length}` : ''].filter(Boolean).join(' · '))}`); sizeFloat(); return; }
-  put($('fhead'), `${dot}<span class="fst">${esc(st)}</span><span class="fttl">${esc(t.name || t.prompt.split('\n')[0])}</span><button class="tool" data-act="fmin" aria-label="Minimize" title="Minimize">${ICONS.min}</button>`);
+  put($('fhead'), `${dot}<span class="fst">${esc(st)}</span><span class="fttl">${esc(t.name || t.prompt.split('\n')[0])}</span><button class="ui-button ui-icon-button sm" data-act="fmin" aria-label="Minimize">${ICONS.min}</button>`);
   const said = [...t.steps].reverse().find((x) => x.kind === 'text' && !x.sub);
-  put($('fsay'), t.error ? `<div class="err">${esc(t.error)}</div>` : said ? md(said.text) : `<span class="faint">${esc(t.prompt.split('\n')[0])}</span>`);
+  put($('fsay'), t.error ? `<div class="err">${esc(t.error)}</div>` : said ? md(said.text) : `<span class="ui-hint">${esc(t.prompt.split('\n')[0])}</span>`);
   put($('fplan'), plan.length ? `Plan · ${done} of ${plan.length}${now ? ` · ${esc(now.text)}` : ''}` : '');
   $('fplan').hidden = !plan.length;
   const w = needs && t.waiting === 'sign-in' ? t.waitingOn : null;
@@ -609,7 +611,7 @@ function planHtml(t, pinned) {
   const all = done === plan.length;
   const open = pinned || T.groups.has('plan');
   const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
-  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run"></span>' : '<span class="pmk"></span>');
+  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run ui-spinner sm"></span>' : '<span class="pmk"></span>');
   const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}`}`;
   const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
   if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
@@ -628,18 +630,18 @@ function changeCard(c) {
   const where = c.on + (c.boards > 1 && c.board ? ` on ${c.board}` : '');
   const pic = c.thumb ? `<img class="chg-pic" src="${esc(c.thumb)}" alt="">` : '<span class="chg-pic none"></span>';
   const last = [...c.msgs].reverse().find((m) => !m.note) || c.msgs[0];
-  const stop = `<button class="link" data-cstop="${esc(k)}">${c.state === 'queued' ? 'Cancel' : 'Stop'}</button>`;
-  const status = c.state === 'working' ? `<span class="chg-st w"><span class="spin"></span>Changing</span>${stop}`
+  const stop = `<button class="ui-button quiet sm" data-cstop="${esc(k)}">${c.state === 'queued' ? 'Cancel' : 'Stop'}</button>`;
+  const status = c.state === 'working' ? `<span class="chg-st"><span class="ui-spinner sm"></span>Changing</span>${stop}`
     : c.state === 'queued' ? `<span class="chg-st" title="Waits for the change before it on ${esc(c.board || 'this artboard')}">Waiting</span>${stop}`
-    : c.state === 'needs' ? '<span class="chg-st n"><i></i>Asks you</span>'
+    : c.state === 'needs' ? '<span class="chg-st"><span class="ui-dot agent"></span>Asks you</span>'
     : `<span class="chg-st">${esc(c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`)}</span>`;
   const head = `<div class="chg-line" data-ctoggle="${esc(k)}" role="button" aria-expanded="${open}" title="Change ${c.n} · ${esc(where)}">${pic}<span class="chg-n">${c.n}</span><span class="chg-ask">${esc(c.msgs[0].text)}</span>${status}<span class="chg-chev">${ICONS.chev}</span></div>`;
   if (!open) return `<div class="chg" data-chg="${esc(k)}">${head}</div>`;
   const rest = c.msgs.slice(1).map((m) => (m.note ? `<div class="chg-note">${esc(m.text)}</div>`
     : m.agent ? `<div class="chg-msg${m.undone ? ' undone' : ''}">${esc(m.text)}</div>` : `<div class="chg-you"><span>${esc(m.text)}</span></div>`)).join('');
-  const reply = `<button class="chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
+  const reply = `<button class="ui-button sm chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
   const foot = c.state === 'working' || c.state === 'queued' ? ''
-    : `<div class="chg-foot">${c.undo >= 0 ? `<button class="link" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
+    : `<div class="chg-foot">${c.undo >= 0 ? `<button class="ui-button quiet sm" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
   return `<div class="chg open${hot ? ' hot' : ''}" data-chg="${esc(k)}">${head}${rest}${foot}</div>`;
 }
 function stepsHtml(t) {
@@ -691,7 +693,7 @@ function stepsHtml(t) {
 }
 function renderTask() {
   const t = T.task;
-  if (!t) { $('main').innerHTML = '<div class="wrap faint">Task not found.</div>'; T.built = ''; return; }
+  if (!t) { $('main').innerHTML = '<div class="ui-empty"><h2>Task not found</h2><p>It may have been removed.</p></div>'; T.built = ''; return; }
   if (FLOAT) { renderFloat(); return; }
   if (T.built !== 'task') buildTask();
   document.title = t.name || t.prompt.split('\n')[0].slice(0, 60);
@@ -721,13 +723,12 @@ function renderTask() {
   }
   T.pane.drawn = true;
   $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
-  const toggle = pages.length || hasFiles ? `<button class="cat" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}" title="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
+  const toggle = pages.length || hasFiles ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
   // The switch: always in the same place, at the top right.
   const tg = $('ptoggle');
   tg.hidden = !toggle;
   tg.dataset.act = paneOpen ? 'hide' : 'show';
-  tg.title = paneOpen ? 'Hide the panel' : 'Show the panel';
-  tg.setAttribute('aria-label', tg.title);
+  tg.setAttribute('aria-label', paneOpen ? 'Hide the panel' : 'Show the panel');
   tg.classList.toggle('on', paneOpen);
   // The panel's layout button, in its own bar: Expand, Open in new window, Open as a tab.
   const lb = $('playout');
@@ -737,17 +738,17 @@ function renderTask() {
   if (cur) cur.away = (t.away || []).includes(cur.tab);
   T.awayTab = cur && cur.away ? cur.tab : '';
   $('paway').hidden = !T.awayTab;
-  if (T.awayTab) put($('paway'), `<div>${esc(cur.name)} is in its own window.</div><div class="pawayb"><button class="btn small" data-act="pwin">Show window</button><button class="btn small quiet" data-act="pback">Bring back</button></div>`);
+  if (T.awayTab) put($('paway'), `<div>${esc(cur.name)} is in its own window.</div><div class="pawayb"><button class="ui-button" data-act="pwin">Show window</button><button class="ui-button quiet" data-act="pback">Bring back</button></div>`);
   if (showList) {
     const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="faint">${kb(f.size)}</span></button>`).join(''));
+    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="fsz">${kb(f.size)}</span></button>`).join(''));
   }
   // The tabs: its pages, then Files.
   if (paneOpen) {
     const busy = t.status === 'running' ? t.focus : '';
     const on = showList ? FILES : cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(p) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="wk" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
-      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="faint">${t.files.length}</span></button>` : ''));
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
+      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="n">${t.files.length}</span></button>` : ''));
   }
 
   // The conversation
@@ -759,25 +760,25 @@ function renderTask() {
   const signPage = w && pages.find((p) => p.conn === w.id);
   if (t.status === 'needs' && t.waiting === 'sign-in') {
     // The sign-in itself is the card in the dock; here, only while there's no card.
-    if (!t.signin) h += `<div class="quiet wait"><span class="caret"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
+    if (!t.signin) h += `<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
   } else if (t.status === 'needs' && t.waiting === 'manual') {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
-    h += `<div class="quiet wait"><span class="caret"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="bbtn" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="quiet wait"><span class="caret"></span><span>Waiting for you: see the card at the top right.</span></div>';
-  else if (t.status === 'running') h += `<div class="quiet"><span class="caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
+    h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
+  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you: see the card at the top right.</span></div>';
+  else if (t.status === 'running') h += `<div class="cline"><span class="ui-caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // What it made: the files in the task's folder, under its answer once it has finished (not at
   // the bottom while it works, when they're half made and the conversation is still growing).
   if (t.files && t.files.length && !working) {
     const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open">${esc(f.name)}</button><span class="faint fs">${kb(f.size)}</span><button class="link" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
+    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open">${esc(f.name)}</button><span class="fsz">${kb(f.size)}</span><button class="ui-button quiet sm" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
   }
   // Cut off by a restart of Pylon: one click carries on where it was.
-  if (t.status === 'stopped' && t.interrupted) h += '<div class="quiet">Stopped when Pylon restarted.<button class="btn small" data-act="resume">Continue</button></div>';
-  else if (t.status === 'stopped') h += '<div class="quiet">Stopped.</div>';
+  if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
+  else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
   if (t.status === 'done' || t.status === 'failed') {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
-    h += `<div class="quiet small">${esc(bits.join(' · '))}</div>`;
+    h += `<div class="cline meta">${esc(bits.join(' · '))}</div>`;
   }
   put($('convo'), h);
   put($('plandock'), working ? planHtml(t, true) : '');
@@ -813,20 +814,20 @@ function barHtml(cur, listCount) {
   if (cur.kind === 'web') {
     let addr = cur.url || '';
     try { const u = new URL(addr); addr = `<span class="host">${esc(u.host)}</span>${esc((u.pathname === '/' ? '' : u.pathname) + u.search)}`; } catch (e) { addr = esc(addr); }
-    return `<button class="tool" data-nav="back" ${cur.back ? '' : 'disabled'} aria-label="Back" title="Back">${ICONS.back}</button><button class="tool" data-nav="reload" aria-label="Reload" title="Reload">${ICONS.reload}</button>
+    return `<button class="ui-button ui-icon-button tool" data-nav="back" ${cur.back ? '' : 'disabled'} aria-label="Back">${ICONS.back}</button><button class="ui-button ui-icon-button tool" data-nav="reload" aria-label="Reload">${ICONS.reload}</button>
       <div class="addr"><span class="u">${addr}</span></div>`
-      + (cur.handBack ? `<button class="bbtn primary" data-manual="${esc(cur.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : '')
-      + (cur.conn ? `<button class="mode-pill${cur.manual ? ' manual' : ''}" data-manual="${esc(cur.tab)}" data-on="${cur.manual ? '0' : '1'}" title="${cur.manual ? 'You’re driving: the agent can’t see or use this page. Click for Auto.' : 'The agent can use this page. Click to drive it yourself.'}">${cur.manual ? 'Manual' : 'Auto'}</button>` : '');
+      + (cur.handBack ? `<button class="ui-button primary sm bbtn" data-manual="${esc(cur.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : '')
+      + (cur.conn ? `<button class="ui-button sm mode-pill${cur.manual ? ' manual' : ''}" data-manual="${esc(cur.tab)}" data-on="${cur.manual ? '0' : '1'}" title="${cur.manual ? 'You’re driving: the agent can’t see or use this page. Click for Auto.' : 'The agent can use this page. Click to drive it yourself.'}">${cur.manual ? 'Manual' : 'Auto'}</button>` : '');
   }
   const f = cur.frame || { title: cur.title || cur.name };
-  let h = f.back ? `<button class="tool" data-fr="back" aria-label="Back" title="Back">${ICONS.back}</button>` : '';
+  let h = f.back ? `<button class="ui-button ui-icon-button tool" data-fr="back" aria-label="Back">${ICONS.back}</button>` : '';
   const crumbs = f.crumbs && f.crumbs.length ? f.crumbs.map((c, i) => (i < f.crumbs.length - 1 ? `<button class="bcrumb" data-fr="${esc(c.id)}">${esc(c.text)}</button><span class="bsep">/</span>` : `<span class="btitle">${esc(c.text)}</span>`)).join('') : `<span class="btitle">${esc(f.title || cur.name)}</span>`;
   h += `<div class="bwhere" title="${esc(f.title || '')}">${crumbs}${f.meta ? `<span class="bmeta">${esc(f.meta)}</span>` : ''}</div>`;
   let group = null;
   for (const a of f.actions || []) {
     if (a.group !== group) { if (group) h += '</span>'; group = a.group; if (group) h += '<span class="bseg">'; else h += ''; }
     const label = a.icon ? BAR_ICONS[a.icon] || esc(a.label) : esc(a.label);
-    const cls = a.icon && !a.label ? 'tool' : a.primary ? 'bbtn primary' : 'bbtn';
+    const cls = a.icon && !a.label ? 'ui-button ui-icon-button tool' : a.primary ? 'ui-button primary bbtn' : 'ui-button quiet bbtn';
     h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
   }
   if (group) h += '</span>';

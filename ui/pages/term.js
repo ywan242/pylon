@@ -22,7 +22,7 @@ function show() {
   const c = info.conn;
   document.title = c.name;
   const open = info.open;
-  $('dot').className = 'dot ' + (open ? 'ok' : info.running ? 'wait' : '');
+  $('dot').className = 'ui-dot ' + (open ? 'ok' : info.running ? 'agent' : 'off');
   $('state').textContent = open ? `Signed in · ${info.target}` : info.running ? `Signing in to ${info.target}…` : `Not signed in · ${info.target}`;
   $('hint').innerHTML = open ? 'Agents use this session.' : info.running ? 'Answer the prompts below.' : '';
   const idle = !open && !info.running && !info.buf;

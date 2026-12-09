@@ -9,28 +9,26 @@ const AGENT = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity
 const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
-  s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null, confirm: null,
+  s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
   memos: null, cli: null, privacy: null, about: null, msg: {},
 };
 
-function toast(text) {
-  const t = $('toast');
-  t.textContent = text;
-  t.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 2200);
-}
+// A toast: the shared one (ui.toast in ui.js).
+const toast = (text) => window.ui.toast(text);
+// A path in the home folder, shortened: ~/Pylon/…
+const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~');
 async function call(cmd, arg) {
   try { return await api.invoke(cmd, arg); } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; }
 }
 
 /* ---------- Bits ---------- */
-const seg = (key, options, value) => `<div class="seg" role="radiogroup">${options.map(([v, label]) =>
+const seg = (key, options, value) => `<div class="ui-seg" role="radiogroup">${options.map(([v, label]) =>
   `<button role="radio" aria-checked="${String(v) === String(value)}" class="${String(v) === String(value) ? 'on' : ''}" data-set="${esc(key)}" data-value="${esc(JSON.stringify(v))}">${esc(label)}</button>`).join('')}</div>`;
-const toggle = (key, on) => `<button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-set="${esc(key)}" data-value="${esc(JSON.stringify(!on))}"></button>`;
+const toggle = (key, on) => `<button class="ui-switch ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-set="${esc(key)}" data-value="${esc(JSON.stringify(!on))}"></button>`;
 const row = (t, d, r, cls) => `<div class="row ${cls || ''}"><div class="l"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${r !== undefined ? `<div class="r">${r}</div>` : ''}</div>`;
-const btn = (label, act, data, cls) => `<button class="btn ${cls || ''}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(label)}</button>`;
-const state = (cls, text) => `<span class="state ${cls}">${esc(text)}</span>`;
+const btn = (label, act, data, cls) => `<button class="ui-button ${(cls || '').replace(/\bsmall\b/, '').trim()}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(label)}</button>`;
+const DOT = { ok: 'ok', warn: 'agent', off: 'off' };
+const state = (cls, text) => `<span class="state"><span class="ui-dot ${DOT[cls] || ''}"></span>${esc(text)}</span>`;
 const head = (title, lead) => `<h2>${esc(title)}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}`;
 const msg = (key) => { const m = S.msg[key]; return m ? `<div class="msg ${m.bad ? 'bad' : 'ok'}">${esc(m.text)}</div>` : ''; };
 
@@ -41,9 +39,10 @@ function renderAppearance() {
     + '<div class="group">'
     + row('Theme', '', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']], v.theme))
     + row('Text size', 'Pylon’s own text, not websites.', seg('uiText', [['small', 'Small'], ['default', 'Default'], ['large', 'Large']], v.uiText))
+    + row('Design', 'Colors, type and corners for every page and app.', btn('Open', 'look-open'))
     + row('Page zoom', 'For websites. ⌘+ and ⌘− change one site.', seg('pageZoom', [[90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']], v.pageZoom))
     + row('On opening', '', seg('restoreTabs', [[true, 'Reopen your tabs'], [false, 'Start fresh']], v.restoreTabs))
-    + row('Search with', '', `<select class="field" data-set-select="search">${S.search.map((x) => `<option value="${x.id}" ${x.id === v.search ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)
+    + row('Search with', '', `<select class="ui-field" data-set-select="search" aria-label="Search with">${S.search.map((x) => `<option value="${x.id}" ${x.id === v.search ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)
     + '</div>';
 }
 
@@ -53,7 +52,7 @@ function signInBlock(id, a) {
   if (L && L.state === 'starting') return `<div class="sub">${state('warn', 'Opening sign-in…')}</div>`;
   if (a.signingIn || (L && L.state === 'waiting')) {
     return `<div class="sub"><div>${state('warn', 'Waiting for you')} <span class="d" style="color:var(--dim)">Approve in the sign-in tab.</span></div>
-<div class="codebox"><input class="field" style="flex:1" id="code-${id}" placeholder="Code, if the page shows one" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>
+<div class="codebox"><input class="ui-field" id="code-${id}" aria-label="Code" placeholder="Code, if the page shows one" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>
 ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
 <div class="codebox">${btn('Show sign-in tab', 'login-tab', { id }, 'small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div></div>`;
   }
@@ -66,7 +65,7 @@ ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
 // only when it needs that.
 function agentRow(id, a) {
   const name = AGENT[id];
-  const dot = (cls, why) => `<span class="dot ${cls}" title="${esc(why)}"></span>`;
+  const dot = (cls, why) => `<span class="ui-dot ${DOT[cls] || ''}" title="${esc(why)}"></span>`;
   let st, line;
   if (!a.found) { st = dot('off', 'Not installed'); line = 'Not installed'; }
   else if (!a.auth.signedIn) { st = dot('warn', 'Not signed in'); line = `${esc(a.version)} · not signed in`; }
@@ -93,8 +92,8 @@ function modelSelects(id) {
   const listed = o.models.some((m) => m.id === cur);
   const other = !!cur && !listed || S.other === id;
   const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
-  const model = (other ? `<input class="field mono" style="width:150px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="Model name" spellcheck="false" aria-label="Model name">` : '')
-    + `<select class="field" data-agent-model="${id}" aria-label="Model">`
+  const model = (other ? `<input class="ui-field mono" style="width:150px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="Model name" spellcheck="false" aria-label="Model name">` : '')
+    + `<select class="ui-field" data-agent-model="${id}" aria-label="Model">`
     + opt('', `Default${o.model ? ' · ' + o.model : ''}`, !cur && !other)
     + o.models.map((m) => opt(m.id, m.name, m.id === cur)).join('')
     + opt('__other', 'Other…', other) + '</select>';
@@ -104,7 +103,7 @@ function modelSelects(id) {
   if (!base.length || id === 'antigravity') return model;
   const levels = base.concat(eff && !base.includes(eff) ? [eff] : []);
   const name = (l) => (l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1));
-  const effort = `<select class="field" data-agent-effort="${id}" aria-label="Effort" title="Higher is slower and costs more">` + opt('', `Default${o.effort ? ' · ' + name(o.effort) : ''}`, !eff)
+  const effort = `<select class="ui-field" data-agent-effort="${id}" aria-label="Effort" title="Higher is slower and costs more">` + opt('', `Default${o.effort ? ' · ' + name(o.effort) : ''}`, !eff)
     + levels.map((l) => opt(l, name(l), l === eff)).join('') + '</select>';
   return model + effort;
 }
@@ -123,12 +122,12 @@ function renderAgents() {
 /* ---------- Approval ---------- */
 function renderApproval() {
   const g = S.s.gate;
-  $('approval').innerHTML = head('Approval', 'What agents ask you before. Risky steps are delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
+  $('approval').innerHTML = head('Approval', 'Risky steps: delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
     + '<div class="group">'
     + row('Mode for new tasks', 'You can change it in each task.', seg('mode', [['auto', 'Auto'], ['risky', 'Ask before risky steps'], ['changes', 'Ask before changes']], S.s.mode))
     + row('Signing in, codes, CAPTCHAs', 'Agents never see these.', '<span class="fixed">Always you</span>')
     + row('Filling in from your vault, adding or removing connections, triggers', '', '<span class="fixed">Always asks</span>')
-    + '</div><div class="group" style="margin-top:12px">'
+    + '</div><div class="group">'
     + row('How long agents wait', '', seg('gate.wait', [[5, '5 min'], [30, '30 min'], [120, '2 hours'], [0, 'Until I answer']], g.wait))
     + '</div>';
 }
@@ -141,17 +140,12 @@ function renderWorkspaces() {
   if (!W) { $('workspaces').innerHTML = h; return; }
   h += '<div class="group">' + W.list.map((w) => {
     const cur = w.id === W.cur;
-    const name = `<input class="field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
-    const what = `<span class="mono">${esc(w.folder)}</span> · ${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
-    let r = (cur ? state('ok', 'Current') : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
+    const name = `<input class="ui-field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
+    const what = `<span class="mono">${esc(tilde(w.folder))}</span> · ${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
+    let r = (cur ? '<span class="ui-badge">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
     if (W.list.length > 1) r += btn('Remove…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
-    let out = row(name, what, r);
-    if (S.confirm === 'ws:' + w.id) {
-      const moves = w.only.length ? ` ${w.only.length === 1 ? `${esc(w.only[0])} is` : `${w.only.length} connections (${esc(w.only.slice(0, 4).join(', '))}${w.only.length > 4 ? '…' : ''}) are`} only in it, so ${w.only.length === 1 ? 'it moves' : 'they move'} to ${esc((W.list.find((x) => x.id !== w.id && (cur ? true : x.id === W.cur)) || {}).name || 'another workspace')}.` : '';
-      out += `<div class="sub wsconfirm"><span class="confirm">Remove ${esc(w.name)}? Its folder goes to the Trash${w.tasks ? `, and its ${w.tasks} task${w.tasks === 1 ? ' leaves' : 's leave'} the list` : ''}.${moves}</span>${btn('Remove', 'ws-remove', { id: w.id }, 'small danger')}${btn('Keep it', 'confirm-cancel', {}, 'small quiet')}</div>`;
-    }
-    return out;
-  }).join('') + row(`<input class="field wsname" id="wsAdd" placeholder="New workspace" spellcheck="false" aria-label="New workspace">`, '', btn('Add', 'ws-add', {}, 'small')) + '</div>' + msg('ws');
+    return row(name, what, r);
+  }).join('') + row('New workspace', '', `<input class="ui-field wsname" id="wsAdd" placeholder="Name" spellcheck="false" aria-label="New workspace">` + btn('Add', 'ws-add', {}, 'small')) + '</div>' + msg('ws');
   $('workspaces').innerHTML = h;
 }
 async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); }
@@ -176,8 +170,8 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 /* ---------- Sharing ---------- */
 function renderSharing() {
   let h = head('Sharing');
-  h += '<div class="group">' + row('Your name', 'Shown to people you share with', `<input class="field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
-    + row('Relay', 'Leave empty to use Pylon’s.', `<input class="field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
+  h += '<div class="group">' + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
+    + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
     + row('Open a shared link', '', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }
@@ -196,7 +190,7 @@ function renderCli() {
   let h = head('Command line');
   if (!C) { $('cli').innerHTML = h; return; }
   h += '<div class="group">';
-  if (C.onPath) h += `<div class="row agent"><div class="l"><span class="dot ok"></span><div><div class="t"><code>pyl</code> is ready</div><div class="d mono" title="${esc(C.bin)}">${esc(C.onPath.replace(/^\/Users\/[^/]+/, '~'))}</div></div></div><div class="r">${btn('Copy path', 'copy', { text: C.bin }, 'small quiet')}</div></div>`;
+  if (C.onPath) h += `<div class="row agent"><div class="l"><span class="ui-dot ok"></span><div><div class="t"><code>pyl</code> is ready</div><div class="d mono" title="${esc(C.bin)}">${esc(C.onPath.replace(/^\/Users\/[^/]+/, '~'))}</div></div></div><div class="r">${btn('Copy path', 'copy', { text: C.bin }, 'small quiet')}</div></div>`;
   else {
     h += row('Put <code>pyl</code> on your PATH', C.taken ? `Another <span class="mono">pyl</span> is at <span class="mono">${esc(C.taken)}</span>. Agents can use the full path.` : `Adds a link at <span class="mono">${esc(C.link)}</span>.${C.linkDirOnPath ? '' : ' Add that folder to your PATH.'}`,
       C.taken ? btn('Copy path', 'copy', { text: C.bin }, 'small quiet') : btn('Add link', 'cli-install', {}, 'primary small'));
@@ -208,13 +202,13 @@ function renderCli() {
     const t = tags.find((x) => x.name === name);
     if (t) t.cmds.push(...p.commands); else tags.push({ name, cmds: p.commands.slice() });
   }
-  h += `<div class="row tags"><div class="l"><div class="d">What it does · more in <code>pyl help</code></div><div class="tagset">${tags.map((t) => `<span class="tag" title="${esc(t.cmds.join('\n'))}">${esc(t.name)}</span>`).join('')}</div></div></div>`;
+  h += `<div class="row tags"><div class="l"><div class="d">What it does · more in <code>pyl help</code></div><div class="tagset">${tags.map((t) => `<span class="ui-badge" title="${esc(t.cmds.join('\n'))}">${esc(t.name)}</span>`).join('')}</div></div></div>`;
   const st = S.status;
   if (st) {
-    h += `<details class="fold"><summary class="row"><div class="l"><div class="t">MCP</div><div class="d">For agents that only use MCP.</div></div><div class="r"><span class="chev"></span></div></summary>`
+    h += `<details class="fold"><summary class="row"><div class="l"><div class="t">MCP</div><div class="d">For agents that only use MCP.</div></div><div class="r"><span class="chev"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg></span></div></summary>`
       + row('Stdio command', `<span class="mono">${esc(st.bridge)}</span>`, btn('Copy', 'copy', { text: st.bridge }, 'small quiet'))
       + row('Address and token', `<span class="mono">${esc(st.url)}</span>`, btn('Copy both', 'copy', { text: st.httpSetup }, 'small quiet')
-        + (S.confirm === 'token' ? `<span class="confirm">HTTP MCP clients will need the new token.</span>${btn('New token', 'token-new', {}, 'small danger')}${btn('Cancel', 'confirm-cancel', {}, 'small quiet')}` : btn('New token', 'confirm', { key: 'token' }, 'small quiet')))
+        + btn('New token', 'confirm', { key: 'token' }, 'small quiet'))
       + '</details>';
   }
   h += '</div>';
@@ -229,7 +223,7 @@ function renderMemos() {
   const M = S.memos;
   let h = head('Memos');
   if (!M) { $('memos').innerHTML = h; return; }
-  if (!M.length) { $('memos').innerHTML = h + '<div class="group"><div class="empty">No connections yet.</div></div>'; return; }
+  if (!M.length) { $('memos').innerHTML = h + '<p class="ui-hint lead">No connections yet.</p>'; return; }
   const sum = (k) => M.reduce((n, m) => n + (m[k] || 0), 0);
   const fn = sum('functions'), pf = sum('pitfalls');
   h += '<div class="group">' + row(`${M.length} memo${M.length === 1 ? '' : 's'}`, `${fn} function${fn === 1 ? '' : 's'} · ${pf} pitfall${pf === 1 ? '' : 's'}`, btn(S.memosAll ? 'Hide' : 'Show all', 'memos-all', {}, 'small quiet'));
@@ -252,15 +246,15 @@ function vaultForm(kind, item) {
   const f = item ? (S.revealed[item.id] || item.fields) : {};
   const secretKeys = new Set(k.fields.filter((x) => x[2]).map((x) => x[0]));
   let h = `<div class="sub"><form class="form" data-vault-form="${esc(item ? item.id : kind)}">`;
-  h += `<label>Name</label><input class="field" name="__title" value="${esc(item ? item.title : '')}" placeholder="${kind === 'login' ? 'Defaults to the site' : 'Optional'}">`;
-  if (kind === 'login') h += `<label>Site</label><input class="field mono" name="__site" value="${esc(item ? item.site : '')}" placeholder="example.com" spellcheck="false" required>`;
+  h += `<label>Name</label><input class="ui-field" name="__title" value="${esc(item ? item.title : '')}" placeholder="${kind === 'login' ? 'Defaults to the site' : 'Optional'}">`;
+  if (kind === 'login') h += `<label>Site</label><input class="ui-field mono" name="__site" value="${esc(item ? item.site : '')}" placeholder="example.com" spellcheck="false" required>`;
   for (const [key, label] of k.fields) {
     const v = item && secretKeys.has(key) && !S.revealed[item.id] ? '' : f[key] || '';
     const ph = item && secretKeys.has(key) && !S.revealed[item.id] ? 'Unchanged' : '';
-    if (key === 'text') h += `<label>${esc(label)}</label><textarea class="field" rows="4" name="${key}" placeholder="${ph}">${esc(v)}</textarea>`;
-    else h += `<label>${esc(label)}</label><input class="field${secretKeys.has(key) ? ' mono' : ''}" type="${secretKeys.has(key) ? 'password' : 'text'}" name="${key}" value="${esc(v)}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
+    if (key === 'text') h += `<label>${esc(label)}</label><textarea class="ui-field" rows="4" name="${key}" placeholder="${ph}">${esc(v)}</textarea>`;
+    else h += `<label>${esc(label)}</label><input class="ui-field${secretKeys.has(key) ? ' mono' : ''}" type="${secretKeys.has(key) ? 'password' : 'text'}" name="${key}" value="${esc(v)}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
   }
-  h += `<div class="actions"><button class="btn primary small" type="submit">${item ? 'Save' : 'Add'}</button>${btn('Cancel', 'vault-cancel', {}, 'small quiet')}</div></form></div>`;
+  h += `<div class="actions"><button class="ui-button primary" type="submit">${item ? 'Save' : 'Add'}</button>${btn('Cancel', 'vault-cancel', {}, 'small quiet')}</div></form></div>`;
   return h;
 }
 
@@ -270,21 +264,18 @@ function renderVault() {
   if (!V) { $('vault').innerHTML = h + '<div class="group"><div class="empty">Opening…</div></div>'; return; }
   if (!V.available) { $('vault').innerHTML = h + '<div class="group"><div class="empty">The vault can’t open without your Mac’s Keychain.</div></div>'; return; }
   h += '<div class="group">' + row('Offer to save what you type', 'Passwords, cards and addresses.', toggle('vaultOffer', S.s.vaultOffer));
-  if (V.never && V.never.length) h += row('Never offer on', `<div class="chips" style="margin-top:6px">${V.never.map((n) => `<span class="pill">${esc(n)}<button data-act="never-remove" data-host="${esc(n)}" aria-label="Offer on ${esc(n)} again">×</button></span>`).join('')}</div>`);
+  if (V.never && V.never.length) h += row('Never offer on', `<div class="chips" style="margin-top:6px">${V.never.map((n) => `<span class="pill">${esc(n)}<button class="ui-button ui-icon-button sm" data-act="never-remove" data-host="${esc(n)}" aria-label="Offer on ${esc(n)} again">×</button></span>`).join('')}</div>`);
   h += row('Add', '', `<div class="adds">${ADDABLE.map((k) => btn('+ ' + S.kinds[k].name, 'vault-new', { kind: k }, 'small')).join('')}</div>`);
   if (S.edit && S.edit.kind && !S.edit.id) h += vaultForm(S.edit.kind, null);
   h += '</div>';
-  if (!V.items.length && !(S.edit && S.edit.kind)) h += '<div class="group" style="margin-top:12px"><div class="empty">Empty.</div></div>';
+  if (!V.items.length && !(S.edit && S.edit.kind)) h += '<p class="ui-hint lead">Nothing saved yet.</p>';
   for (const kind of KIND_ORDER) {
     const items = V.items.filter((i) => i.kind === kind);
     if (!items.length) continue;
     h += `<h3>${KIND_PLURAL[kind]}<span class="aside">${items.length}</span></h3><div class="group">`;
     for (const i of items) {
       const open = !!S.revealed[i.id];
-      const confirming = S.confirm === 'vault:' + i.id;
-      const acts = confirming
-        ? `<span class="confirm">Delete for good?</span>${btn('Delete', 'vault-delete', { id: i.id }, 'small danger')}${btn('Keep', 'confirm-cancel', {}, 'small quiet')}`
-        : (kind === 'passkey' || kind === 'sshkey' ? '' : btn(open ? 'Hide' : 'Show', open ? 'vault-hide' : 'vault-show', { id: i.id }, 'small quiet') + btn('Edit', 'vault-edit', { id: i.id }, 'small quiet')) + btn('Delete', 'confirm', { key: 'vault:' + i.id }, 'small quiet');
+      const acts = (kind === 'passkey' || kind === 'sshkey' ? '' : btn(open ? 'Hide' : 'Show', open ? 'vault-hide' : 'vault-show', { id: i.id }, 'small quiet') + btn('Edit', 'vault-edit', { id: i.id }, 'small quiet')) + btn('Delete', 'confirm', { key: 'vault:' + i.id }, 'small quiet');
       h += `<div class="row vitem">${vchip(i)}<div class="l"><div class="t">${esc(i.title)}</div><div class="d">${esc(i.sub)}${i.used ? ` · ${kind === 'passkey' ? 'used' : 'filled'} ${ago(i.used)}` : ''}</div></div><div class="r">${acts}</div></div>`;
       if (open && !(S.edit && S.edit.id === i.id)) {
         const f = S.revealed[i.id];
@@ -300,9 +291,7 @@ function renderVault() {
 /* ---------- Privacy ---------- */
 function renderPrivacy() {
   const P = S.privacy;
-  const clear = (what, label, warn) => (S.confirm === 'clear:' + what
-    ? `<span class="confirm">${esc(warn)}</span>${btn(label, 'clear', { what }, 'small danger')}${btn('Cancel', 'confirm-cancel', {}, 'small quiet')}`
-    : btn(label, warn ? 'confirm' : 'clear', warn ? { key: 'clear:' + what } : { what }, 'small'));
+  const clear = (what, label, warn) => btn(label, warn ? 'confirm' : 'clear', warn ? { key: 'clear:' + what, label, warn } : { what }, 'small');
   $('privacy').innerHTML = head('Privacy')
     + '<div class="group">'
     + row('Website sign-ins', '', clear('cookies', 'Sign out everywhere', 'You’ll sign in to every website again.'))
@@ -330,7 +319,7 @@ function renderAbout() {
   if (!A) return;
   $('about').innerHTML = head('About') + '<div class="group">'
     + row('Pylon', `Version ${esc(A.version)} · Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}${updateLine(A.update)}`, updateBtn(A.update))
-    + row('Data folder', `<span class="mono">${esc(A.data)}</span>`, btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
+    + row('Data folder', `<span class="mono" title="${esc(A.data)}">${esc(tilde(A.data))}</span>`, btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
     + row('Shortcuts', 'New task ⌘N · New tab ⌘T · Add a connection ⇧⌘N · Close tab ⌘W · Address ⌘L · Settings ⌘, · Tabs ⌘1–9')
     + '</div>';
 }
@@ -348,6 +337,29 @@ async function loadCli() { S.cli = await call('cli-info'); renderCli(); }
 async function loadPrivacy() { S.privacy = await call('privacy-info'); renderPrivacy(); }
 
 /* ---------- Doing things ---------- */
+// A confirm (ui.confirm) for what can't be undone; on yes, the button's own act.
+async function confirmThen(d) {
+  const [kind, id] = d.key.split(/:(.*)/);
+  if (kind === 'ws') {
+    const W = S.ws, w = W.list.find((x) => x.id === id);
+    if (!w) return;
+    const cur = w.id === W.cur;
+    const moves = w.only.length ? ` ${w.only.length === 1 ? `${w.only[0]} is` : `${w.only.length} connections (${w.only.slice(0, 4).join(', ')}${w.only.length > 4 ? '…' : ''}) are`} only in it, so ${w.only.length === 1 ? 'it moves' : 'they move'} to ${(W.list.find((x) => x.id !== w.id && (cur ? true : x.id === W.cur)) || {}).name || 'another workspace'}.` : '';
+    if (!(await ui.confirm(`Remove ${w.name}?`, `Its folder goes to the Trash${w.tasks ? `, and its ${w.tasks} task${w.tasks === 1 ? ' leaves' : 's leave'} the list` : ''}.${moves}`, 'Remove'))) return;
+    try { S.ws = await call('ws-remove', w.id); renderWorkspaces(); toast(`Removed ${w.name}`); } catch (e) { renderWorkspaces(); }
+  } else if (kind === 'vault') {
+    const i = S.vault.items.find((x) => x.id === id);
+    if (!i || !(await ui.confirm(`Delete “${i.title}”?`, 'It can’t be undone.', 'Delete'))) return;
+    delete S.revealed[id]; await call('vault-remove', id); await loadVault(); toast('Deleted');
+  } else if (kind === 'token') {
+    if (!(await ui.confirm('Make a new token?', 'HTTP MCP clients will need the new token.', 'New token'))) return;
+    S.status = Object.assign({}, S.status, await call('token-new')); renderCli(); renderAgents(); toast('New token made');
+  } else if (kind === 'clear') {
+    if (!(await ui.confirm(`${d.label}?`, d.warn, d.label))) return;
+    toast(await call('clear', id)); loadPrivacy();
+  }
+}
+
 document.addEventListener('click', async (e) => {
   const set = e.target.closest('[data-set]');
   if (set) {
@@ -361,6 +373,7 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   switch (d.act) {
     case 'copy': await call('copy', d.text); toast('Copied'); break;
+    case 'look-open': call('look-open'); break;
     case 'copy-token': await call('copy-token'); toast('Token copied'); break;
     case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); if (S.about.update && !S.about.update.ready && !S.about.update.error) toast('Pylon is up to date'); break;
     case 'update-restart': await call('update-restart'); break;
@@ -408,18 +421,11 @@ document.addEventListener('click', async (e) => {
       else { await call('settings-set', { key: 'tabs', value: d.mode }); S.s = await call('settings-set', { key: 'sideHidden', value: false }); }
       renderAll();
       break;
-    case 'confirm': S.confirm = d.key; renderAll(); break;
+    case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-add': wsAdd(); break;
-    case 'ws-remove': {
-      const w = S.ws.list.find((x) => x.id === d.id);
-      try { S.ws = await call('ws-remove', d.id); S.confirm = null; renderWorkspaces(); toast(`Removed ${w ? w.name : 'it'}. Its folder is in the Trash.`); } catch (e) { S.confirm = null; renderWorkspaces(); }
-      break;
-    }
-    case 'confirm-cancel': S.confirm = null; renderAll(); break;
-    case 'token-new': S.confirm = null; S.status = Object.assign({}, S.status, await call('token-new')); renderCli(); renderAgents(); toast('New token created'); break;
-    case 'clear': S.confirm = null; toast(await call('clear', d.what)); loadPrivacy(); break;
+    case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault
     case 'vault-new': S.edit = { kind: d.kind }; renderVault(); setTimeout(() => { const f = document.querySelector('[data-vault-form] input'); if (f) f.focus(); }, 0); break;
@@ -439,7 +445,6 @@ document.addEventListener('click', async (e) => {
     }
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
-    case 'vault-delete': S.confirm = null; delete S.revealed[d.id]; await call('vault-remove', d.id); await loadVault(); toast('Deleted'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'never-remove': S.s = await call('settings-set', { key: 'vaultNever', value: S.s.vaultNever.filter((h) => h !== d.host) }); await loadVault(); break;
     default: break;
@@ -500,7 +505,7 @@ document.addEventListener('submit', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id && e.target.id.startsWith('code-')) { const b = document.querySelector(`[data-act="login-code"][data-id="${e.target.id.slice(5)}"]`); if (b) b.click(); }
-  if (e.key === 'Escape' && (S.edit || S.confirm)) { S.edit = null; S.confirm = null; renderAll(); }
+  if (e.key === 'Escape' && S.edit && !document.querySelector('.ui-dialog')) { S.edit = null; renderAll(); }
 });
 
 /* ---------- The section you're in ---------- */
