@@ -983,6 +983,7 @@ function placePane() {
     if (inPane && tabs.get(inPane.id) && !inPane.wc.isDestroyed()) inPane.wc.send('page:frame', { framed: false });
     if (p && !p.wc.isDestroyed()) p.wc.send('page:frame', { framed: true });
   }
+  if (inPane !== p) setImmediate(() => { syncCards(); placeNote(); pushState(); }); // its cards show with it, or wait on it
   inPane = p;
   if (!p) return;
   // The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
@@ -1077,6 +1078,14 @@ function placeNote() {
   // An app's card sits in its page: one that asks in the top right, under the address bar; one
   // that says how it went, at the bottom in the middle.
   if ((noteBox.mode === 'corner' || noteBox.mode === 'line') && tabs.active) {
+    // A card of the page beside a task sits in that page.
+    const pv = paneNow();
+    if (pv && [...inNote].some((id) => { const e = prompts.get(id); return e && e.card && e.card.tab === pv.id; })) {
+      const b = pv.view.getBounds();
+      if (noteBox.mode === 'corner') note.setBounds({ x: b.x + b.width - bw + 4, y: b.y + 4, width: bw, height: Math.min(bh, b.height - 4) });
+      else note.setBounds({ x: Math.round(b.x + (b.width - bw) / 2), y: b.y + b.height - bh - 6, width: bw, height: bh });
+      return;
+    }
     const b = pageBounds(tabs.active);
     // Pylon's own pages have their header at the top (no address bar): below it.
     const top = b.y < STRIP ? b.y + 40 : b.y - 8;
@@ -1320,7 +1329,8 @@ function answer(id, choice, values) {
    on its tab while it isn't. The tab's connection gets the orange dot meanwhile. Any app can raise
    one: prompt({ tab, … }) here, or call('notify', …) from one of Pylon's own pages. */
 const inNote = new Set(); // ids of app cards the note view has now
-const cardOnShow = (t) => !!t && tabs.active === t;
+// On show: the tab in front, or the page beside the task in front (a site signed in to there).
+const cardOnShow = (t) => !!t && (tabs.active === t || paneNow() === t);
 function syncCards() {
   for (const [id, e] of prompts) {
     if (!e.card) continue;
@@ -1341,7 +1351,7 @@ function cardsWaiting() {
   for (const e of prompts.values()) {
     if (!e.card || e.card.place === 'line') continue;
     const t = tabs.get(e.card.tab);
-    if (!t || t === tabs.active) continue;
+    if (!t || cardOnShow(t)) continue;
     tabsOn.add(t.id);
     const c = connOfTab(t);
     if (c) connsOn.add(c.id);
