@@ -1,0 +1,181 @@
+# Motion: a library of web animations that agents apply
+
+Research and a proposed design, December 2026. Not built yet. Mockup: https://claude.ai/artifact/Ri8aZy8XK3qNizUtpYgVhs
+
+Motion is for small animated parts of web pages: hover effects, scroll reveals, text effects,
+loaders, transitions between views and micro-interactions. It isn't for intro videos.
+A person browses effects that play live, picks one, and points at the part of a design, app
+or page where it should go. An agent applies the effect there, adapting it as asked.
+
+## What's out there
+
+### Libraries and galleries: what we may reuse
+
+Checked against each project's LICENSE or license page.
+
+| Source | What it is | License | For us |
+| --- | --- | --- | --- |
+| Anime.js v4 | vanilla JS engine (timeline, scroll, SVG, text split) | MIT | may bundle |
+| Motion core (motion.dev) | JS/React/Vue engine; `animate`, `scroll`, `inView` | MIT | may bundle |
+| Motion+ examples and APIs | 580+ examples; some APIs (FX) under the Motion+ Licence | paid; a product reselling it needs a Builder's Licence | learn only |
+| AutoAnimate | one-call list animations | MIT | may bundle |
+| Magic UI | React + Tailwind + Motion components | MIT | may adapt, with notice |
+| Uiverse (galaxy repo) | ~3,000 HTML/CSS elements | MIT (repo) | may adapt, with notice |
+| Animista | generated CSS keyframes | FreeBSD, keep notice | may adapt, with notice |
+| Codrops demos | articles with downloadable demos | MIT unless stated; articles not | per demo, check its repo |
+| CodePen | public pens | MIT by default, unless the pen says otherwise | per pen |
+| MDN | View Transitions, scroll-driven animation samples | samples CC0 | free to copy |
+| GSAP (incl. ScrollTrigger, SplitText) | engine, now free | GreenSock Standard License: not open source; no use in tools that compete with Webflow's visual animation builder | an agent may write GSAP into a user's own project; don't ship it inside Motion |
+| Animate.css v4 | ~80 CSS keyframe classes | Hippocratic License 2.1 | avoid; write our own |
+| Lottie files | free animations on LottieFiles | Lottie Simple License: no compiling them into a similar service | one-offs a person brings, not our library |
+| React Bits | React effects | MIT + Commons Clause: no redistributing, even ported | learn only |
+| Aceternity UI | React effects | own license: no redistributing source | learn only |
+| Hover.css | CSS hover classes | MIT only for non-commercial; OEM license for tools like ours | learn only |
+
+Sources: gsap.com/standard-license, motion.dev/plus, github.com/animate-css/animate.css (LICENSE),
+github.com/magicuidesign/magicui, ui.aceternity.com/licence, github.com/DavidHDev/react-bits
+(LICENSE.md), blog.codepen.io/documentation/licensing, tympanus.net/codrops/licensing,
+lottiefiles.com/page/license, github.com/uiverse-io/galaxy, animista.net/faq,
+github.com/IanLunn/Hover (license.txt), MDN's attribution page.
+
+**So:** the library is **our own versions** of common patterns, written in plain CSS with as
+little JS as we can manage. The patterns aren't anyone's: a lift on hover, an underline sweep, a
+fade-up reveal. Where we adapt an MIT, BSD or CC0 piece, the effect's file says where it came
+from and keeps the notice. We copy nothing from the "learn only" rows.
+
+The platform now does most of this without libraries. CSS scroll-driven animations
+(`animation-timeline: view()`) are Baseline as of October 2026. Same-document View Transitions
+are Baseline, but cross-document ones aren't yet. `@starting-style`, WAAPI and
+`prefers-reduced-motion` work everywhere Pylon runs.
+
+### How the best catalogs show effects
+
+- Categories and search: Text, Backgrounds, Buttons, Loaders, Scroll, Micro (Magic UI,
+  React Bits, Aceternity).
+- Each item has Preview and Code with Copy, and a Replay button for entrances (Animista,
+  Animate.css).
+- A props panel that changes the preview (React Bits, Animista). Here those become the knobs an
+  agent can change, not sliders.
+- License badges, like Free and Pro.
+
+### Agent skills for animation
+
+Published skills, all MIT: Emil Kowalski's `animate` and `review-animations`
+(github.com/emilkowalski/skills); Motion's AI Kit, with a `/motion` skill and an MCP at
+mcp.motion.dev; GreenSock's `gsap-skills`; LottieFiles' `motion-design-skill`. Anthropic's
+`frontend-design` (Apache-2.0) has a paragraph on motion. They agree on:
+
+- **Should it move at all?** Things used 100+ times a day, or from the keyboard: no.
+  Things used often: subtle. Rare moments: that's where delight goes. Each animation needs
+  a reason: feedback, where something went, a state change, softening a jump.
+- **The cheapest tool that works:** a CSS transition, then `@starting-style`, then a CSS
+  animation, then WAAPI, then a library.
+- **Only `transform` and `opacity`** (and `clip-path`, `filter`). Never `transition: all`.
+  Use `will-change` only while something is moving.
+- **Timing:** a press takes 100–160ms, a tooltip 125–200ms, a menu 150–250ms and a modal
+  200–500ms; UI mostly stays under 300ms. Use ease-out to enter, ease-in-out to move,
+  `cubic-bezier(0.23,1,0.32,1)` for a strong curve, and 30–80ms between staggered items.
+- **Always shipped with it:** under `prefers-reduced-motion` it fades or does nothing
+  (WCAG 2.3.3); hover effects sit behind `@media (hover:hover) and (pointer:fine)`; loops
+  stop after 5s or can be paused (WCAG 2.2.2).
+- **When applying to someone's code:** use their own duration and easing tokens, scope
+  selectors to the part, and add no credits or comments to their code.
+
+No skill handles "take this effect from a catalog and graft it onto existing markup", and none
+can see the result: an agent can't watch an animation. Motion fills both gaps.
+
+## Why App Builder wasn't enough
+
+App Builder makes an app from a description, and the result is generic. Here the hard part is
+the content: effects that are good, checked and safe to reuse, plus an agent that knows how to fit
+one into someone else's page and can see what it did. That makes Motion a library, a guide and
+a way to check, not just a page.
+
+## Design
+
+Motion is a Pylon app (APPS.md): `Apps/motion/`, with `cmd` set to `motion`. It's bundled
+with Pylon and comes with its library.
+
+### Its files
+
+```
+data/effects/<id>/
+  effect.json   name, category, one line, tech (css | js), works in (designs, apps, pages),
+                knobs (name, default, what it does), source and license
+  effect.css    the effect, scoped to one class (.glow), with its reduced-motion rule
+  effect.js     only if it needs JS: no libraries, cleans up after itself
+  demo.html     the preview: a small page using the effect, nothing from the network
+  notes.md      how to apply it, what to watch for, how to adapt the knobs
+data/uses.json  where each effect went: design / app / page, the part, the change's number
+```
+
+`checkData` checks each effect: it has a reduced-motion rule, its hover is gated, it animates
+only compositor properties (or says why not), and its license is one we accept.
+
+### Functions (`pyl motion …`)
+
+| | |
+| --- | --- |
+| `list [--cat]` | the effects, a line each |
+| `show <id>` | its files and notes: what an agent reads before applying it |
+| `guide` | the rules above, as the agent's skill for any animation work |
+| `frames <target> [--at 0,150,300]` | a filmstrip: the page or artboard with every animation paused at those times (`document.getAnimations()`, `currentTime`), so an agent can see motion |
+| `used <id> --where … --n …` | records where it went |
+
+`frames` is the one new power. It runs in Pylon's screenshot session, like `pyl apps shot`
+and `pyl designs shot`. It's useful outside Motion too: any agent that adds an animation can
+check it.
+
+### Screens (see the mockup)
+
+1. **Library:** a grid of effects that play live: loops for loaders and text, a loop of the
+   hover state for hover effects, and in the app they play on hover. It has categories,
+   search, and a "Works in designs" filter. New effect is in the top right.
+2. **An effect:** a big preview with Replay, ¼ speed, Light/Dark and Reduced motion. Beside
+   it: what it's for, what the agent can change, where it's been used, the CSS with Copy, and
+   its source and license. **Use it** and **Ask for a variant**.
+3. **Use it:** a short menu (recent designs, apps, a page in a tab, a folder). Picking one
+   opens it in Ask for a change with the effect attached. The person clicks the part and can
+   add how to adapt it ("a bit slower"). It's the ask box Designs and apps already have, with
+   one chip added.
+4. **In the task:** the change runs like any Ask for a change (APPS.md, Asking an agent):
+   a hidden task under the design's task, one line with Reply, and a ring on the part. The
+   agent's reply carries a filmstrip from `pyl motion frames`, so the person sees what it did
+   without playing it.
+5. **New effect:** describe it, or give a page and say which motion. The agent studies it
+   there and writes its own version; it doesn't copy the site's code. Ask for a variant works
+   the same way, starting from an effect. Both show as a ring on the new card while the agent
+   works.
+
+### How an agent applies an effect
+
+1. `pyl motion show <id>` and `pyl motion guide`.
+2. Read the target: `pyl designs read`, the app's page, or the project's files. Look for its
+   framework and its own motion tokens.
+3. Pick the cheapest form that fits. In a design artboard (no scripts) only CSS works:
+   scroll reveals use `animation-timeline: view()`, and text is split into spans in the
+   markup. In an app or a project it may add `effect.js`, or use a library the project
+   already has.
+4. Scope the effect to the part and keep its reduced-motion and hover rules. Add no credits
+   or comments.
+5. `pyl motion frames` on the result. Reply with one line and the filmstrip.
+6. `pyl motion used`.
+
+### First version
+
+- About 30 of our own effects across the six categories, all CSS-first.
+- The library, an effect, Use it on designs and app pages, and the `guide`, `show`, `list`
+  and `frames` commands.
+
+Later: pages in tabs and project folders as targets, New effect from a page, variants, and
+sharing an effect.
+
+### Open questions
+
+- **Previews that need JS.** An app page runs only scripts from `page/`. An effect's
+  `effect.js` lives in `data/`. Previews need a frame that may run it: sandboxed, no
+  same-origin, no network. Otherwise JS effects show a recorded loop instead.
+- **Where Use it lives.** It's a chip in the existing ask box, so Designs and App Builder
+  need a small hook to take an attached effect.
+- **GSAP.** An agent may write GSAP into a user's project when the project already uses it.
+  Motion itself ships none.
