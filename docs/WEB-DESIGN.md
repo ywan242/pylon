@@ -1,6 +1,6 @@
 # Web pages in Designs
 
-Research and a proposed design, December 2026. Not built yet. The Library here is now later work: docs/REFERENCES.md (a search for examples) is the main way to start a design. Live pages and `frames` still stand. Mockup: https://claude.ai/artifact/Ri8aZy8XK3qNizUtpYgVhs
+Research and a proposed design, December 2026. Not built yet. The Library here is now later work: docs/MAGPIE.md (Magpie, a search for examples) is the main way to start a design. Live pages and `frames` still stand. Mockup: https://claude.ai/artifact/Ri8aZy8XK3qNizUtpYgVhs
 
 Designs becomes the place to design web pages that move: hover effects, scroll reveals, text
 effects, loaders, transitions and micro-interactions, on whole pages that agents draw.

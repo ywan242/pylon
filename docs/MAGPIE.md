@@ -1,15 +1,16 @@
-# References: find good examples for an ask
+# Magpie: find good examples for what you're making
 
 A proposed design, December 2026. Not built yet. Mockup: https://claude.ai/artifact/U3wNZpBSVYCGu3cc2YEpc1
 
-References is a search for design examples. A person (or an agent) describes what they're
+Magpie is a search for design examples. A person (or an agent) describes what they're
 making. Agents work out which kinds of examples it needs, look in good sources for each kind,
-screen every piece against the ask, and lay the best ones out on a board. The person keeps or
-drops them, and **Design from these** hands the kept ones to Designs, where an agent designs
-from them.
+screen every piece against the ask, and lay the best ones out as a wall of pictures. The
+person saves the ones they like to their Library, and **Design from these** hands them to
+Designs, where an agent designs from them.
 
-It replaces the Library in docs/WEB-DESIGN.md as the main way to start a design: a library
-only holds what we write, while the best examples are already out there. Live pages and
+It replaces the sample Library in docs/WEB-DESIGN.md as the main way to start a design: that
+library only held what we wrote, while the best examples are already out there. Magpie's
+Library holds what the person saved. Live pages and
 `frames` from that plan stay; Designs needs them to design what's found.
 
 ## Why
@@ -26,8 +27,8 @@ only holds what we write, while the best examples are already out there. Live pa
 
 ## How a search runs
 
-1. **Ask.** A line or two: what it is, for whom, the mood. It can come from the References
-   page, from Designs ("Find references"), or from an agent (`pyl refs search`).
+1. **Ask.** A line or two: what it is, for whom, the mood. It can come from Magpie's
+   search page, from Designs ("Find references"), or from an agent (`pyl magpie search`).
 2. **Plan.** An agent reads the ask and writes the plan: the kinds it needs (whole pages,
    scroll motion, type, color, photos…), a query for each, and the sources to use, picked
    from the Sources list by kind. The person sees the plan and can untick a kind, add a
@@ -45,18 +46,27 @@ only holds what we write, while the best examples are already out there. Live pa
    Pieces are compared side by side within a kind, which models judge better than one at a
    time. Near-duplicates are merged; each kept piece gets one line on why it fits and one on
    what to take from it.
-5. **Board.** The best 3–6 per kind, grouped, with their fit and why. Results arrive as they
-   come; the person can start looking at once. **Keep** and **Drop** on each; **More like
-   this** on one runs another round toward it. Drops teach the next round too.
-6. **Design from these.** The kept pieces, with their pictures, frames and "what to take",
+5. **The wall.** The pieces that pass, as a wall of pictures, each at its own shape (a
+   page is tall, a palette short, a phone screen narrow), with chips to filter by kind.
+   Little else is shown: the source under each, and on hover **Save**, one line on why it
+   fits, and **More like this**, which runs another round toward it. Results arrive as they
+   come, so the person can start looking at once. Moving pieces play.
+6. **Open one.** Tapping a piece opens its real page in a Pylon tab, with a small Magpie
+   bar over it: previous and next, why it fits, Save, More like this. No detail page of our
+   own: the source page shows it best and gets the visit.
+7. **Library.** Saved pieces go to the person's Library, in collections (one per project,
+   named after the search unless changed). A piece keeps its picture, frames, address,
+   source, license and the "why".
+8. **Design from these.** A collection's pieces, with their pictures, frames and "what to take",
    go to Designs: a new design or the one the search came from. The design agent reads them
    as references and makes its own, copying nothing.
 
 ## Sources
 
 The list of sources is a file the person and agents can change: `data/sources.json`.
-Pylon ships a starter list (below). The Sources page shows it by kind, with a switch for each
-and **Add source**; agents use `pyl refs sources`.
+Pylon ships a starter list (below). It has its own page, Sources, away from the search: a
+card per source, grouped by kind, tapped to turn it on or off, and a box to paste a site to
+add. Agents use `pyl magpie sources`.
 
 A source:
 
@@ -88,7 +98,7 @@ A source:
 | `limit` | most pages an agent opens there per search |
 | `on` | used in plans, or not |
 | `notes` | what it's good at and how to read it, for the planning agent |
-| `terms` | what its terms say about automated access, checked when it's added: `ok`, `api-only` or `no`. With `no`, `via` is `person`: the board links its search for the person to open, and no agent visits it |
+| `terms` | what its terms say about automated access, checked when it's added: `ok`, `api-only` or `no`. With `no`, `via` is `person`: the wall links its search for the person to open, and no agent visits it |
 
 Kinds: `pages` (whole sites and landing pages), `screens` (app and web UI, flows),
 `sections` (heroes, pricing, footers), `components` (buttons, cards, inputs), `motion`
@@ -96,7 +106,7 @@ Kinds: `pages` (whole sites and landing pages), `screens` (app and web UI, flows
 (stock photos and video usable in a design), `icons` (icons and illustrations), `3d`
 (models, scenes, textures), `brand` (logos and identity), `systems` (design systems).
 
-Adding one: paste an address on the Sources page, or `pyl refs sources add <url>`. An agent
+Adding one: paste an address on the Sources page, or `pyl magpie sources add <url>`. An agent
 fills in the rest: it finds the search address by trying one, reads the terms (setting `terms` and `via`) and license,
 picks the kinds, and writes a line of notes. One an agent adds on its own shows as **New**
 until the person keeps it, and isn't used in plans before that. Removing one is a switch, or
@@ -108,7 +118,7 @@ Researched December 2026; search addresses marked ✓ were tried, the rest are c
 source is first used. **Ref** = reference only; **Free** = may be used, under its license.
 **Via** says how agents reach it: `browse` (Pylon's browser), `api`/`mcp` (the source's own,
 with the person's key or account), or **person only** (its terms forbid automated access, so
-the board links its search for the person to open).
+the wall links its search for the person to open).
 
 | Source | Kinds | Via | Use |
 | --- | --- | --- | --- |
@@ -171,7 +181,7 @@ Bits and Uiverse are references, as everywhere in our plans: we write our own.
 Products that already do part of this, to learn from: Mobbin's plain-language search and
 its MCP; Refero's semantic search and "Styles" with an MCP for coding agents; Savee and
 Cosmos, which search by image and color. None plans a search across many sources and screens
-the results for one ask; that is what References adds.
+the results for one ask; that is what Magpie adds.
 
 ## Rights and good manners
 
@@ -187,48 +197,54 @@ the results for one ask; that is what References adds.
 
 ## The app
 
-References is a Pylon app (APPS.md): `cmd` `refs`.
+Magpie is a Pylon app (APPS.md): `cmd` `magpie`.
 
 ```
 data/sources.json            the sources (above)
-data/searches/<id>/search.json  the ask, the plan, its state, the task, kept and dropped
+data/searches/<id>/search.json  the ask, the plan, its state, the task
 data/searches/<id>/results/<n>.json  one piece: source, address, title, kind, scores, why,
-                             what to take, use and license, kept or dropped
+                             what to take, use and license
+data/library/<collection>/<n>.json  a saved piece, with its picture and frames beside it
 data/searches/<id>/shots/    its pictures and frames
 ```
 
-| `pyl refs …` | |
+| `pyl magpie …` | |
 | --- | --- |
 | `search "<ask>" [--for <design>]` | plans and runs a search; prints its id |
 | `plan <id>` / `plan <id> "<change>"` | the plan, or change it |
-| `results <id> [--kind] [--kept]` | the board as text: each piece with its scores and why |
-| `keep <id> <n>` / `drop <id> <n>` / `more <id> <n>` | as on the board |
+| `results <id> [--kind]` | the wall as text: each piece with its scores and why |
+| `save <id> <n> [--to <collection>]` / `more <id> <n>` | as on the wall |
+| `library [<collection>]` | saved pieces |
 | `sources [--kind]` | the sources |
 | `sources add <url> [--kinds …]` / `sources remove <id>` / `sources on|off <id>` | change the list |
-| `use <id> --design <design>` | Design from these |
+| `use <collection> --design <design>` | Design from these |
 
-The design agent in Designs reads a search with `pyl refs results <id> --kept` and the
+The design agent in Designs reads a search with `pyl magpie library <collection>` and the
 pictures in its folder.
 
-## Screens (see the mockup)
+## Look
 
-1. **Ask, and the plan:** the ask on top; under it, what it needs: each kind with its query
-   and sources, a tick to leave it out; Search. Earlier searches below.
-2. **The board:** grouped by kind, each piece with its picture, fit, why, source, Keep or
-   Drop; how far it's got; Design from these.
-3. **One result:** the picture and its frames; fit, quality, fresh and whether it moves,
-   each with a reason; what to take from it; whether it may be used; Keep, More like this,
-   Open the site.
-4. **Sources:** the list by kind, with access, use and a switch; Add source.
+Magpie shows other people's best work, so it has to look the part: dark, so the pictures
+carry the colour; a big search box on a quiet glowing page; a wall of pictures with almost
+no text. The mockup's five screens:
+
+1. **Search:** "Find what good looks like." One box for the ask; under it, the kinds it
+   plans to look for as chips (tap one to leave it out, + to add); recent searches.
+2. **The wall:** pictures at their own shapes, filter chips by kind, Save and More like
+   this on hover.
+3. **Open one:** the source's own page, with the Magpie bar.
+4. **Library:** saved pieces by collection; Design from these.
+5. **Sources:** cards by kind, each with a small check for on; a site agents found, waiting
+   for Keep; a box to add one.
 
 ## First version
 
 - Kinds: pages, sections, motion, type, color, photos.
 - The starter sources for those kinds, `browse` only; signed-in sources once their
   connection exists.
-- Plan, collect, screen and the board; Keep, Drop, More like this; Design from these into
-  Designs.
-- The Sources page and `pyl refs sources`.
+- Plan, collect, screen and the wall; Save, More like this, opening the source page; the
+  Library; Design from these into Designs.
+- The Sources page and `pyl magpie sources`.
 
 Later: the other kinds, starting from App Builder and Dashboards, sharing a search, and
 a person's taste learned across searches.
@@ -236,7 +252,7 @@ a person's taste learned across searches.
 ## Open questions
 
 - **Speed and cost.** A search opens dozens of pages and screens each piece with a model.
-  First results should show within a minute and the board fill in over a few. Is a limit
+  First results should show within a minute and the wall fill in over a few. Is a limit
   per search (pages, minutes) needed in Settings?
 - **Taste.** Screening by a model is fair, not great. Curated sources, criteria from the
   ask, side-by-side judging and the person's keeps and drops make up for it; is that enough,
