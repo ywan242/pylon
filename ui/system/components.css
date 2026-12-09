@@ -167,7 +167,8 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-card { background: var(--bg); border-radius: var(--r-lg); box-shadow: var(--e-0); padding: var(--s-4); }
 .ui-card.open { transition: box-shadow var(--d-fast) var(--ease-out); }
 .ui-card.open:hover { box-shadow: var(--e-1); }
-.ui-rows { border-radius: var(--r-lg); box-shadow: var(--e-0); }
+/* A border, not --e-0: that ring sits outside the box, and a sticky page head right above covers its top line. */
+.ui-rows { border-radius: var(--r-lg); border: 1px solid var(--line); }
 .ui-rows > * + * { border-top: 1px solid var(--line); }
 
 /* ---------- Page header, section, empty state */

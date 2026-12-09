@@ -165,7 +165,7 @@ Four levels. Each above flat is a 1px ring plus a soft shadow, so edges stay cri
 
 | Token | Use | Light |
 | --- | --- | --- |
-| `--e-0` | flat: cards and tables | `0 0 0 1px var(--line)` |
+| `--e-0` | flat: cards | `0 0 0 1px var(--line)` |
 | `--e-1` | lifted on hover: a card you can open, a dragged item | `0 0 0 1px var(--line-strong), 0 1px 2px rgba(16,17,20,0.06)` |
 | `--e-2` | floating: menus, popovers, tooltips, the Share card | `0 0 0 1px var(--line-strong), 0 2px 4px rgba(16,17,20,0.05), 0 8px 24px -4px rgba(16,17,20,0.12)` |
 | `--e-3` | over everything: dialogs, toasts | `0 0 0 1px var(--line-strong), 0 4px 8px rgba(16,17,20,0.06), 0 24px 56px -12px rgba(16,17,20,0.24)` |
@@ -261,6 +261,10 @@ use it. Its ⋯ shows on hover in place of the status.
 **Table** `ui-table`: header row `--t-sm` `--text-faint` 500 on `--bg`, rows 36px (44px with a
 second line), `--line` between rows, `--hover` under the pointer, the chosen row `--accent-soft`.
 Inside a card when it sits among other content; edge to edge when it is the page.
+
+**Rows** `ui-rows`: a list or table in an outline, `--r-lg`, `--line` between rows. The outline is a
+1px `--line` border, not `--e-0`: that ring is drawn outside the box, so a sticky page header right
+above covers its top line. Use `ui-rows` for any list or table that can sit under the header.
 
 **Card** `ui-card`: `--bg`, `--e-0`, `--r-lg`, 16px padding. A card you can open lifts to `--e-1`
 on hover at `--d-fast`. Settings groups are cards of rows split by `--line`.

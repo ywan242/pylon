@@ -41,7 +41,7 @@ function render() {
   if (!n) {
     h += `<div class="ui-empty">${CUBE}<h2>No apps yet</h2><p>Describe an app, like “a standup board for my team”. An agent asks a few questions, then builds it.</p><button class="ui-button primary" data-act="new">${PLUS}New app</button></div>`;
   } else {
-    h += `<div class="content"><div class="btable"><table class="ui-table"><thead><tr><th>App</th><th>Version</th><th>Status</th><th>Latest</th><th>Updated</th><th></th></tr></thead><tbody>${L.list.map(row).join('')}</tbody></table></div></div>`;
+    h += `<div class="content"><div class="btable ui-rows"><table class="ui-table"><thead><tr><th>App</th><th>Version</th><th>Status</th><th>Latest</th><th>Updated</th><th></th></tr></thead><tbody>${L.list.map(row).join('')}</tbody></table></div></div>`;
   }
   const was = $('main').dataset.shape, shape = n ? 'list' : 'empty';
   $('main').innerHTML = h;
