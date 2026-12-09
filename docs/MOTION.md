@@ -9,28 +9,31 @@ or page where it should go. An agent applies the effect there, adapting it as as
 
 ## What's out there
 
-### Libraries and galleries: what we may reuse
+### Libraries and galleries: inspiration only
 
-Checked against each project's LICENSE or license page.
+We copy nothing from these into the library, whatever the license. Each is a place to see what
+people make and how it feels. Every effect in Motion is written by us, from scratch. Their
+licenses still matter for one thing: what an agent may use when it's working in a person's own
+project that already depends on one of them.
 
-| Source | What it is | License | For us |
+| Source | What it is | License | In a person's own project |
 | --- | --- | --- | --- |
-| Anime.js v4 | vanilla JS engine (timeline, scroll, SVG, text split) | MIT | may bundle |
-| Motion core (motion.dev) | JS/React/Vue engine; `animate`, `scroll`, `inView` | MIT | may bundle |
-| Motion+ examples and APIs | 580+ examples; some APIs (FX) under the Motion+ Licence | paid; a product reselling it needs a Builder's Licence | learn only |
-| AutoAnimate | one-call list animations | MIT | may bundle |
-| Magic UI | React + Tailwind + Motion components | MIT | may adapt, with notice |
-| Uiverse (galaxy repo) | ~3,000 HTML/CSS elements | MIT (repo) | may adapt, with notice |
-| Animista | generated CSS keyframes | FreeBSD, keep notice | may adapt, with notice |
-| Codrops demos | articles with downloadable demos | MIT unless stated; articles not | per demo, check its repo |
+| Anime.js v4 | vanilla JS engine (timeline, scroll, SVG, text split) | MIT | fine if the project uses it |
+| Motion core (motion.dev) | JS/React/Vue engine; `animate`, `scroll`, `inView` | MIT | fine if the project uses it |
+| Motion+ examples and APIs | 580+ examples; some APIs (FX) under the Motion+ Licence | paid; a product reselling it needs a Builder's Licence | only if the person has their own license |
+| AutoAnimate | one-call list animations | MIT | fine if the project uses it |
+| Magic UI | React + Tailwind + Motion components | MIT | fine if the project uses it |
+| Uiverse (galaxy repo) | ~3,000 HTML/CSS elements | MIT (repo) | fine if the project uses it |
+| Animista | generated CSS keyframes | FreeBSD, keep notice | fine if the project uses it |
+| Codrops demos | articles with downloadable demos | MIT unless stated; articles not | per demo |
 | CodePen | public pens | MIT by default, unless the pen says otherwise | per pen |
-| MDN | View Transitions, scroll-driven animation samples | samples CC0 | free to copy |
-| GSAP (incl. ScrollTrigger, SplitText) | engine, now free | GreenSock Standard License: not open source; no use in tools that compete with Webflow's visual animation builder | an agent may write GSAP into a user's own project; don't ship it inside Motion |
-| Animate.css v4 | ~80 CSS keyframe classes | Hippocratic License 2.1 | avoid; write our own |
-| Lottie files | free animations on LottieFiles | Lottie Simple License: no compiling them into a similar service | one-offs a person brings, not our library |
-| React Bits | React effects | MIT + Commons Clause: no redistributing, even ported | learn only |
-| Aceternity UI | React effects | own license: no redistributing source | learn only |
-| Hover.css | CSS hover classes | MIT only for non-commercial; OEM license for tools like ours | learn only |
+| MDN | View Transitions, scroll-driven animation samples | samples CC0 | fine |
+| GSAP (incl. ScrollTrigger, SplitText) | engine, now free | GreenSock Standard License: not open source; no use in tools that compete with Webflow's visual animation builder | fine if the project uses it; Motion itself ships none |
+| Animate.css v4 | ~80 CSS keyframe classes | Hippocratic License 2.1 | fine if the project uses it |
+| Lottie files | free animations on LottieFiles | Lottie Simple License: no compiling them into a similar service | a file the person brings |
+| React Bits | React effects | MIT + Commons Clause: no redistributing, even ported | only if the person has their own license |
+| Aceternity UI | React effects | own license: no redistributing source | only if the person has their own license |
+| Hover.css | CSS hover classes | MIT only for non-commercial; OEM license for tools like ours | only if the person has their own license |
 
 Sources: gsap.com/standard-license, motion.dev/plus, github.com/animate-css/animate.css (LICENSE),
 github.com/magicuidesign/magicui, ui.aceternity.com/licence, github.com/DavidHDev/react-bits
@@ -38,10 +41,10 @@ github.com/magicuidesign/magicui, ui.aceternity.com/licence, github.com/DavidHDe
 lottiefiles.com/page/license, github.com/uiverse-io/galaxy, animista.net/faq,
 github.com/IanLunn/Hover (license.txt), MDN's attribution page.
 
-**So:** the library is **our own versions** of common patterns, written in plain CSS with as
-little JS as we can manage. The patterns aren't anyone's: a lift on hover, an underline sweep, a
-fade-up reveal. Where we adapt an MIT, BSD or CC0 piece, the effect's file says where it came
-from and keeps the notice. We copy nothing from the "learn only" rows.
+**So:** every effect is **our own implementation** of a common pattern, written in plain CSS
+with as little JS as we can manage. The patterns aren't anyone's: a lift on hover, an underline
+sweep, a fade-up reveal. We look at how others do them, then write ours without their code open.
+An effect's `inspired` field may name what we looked at; there's no third-party code to credit.
 
 The platform now does most of this without libraries. CSS scroll-driven animations
 (`animation-timeline: view()`) are Baseline as of October 2026. Same-document View Transitions
@@ -101,7 +104,7 @@ with Pylon and comes with its library.
 ```
 data/effects/<id>/
   effect.json   name, category, one line, tech (css | js), works in (designs, apps, pages),
-                knobs (name, default, what it does), source and license
+                knobs (name, default, what it does), inspired (what we looked at, optional)
   effect.css    the effect, scoped to one class (.glow), with its reduced-motion rule
   effect.js     only if it needs JS: no libraries, cleans up after itself
   demo.html     the preview: a small page using the effect, nothing from the network
@@ -110,7 +113,7 @@ data/uses.json  where each effect went: design / app / page, the part, the chang
 ```
 
 `checkData` checks each effect: it has a reduced-motion rule, its hover is gated, it animates
-only compositor properties (or says why not), and its license is one we accept.
+only compositor properties (or says why not), and it loads no library.
 
 ### Functions (`pyl motion …`)
 
@@ -132,8 +135,8 @@ check it.
    hover state for hover effects, and in the app they play on hover. It has categories,
    search, and a "Works in designs" filter. New effect is in the top right.
 2. **An effect:** a big preview with Replay, ¼ speed, Light/Dark and Reduced motion. Beside
-   it: what it's for, what the agent can change, where it's been used, the CSS with Copy, and
-   its source and license. **Use it** and **Ask for a variant**.
+   it: what it's for, what the agent can change, where it's been used, and the CSS with Copy.
+   **Use it** and **Ask for a variant**.
 3. **Use it:** a short menu (recent designs, apps, a page in a tab, a folder). Picking one
    opens it in Ask for a change with the effect attached. The person clicks the part and can
    add how to adapt it ("a bit slower"). It's the ask box Designs and apps already have, with
