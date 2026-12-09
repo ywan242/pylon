@@ -165,14 +165,15 @@ function setupApps(M) {
     const head = { 'content-security-policy': csp(app), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' };
     const rel = decodeURIComponent(u.pathname);
     let f = '';
-    if (rel === '/_pylon/page.css') return new Response(appCss(), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
+    if (rel === '/_pylon/page.css') return new Response(M.designCss(sp), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
+    if (rel === '/_pylon/ui.js') return new Response(fs.readFileSync(path.join(M.ROOT, 'ui', 'system', 'ui.js')), { headers: Object.assign({ 'content-type': 'text/javascript; charset=utf-8' }, head) });
     else if (rel.startsWith('/_data/')) f = St.inside(cmd, 'data', rel.slice(7));
     else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
     else f = St.inside(cmd, 'page', rel === '/' ? 'index.html' : rel.slice(1));
     if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return new Response('Not found', { status: 404, headers: head });
     const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
     if (/^\/(index\.html)?$/.test(rel)) {
-      // Its page gets Pylon's colors, type and dark mode (page.css) before its own styles.
+      // Its page gets Pylon's design system (page.css) before its own styles.
       let html = fs.readFileSync(f, 'utf8');
       const link = '<link rel="stylesheet" href="/_pylon/page.css">';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + link) : link + html;
@@ -186,20 +187,8 @@ function setupApps(M) {
     return new Response(r.body, { status: r.status, headers: h });
   }
 
-  // An app's page.css: Pylon's variables (colors, type, dark mode) and its base, not the class names
-  // of Pylon's own pages (.chip, .card, .btn…), which would land on an app's own classes.
-  let cssCache = null;
-  function appCss() {
-    const f = path.join(M.PAGES, 'page.css');
-    const at = fs.statSync(f).mtimeMs;
-    if (cssCache && cssCache.at === at) return cssCache.text;
-    const all = fs.readFileSync(f, 'utf8');
-    const cut = all.indexOf('\n.grow');
-    const base = (cut > 0 ? all.slice(0, cut) : all).replace(/^\/\*.*\*\/\n/, '').replace(/^body\.small.*$/m, '');
-    const text = `/* Pylon's page.css for apps: its variables and base. */\n${base.trim()}\n:focus-visible { outline: 2px solid var(--line3); outline-offset: 2px; }\n::selection { background: var(--ember-soft); }\n`;
-    cssCache = { at, text };
-    return text;
-  }
+  // An app's page.css is Pylon's system.css (src/design.js): the tokens, with this workspace's
+  // changes, and the shared ui- components, whose prefix keeps them off an app's own class names.
 
   // The pylon object's requests (page-preload.js): only from an app's own page, at its top.
   async function ipc(e, op, a) {

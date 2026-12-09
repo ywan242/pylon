@@ -8,35 +8,14 @@ const params = new URLSearchParams(location.search);
 const STATUS = { running: 'Working', needs: 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', new: 'New' };
 const chipOf = (c, size) => (c && c.icon ? `<span class="chip fav"${size ? ` style="width:${size}px;height:${size}px;border-radius:${Math.round(size / 4)}px"` : ''}><img src="${esc(c.icon)}" alt=""></span>` : c ? `<span class="chip" style="background:${esc(c.color)};color:${esc(c.fg || '#fff')}${size ? `;width:${size}px;height:${size}px;border-radius:${Math.round(size / 4)}px;font-size:${Math.round(size * 0.45)}px` : ''}">${esc(c.letter)}</span>` : '');
 
-function toast(text) {
-  let t = $('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-  t.textContent = text;
-  t.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 2400);
-}
-// A small menu under a button (Export ▾): items are { id, label, hint } or { sep: true }; pick(id) on
-// a click. Closes on a click elsewhere or esc.
+// A toast (ui.toast in ui.js): one line, at most one action. toast('Moved to Trash', { action: 'Undo', run }).
+function toast(text, o) { return window.ui ? window.ui.toast(text, o) : null; }
+// A small menu under a button (Export ▾): items are { id, label, hint, danger } or { sep: true };
+// pick(id) on a click. The shared menu (ui.menu in ui.js): a second click closes it, as do a click
+// elsewhere and esc.
 function popMenu(anchor, items, pick) {
-  const old = document.querySelector('.pmenu');
-  if (old) { old.remove(); if (old.owner === anchor) return; }
-  const m = document.createElement('div');
-  m.className = 'pmenu';
-  m.setAttribute('role', 'menu');
-  m.owner = anchor;
-  m.innerHTML = items.map((x) => (x.sep ? '<hr>' : `<button role="menuitem" data-pm="${esc(x.id)}">${esc(x.label)}${x.hint ? `<span>${esc(x.hint)}</span>` : ''}</button>`)).join('');
-  document.body.appendChild(m);
-  const r = anchor.getBoundingClientRect();
-  m.style.top = Math.round(r.bottom + 4) + 'px';
-  m.style.left = Math.round(Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))) + 'px';
-  anchor.setAttribute('aria-expanded', 'true');
-  const close = () => { m.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', key, true); };
-  const away = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
-  const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  document.addEventListener('mousedown', away, true);
-  document.addEventListener('keydown', key, true);
-  m.addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; close(); pick(b.dataset.pm); });
+  if (!anchor.dataset.align) anchor.dataset.align = 'end';
+  return window.ui.menu(anchor, items.map((x) => (x.sep ? 'sep' : { label: x.label, detail: x.hint, danger: x.danger, disabled: x.disabled, run: () => pick(x.id) })));
 }
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
 async function call(cmd, arg) {

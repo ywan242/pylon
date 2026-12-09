@@ -23,7 +23,7 @@ ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
 ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 // A connection's mark: its site's icon when it has one, else its letter on its color.
-const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
+const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
 
 /* ---------- Left ---------- */
 // Connections: the first ten, the rest behind "Show more". Tasks: their own section, those that

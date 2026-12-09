@@ -48,6 +48,7 @@ const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'd
 const { makePylon, signInUrl, commandList } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
+const design = require('./design');
 const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
@@ -153,7 +154,7 @@ function look(c) {
   if (!c) return { letter: '', color: '' };
   if (c.kind === 'ssh') return { letter: '›', color: '#334155', fg: '#7BD88F' };
   const icon = c.kind === 'api' ? (siteIcon(c) || c.icon) : c.icon;
-  if (icon) return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: '', fg: '', icon };
+  if (icon) return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: '', fg: '', icon, iconSmall: c.iconSmall || '' };
   let h = 0;
   for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return { letter: (c.name.trim()[0] || '?').toUpperCase(), color: c.color || PALETTE[h % PALETTE.length], fg: '#FFFFFF' };
@@ -591,6 +592,8 @@ function switchWs(id) {
   workspaces.setCurrent(id);
   useWs(id);
   sendPages('ws', null);
+  watchDesign();
+  designChanged();
   for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
   for (const t of tabs.all()) if (WS_PAGES.has(kindOf(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
@@ -5226,6 +5229,32 @@ function viewable(p) {
   fs.mkdirSync(dir, { recursive: true });
   return new Promise((resolve) => execFile('/usr/bin/sips', ['-s', 'format', 'jpeg', '-Z', '3000', p, '--out', to], { timeout: 60000 }, (err) => resolve(!err && fs.existsSync(to) ? to : '')));
 }
+// The design system (src/design.js): one stylesheet, system.css, made of Pylon's tokens with this
+// workspace's changes (Design/tokens.json) and the shared components. Pylon's pages link it
+// (browser://<page>/system.css), apps get it as /_pylon/page.css, and the shell and the note card
+// get it put in. When it changes, every open view takes the new one at once.
+const designDir = () => (workspaces ? workspaces.dir(wsNow()) : null);
+const designCss = () => design.css(designDir());
+const shellCss = new Map(); // a shell view's webContents → the key of the stylesheet put in it
+async function designShell(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  const old = shellCss.get(wc);
+  try { shellCss.set(wc, await wc.insertCSS(designCss())); } catch (e) { return; }
+  if (old) wc.removeInsertedCSS(old).catch(() => {});
+}
+const RELINK = `for (const l of document.querySelectorAll('link[rel=stylesheet]')) if (/(\\/system\\.css|\\/_pylon\\/page\\.css)(\\?|$)/.test(l.href)) { const n = l.cloneNode(); n.href = l.href.replace(/[?#].*$/, '') + '?v=' + Date.now(); n.onload = () => l.remove(); l.after(n); }`;
+function designChanged() {
+  for (const v of [ui, note]) if (v) designShell(v.webContents);
+  const { webContents } = require('electron');
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed()) continue;
+    if (/^(browser|app):/.test(wc.getURL())) wc.executeJavaScript(RELINK).catch(() => {});
+  }
+  sendPages('design', null);
+}
+let designStop = null;
+function watchDesign() { if (designStop) designStop(); designStop = designDir() ? design.watch(designDir(), designChanged) : null; }
+
 function serveInternal() {
   eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req) : new Response('Not found', { status: 404 }))));
   eachSession((ses) => ses.protocol.handle('browser', (req) => {
@@ -5250,6 +5279,8 @@ function serveInternal() {
     // no scripts and nothing from the network.
     if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
     const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
+    if (name === 'system.css') return new Response(designCss(), { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' } });
+    if (name === 'ui.js') return net.fetch(pathToFileURL(path.join(ROOT, 'ui', 'system', 'ui.js')).toString());
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
     if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
@@ -5296,11 +5327,13 @@ async function start() {
   ui = layer();
   ui.setBackgroundColor('#00000000');
   win.contentView.addChildView(ui);
+  ui.webContents.on('dom-ready', () => designShell(ui.webContents));
   ui.webContents.loadFile(path.join(ROOT, 'ui', 'index.html'));
   ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) tabs.open(url); return { action: 'deny' }; });
   ui.webContents.on('will-navigate', (e) => e.preventDefault());
   note = layer();
   note.setBackgroundColor('#00000000');
+  note.webContents.on('dom-ready', () => designShell(note.webContents));
   note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'));
   note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   note.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -5402,6 +5435,8 @@ async function start() {
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
+  watchDesign();
+  designChanged();
   try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }
   // Sharing: links from other Pylons (pylon://share in another browser, or opened here).
   if (app.isPackaged && !process.env.PYLON_DATA_DIR) app.setAsDefaultProtocolClient('pylon');
@@ -5484,7 +5519,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   apps = setupApps({
-    bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT,
+    bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),

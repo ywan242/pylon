@@ -22,16 +22,19 @@ function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https
 // Pylon's own apps: their names, a line for people (blurb; about is for agents), and icons (a rounded square, like a site's). An essential app is
 // always there (added at start, never removed, nothing to add); the task's mode still decides
 // what agents ask before in it (deleting…).
+const appIcons = require('./app-icons');
 const APPS = {
-  calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agent work on a schedule (pyl triggers)', name: 'Calendar', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2C6E91"/><rect x="15" y="17" width="34" height="31" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M15 28h34M24 12v9M40 12v9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
-  files: { essential: true, blurb: 'Your documents: search, read and ask them', cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3B6FD8"/><path d="M13 21h14l5 5h19v20H13z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
-  sheets: { essential: true, blurb: 'Spreadsheets with formulas', cmd: 'sheet', about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F8A5B"/><rect x="14" y="15" width="36" height="34" rx="4" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M14 27h36M14 38h36M28 15v34" stroke="#fff" stroke-width="4"/></svg>') },
-  designs: { essential: true, blurb: 'Screens and layouts to look at and comment on', cmd: 'designs', about: 'Designs: screens and layouts you draw as HTML for the user to look at and give feedback on', name: 'Designs', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#C2417A"/><rect x="13" y="15" width="22" height="34" rx="3" fill="none" stroke="#fff" stroke-width="4.5"/><rect x="40" y="15" width="11" height="15" rx="2.5" fill="none" stroke="#fff" stroke-width="4.5"/></svg>') },
-  dashboards: { essential: true, blurb: 'Live numbers and charts from your connections', cmd: 'dashboards', about: 'Dashboards: live tiles (numbers, charts, tables) from the user\'s connections and sheets, refreshed by Pylon', name: 'Dashboards', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0E7C86"/><path d="M15 47V33M26 47V22M37 47V29M48 47V16" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/></svg>') },
-  builder: { essential: true, blurb: 'Build your own apps with an agent', cmd: 'apps', about: 'App Builder: apps made for Pylon that you build with an agent, each with its design, a draft and versions', name: 'App Builder', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#26262B"/><path d="M32 13 49 22.5v19L32 51 15 41.5v-19z M32 32v19M15 22.5 32 32l17-9.5" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/></svg>') },
-  cards: { essential: true, blurb: 'Your cards, and what agents may pay with them', cmd: 'cards', about: 'Your saved payment cards and the limits you set: agents pay at a checkout with pyl web <conn> pay (you say yes each time), never by typing a number', name: 'Cards', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#33415C"/><rect x="12" y="18" width="40" height="28" rx="5" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M12 28h40M20 38h9" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>') },
-  notes: { essential: true, blurb: 'Notes you and agents write', cmd: 'notes', about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#E8572B"/><path d="M18 20h28M18 32h28M18 44h17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>') },
+  calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agent work on a schedule (pyl triggers)', name: 'Calendar', icon: '' },
+  files: { essential: true, blurb: 'Your documents: search, read and ask them', cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: '' },
+  sheets: { essential: true, blurb: 'Spreadsheets with formulas', cmd: 'sheet', about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: '' },
+  designs: { essential: true, blurb: 'Screens and layouts to look at and comment on', cmd: 'designs', about: 'Designs: screens and layouts you draw as HTML for the user to look at and give feedback on', name: 'Designs', icon: '' },
+  dashboards: { essential: true, blurb: 'Live numbers and charts from your connections', cmd: 'dashboards', about: 'Dashboards: live tiles (numbers, charts, tables) from the user\'s connections and sheets, refreshed by Pylon', name: 'Dashboards', icon: '' },
+  builder: { essential: true, blurb: 'Build your own apps with an agent', cmd: 'apps', about: 'App Builder: apps made for Pylon that you build with an agent, each with its design, a draft and versions', name: 'App Builder', icon: '' },
+  cards: { essential: true, blurb: 'Your cards, and what agents may pay with them', cmd: 'cards', about: 'Your saved payment cards and the limits you set: agents pay at a checkout with pyl web <conn> pay (you say yes each time), never by typing a number', name: 'Cards', icon: '' },
+  notes: { essential: true, blurb: 'Notes you and agents write', cmd: 'notes', about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: '' },
 };
+// Their icons: Pylon's own glyphs (ui/system/icons.json), a large and a small drawing.
+for (const [id, a] of Object.entries(APPS)) { a.icon = appIcons.uri(id) || a.icon; a.iconSmall = appIcons.uri(id, true); }
 const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app].essential);
 // The workspaces a connection is in: Pylon's apps are in every one; a connection from before
 // workspaces is in the first (workspaces.js).
@@ -97,6 +100,8 @@ class Connections extends EventEmitter {
     this.memoDir = path.join(dir, 'memos');
     fs.mkdirSync(this.memoDir, { recursive: true });
     try { this.items = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.items = []; }
+    // An app's icon is always Pylon's current one (it was saved with the app when added).
+    for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; }
     try { this.tasks = JSON.parse(fs.readFileSync(this.tasksFile, 'utf8')); } catch (e) { this.tasks = []; }
     // A task that was running when the app closed didn't finish: stopped, with what it was in the
     // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.
@@ -147,7 +152,7 @@ class Connections extends EventEmitter {
       if (!app) throw new Error('No such app.');
       const have = this.items.find((c) => c.kind === 'app' && c.app === spec.app);
       if (have) return have;
-      const c = { id: spec.app, name: app.name, kind, app: spec.app, created: Date.now(), icon: app.icon, state: 'ok', stateNote: 'On this Mac' };
+      const c = { id: spec.app, name: app.name, kind, app: spec.app, created: Date.now(), icon: app.icon, iconSmall: app.iconSmall, state: 'ok', stateNote: 'On this Mac' };
       this.items.push(c);
       this.save();
       this.memo(c.id);
