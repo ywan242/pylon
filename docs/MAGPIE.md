@@ -224,9 +224,9 @@ pictures in its folder.
 
 ## Look
 
-Magpie shows other people's best work, so it has to look the part: dark, so the pictures
-carry the colour; a big search box on a quiet glowing page; a wall of pictures with almost
-no text. The mockup's five screens:
+Magpie shows other people's best work, so it has to look the part, plainly: light, like
+the rest of Pylon, with no decoration that means nothing; one big search box; a wall of
+pictures with almost no text, so the work carries the colour. The mockup's five screens:
 
 1. **Search:** "Find what good looks like." One box for the ask; under it, the kinds it
    plans to look for as chips (tap one to leave it out, + to add); recent searches.
