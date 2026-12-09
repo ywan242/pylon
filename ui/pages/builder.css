@@ -9,7 +9,7 @@ body.blist { min-height: 100vh; }
 .blist .ui-page-head { max-width: 1180px; width: 100%; }
 .blist .content { padding: 0 var(--s-6) var(--s-10); max-width: 1180px; width: 100%; animation: ui-rise var(--d-base) var(--ease-out); }
 .blist .ui-empty { animation: ui-rise var(--d-base) var(--ease-out); }
-.btable { border-radius: var(--r-lg); box-shadow: var(--e-0); overflow: hidden; }
+.btable { border-radius: var(--r-lg); border: 1px solid var(--line); overflow: hidden; } /* a border, not the e-0 shadow: the sticky page head above would cover a shadow's top line */
 .btable .ui-table th { background: var(--bg); }
 .btable .ui-table td { height: 44px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; transition: background-color var(--d-fast) var(--ease-out); }
 .btable tbody tr:last-child td { border-bottom: 0; }
