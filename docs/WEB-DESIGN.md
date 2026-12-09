@@ -8,12 +8,13 @@ Three things are added to Designs:
 
 - **Live pages:** an artboard can run its own scripts, sandboxed and offline, so it plays the
   way the site will.
-- **The Library:** a panel of effects that play, written by us and loaded from the web. Pick
-  one, click the part, and an agent applies it, adapting it as asked.
+- **The Library:** a panel of samples written by us and loaded from the web: whole pages,
+  sections, and effects that play. Pick one and click where it goes (or start a design from a
+  page), and an agent makes it the person's own.
 - **Look and fix:** every change an agent makes is checked in frames, at desktop and phone
   width, with reduced motion, before it says it's done.
 
-Page starters and turning a design into a site come later.
+Turning a design into a site comes later.
 
 An earlier version of this plan was a separate Motion app. It was folded into Designs because
 people want a good page, not a loose effect, and Designs already has the canvas, Ask for a
@@ -125,8 +126,8 @@ every source here, we take ideas, not text or code. What it does well:
 - **A paid MCP** for the full library, with the free sample in the skill.
 
 What we take from it, each built our own way (see Design below): a cost and a mood on each
-effect, a contact sheet, a report with frames, the one-signature rule in the guide, and later,
-page starters of our own. What we don't take: their designs, their video shelf, or a prompt
+effect, a contact sheet, a report with frames, the one-signature rule in the guide, and whole
+pages to start from, written by us. What we don't take: their designs, their video shelf, or a prompt
 mode for other builders.
 
 ## Why App Builder wasn't enough
@@ -159,73 +160,90 @@ anything that needs JS doesn't: a magnetic button, a count-up, a scrubbed scroll
 
 ### The Library
 
-A panel on the design's page, beside the canvas: **Library**, next to Changes.
+A panel on the design's page, beside the canvas: **Library**, next to Changes. It holds three
+kinds of samples, all written by us, all live:
 
-- **Effects that play:** a grid of small previews in categories (Hover, Scroll, Text, Loaders,
-  Transitions, Micro), with search. Hover effects play while the pointer is on them; the rest
-  loop. Each shows its name, a line, and CSS or JS. Effects that need JS are marked "Live
-  pages".
-- **One effect,** opened in the panel: a bigger preview with Replay, ¼ speed and Reduced
-  motion; when to use it; what the agent can change; where it's been used in this workspace;
-  and the CSS with Copy. **Use it** and **Ask for a variant**.
-- **Use it** turns on Ask for a change with the effect attached as a chip. The person clicks
-  the part (or drags over an area) and may add how to adapt it ("a bit slower"). From there it
-  is an ordinary change (DESIGNS.md, How a change runs): a hidden task under the design's task,
-  one line there with Reply, and a ring on the part while it runs. A JS effect on a plain
-  artboard asks once whether to make the page live.
-- **Several at once:** a person can attach two effects to one ask ("words rise on the headline,
-  glow on Pro"), or ask with none and let the agent pick from the Library.
-- **New effect:** describe it, or give a page and say which motion. An agent studies it and
-  writes our own version, without copying the site's code. Ask for a variant starts from an
-  effect. Both are the person's own, marked Yours.
+| Kind | What one is | Categories | Use it |
+| --- | --- | --- | --- |
+| **Pages** | a whole page with one signature idea, made of sections and effects | Launch, Pricing, Portfolio, Waitlist, Docs, Event, Shop | **Start a design from it** (an agent makes it yours from a line of brief) or **Add as an artboard** |
+| **Sections** | one band of a page | Nav, Hero, Features, Pricing, Quotes, Call to action, FAQ, Footer | click where it goes: between two sections, or over one to replace it |
+| **Effects** | motion on a part | Hover, Scroll, Text, Loaders, Transitions, Micro | click the part it goes on |
 
-### Where effects live
+- **The grid:** search across all three, a switch for the kind, and its categories. Effects
+  play (hover ones while the pointer is on them); pages and sections show as small live
+  pages, and play their own effects when hovered.
+- **One sample,** opened in the panel: a bigger preview, its signature idea, what the agent
+  can change, where it's been used in this workspace, and what it's made of (a page lists its
+  sections and effects, each one a link). Effects add Replay, ¼ speed and Reduced motion.
+  Buttons: **Use it** and **Ask for a variant**.
+- **Use it** turns on Ask for a change with the sample attached as a chip. From there it's an
+  ordinary change (DESIGNS.md, How a change runs): a hidden task under the design's task, one
+  line there with Reply, and a ring on the part (or the new artboard) while it runs.
+  **Start a design from it** makes a new design and its task, and asks for one line: what
+  it's for.
+- **Made yours, not pasted:** the agent keeps the sample's structure, spacing and signature,
+  and replaces its words, colors, type and pictures with the person's. A section dropped into
+  a design takes that design's colors and type. No sample text is ever left in.
+- **Pictures:** samples carry no photos or videos of anyone's. They use drawn shapes and
+  marked picture slots; the agent fills them with the person's pictures, or generated ones
+  where Pylon has a tool for it, or leaves the drawn shapes.
+- **Several at once:** an ask can carry more than one sample ("this hero, and words rise on
+  its headline"), or none, and the agent picks from the Library.
+- **New sample:** describe it, or give a page and say which part. An agent studies it and
+  writes our own version, without copying the site's code. Ask for a variant starts from a
+  sample. Both are the person's own, marked Yours.
+
+### Where samples live
 
 **The library is hosted next to the app catalog,** in the same GitHub repo (`pylon-apps`) and
 published the same way (APPS.md, The catalog):
 
 ```
 pylon-apps/
-  apps/…                      the app catalog, as now
-  effects/<id>/               one effect (below)
-  dist/effects/index.json     every effect: id, name, category, one line, tech, cost, mood, version, size, sha256
-  dist/effects/index.json.sig signed with the catalog's key
-  dist/effects/<id>.json      one effect's files, as a bundle
+  apps/…                        the app catalog, as now
+  library/<kind>/<id>/          one sample (below); kind is pages, sections or effects
+  dist/library/index.json       every sample: id, kind, name, category, one line, tech, cost, mood, uses, version, size, sha256
+  dist/library/index.json.sig   signed with the catalog's key
+  dist/library/<kind>/<id>.json one sample's files, as a bundle
 ```
 
-- **Publishing:** `node bin/pylon-catalog.js effects <repo> --key …` runs the effect checks
-  (below), writes each bundle and a poster, and signs a new index; push `dist/`. Adding an
-  effect is a commit to that repo; nothing in Pylon changes.
+- **Publishing:** `node bin/pylon-catalog.js library <repo> --key …` runs the checks (below),
+  writes each bundle and a poster, and signs a new index; push `dist/`. Adding a sample is a
+  commit to that repo; nothing in Pylon changes.
 - **Loading:** Pylon fetches the index when a Library opens (at most hourly) and checks its
   signature with the key it already ships with. The grid draws from the index and the posters.
-  An effect's bundle is fetched when it's previewed live, opened or used, checked against its
-  hash, and cached. Offline, cached effects still work.
-- **Why Pylon fetches:** effects carry CSS and JS that run in previews and end up in people's
-  pages, so only signed effects get in.
-- **The person's own effects** (New effect, variants) are files in the workspace:
-  `<workspace>/Designs/.effects/<id>/`, in the same shape, shared like a design.
-- **Scale:** about 300 bytes an effect in the index, so 1,000 effects is about 300 KB, searched
-  locally. It can be split by category later without changing the bundles.
+  A sample's bundle is fetched when it's previewed live, opened or used, checked against its
+  hash, and cached. Offline, cached samples still work.
+- **Why Pylon fetches:** samples carry HTML, CSS and JS that run in previews and end up in
+  people's pages, so only signed samples get in.
+- **The person's own samples** (New sample, variants) are files in the workspace:
+  `<workspace>/Designs/.library/<kind>/<id>/`, in the same shape, shared like a design.
+- **Scale:** about 300 bytes a sample in the index, so 1,000 samples is about 300 KB, searched
+  locally. It can be split by kind later without changing the bundles.
 - **Hosting:** `raw.githubusercontent.com`, like the app catalog. Moving to GitHub Pages or a
   CDN only changes the address; the signatures stay.
 
-An effect:
+A sample:
 
 ```
-effects/<id>/
-  effect.json   name, category, one line, when to use it, tech (css | js), cost (light |
-                medium | heavy), mood words (calm, playful, technical…), knobs (name,
-                default, what it does), inspired (optional)
-  effect.css    the effect, scoped to one class (.glow), with its reduced-motion rule
-  effect.js     only if it needs JS: no libraries, cleans up after itself
-  demo.html     the preview: a small page using the effect, nothing from the network
-  notes.md      how to apply it, what to watch for, how to adapt the knobs
+library/<kind>/<id>/
+  sample.json   name, kind, category, one line, when to use it, signature (pages, sections),
+                tech (css | js), cost (light | medium | heavy), mood words (calm, playful,
+                technical…), knobs (name, default, what it does), uses (the sections and
+                effects a page or section is made of, by id), inspired (optional)
+  index.html    the sample: a complete page (a section or a page), or a small demo (an
+                effect), nothing from the network
+  effect.css    effects: the effect, scoped to one class (.glow), with its reduced-motion rule
+  effect.js     effects that need JS: no libraries, cleans up after itself
+  notes.md      how to use it: what to keep, what to make the person's own, what to watch for
   poster.webp   a still for the grid (made by the build)
 ```
 
-Each effect is checked, in the build and for the person's own: it has a reduced-motion rule and
-gated hover, it animates only compositor properties (or says why not), loops stop or can be
-paused, and it loads nothing from the network and no library.
+The checks, in the build and for the person's own: nothing from the network and no library;
+every effect has a reduced-motion rule and gated hover and animates only compositor properties
+(or says why not); loops stop or can be paused; pages and sections pass the frames report at
+desktop and phone width, use marked picture slots rather than real people or brands, and every
+id in `uses` exists.
 
 ### Look and fix
 
@@ -248,44 +266,44 @@ Added to `pyl designs` (see `pyl designs --help`):
 
 | | |
 | --- | --- |
-| `effects [--cat] [--mood] [--find]` | the Library, a line each, the person's own included |
-| `effect <id>` | its files and notes, fetched if they aren't cached |
-| `effects --sheet` | a contact sheet: numbered posters of the effects that match, to pick by eye |
+| `library [--kind] [--cat] [--mood] [--find]` | the Library, a line each, the person's own included |
+| `library --sheet …` | a contact sheet: numbered posters of the samples that match, to pick by eye |
+| `sample <id>` | its files and notes, fetched if they aren't cached |
 | `motion` | the guide: the rules in the research above, as a skill for any animation work |
 | `frames …` | the filmstrip and report (Look and fix) |
 | `write … --live` | writes a live artboard |
 
-A change with an effect attached tells its run which effect, and to:
+A change with a sample attached tells its run which sample, and to:
 
-1. read the effect (`pyl designs effect`) and the guide (`pyl designs motion`);
-2. read the artboard and use its own colors, type and timing;
-3. pick the cheapest form that fits: CSS on a plain artboard (scroll reveals with
-   `animation-timeline: view()`, text split into spans in the markup), the effect's JS on a
-   live one;
-4. scope it to the part, keep its reduced-motion and hover rules, add no credits or comments;
-5. look with `frames`, fix what's blocking, and reply with one line and the filmstrip.
+1. read the sample (`pyl designs sample`) and, for motion, the guide (`pyl designs motion`);
+2. read the artboard, and use its own colors, type and timing;
+3. for a page or section: keep its structure, spacing and signature; write the person's words,
+   fill picture slots, and bring in the effects it uses;
+4. for an effect: pick the cheapest form that fits, CSS on a plain artboard (scroll reveals
+   with `animation-timeline: view()`, text split into spans in the markup), the effect's JS on
+   a live one; scope it to the part and keep its reduced-motion and hover rules;
+5. add no credits or comments, and leave no sample text;
+6. look with `frames`, fix what's blocking, and reply with one line and the filmstrip.
 
 The guide's page rule: one memorable effect per screen, two to four quiet ones, at most one
-heavy one.
+heavy one. Pages in the Library follow it, so starting from one starts right.
 
 ### Later
 
-- **Page starters:** New design offers starters (a hero, pricing, a portfolio, a waitlist),
-  each written by us with one signature idea and its effects, made the person's own by an
-  agent from a brief. Hosted like effects.
 - **To a site:** Build it turns a design into code in a project folder, in the project's own
-  framework, carrying the effects it used.
+  framework, carrying the sections and effects it used.
 - **Elsewhere:** Use it on an app's page and on a page in a tab, with the same chip.
-- Sets of effects that go together, and sharing an effect.
+- Sharing a sample, and sets of effects that go together.
 
 ### First version
 
 1. Live pages in Designs.
-2. The Library panel: about 30 of our own effects across the six categories, all CSS-first,
-   published in `pylon-apps`; Use it; the `effects`, `effect` and `motion` commands.
+2. The Library panel and its hosting, with our own samples: about 30 effects, 24 sections
+   (three per category) and 6 pages built from them, all CSS-first; Use it and Start a design
+   from it; the `library`, `sample` and `motion` commands.
 3. `frames` and its report, used by every change's run.
 
-Each step is useful on its own and can ship alone.
+Each step is useful on its own and can ship alone. The library grows by commits after that.
 
 ### Open questions
 
@@ -293,3 +311,5 @@ Each step is useful on its own and can ship alone.
   It's sandboxed and offline, but should a person see a note the first time?
 - **GSAP and other libraries.** An agent may use a library a person's project already has
   when it builds the site. Live artboards load none.
+- **Fonts.** Samples use system fonts so they need nothing from the network. Should Pylon
+  bundle a few open-license fonts for pages that want more character?
