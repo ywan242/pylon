@@ -1,92 +1,74 @@
-/* Notes: the list (browser://notes) and a note in its tab (browser://note). */
-.mono { font-family: var(--mono); }
-.faint { color: var(--faint); } .dim { color: var(--dim); }
-.link { color: var(--dim); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 2px; }
-.link:hover { color: var(--text); }
-.segbar { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--soft); gap: 2px; }
-.segbar button { height: 22px; padding: 0 9px; border-radius: 5px; color: var(--dim); font-weight: 500; font-size: calc(var(--fs) - 0.5px); }
-.segbar button.on { background: var(--bg); color: var(--strong); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-@media (prefers-color-scheme: dark) { .segbar button.on { background: var(--chip); } }
+/* Notes: the list (browser://notes) and a note in its tab (browser://note). Built from the design
+   system (system.css): ui-page-head, ui-search, ui-seg, ui-table, ui-empty, ui-button. */
+.faint { color: var(--text-faint); } .dim { color: var(--text-dim); }
 
 /* The list */
-.notespage main { padding: 18px 28px 40px; display: flex; flex-direction: column; gap: 16px; max-width: 1280px; }
-.nhead { display: flex; align-items: center; gap: 12px; }
-.nhead .who { flex: 1; min-width: 0; }
-.nhead .nm { display: flex; align-items: center; gap: 8px; }
-.nhead h1 { margin: 0; font-size: 17px; font-weight: 600; }
-.nhead .stt { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
-.nhead .sub { color: var(--faint); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nhead .sub .link { display: inline; text-align: left; }
-.nhead .sub .mono { font-size: calc(var(--fs) - 1px); }
-.search { height: 30px; width: 240px; border-radius: 7px; background: var(--deep); box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--faint); }
-.search input { border: 0; background: none; outline: none; flex: 1; min-width: 0; color: var(--text); }
-.nbar { display: flex; align-items: center; gap: 10px; }
-.ntable { width: 100%; border-collapse: collapse; border: 1px solid var(--line); }
-.ntable th { text-align: left; font-weight: 500; font-size: calc(var(--fs) - 1px); color: var(--faint); padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.ntable td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.ntable tr:last-child td { border-bottom: 0; }
-.ntable tbody tr[data-rel] { cursor: default; }
-.ntable tbody tr[data-rel]:hover td { background: var(--hover); }
-.ntable tbody tr[data-rel]:focus-visible { outline: 2px solid var(--line3); outline-offset: -2px; }
-.ntable .t { font-weight: 500; display: flex; align-items: center; gap: 8px; }
-.ntable .s { color: var(--faint); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
-.ntable .w-f { width: 140px; } .ntable .w-e { width: 220px; } .ntable .w-w { width: 80px; text-align: right; }
+.notespage main { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--s-6) var(--s-10); max-width: 1280px; }
+.notespage main > .ui-page-head { margin: 0 calc(-1 * var(--s-6)); }
+.notespage main > .ui-seg { align-self: flex-start; }
+.ui-seg .ui-count { color: var(--text-faint); font-weight: 400; margin-left: 2px; }
+.ntable td { height: 52px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; color: var(--text-dim); }
+.ntable td:first-child { color: var(--text); }
+.ntable tbody tr[data-rel] { cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
+.ntable tbody tr[data-rel] td { transition: background-color var(--d-fast) var(--ease-out); }
+.ntable tbody tr[data-rel]:hover td:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+.ntable tbody tr[data-rel]:hover td:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+.ntable tbody tr[data-rel]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ntable tbody tr.none td { height: 44px; color: var(--text-faint); }
+.ntable tbody tr.none:hover td { background: none; }
+.ntable .t { font-weight: 500; display: flex; align-items: center; gap: var(--s-2); }
+.ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
+.ntable .w-f { width: 160px; } .ntable .w-e { width: 220px; } .ntable .w-w { width: 80px; text-align: right; }
 .ntable .num { text-align: right; font-variant-numeric: tabular-nums; }
-.nempty { border: 1px dashed var(--line2); border-radius: 10px; padding: 36px; text-align: center; color: var(--dim); max-width: 560px; margin: 30px auto; line-height: 1.6; }
-.nempty p { margin: 0 0 10px; }
+.notespage main > .ui-empty { margin: var(--s-12) auto var(--s-4); }
+
+/* Triggers, below the list (the section comes from common.js) */
+.notespage .sec { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-5); }
+.notespage .shead { display: flex; align-items: center; gap: var(--s-2); }
+.notespage .shead h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; color: var(--text); }
+.notespage .box { border-radius: var(--r-lg); box-shadow: var(--e-0); }
+.notespage .box.pad { box-shadow: none; padding: 0; }
 
 /* A note */
 .notepage { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-.ntool { height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--line); }
-.ntool .fmt { display: flex; align-items: center; gap: 1px; }
-.ntool .fmt button { width: 28px; height: 28px; border-radius: 6px; color: var(--dim); display: grid; place-items: center; }
-.ntool .fmt button:hover { background: var(--hover); color: var(--text); }
-.ntool .sep { width: 1px; height: 16px; background: var(--line2); margin: 0 4px; }
+.ntool { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); border-bottom: 1px solid var(--line); }
+.ntool .fmt { display: flex; align-items: center; gap: 2px; }
+.ntool .fmt .ui-icon-button { font-size: var(--t-base); }
+.ntool .sep { width: 1px; height: 16px; background: var(--line-strong); margin: 0 var(--s-1); }
 .ntool .serif { font-family: Georgia, serif; }
-.ntool .meta { color: var(--faint); margin-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ntool .mark { width: 6px; height: 13px; }
-.tool { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--dim); }
-.tool:hover { background: var(--hover); color: var(--text); }
-.menuwrap { position: relative; }
-.menu { position: absolute; right: 0; top: 32px; min-width: 210px; background: var(--bg); border-radius: 9px; box-shadow: 0 10px 30px rgba(0,0,0,0.16), 0 0 0 1px var(--line2); padding: 5px; z-index: 5; }
-.menu button { width: 100%; height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; border-radius: 6px; text-align: left; }
-.menu button:hover { background: var(--hover); }
-.menu button span { color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.menu button.bad { color: var(--bad); }
-.menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 2px; }
+.ntool .mono { font-family: var(--mono); font-size: var(--t-sm); }
+.ntool .meta { color: var(--text-faint); margin-left: var(--s-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ntool > .ui-button svg.chev { width: 12px; height: 12px; }
 .nscroll { flex: 1; min-height: 0; overflow: auto; }
-.doc { max-width: 720px; margin: 0 auto; padding: 40px 32px 120px; font-size: calc(var(--fs) + 2px); line-height: 1.65; outline: none; user-select: text; caret-color: var(--ember); min-height: 60vh; }
+
+/* The note's reading type: larger than the app's, still steps from --fs. */
+.doc { max-width: 720px; margin: 0 auto; padding: var(--s-10) var(--s-8) 120px; font-size: var(--t-md); line-height: 1.65; outline: none; user-select: text; caret-color: var(--accent); min-height: 60vh; }
 .doc > :first-child { margin-top: 0; }
-.doc h1 { font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 18px; }
-.doc h2 { font-size: 20px; font-weight: 600; margin: 28px 0 8px; }
-.doc h3 { font-size: 17px; font-weight: 600; margin: 22px 0 6px; }
-.doc p { margin: 0 0 12px; }
-.doc ul, .doc ol { margin: 0 0 12px; padding-left: 24px; }
+.doc h1 { font-size: calc(var(--fs) + 17px); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 18px; }
+.doc h2 { font-size: calc(var(--fs) + 7px); line-height: 1.3; font-weight: 600; margin: 28px 0 8px; }
+.doc h3 { font-size: calc(var(--fs) + 4px); line-height: 1.35; font-weight: 600; margin: 22px 0 6px; }
+.doc p { margin: 0 0 var(--s-3); }
+.doc ul, .doc ol { margin: 0 0 var(--s-3); padding-left: var(--s-6); }
 .doc li { margin: 2px 0; }
 .doc li:has(> input[type=checkbox]) { list-style: none; margin-left: -22px; }
-.doc li > input[type=checkbox] { margin: 0 8px 0 0; vertical-align: -1px; accent-color: var(--text); }
-.doc li:has(> input[type=checkbox][checked]) { color: var(--faint); text-decoration: line-through; }
-.doc table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: calc(var(--fs) + 0.5px); }
+.doc li > input[type=checkbox] { margin: 0 var(--s-2) 0 0; vertical-align: -1px; accent-color: var(--accent); }
+.doc li:has(> input[type=checkbox][checked]) { color: var(--text-faint); text-decoration: line-through; }
+.doc table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: var(--t-base); font-variant-numeric: tabular-nums; }
 .doc th, .doc td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; }
-.doc th { background: var(--panel); font-weight: 600; }
+.doc th { background: var(--bg-soft); font-weight: 600; }
 .doc [align=right] { text-align: right; } .doc [align=center] { text-align: center; }
-.doc code { font: calc(var(--fs) - 0.5px) var(--mono); background: var(--soft); padding: 1px 4px; border-radius: 4px; }
-.doc pre { background: var(--deep); padding: 12px 14px; border-radius: 8px; overflow: auto; }
+.doc code { font: var(--t-base) var(--mono); background: var(--bg-soft); padding: 1px 4px; border-radius: var(--r-sm); }
+.doc pre { background: var(--bg-soft); padding: var(--s-3) 14px; border-radius: var(--r-lg); overflow: auto; }
 .doc pre code { background: none; padding: 0; }
-.doc blockquote { margin: 0 0 12px; padding-left: 14px; border-left: 3px solid var(--line2); color: var(--dim); }
-.doc a { color: var(--ember); }
-.doc hr { border: 0; height: 1px; background: var(--line2); margin: 20px 0; }
+.doc blockquote { margin: 0 0 var(--s-3); padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--text-dim); }
+.doc a { color: var(--accent-text); }
+.doc hr { border: 0; height: 1px; background: var(--line-strong); margin: var(--s-5) 0; }
 
-/* Sections below the list (Triggers) */
-.notespage .sec { margin-top: 10px; }
-.notespage .shead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
-.notespage .shead h2 { margin: 0; font-size: calc(var(--fs) - 2px); font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; }
-.notespage .box { border: 1px solid var(--line); border-radius: 8px; }
-.notespage .box.pad { padding: 12px 14px; }
-body.framed .ntool .meta, body.framed .ntool .menuwrap { display: none; }
-/* Who just changed the note, in their color; and a note shared with you to view. */
-.nwho { margin-left: 8px; padding: 1px 7px 2px; border-radius: 4px; background: var(--m); color: #FFFFFF; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.nwho.go { animation: nwho 5s ease-out forwards; }
-@keyframes nwho { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
-body.framed #share { display: none; }
+/* Beside a task the panel draws the bar's actions; formatting stays here. */
+body.framed .ntool .meta, body.framed [data-act="export"], body.framed [data-act="more"], body.framed #share { display: none; }
 body.locked .fmt { visibility: hidden; }
+
+/* Who just changed the note, in their color (whoColor), white text on it. */
+.nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: 500; white-space: nowrap; }
+.nwho.go { animation: ui-rise var(--d-base) var(--ease-out), nwho-out var(--d-fast) var(--ease-in) 4.85s forwards; }
+@keyframes nwho-out { to { opacity: 0; } }

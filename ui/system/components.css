@@ -47,7 +47,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ui-button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .ui-button.quiet:active:not(:disabled), .ui-button.quiet[aria-expanded="true"] { background: var(--pressed); color: var(--text); }
 .ui-button.danger { color: var(--bad); }
-.ui-button.danger.primary { background: var(--bad); color: #FFFFFF; }
+.ui-button.danger.primary { background: var(--bad); color: var(--on-solid); }
 .ui-button.sm { height: var(--h-sm); padding: 0 8px; font-size: var(--t-sm); }
 .ui-button.sm svg { width: 12px; height: 12px; }
 .ui-button.lg { height: var(--h-lg); padding: 0 12px; }
@@ -104,7 +104,7 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-menu > button:hover:not(:disabled), .ui-menu > a:hover, .ui-menu .ui-item:hover, .ui-menu .ui-item.on { background: var(--hover); }
 .ui-menu > button:disabled { opacity: 0.4; }
 .ui-menu svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
-.ui-menu .ui-detail, .ui-menu > button > span:last-child:not(:first-child) { margin-left: auto; padding-left: 16px; color: var(--text-faint); font-size: var(--t-sm); }
+.ui-menu .ui-detail { margin-left: auto; padding-left: 16px; color: var(--text-faint); font-size: var(--t-sm); }
 .ui-menu .danger { color: var(--bad); }
 .ui-menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 0; }
 .ui-menu .ui-group { padding: 6px 8px 2px; font-size: var(--t-sm); color: var(--text-faint); }

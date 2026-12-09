@@ -18,14 +18,18 @@ function when(t) {
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const crumb = (rel) => String(rel || '').split('/').filter(Boolean).join(' / ');
-const FOLDER = '<svg class="ico" viewBox="0 0 16 16" fill="var(--folder)" stroke="var(--folder-line)" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 4h4.5l1.5 1.5h7V13h-13z"/></svg>';
+const FOLDER = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/></svg>';
+const FILE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>';
+const PICTURE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/></svg>';
+const TABLE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/></svg>';
+const SPIN = '<span class="ui-spinner sm"></span>';
 const PIN = '<svg class="pinned" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Pinned"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const CHECK = '<svg class="okk" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>';
 const CROSS = '<svg class="bad" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+// A file's icon, by kind: a table, a picture, or a page. The name says the rest.
 function extTag(name) {
   const e = (String(name).match(/\.([a-z0-9]{1,6})$/i) || [, ''])[1].toLowerCase();
-  const kind = e === 'pdf' ? 'pdf' : /^(docx?|rtf|odt|pages|txt|md)$/.test(e) ? 'doc' : /^(xlsx?|xlsm|csv|tsv|numbers|ods)$/.test(e) ? 'xls' : /^(pptx?|key|odp)$/.test(e) ? 'ppt' : '';
-  return `<span class="ext ${kind}">${esc(e.slice(0, 4).toUpperCase())}</span>`;
+  return /^(xlsx?|xlsm|csv|tsv|numbers|ods)$/.test(e) ? TABLE : /^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/.test(e) ? PICTURE : FILE;
 }
 
 /* ---------- Loading ---------- */
@@ -66,9 +70,11 @@ function header() {
   if (!pin.hidden) {
     pin.classList.toggle('on', !!d.pinned);
     pin.textContent = d.pinned ? 'Pinned' : 'Pin';
-    pin.title = d.pinned ? 'Pinned. Click to unpin.' : 'Pin so Files won’t sort into it';
+    pin.dataset.tip = d.pinned ? 'Pinned. Click to unpin.' : 'Pin so Files won’t sort into it';
   }
   $('hist').classList.toggle('on', F.view === 'history');
+  // While a folder is empty, the empty state carries Add files.
+  $('add').hidden = F.view === 'list' && !!d && !d.folders.length && !d.files.length;
   document.title = F.rel && F.view === 'list' ? F.rel.split('/').pop() : 'Files';
   // Beside a task the same, in the panel's bar (docs/PANEL.md); asking stays in the page, a row
   // that shows when Search is pressed (or an answer is up).
@@ -77,7 +83,7 @@ function header() {
   if (F.view === 'history') crumbs.push({ id: 'history', text: 'History' });
   if (F.view === 'ask') crumbs.splice(1, crumbs.length, { id: 'ask', text: 'Ask' });
   const actions = [{ id: 'search', icon: 'search', title: 'Search or ask', on: F.searching || F.view === 'ask' }];
-  if (!pin.hidden) actions.push({ id: 'pin', label: d.pinned ? 'Pinned' : 'Pin', title: pin.title, on: !!d.pinned });
+  if (!pin.hidden) actions.push({ id: 'pin', label: d.pinned ? 'Pinned' : 'Pin', title: pin.dataset.tip, on: !!d.pinned });
   actions.push({ id: 'history', icon: 'history', title: 'History', on: F.view === 'history' });
   actions.push({ id: 'add', label: 'Add files', primary: true });
   Frame.set({ back: !$('back').hidden, crumbs, meta: $('count').textContent, actions });
@@ -106,8 +112,8 @@ function render() {
   const d = F.data;
   if (!d) return;
   if (!d.folders.length && !d.files.length) {
-    body.innerHTML = F.rel ? '<div class="empty"><div>Nothing in this folder.</div></div>'
-      : `<div class="empty"><div><div class="big">Drop files here</div><div>Each is named and put in a folder.</div><button class="addb" data-act="add">Add files</button></div></div>`;
+    body.innerHTML = F.rel ? emptyHtml('No files here yet', 'Drop files here, or add them.', 'Add files')
+      : emptyHtml('No files yet', 'Drop files here, or add them. Each is named and put in a folder.', 'Add files');
     return;
   }
   let h = d.about ? `<p class="about">${esc(d.about)}</p>` : '';
@@ -129,20 +135,28 @@ function render() {
   body.innerHTML = h + '</div>';
 }
 
+// The empty state: what's missing, what to do, and one button.
+const EMPTY_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/></svg>';
+const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>';
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+function emptyHtml(title, line, button, icon) {
+  return `<div class="ui-empty">${icon || EMPTY_ICON}<h2>${esc(title)}</h2><p>${esc(line)}</p>${button ? `<button class="ui-button primary" data-act="add">${PLUS}${esc(button)}</button>` : ''}</div>`;
+}
+
 /* ---------- History ---------- */
 function historyHtml() {
   const list = F.hist || [];
-  if (!list.length) return '<div class="empty"><div>Nothing sorted yet.</div></div>';
-  return list.map((b) => {
+  if (!list.length) return emptyHtml('No history yet', 'Files you add show here, each with a way to undo.', '', CLOCK);
+  return '<div class="hlist">' + list.map((b) => {
     const placed = b.items.filter((it) => it.to);
     const folders = [...new Set(placed.map((it) => it.folder))];
     const head = b.undone ? `Put ${plural(b.items.length, 'file')} back` : b.state === 'working' ? `Sorting ${plural(b.items.length, 'file')}` : `${plural(placed.length, 'file')} into ${plural(folders.length, 'folder')}`;
     const by = b.by && b.by !== 'You' ? ` · by ${esc(b.by)}` : '';
     const its = b.items.slice(0, 40).map((it) => `<div class="bit"><span class="was" title="${esc(it.src || '')}">${esc(it.was)}</span><span class="now">${it.to && !b.undone
       ? `<a data-file="${esc(it.to)}">${esc(it.name)}</a> <span class="f">in ${esc(crumb(it.folder))}</span>` : `<span class="f">${it.state === 'undone' ? 'put back' : it.state === 'failed' ? 'couldn’t be moved' : '…'}</span>`}</span></div>`).join('');
-    return `<div class="batch${b.undone ? ' undone' : ''}"><div class="bh"><b>${head}</b><span class="when">${esc(when(b.at))} ${esc(new Date(b.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${by}${b.into ? ` · dropped on ${esc(crumb(b.into))}` : ''}</span><span class="grow"></span>${!b.undone ? `<button data-undo="${esc(b.id)}">Undo</button>` : ''}</div>`
+    return `<div class="batch${b.undone ? ' undone' : ''}"><div class="bh"><b>${head}</b><span class="when">${esc(when(b.at))} ${esc(new Date(b.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${by}${b.into ? ` · dropped on ${esc(crumb(b.into))}` : ''}</span><span class="grow"></span>${!b.undone ? `<button class="ui-button sm" data-undo="${esc(b.id)}">Undo</button>` : ''}</div>`
       + `<div class="bits">${its}${b.items.length > 40 ? `<div class="f">and ${b.items.length - 40} more</div>` : ''}</div>${b.error ? `<div class="err">${esc(b.error)}</div>` : ''}</div>`;
-  }).join('');
+  }).join('') + '</div>';
 }
 
 /* ---------- Asking ---------- */
@@ -150,7 +164,7 @@ function askHtml() {
   const a = F.ask;
   if (!a) return '';
   let h = `<div class="askv"><div class="q">${esc(a.q)}</div>`;
-  if (a.busy) h += '<div class="wait"><span class="spin big"></span>Reading your files…</div>';
+  if (a.busy) h += '<div class="wait"><span class="ui-spinner"></span>Reading your files…</div>';
   else if (a.error) h += `<div class="ans"><p>${esc(a.error)}</p></div>`;
   else if (a.res) {
     const cites = (html) => html.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, ns) => ns.split(/\s*,\s*/).map((n) => (a.res.sources.some((s) => s.n === +n) ? `<button class="cite${F.open && F.open.n === +n ? ' on' : ''}" data-cite="${n}">${n}</button>` : '')).join(''));
@@ -158,7 +172,7 @@ function askHtml() {
     if (a.res.sources.length) {
       h += '<section class="srcs" aria-label="Sources"><div class="lab">Sources</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${extTag(s.name)}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
     }
-    h += '<div class="acts"><button data-act="task">Ask as a task</button><button class="q2" data-act="again">New question</button></div>';
+    h += '<div class="acts"><button class="ui-button" data-act="task">Ask as a task</button><button class="ui-button quiet" data-act="again">New question</button></div>';
   }
   // While it reads (or if it found nothing to cite): the parts that matched.
   if ((a.busy || (a.res && !a.res.sources.length)) && a.hits && a.hits.length) {
@@ -227,13 +241,13 @@ function renderCard() {
     if (it.state === 'done' || it.state === 'inbox') return `<div class="it">${CHECK}<span class="n" title="${esc(it.was)}">${esc(it.name)}</span><span class="w">${esc(crumb(it.folder))}</span></div>`;
     if (it.state === 'failed') return `<div class="it">${CROSS}<span class="n">${esc(it.was)}</span><span class="w">couldn’t be moved</span></div>`;
     if (it.state === 'undone') return `<div class="it waiting">${CROSS}<span class="n">${esc(it.was)}</span><span class="w">put back</span></div>`;
-    if (it.state === 'reading') return `<div class="it reading"><span class="spin"></span><span class="n">${esc(it.was)}</span><span class="w">${/\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif)$/i.test(it.was) ? 'Looking…' : 'Reading…'}</span></div>`;
-    if (it.state === 'placing') return `<div class="it placing"><span class="spin"></span><span class="n">${esc(it.was)}</span><span class="w">Filing…</span></div>`;
+    if (it.state === 'reading') return `<div class="it reading">${SPIN}<span class="n">${esc(it.was)}</span><span class="w">${/\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif)$/i.test(it.was) ? 'Looking…' : 'Reading…'}</span></div>`;
+    if (it.state === 'placing') return `<div class="it placing">${SPIN}<span class="n">${esc(it.was)}</span><span class="w">Filing…</span></div>`;
     return `<div class="it waiting"><span class="ring"></span><span class="n">${esc(it.was)}</span></div>`;
   };
-  card.innerHTML = `<div class="ch"><span class="spin big"></span><b>Sorting ${plural(items.length, 'file')}</b><span class="of">${done} of ${items.length}</span><span class="grow"></span>`
-    + `<button class="tb" data-act="min" aria-label="${F.min ? 'Show' : 'Hide'} the files" title="${F.min ? 'Show' : 'Hide'}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${F.min ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg></button></div>`
-    + `<div class="its">${items.map(row).join('')}</div><div class="cfoot"><button data-undo="${esc(working[0].id)}">Undo</button></div>`;
+  card.innerHTML = `<div class="ch"><span class="ui-spinner"></span><b>Sorting ${plural(items.length, 'file')}</b><span class="of">${done} of ${items.length}</span><span class="grow"></span>`
+    + `<button class="ui-button ui-icon-button sm" data-act="min" aria-label="${F.min ? 'Show the files' : 'Hide the files'}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${F.min ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}"/></svg></button></div>`
+    + `<div class="its">${items.map(row).join('')}</div><div class="cfoot"><button class="ui-button sm quiet" data-undo="${esc(working[0].id)}">Undo</button></div>`;
   card.classList.toggle('min', F.min);
   card.hidden = false;
 }
@@ -250,14 +264,23 @@ function showDone(b) {
     const inbox = placed.filter((it) => it.state === 'inbox').length;
     const words = folders.length === 1 ? `Put ${plural(placed.length, 'file')} in ${crumb(folders[0])}` : `Sorted ${plural(placed.length, 'file')} into ${plural(folders.length, 'folder')}`;
     el.innerHTML = `${inbox === placed.length ? CROSS : CHECK}<span class="t" title="${esc(b.error || '')}">${esc(words)}${b.error ? ` (${esc(b.error)})` : ''}</span>`
-      + `<button class="pri" data-show="${esc(b.id)}">Show</button><button data-undo="${esc(b.id)}">Undo</button>`;
+      + `<button data-show="${esc(b.id)}">Show</button><button data-undo="${esc(b.id)}">Undo</button>`;
   }
+  el.classList.remove('leaving');
   el.hidden = false;
   clearTimeout(doneTimer);
-  doneTimer = setTimeout(() => { el.hidden = true; }, b.error ? 9000 : 6000);
+  doneTimer = setTimeout(hideDone, b.error ? 9000 : 6000);
+}
+// Leaving: a quick fade (ui-toast's .leaving), then gone.
+function hideDone() {
+  const el = $('done');
+  if (el.hidden) return;
+  clearTimeout(doneTimer);
+  el.classList.add('leaving');
+  doneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('leaving'); }, 100);
 }
 $('done').addEventListener('mouseenter', () => clearTimeout(doneTimer));
-$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(() => { $('done').hidden = true; }, 2500); });
+$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(hideDone, 2500); });
 function onProgress(b) {
   const was = F.batches[b.id];
   F.batches[b.id] = b;
@@ -268,7 +291,7 @@ function onProgress(b) {
 // Show: the folder they all went to, or History when they went to several.
 function showBatch(id) {
   const b = F.batches[id];
-  $('done').hidden = true;
+  hideDone();
   if (!b) return;
   const folders = [...new Set(b.items.filter((it) => it.to).map((it) => it.folder))];
   if (folders.length === 1) go(folders[0]);
@@ -358,16 +381,46 @@ document.addEventListener('click', async (e) => {
     const act = b.dataset.act;
     if (act === 'add') pick();
     else if (act === 'min') { F.min = !F.min; renderCard(); }
-    else if (act === 'history') { $('done').hidden = true; openHistory(); }
+    else if (act === 'history') { hideDone(); openHistory(); }
     else if (act === 'task') call('files-task', F.ask.q);
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }
     return;
   }
   if (el('#add')) { pick(); return; }
   if (el('#hist')) { openHistory(); return; }
+  if ((b = el('#more'))) { moreMenu(b); return; }
   if (el('#back')) { back(); return; }
   if (el('#sclose')) { closeSide(); return; }
   if (el('#pin')) { await call('files-pin', { rel: F.rel, on: !F.data.pinned }); load(); }
+});
+// The ⋯ menu: the folder you're in, in Finder.
+function moreMenu(at) {
+  window.ui.menu(at, [{ label: 'Show in Finder', run: () => revealFolder(F.view === 'list' ? F.rel : '') }]);
+}
+async function pinFolder(rel, on) { await call('files-pin', { rel, on }); load(); }
+// A folder in Finder (files-reveal); until Pylon has it, the folder opened at its first file.
+async function revealFolder(rel) {
+  const r = await api.invoke('files-reveal', { rel }).catch(() => null);
+  if (r) return;
+  const d = rel === F.rel ? F.data : await call('files-list', rel);
+  const f = d && d.files && d.files[0];
+  if (f) call('task-file', { f: f.rel, act: 'reveal' });
+  else toast('Open a folder with files to show it in Finder');
+}
+// Right-click a row: open it, show it in Finder, or pin a folder.
+document.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.row[data-file], .row[data-folder]');
+  if (!row) return;
+  e.preventDefault();
+  const at = { x: e.clientX, y: e.clientY };
+  if (row.dataset.file) {
+    const rel = row.dataset.file;
+    window.ui.menu(at, [{ label: 'Open', run: () => openSide(rel, '', 0) }, { label: 'Show in Finder', run: () => call('task-file', { f: rel, act: 'reveal' }) }]);
+  } else {
+    const rel = row.dataset.folder, pinned = !!row.dataset.pinned;
+    window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, { label: 'Show in Finder', run: () => revealFolder(rel) },
+      ...(rel !== 'Inbox' ? ['sep', { label: pinned ? 'Unpin folder' : 'Pin folder', run: () => pinFolder(rel, !pinned) }] : [])]);
+  }
 });
 async function pick() {
   const b = await call('files-pick', { into: F.view === 'list' ? F.rel : '' });

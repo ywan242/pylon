@@ -5,6 +5,7 @@
 // yet, this page fills the space.
 const ID = params.get('id');
 let B = null, back = 'app';
+const last = { h: null, b: null };
 const TABS = [['design', 'Design'], ['app', 'App'], ['files', 'Files']];
 function where(b) {
   if (!b.cmd) return 'Not built yet';
@@ -13,48 +14,56 @@ function where(b) {
 }
 function head(b) {
   const busy = b.status === 'building';
-  const tabs = TABS.map(([k, l]) => `<button class="tab${b.tab === k ? ' on' : ''}" data-tab="${k}">${l}${k === 'files' && b.files.length ? ` <span class="n">${b.files.length}</span>` : ''}</button>`).join('');
+  const tabs = '<div class="ui-tabs" role="tablist">' + TABS.map(([k, l]) => `<button role="tab" aria-selected="${b.tab === k}" class="${b.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'files' && b.files.length ? `<span class="n">${b.files.length}</span>` : ''}</button>`).join('') + '</div>';
   let btn = '';
   if (b.cmd && b.state !== 'empty' && b.tab !== 'publish') {
     const label = !b.live ? 'Publish' : `Update to v${b.live + 1}`;
     const dis = busy || (b.live && b.state === 'same');
-    btn = `<button class="btn small primary" data-act="pub"${dis ? ' disabled' : ''}${busy ? ' title="Wait until the agent is done"' : ''}>${label}</button>`;
+    btn = `<button class="ui-button primary sm" data-act="pub"${dis ? ' disabled' : ''}${busy ? ' title="Wait until the agent is done"' : ''}>${label}</button>`;
   }
-  return `${tabs}<span class="grow"></span><span class="where">${esc(where(b))}</span>${b.live ? '<button class="btn small quiet" data-act="live">Open live</button>' : ''}${btn}`;
+  return `${tabs}<span class="grow"></span><span class="where">${esc(where(b))}</span>${b.live ? '<button class="ui-button quiet sm" data-act="live">Open live</button>' : ''}${btn}`;
 }
-function empty(t, s) { return `<div class="empty"><b>${esc(t)}</b><span>${esc(s)}</span></div>`; }
+const ICONS = {
+  files: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>',
+  design: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="0.5"/><path d="M4.5 1.5v2M11.5 1.5v2M4.5 12.5v2M11.5 12.5v2M1.5 4.5h2M12.5 4.5h2M1.5 11.5h2M12.5 11.5h2"/></svg>',
+  app: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 13.5 5v6L8 14 2.5 11V5zM2.5 5 8 8l5.5-3M8 8v6"/></svg>',
+};
+function empty(icon, t, s) { return `<div class="ui-empty">${ICONS[icon]}<h2>${esc(t)}</h2><p>${esc(s)}</p></div>`; }
+const versions = (b) => (b.versions.length ? `<div class="vers"><h2>Versions</h2>${b.versions.slice().reverse().map((v) => `<div><b>v${v.v}</b><span class="faint">${esc(ago(v.at))}</span><span>${esc(v.notes || '')}</span></div>`).join('')}</div>` : '');
 function body(b) {
   if (b.tab === 'publish') {
     const first = !b.live;
     return `<div class="files"><div class="pubsheet">
-      <b>${first ? 'Publish ' + esc(b.name) : 'Update ' + esc(b.name) + ' to v' + (b.live + 1)}</b>
-      <span class="dim">${first ? 'It shows under Apps for everyone in this workspace.' : 'The live app gets the draft’s files. Its data stays.'}</span>
-      ${b.problems.length ? `<div class="err">Fix these first:\n- ${b.problems.map(esc).join('\n- ')}</div>` : ''}
-      <textarea id="notes" placeholder="What’s new (optional)"></textarea>
-      <div class="row"><button class="btn small quiet" data-act="cancel">Cancel</button><button class="btn small primary" data-act="go"${b.problems.length ? ' disabled' : ''}>${first ? 'Publish' : 'Update'}</button></div>
-      ${b.versions.length ? `<div class="vers"><span class="faint">Versions</span>${b.versions.slice().reverse().map((v) => `<div><b>v${v.v}</b><span class="faint">${esc(ago(v.at))}</span><span>${esc(v.notes || '')}</span></div>`).join('')}</div>` : ''}
+      <h1>${first ? 'Publish ' + esc(b.name) : 'Update ' + esc(b.name) + ' to v' + (b.live + 1)}</h1>
+      <p>${first ? 'It shows under Apps for everyone in this workspace.' : 'The live app gets the draft’s files. Its data stays.'}</p>
+      ${b.problems.length ? `<div class="probs">Fix these first:\n- ${b.problems.map(esc).join('\n- ')}</div>` : ''}
+      <textarea class="ui-field" id="notes" placeholder="What’s new (optional)"></textarea>
+      <div class="row"><button class="ui-button quiet" data-act="cancel">Cancel</button><button class="ui-button primary" data-act="go"${b.problems.length ? ' disabled' : ''}>${first ? 'Publish' : 'Update'}</button></div>
+      ${versions(b)}
     </div></div>`;
   }
   if (b.tab === 'files') {
-    if (!b.cmd) return empty('No files yet.', 'The agent makes them once it starts building.');
+    if (!b.cmd) return empty('files', 'No files yet', 'The agent makes them once it starts building.');
     return `<div class="files">
-      <div class="bbar"><span class="grow mono dim">${esc(b.dir)}</span><button class="btn small" data-act="folder">Open folder</button></div>
-      ${b.problems.length ? `<div class="probs">${b.problems.map(esc).join('<br>')}</div>` : ''}
-      <div class="fl">${b.files.map((f) => `<div class="fr"><span>${esc(f)}</span><button class="btn small quiet" data-file="${esc(f)}">Show in Finder</button></div>`).join('')}</div>
-      ${b.versions.length ? `<div class="vers"><span class="faint">Versions</span>${b.versions.slice().reverse().map((v) => `<div><b>v${v.v}</b><span class="faint">${esc(ago(v.at))}</span><span>${esc(v.notes || '')}</span></div>`).join('')}</div>` : ''}
+      <div class="bar"><span class="grow mono dim">${esc(b.dir)}</span><button class="ui-button sm" data-act="folder">Open folder</button></div>
+      ${b.problems.length ? `<div class="probs">${b.problems.map(esc).join('\n')}</div>` : ''}
+      <div class="ui-rows">${b.files.map((f) => `<div class="fr"><span>${esc(f)}</span><button class="ui-button quiet sm" data-file="${esc(f)}">Show in Finder</button></div>`).join('')}</div>
+      ${versions(b)}
     </div>`;
   }
   // Design or App with nothing to show yet (otherwise Pylon shows it under this header).
-  if (b.tab === 'design' && !b.design) return empty('No design yet.', 'The agent draws one in Designs after it asks a few questions. It shows here.');
-  if (b.tab === 'app' && !b.cmd) return empty('No app yet.', 'The agent builds it after the design. Then you can try it here, point at any part, and ask for a change.');
+  if (b.tab === 'design' && !b.design) return empty('design', 'No design yet', 'The agent draws one in Designs after it asks a few questions. It shows here.');
+  if (b.tab === 'app' && !b.cmd) return empty('app', 'No app yet', 'The agent builds it after the design. Then you can try it here, point at any part, and ask for a change.');
   return '';
 }
 async function load() {
   try { B = await api.invoke('build-get', { id: ID }); } catch (e) { return; }
   if (B.tab !== 'publish') back = B.tab;
   const keep = $('notes') ? $('notes').value : null;
-  $('hb').innerHTML = head(B);
-  $('body').innerHTML = body(B);
+  // Redraw only what changed, so the page doesn't rise in again on every refresh.
+  const h = head(B), bd = body(B);
+  if (h !== last.h) $('hb').innerHTML = last.h = h;
+  if (bd !== last.b) $('body').innerHTML = last.b = bd;
   if (keep !== null && $('notes')) $('notes').value = keep;
   document.title = `${B.name} · App Builder`;
 }

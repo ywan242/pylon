@@ -11,24 +11,24 @@
 </head>
 <body class="spage">
 <section class="slist" id="list">
-  <header class="shd">
-    <h1>Sheets</h1><span class="count" id="count"></span>
-    <div class="segbar" id="filter" role="group" aria-label="Show" hidden></div>
-    <span class="grow"></span>
-    <button class="btn quiet" id="import" title="Open a spreadsheet">Open…</button>
-    <button class="btn primary" id="new">New sheet</button>
+  <header class="ui-page-head shd">
+    <h1>Sheets</h1><span class="ui-count" id="count"></span>
+    <div class="ui-seg sm" id="filter" role="group" aria-label="Show" hidden></div>
+    <span class="ui-spacer grow"></span>
+    <button class="ui-button quiet" id="import">Open…</button>
+    <button class="ui-button primary" id="new">New sheet</button>
   </header>
   <div class="sbody" id="body"></div>
 </section>
 <section class="sbook" id="book" hidden>
-  <header class="bhd">
-    <button class="tb back" id="back" aria-label="All sheets" title="All sheets"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+  <header class="ui-page-head bhd">
+    <button class="ui-button ui-icon-button back" id="back" aria-label="All sheets"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button>
     <input class="bname" id="bname" spellcheck="false" aria-label="Name">
     <span class="bwhere" id="bwhere"></span>
-    <span class="grow"></span>
-    <button class="btn small quiet" id="reveal">Show in Finder</button>
-    <button class="btn small" id="share" aria-haspopup="dialog" aria-expanded="false" hidden>Share</button>
-    <button class="btn small" id="export" aria-haspopup="menu" aria-expanded="false">Export <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
+    <span class="ui-spacer grow"></span>
+    <button class="ui-button" id="share" aria-haspopup="dialog" aria-expanded="false" hidden>Share</button>
+    <button class="ui-button" id="export" aria-haspopup="menu" aria-expanded="false">Export <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="chev" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+    <button class="ui-button ui-icon-button" id="bmore" aria-haspopup="menu" aria-expanded="false" aria-label="More"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
   </header>
   <div class="bhost" id="host"></div>
 </section>

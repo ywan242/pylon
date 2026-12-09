@@ -10,6 +10,7 @@ const fsheet = params.get('sheet');
 const fileAct = (act, as) => call('task-file', Object.assign(fsheet ? { sheet: fsheet } : ff ? { f: ff } : { id: task, name: fname }, { act, as }));
 const SHEET_EXT = ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'numbers', 'csv', 'tsv'];
 let editor = null;
+let canReload = true; // a sheet is live: nothing to reload
 let info = null;
 
 const PICS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg', 'heic', 'heif', 'tif', 'tiff'];
@@ -24,7 +25,7 @@ const meta = (extra) => { $('fmeta').textContent = [info ? size(info.size) : '',
 // Beside a task, its header is the panel's bar (docs/PANEL.md).
 function frame() {
   Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
-    { id: 'reload', icon: 'reload', title: 'Reload' },
+    ...(canReload ? [{ id: 'reload', icon: 'reload', title: 'Reload' }] : []),
     { id: 'reveal', icon: 'finder', title: 'Show in Finder' },
     ...(exportsOf().length ? [{ id: 'export', label: 'Export', menu: exportsOf().map((x) => ({ id: 'x:' + x.id, label: x.hint && x.hint[0] === '.' ? `${x.label} (${x.hint})` : x.hint ? `${x.label}, ${x.hint}` : x.label })) }] : []),
   ] });
@@ -47,7 +48,7 @@ async function exportAs(as) {
   if (r && r.saved) toast('Exported');
 }
 function empty(text) {
-  view.innerHTML = `<div class="empty"><div><p>${esc(text)}</p><button class="btn" data-reveal>Show in Finder</button></div></div>`;
+  view.innerHTML = `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><p>${esc(text)}</p><button class="ui-button" data-reveal>Show in Finder</button></div>`;
 }
 function loadScript(src) {
   return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn’t load ' + src)); document.head.appendChild(s); });
@@ -55,7 +56,7 @@ function loadScript(src) {
 
 async function render() {
   info = await call('file-info');
-  if (!info) { $('fname').textContent = fname || 'File'; empty('File not found.'); frame(); return; }
+  if (!info) { $('fname').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
   document.title = info.name;
   $('fname').textContent = info.name;
   meta();
@@ -64,7 +65,7 @@ async function render() {
     if (SHEET_EXT.includes(ext) && info.path) {
       // Edited here, live: the same editor as Sheets.
       document.body.classList.add('sheetmode');
-      $('reload').hidden = true;
+      canReload = false;
       const host = document.createElement('div');
       host.className = 'sehost';
       view.replaceChildren(host);
@@ -119,7 +120,7 @@ async function render() {
       const out = await mammoth.convertToHtml({ arrayBuffer: buf });
       const doc = document.createElement('article');
       doc.className = 'doc';
-      doc.innerHTML = out.value || '<p class="faint">This document has no text.</p>';
+      doc.innerHTML = out.value || '<p class="none">This document has no text.</p>';
       for (const a of doc.querySelectorAll('a[href]')) a.dataset.link = '';
       view.replaceChildren(doc);
     } else if (TEXT.includes(ext) || info.size < 512 * 1024) {
@@ -145,8 +146,11 @@ document.addEventListener('click', (e) => {
   const el = (s) => e.target.closest(s);
   let b;
   if ((b = el('#export'))) { popMenu(b, exportsOf(), exportAs); return; }
-  if (el('#reveal') || el('[data-reveal]')) { fileAct('reveal'); return; }
-  if (e.target.closest('#reload')) { render(); return; }
+  if ((b = el('#more'))) {
+    window.ui.menu(b, [...(canReload ? [{ label: 'Reload', run: () => render() }] : []), { label: 'Show in Finder', run: () => fileAct('reveal') }]);
+    return;
+  }
+  if (el('[data-reveal]')) { fileAct('reveal'); return; }
   if ((b = el('[data-link]'))) { e.preventDefault(); call('open', { url: b.getAttribute('href') }).catch(() => {}); return; }
   const img = el('#pic img');
   if (img) $('pic').classList.toggle('full');

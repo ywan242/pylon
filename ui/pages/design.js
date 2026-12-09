@@ -7,9 +7,12 @@ const ITEM = params.get('d') || '';
 const S = { d: null, ch: [], h: {}, zoom: 1, px: 0, py: 0, fit: true, mode: null, draft: null, open: null, sig: '', all: false, panel: null };
 const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4];
 const ZMIN = 0.1, ZMAX = 4;
-const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
-const X = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-const SPIN = '<svg class="spin" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.6"/><path d="M6 1.5a4.5 4.5 0 0 1 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const MORE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
+const X = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const SPIN = '<span class="ui-spinner sm" aria-hidden="true"></span>';
+const FRAME = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1"/><path d="M5 1.5v2M15 1.5v2M5 16.5v2M15 16.5v2M1.5 5h2M1.5 15h2M16.5 5h2M16.5 15h2"/></svg>';
+const CHEV = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
+const emptyState = (title, line) => `<div class="ui-empty">${FRAME}<h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ''}</div>`;
 const canvas = $('canvas'), stage = $('stage');
 
 const boardOf = (id) => S.d && S.d.boards.find((b) => b.id === id);
@@ -68,7 +71,7 @@ function whereOf(c) {
 // A change's status, as words.
 function chip(c) {
   if (c.state === 'working') return `<span class="cst working">${SPIN}Working</span>`;
-  if (c.state === 'needs') return '<span class="cst needs"><i></i>Needs you</span>';
+  if (c.state === 'needs') return '<span class="cst needs"><span class="ui-dot needs"></span>Needs you</span>';
   if (c.state === 'queued') {
     const ahead = S.ch.find((x) => x.board === c.board && x.state === 'working' && x.id !== c.id);
     return `<span class="cst">${ahead ? `Waits for ${ahead.n}` : 'Starting…'}</span>`;
@@ -140,7 +143,7 @@ function boards() {
   if (sig === S.sig) return;
   S.sig = sig;
   S.h = {};
-  if (!d.boards.length) { stage.innerHTML = S.live ? '' : '<div class="dmissing">No artboards yet. Ask an agent in a task to draw one.</div>'; drawDraft(); layout(); return; }
+  if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState('No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
     <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}"></iframe>
@@ -175,7 +178,7 @@ function drawDraft() {
   const old = stage.querySelector('[data-draft]');
   for (const b of stage.querySelectorAll('.board.redraw')) if (!D || b.dataset.b !== D.board) { b.classList.remove('redraw'); const x = b.querySelector('.dlive'); if (x) x.remove(); const n = b.querySelector('.bt .dnote'); if (n) n.remove(); }
   if (!D) { if (old) { old.remove(); layout(); } S.draftN = 0; return; }
-  const note = `<span class="dnote"><i></i>${esc(D.who)} is ${D.body ? 'drawing' : 'writing the styles'}${D.kb ? ' · ' + esc(D.kb) : ''}</span>`;
+  const note = `<span class="dnote"><span class="ui-caret" aria-hidden="true"></span>${esc(D.who)} is ${D.body ? 'drawing' : 'writing the styles'}${D.kb ? ' · ' + esc(D.kb) : ''}</span>`;
   let frame;
   const on = D.exists && boardEl(D.board);
   if (on) {
@@ -188,7 +191,7 @@ function drawDraft() {
     let sec = old;
     if (!sec || sec.dataset.draft !== D.board) {
       if (sec) sec.remove();
-      const miss = stage.querySelector('.dmissing');
+      const miss = stage.querySelector('.ui-empty');
       if (miss) miss.remove();
       stage.insertAdjacentHTML('beforeend', `<section class="board draftb" data-draft="${esc(D.board)}"><div class="bt"><b>${esc(D.title || D.board)}</b>${note}</div><div class="bframe" style="width:${D.w}px;height:600px"></div></section>`);
       sec = stage.querySelector('[data-draft]');
@@ -261,7 +264,7 @@ function panBy(dx, dy, smooth) {
   S.px += dx;
   S.py += dy;
   if (smooth) {
-    stage.style.transition = 'transform 0.25s ease';
+    stage.style.transition = 'transform var(--d-slow) var(--ease-move)';
     setTimeout(() => { stage.style.transition = ''; }, 260);
   }
   place();
@@ -309,12 +312,12 @@ function panel() {
   const on = panelOpen();
   const k = counts();
   $('chg').setAttribute('aria-pressed', String(on));
-  $('cdots').innerHTML = (k.working ? `<span><i class="w"></i>${k.working}</span>` : '') + (k.needs ? `<span><i class="n"></i>${k.needs}</span>` : '');
+  $('cdots').innerHTML = (k.working ? `<span><span class="ui-caret" aria-hidden="true"></span>${k.working}</span>` : '') + (k.needs ? `<span><span class="ui-dot needs"></span>${k.needs}</span>` : '');
   const p = $('panel');
   p.hidden = !on;
   const bits = [];
   if (k.working) bits.push(`<span class="w">${SPIN}${k.working} working</span>`);
-  if (k.needs) bits.push(`<span class="n"><i></i>${k.needs} need${k.needs === 1 ? 's' : ''} you</span>`);
+  if (k.needs) bits.push(`<span class="n"><span class="ui-dot needs"></span>${k.needs} need${k.needs === 1 ? 's' : ''} you</span>`);
   if (k.queued) bits.push(`<span>${k.queued} waiting</span>`);
   $('sum').hidden = on || !bits.length;
   $('sum').innerHTML = bits.join('');
@@ -323,9 +326,9 @@ function panel() {
   const rows = list.map((c) => `<button class="crow${S.open === c.id ? ' hot' : ''}" data-open="${esc(c.id)}"><span class="cpin ${c.state}">${pinIn(c)}</span><span class="cb">
     <span class="ct"><span class="cw">${esc(whereOf(c))}</span>${chip(c)}</span><span class="cl">${lastLine(c)}</span></span></button>`).join('');
   const hidden = S.ch.length - S.ch.filter(live).length;
-  p.innerHTML = `<div class="ph"><b>Changes</b><span class="grow"></span>${hidden || S.all ? `<button class="pf" data-act="all-toggle">${S.all ? 'All' : 'Open'} <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4 5 6.5 7.5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ''}<button class="pi" data-act="panel" aria-label="Close">${X}</button></div>
-    <div class="plist">${rows || `<div class="pempty">${locked() ? 'No changes.' : 'Nothing asked yet.'}</div>`}</div>
-    ${locked() ? '' : '<div class="pfoot">Press <b>C</b>, then click a part or drag over an area.</div>'}`;
+  p.innerHTML = `<div class="ph"><h2>Changes</h2>${hidden || S.all ? `<button class="ui-button quiet sm" data-act="all-toggle">${S.all ? 'All' : 'Open'}${CHEV}</button>` : ''}<button class="ui-button ui-icon-button sm" data-act="panel" aria-label="Close">${X}</button></div>
+    <div class="plist">${rows || `<div class="pempty">${locked() ? 'No changes.' : 'No changes yet.'}</div>`}</div>
+    ${locked() ? '' : '<div class="pfoot">Press <span class="ui-kbd">C</span>, then click a part or drag over an area.</div>'}`;
 }
 
 // A change's thread, opened beside its pin.
@@ -342,8 +345,8 @@ function thread() {
   let state = '';
   if (c.state === 'working') state = `<div class="tstate w">${SPIN}<span>Changing ${esc((boardOf(c.board) || {}).title || 'the artboard')}…</span>${c.mine && !locked() ? '<button class="link" data-act="stop">Stop</button>' : ''}</div>`;
   else if (c.state === 'queued') state = `<div class="tstate">${chip(c)}${!locked() ? '<button class="link" data-act="stop">Cancel</button>' : ''}</div>`;
-  const foot = locked() ? '' : `<div class="tfoot"><textarea rows="1" placeholder="${c.state === 'needs' ? 'Answer' : 'Reply'}" aria-label="Reply"></textarea></div>`;
-  el.innerHTML = `<div class="thd"><span class="cpin ${c.state}">${pinIn(c)}</span><span class="tt">${esc(whereOf(c))}</span>${chip(c)}<button class="pi" data-tmenu aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button><button class="pi" data-act="close" aria-label="Close">${X}</button></div>
+  const foot = locked() ? '' : `<div class="tfoot"><textarea class="ui-field" rows="1" placeholder="${c.state === 'needs' ? 'Answer' : 'Reply'}" aria-label="Reply"></textarea></div>`;
+  el.innerHTML = `<div class="thd"><span class="cpin ${c.state}">${pinIn(c)}</span><span class="tt">${esc(whereOf(c))}</span>${chip(c)}<button class="ui-button ui-icon-button sm" data-tmenu data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button><button class="ui-button ui-icon-button sm" data-act="close" aria-label="Close">${X}</button></div>
     <div class="tbody">${msgs}${state}</div>${foot}`;
   el.hidden = false;
   const ta = el.querySelector('textarea');
@@ -432,9 +435,9 @@ function placeComposer(focus) {
     if (old) old.remove();
     c = document.createElement('div');
     c.className = 'composer';
-    c.innerHTML = `<div class="on"><b>${num}</b> On ${esc(a.kind === 'el' ? a.label : a.kind === 'area' ? 'this area' : 'this artboard')}</div>
-      <textarea aria-label="What to change" placeholder="What should change?"></textarea>
-      <div class="row"><span class="who">${esc(S.d.agent)} starts on it</span><button class="btn small primary" data-act="ask">Ask ↵</button></div>`;
+    c.innerHTML = `<div class="on"><span class="cpin">${num}</span><span>On ${esc(a.kind === 'el' ? a.label : a.kind === 'area' ? 'this area' : 'this artboard')}</span></div>
+      <textarea class="ui-field" aria-label="What to change" placeholder="What should change?"></textarea>
+      <div class="row"><span class="who">${esc(S.d.agent)} starts on it</span><button class="ui-button primary sm" data-act="ask">Ask <span class="ui-kbd">↵</span></button></div>`;
     ov.appendChild(c);
     c.querySelector('textarea').value = dr.text;
   }
@@ -617,7 +620,7 @@ document.addEventListener('click', async (e) => {
     if (!c) return;
     const items = [];
     if (c.task && c.mine) items.push({ id: 'task', label: 'Open its task' });
-    if (!locked()) items.push({ id: 'del', label: 'Delete' });
+    if (!locked()) items.push({ id: 'del', label: 'Delete', danger: true });
     if (!items.length) return;
     popMenu(tm, items, async (k) => {
       if (k === 'task') call('design-task', c.task);
@@ -676,7 +679,7 @@ async function load() {
     document.title = 'Design';
     $('name').textContent = 'Not found';
     $('tools').hidden = true;
-    stage.innerHTML = '<div class="dmissing">This design isn’t here any more.</div>';
+    stage.innerHTML = emptyState('Design not found', 'It was deleted or moved.');
     $('panel').hidden = true; $('sum').hidden = true; $('thread').hidden = true;
     S.sig = '';
     return;

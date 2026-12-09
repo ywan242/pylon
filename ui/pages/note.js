@@ -49,13 +49,20 @@ function chrome() {
 Frame.on(async (id) => {
   if (id === 'share') { sharePop($('share'), 'notes', REL, document.title); return; }
   if (id.startsWith('x:')) {
-    await save();
-    const r = await call('note-export', { rel: REL, as: id.slice(2) });
-    if (r && r.copied) toast('Copied as Markdown');
-    else if (r && r.saved) toast('Exported');
+    exportAs(id.slice(2));
   } else if (id === 'reveal') call('note-reveal', REL);
-  else if (id === 'delete' && confirm(`Move “${document.title}” to the Trash?`)) call('note-delete', REL);
+  else if (id === 'delete') askDelete();
 });
+// Export and delete, from the toolbar's menus or the panel's bar.
+async function exportAs(as) {
+  await save();
+  const r = await call('note-export', { rel: REL, as });
+  if (r && r.copied) toast('Copied as Markdown');
+  else if (r && r.saved) toast('Exported');
+}
+async function askDelete() {
+  if (await window.ui.confirm(`Delete “${document.title}”?`, 'It moves to the Trash.', 'Delete', { danger: true })) call('note-delete', REL);
+}
 async function load(force) {
   const n = await call('note-get', REL);
   if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">Note not found.</p>'; return; }
@@ -198,29 +205,14 @@ document.addEventListener('click', async (e) => {
     edited();
     return;
   }
-  const menus = { export: 'exportMenu', more: 'moreMenu' };
-  const b = e.target.closest('[data-act], [data-export]');
-  const open = (id) => { for (const [k, m] of Object.entries(menus)) { $(m).hidden = m !== id; const t = document.querySelector(`[data-act="${k}"]`); if (t) t.setAttribute('aria-expanded', String(m === id)); } };
-  if (!b || !b.closest('.menuwrap')) open('');
+  const b = e.target.closest('[data-act]');
   if (!b) return;
-  if (b.dataset.export) {
-    open('');
-    await save();
-    const r = await call('note-export', { rel: REL, as: b.dataset.export });
-    if (r && r.copied) toast('Copied as Markdown');
-    else if (r && r.saved) toast('Exported');
-    return;
-  }
-  const act = b.dataset.act;
-  if (menus[act]) { open($(menus[act]).hidden ? menus[act] : ''); return; }
-  if (act === 'reveal') { open(''); call('note-reveal', REL); }
-  if (act === 'delete') {
-    if (b.dataset.sure) { await call('note-delete', REL); return; }
-    b.dataset.sure = '1';
-    b.textContent = 'Delete?';
+  if (b.dataset.act === 'export') {
+    popMenu(b, [{ id: 'pdf', label: 'PDF', hint: '.pdf' }, { id: 'docx', label: 'Word', hint: '.docx' }, { id: 'md', label: 'Markdown', hint: '.md' }, { id: 'html', label: 'Web page', hint: '.html' }, { sep: true }, { id: 'copy', label: 'Copy as Markdown' }], exportAs);
+  } else if (b.dataset.act === 'more') {
+    popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }], (id) => { if (id === 'reveal') call('note-reveal', REL); else askDelete(); });
   }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('exportMenu').hidden = true; $('moreMenu').hidden = true; } });
 
 // Someone else changed it (an agent, another editor): shown at once, unless you're mid-sentence.
 let soon = null;

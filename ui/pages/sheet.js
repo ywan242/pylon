@@ -6,7 +6,7 @@
 // Drawing: only the cells in view are in the page. A sticky layer the size of the view sits in a
 // scroller as big as the sheet, so scrolling is the browser's own; the layer draws the frozen
 // rows/columns and the rest in four parts. Typing goes to one textarea that is also the editor.
-/* global call, esc */
+/* global call, esc, toast, whoColor, api */
 const SE_RH = 24, SE_HH = 24, SE_W = 100;
 const SE_KEY = 16384;
 const seCol = (c) => { let s = ''; c++; while (c) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
@@ -22,10 +22,22 @@ const seIcons = {
   az: '<path d="M4 3.5v9M2.3 10.8L4 12.5l1.7-1.7"/><path d="M8.5 7.5l1.6-4 1.6 4M9 6.3h2.2M8.7 9h3l-3 3.5h3"/>',
   za: '<path d="M4 3.5v9M2.3 10.8L4 12.5l1.7-1.7"/><path d="M8.7 3.5h3l-3 3.5h3M8.5 12.5l1.6-4 1.6 4M9 11.3h2.2"/>',
   freeze: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6h11M6 2.5v11"/>',
+  b: '<path d="M5 3.5h4a2.25 2.25 0 010 4.5H5zM5 8h4.5a2.25 2.25 0 010 4.5H5z"/>',
+  i: '<path d="M9.5 3.5L6.5 12.5M7 3.5h5M4 12.5h5"/>',
+  x: '<path d="M3 8h10M10.5 4.5c-.5-1-1.5-1.25-2.5-1.25-1.5 0-2.5.75-2.5 2M5.5 11c.5 1 1.5 1.5 2.75 1.5 1.5 0 2.5-.75 2.5-2"/>',
+  fill: '<path d="M3.5 9.5L8 5l4.5 4.5L8 14z"/><path d="M5.5 3l2.5 2"/>',
+  down: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  up: '<path d="M4.5 9.5L8 6l3.5 3.5"/>',
+  close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
 };
-const seSvg = (k) => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${seIcons[k]}</svg>`;
-const SE_SWATCH = ['', '#16171A', '#5D6067', '#B42318', '#C2410C', '#B7791F', '#1F8A5B', '#1E6FB8', '#6941C6', '#C11574',
-  '#FFFFFF', '#F2F2F0', '#FDE8E7', '#FDEBDD', '#FEF3C7', '#E3F4EA', '#E0EEFB', '#EEE8FB', '#FCE7F3', '#FFF59D'];
+const seSvg = (k) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${seIcons[k]}</svg>`;
+// A toolbar button: quiet, icon-only, its name as the tooltip.
+const seBtn = (a, label, inner, cls) => `<button class="ui-button ui-icon-button${cls ? ' ' + cls : ''}" data-a="${a}" aria-label="${label}">${inner || seSvg(a)}</button>`;
+// Colors people give cells: stored in the file, so plain hex. Text in the data colors (system.css's
+// --c-*), fills their light tints.
+const SE_SWATCH = ['', '#16171A', '#6B6E75', '#D1453B', '#D9692B', '#C69214', '#3A8C5C', '#2E8A94', '#3F6FD9', '#8457C7',
+  '#FFFFFF', '#F6F6F4', '#F9E3E1', '#FAE8DF', '#F8EED6', '#E1EEE6', '#E0EEF0', '#E2E9F9', '#ECE5F6', '#F7E3EC'];
 const SE_NUMS = [['', 'Automatic', ''], ['#,##0.00', 'Number', '1,234.56'], ['#,##0', 'Whole number', '1,235'], ['$#,##0.00', 'Money', '$1,234.56'], ['0.0%', 'Percent', '12.3%'],
   ['yyyy-mm-dd', 'Date', '2026-03-14'], ['mmm d, yyyy', 'Date, long', 'Mar 14, 2026'], ['yyyy-mm-dd hh:mm', 'Date and time', '2026-03-14 09:30'], ['@', 'Text', 'as typed']];
 const SE_FUNCS = ('SUM AVERAGE COUNT COUNTA COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAX MIN MAXIFS MINIFS MEDIAN ROUND ROUNDUP ROUNDDOWN ABS INT MOD IF IFS IFERROR AND OR NOT ' +
@@ -47,24 +59,22 @@ function mountSheet(root, opt) {
   root.innerHTML = `
     <div class="se-ro" hidden></div>
     <div class="se-tool">
-      <button data-a="undo" title="Undo (⌘Z)">${seSvg('undo')}</button><button data-a="redo" title="Redo (⇧⌘Z)">${seSvg('redo')}</button>
+      ${seBtn('undo', 'Undo (⌘Z)')}${seBtn('redo', 'Redo (⇧⌘Z)')}
       <span class="se-sep"></span>
-      <button data-a="num" class="se-numb" title="Number format"><span class="se-numl">Automatic</span><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3.5l3 3 3-3"/></svg></button>
-      <button data-a="dec-" title="Fewer decimals" class="se-t">.0←</button><button data-a="dec+" title="More decimals" class="se-t">.00→</button>
+      <button class="ui-button sm se-numb" data-a="num" aria-haspopup="menu" aria-expanded="false" aria-label="Number format"><span class="se-numl">Automatic</span>${seSvg('down')}</button>
+      ${seBtn('dec-', 'Fewer decimals', '.0←', 'se-dec')}${seBtn('dec+', 'More decimals', '.00→', 'se-dec')}
       <span class="se-sep"></span>
-      <button data-a="b" title="Bold (⌘B)" class="se-t"><b>B</b></button><button data-a="i" title="Italic (⌘I)" class="se-t"><i>I</i></button><button data-a="x" title="Strikethrough" class="se-t"><s>S</s></button>
-      <button data-a="color" title="Text color" class="se-t se-col"><span>A</span><i class="se-bar"></i></button><button data-a="fill" title="Fill color" class="se-t se-col"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M3.5 9.5L8 5l4.5 4.5L8 14z"/><path d="M5.5 3l2.5 2"/></svg><i class="se-bar"></i></button>
+      ${seBtn('b', 'Bold (⌘B)')}${seBtn('i', 'Italic (⌘I)')}${seBtn('x', 'Strikethrough')}
+      ${seBtn('color', 'Text color', '<span>A</span><i class="se-bar"></i>', 'se-col')}${seBtn('fill', 'Fill color', seSvg('fill') + '<i class="se-bar"></i>', 'se-col')}
       <span class="se-sep"></span>
-      <button data-a="left" title="Align left">${seSvg('left')}</button><button data-a="center" title="Align center">${seSvg('center')}</button><button data-a="right" title="Align right">${seSvg('right')}</button><button data-a="wrap" title="Wrap text">${seSvg('wrap')}</button>
+      ${seBtn('left', 'Align left')}${seBtn('center', 'Align center')}${seBtn('right', 'Align right')}${seBtn('wrap', 'Wrap text')}
       <span class="se-sep"></span>
-      <button data-a="az" title="Sort A → Z">${seSvg('az')}</button><button data-a="za" title="Sort Z → A">${seSvg('za')}</button>
-      <button data-a="sum" title="Sum">${seSvg('sum')}</button>
-      <button data-a="freeze" title="Freeze">${seSvg('freeze')}</button>
+      ${seBtn('az', 'Sort A to Z')}${seBtn('za', 'Sort Z to A')}${seBtn('sum', 'Sum')}${seBtn('freeze', 'Freeze')}
       <span class="grow"></span>
       <span class="se-who" aria-live="polite"></span>
     </div>
     <div class="se-fx"><input class="se-name" spellcheck="false" aria-label="Cell"><span class="se-fxl">fx</span><input class="se-bar-in" spellcheck="false" autocomplete="off" aria-label="Contents"></div>
-    <div class="se-find" hidden><input class="se-find-in" placeholder="Find" spellcheck="false"><span class="se-find-n"></span><button data-f="prev" title="Previous">↑</button><button data-f="next" title="Next">↓</button><button data-f="close" title="Close">✕</button></div>
+    <div class="se-find" hidden><input class="se-find-in" placeholder="Find" spellcheck="false" aria-label="Find"><span class="se-find-n"></span><button class="ui-button ui-icon-button sm" data-f="prev" aria-label="Previous">${seSvg('up')}</button><button class="ui-button ui-icon-button sm" data-f="next" aria-label="Next">${seSvg('down')}</button><button class="ui-button ui-icon-button sm" data-f="close" aria-label="Close">${seSvg('close')}</button></div>
     <div class="se-wrap">
       <div class="se-scroll"><div class="se-space"><div class="se-view">
         <div class="se-q q11"></div><div class="se-q q12"></div><div class="se-q q21"></div><div class="se-q q22"></div>
@@ -74,12 +84,11 @@ function mountSheet(root, opt) {
         <div class="se-ac" hidden></div>
       </div></div></div>
     </div>
-    <div class="se-foot"><div class="se-tabs"></div><button class="se-add" title="Add a sheet">+</button><span class="grow"></span><span class="se-stat"></span></div>
-    <div class="se-pop" hidden></div>`;
+    <div class="se-foot"><div class="se-tabs ui-tabs" role="tablist"></div><button class="ui-button ui-icon-button se-add" aria-label="Add a sheet">${seSvg('plus')}</button><span class="grow"></span><span class="se-stat"></span></div>`;
   const $q = (s) => root.querySelector(s);
   const scroll = $q('.se-scroll'), space = $q('.se-space'), view = $q('.se-view'), ed = $q('.se-ed'), selL = $q('.se-selL');
   const Q = { 11: $q('.q11'), 12: $q('.q12'), 21: $q('.q21'), 22: $q('.q22') };
-  const chEl = $q('.se-ch'), rhEl = $q('.se-rh'), corner = $q('.se-corner'), nameIn = $q('.se-name'), barIn = $q('.se-bar-in'), pop = $q('.se-pop'), ac = $q('.se-ac');
+  const chEl = $q('.se-ch'), rhEl = $q('.se-rh'), corner = $q('.se-corner'), nameIn = $q('.se-name'), barIn = $q('.se-bar-in'), ac = $q('.se-ac');
   let RW = 46;
 
   /* ---------- Geometry ---------- */
@@ -223,7 +232,7 @@ function mountSheet(root, opt) {
     E.ro = !!v.readOnly;
     const roEl = $q('.se-ro');
     roEl.hidden = !v.readOnly;
-    if (v.readOnly) roEl.innerHTML = `<span>${esc(v.readOnly)}</span><span class="grow"></span><button class="btn small" data-ro="copy">Make an editable copy</button>`;
+    if (v.readOnly) roEl.innerHTML = `<span>${esc(v.readOnly)}</span><span class="grow"></span><button class="ui-button sm" data-ro="copy">Make an editable copy</button>`;
     root.classList.toggle('readonly', E.ro);
     if (!E.sheet || !v.sheets.some((x) => x.name === E.sheet)) E.sheet = v.sheets[0].name;
     tabs();
@@ -242,10 +251,10 @@ function mountSheet(root, opt) {
     for (const k of E.cells.keys()) { const r = Math.floor(k / SE_KEY), c = k % SE_KEY; if (r > E.maxR) E.maxR = r; if (c > E.maxC) E.maxC = c; }
     // What someone else (an agent) changed, flashed for a moment.
     if (flashBy) {
-      const until = Date.now() + 1600;
+      const until = Date.now() + 600;
       for (const [k, x] of E.cells) { const o = old.get(k); if (!o || o.t !== x.t || o.f !== x.f) E.flash.set(k, until); }
       for (const k of old.keys()) if (!E.cells.has(k)) E.flash.set(k, until);
-      setTimeout(draw, 1700);
+      setTimeout(draw, 700);
       // The box: what they changed themselves, not totals that followed (a formula that didn't change).
       let r1 = Infinity, c1 = Infinity, r2 = -1, c2 = -1;
       for (const [k, t] of E.flash) { if (t !== until) continue; const x = E.cells.get(k), o = old.get(k); if (x && x.f && o && o.f === x.f) continue; const r = Math.floor(k / SE_KEY), c = k % SE_KEY; r1 = Math.min(r1, r); c1 = Math.min(c1, c); r2 = Math.max(r2, r); c2 = Math.max(c2, c); }
@@ -263,7 +272,7 @@ function mountSheet(root, opt) {
   }
   function tabs() {
     const v = E.info;
-    $q('.se-tabs').innerHTML = v.sheets.map((x) => `<button class="se-tab${x.name === E.sheet ? ' on' : ''}" data-tab="${esc(x.name)}">${esc(x.name)}</button>`).join('');
+    $q('.se-tabs').innerHTML = v.sheets.map((x) => `<button class="se-tab${x.name === E.sheet ? ' on' : ''}" role="tab" aria-selected="${x.name === E.sheet}" data-tab="${esc(x.name)}">${esc(x.name)}</button>`).join('');
     $q('.se-add').hidden = E.ro;
   }
   async function op(o) {
@@ -274,11 +283,6 @@ function mountSheet(root, opt) {
     } catch (e) { return null; }
   }
   let toastT = 0;
-  function toast(text) {
-    const w = $q('.se-who');
-    w.textContent = text; w.classList.add('warn');
-    clearTimeout(toastT); toastT = setTimeout(() => { w.textContent = ''; w.classList.remove('warn'); }, 4000);
-  }
 
   /* ---------- Selection ---------- */
   function select(r, c, extend) {
@@ -464,13 +468,17 @@ function mountSheet(root, opt) {
     const nd = Math.max(0, Math.min(10, d + (more ? 1 : -1)));
     fmt({ z: z.replace(/0(\.0+)?/, nd ? '0.' + '0'.repeat(nd) : '0') });
   }
-  function popup(anchor, html, onPick) {
-    pop.innerHTML = html;
-    const r = anchor.getBoundingClientRect(), rr = root.getBoundingClientRect();
-    pop.style.left = Math.min(r.left - rr.left, rr.width - 240) + 'px';
-    pop.style.top = r.bottom - rr.top + 4 + 'px';
-    pop.hidden = false;
-    pop.onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; pop.hidden = true; onPick(t.dataset.v); focusGrid(); };
+  // A menu (ui.menu): items are [value, label, detail] or '-'; pick(value), then back to the grid.
+  function menu(at, items, pick) {
+    window.ui.menu(at, items.map((x) => (x === '-' ? 'sep' : { label: x[1], detail: x[2], danger: x[3], run: () => { pick(x[0]); focusGrid(); } })));
+  }
+  // Colors: swatches in a popover under the button.
+  function swatches(anchor, pick) {
+    const g = document.createElement('div');
+    g.className = 'se-sw';
+    g.innerHTML = SE_SWATCH.map((c) => `<button type="button" data-v="${c}" aria-label="${c || 'None'}" data-tip="${c || 'None'}" class="${c ? '' : 'none'}"${c ? ` style="background:${c}"` : ''}></button>`).join('');
+    const p = window.ui.popover(anchor, g);
+    g.onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; p.close(); pick(t.dataset.v); focusGrid(); };
   }
   // The block of filled cells around the active one (a table), for sorting.
   function region() {
@@ -525,11 +533,11 @@ function mountSheet(root, opt) {
     if (E.ro) return;
     if (['b', 'i', 'x', 'wrap'].includes(a)) toggle(a);
     else if (['left', 'center', 'right'].includes(a)) { const cell = cellOf(E.act.r, E.act.c); fmt({ align: cell && cell.s && cell.s.align === a ? null : a }); } else if (a === 'dec-' || a === 'dec+') decimals(a === 'dec+');
-    else if (a === 'num') popup(b, SE_NUMS.map(([z, n, ex]) => `<div class="pi" data-v="${esc(z)}"><span>${n}</span><span class="ex">${esc(ex)}</span></div>`).join(''), (z) => fmt({ z: z || null }));
-    else if (a === 'color' || a === 'fill') popup(b, `<div class="sw">${SE_SWATCH.map((c) => `<span data-v="${c}" title="${c || 'None'}" style="${c ? 'background:' + c : ''}" class="${c ? '' : 'none'}"></span>`).join('')}</div>`, (c) => fmt({ [a]: c || null }));
+    else if (a === 'num') menu(b, SE_NUMS, (z) => fmt({ z: z || null }));
+    else if (a === 'color' || a === 'fill') swatches(b, (c) => fmt({ [a]: c || null }));
     else if (a === 'az' || a === 'za') sortBy(a === 'za');
     else if (a === 'sum') autosum();
-    else if (a === 'freeze') popup(b, [['0,0', 'Unfreeze'], ['1,0', 'Freeze top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]].map(([v, n]) => `<div class="pi" data-v="${v}">${n}</div>`).join(''), (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
+    else if (a === 'freeze') menu(b, [['0,0', 'Unfreeze'], ['1,0', 'Freeze top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]], (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
   });
   async function undo(redo) {
     try { await call('sheet-undo', { file: E.file, redo }); } catch (e) { toast(e.message); }
@@ -545,7 +553,6 @@ function mountSheet(root, opt) {
   view.addEventListener('mousedown', (e) => {
     if (e.target === ed && E.edit) return;
     if (e.target.closest('.se-ac')) return;
-    pop.hidden = true;
     const p = pt(e);
     if (e.button === 2) { // a right-click inside the selection keeps it
       const h = hit(p.x, p.y);
@@ -636,20 +643,11 @@ function mountSheet(root, opt) {
     const wholeRows = s.c1 === 0 && s.c2 >= E.cols - 1, wholeCols = s.r1 === 0 && s.r2 >= E.rows - 1;
     const items = [
       ['cut', 'Cut', '⌘X'], ['copy', 'Copy', '⌘C'], ['paste', 'Paste', '⌘V'], ['-'],
-      ...(!wholeCols ? [['row-above', `Insert ${nr > 1 ? nr + ' rows' : 'a row'} above`], ['row-below', `Insert ${nr > 1 ? nr + ' rows' : 'a row'} below`], ['row-del', `Delete ${nr > 1 ? nr + ' rows' : 'row ' + (s.r1 + 1)}`]] : []),
-      ...(!wholeRows ? [['col-left', `Insert ${nc > 1 ? nc + ' columns' : 'a column'} left`], ['col-right', `Insert ${nc > 1 ? nc + ' columns' : 'a column'} right`], ['col-del', `Delete ${nc > 1 ? nc + ' columns' : 'column ' + seCol(s.c1)}`]] : []),
+      ...(!wholeCols ? [['row-above', `Insert ${nr > 1 ? nr + ' rows' : 'a row'} above`], ['row-below', `Insert ${nr > 1 ? nr + ' rows' : 'a row'} below`], ['row-del', `Delete ${nr > 1 ? nr + ' rows' : 'row ' + (s.r1 + 1)}`, '', true]] : []),
+      ...(!wholeRows ? [['col-left', `Insert ${nc > 1 ? nc + ' columns' : 'a column'} left`], ['col-right', `Insert ${nc > 1 ? nc + ' columns' : 'a column'} right`], ['col-del', `Delete ${nc > 1 ? nc + ' columns' : 'column ' + seCol(s.c1)}`, '', true]] : []),
       ['-'], ['az', 'Sort A → Z'], ['za', 'Sort Z → A'], ['-'], ['clear', 'Clear contents', '⌫'], ['clearf', 'Clear formatting'],
     ];
-    pop.innerHTML = items.map(([v, n, k]) => (v === '-' ? '<div class="pm-sep"></div>' : `<div class="pi" data-v="${v}"><span>${n}</span>${k ? `<span class="ex">${k}</span>` : ''}</div>`)).join('');
-    const rr = root.getBoundingClientRect();
-    pop.hidden = false;
-    pop.style.left = Math.min(e.clientX - rr.left, rr.width - 230) + 'px';
-    pop.style.top = Math.min(e.clientY - rr.top, rr.height - pop.offsetHeight - 8) + 'px';
-    pop.onclick = (ev) => {
-      const t = ev.target.closest('[data-v]');
-      if (!t) return;
-      pop.hidden = true;
-      const v = t.dataset.v;
+    menu({ x: e.clientX, y: e.clientY }, items.map((x) => (x[0] === '-' ? '-' : x)), (v) => {
       if (v === 'copy' || v === 'cut') { document.execCommand(v); return; }
       if (v === 'paste') { navigator.clipboard.readText().then((text) => pasteText(text)).catch(() => toast('Press ⌘V to paste.')); return; }
       if (v === 'row-above') op({ op: 'insert', axis: 'r', at: s.r1, n: nr });
@@ -661,10 +659,8 @@ function mountSheet(root, opt) {
       if (v === 'az' || v === 'za') sortBy(v === 'za');
       if (v === 'clear') op({ op: 'clear', range: s, what: 'values' });
       if (v === 'clearf') op({ op: 'clear', range: s, what: 'formats' });
-      focusGrid();
-    };
+    });
   });
-  document.addEventListener('mousedown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.se-tool')) pop.hidden = true; });
   scroll.addEventListener('scroll', () => { if (scroll.scrollTop + scroll.clientHeight > space.offsetHeight - 200) E.rows += 100; draw(); }, { passive: true });
   new ResizeObserver(() => draw()).observe(scroll);
 
@@ -845,7 +841,7 @@ function mountSheet(root, opt) {
     const t = e.target.closest('[data-tab]');
     if (!t || E.ro) return;
     const inp = document.createElement('input');
-    inp.className = 'se-tabin'; inp.value = t.dataset.tab;
+    inp.className = 'ui-field se-tabin'; inp.value = t.dataset.tab; inp.setAttribute('aria-label', 'Sheet name');
     t.replaceWith(inp); inp.focus(); inp.select();
     const done = async (save) => {
       const to = inp.value.trim().slice(0, 31);
@@ -859,17 +855,13 @@ function mountSheet(root, opt) {
     const t = e.target.closest('[data-tab]');
     if (!t || E.ro) return;
     e.preventDefault();
-    const rr = root.getBoundingClientRect();
-    pop.innerHTML = `<div class="pi" data-v="rename">Rename</div>${E.info.sheets.length > 1 ? '<div class="pi" data-v="delete">Delete sheet</div>' : ''}`;
-    pop.hidden = false;
-    pop.style.left = e.clientX - rr.left + 'px';
-    pop.style.top = e.clientY - rr.top - pop.offsetHeight - 6 + 'px';
-    pop.onclick = async (ev) => {
-      const v = ev.target.closest('[data-v]'); if (!v) return;
-      pop.hidden = true;
-      if (v.dataset.v === 'rename') t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      if (v.dataset.v === 'delete' && confirm(`Delete sheet “${t.dataset.tab}”?`)) { await op({ op: 'tab-delete', sheet: t.dataset.tab }); if (E.sheet === t.dataset.tab) E.sheet = ''; }
-    };
+    window.ui.menu({ x: e.clientX, y: e.clientY }, [
+      { label: 'Rename', run: () => t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) },
+      E.info.sheets.length > 1 && { label: 'Delete sheet', danger: true, run: async () => {
+        if (!(await window.ui.confirm(`Delete “${t.dataset.tab}”?`, 'Everything on this sheet goes. Undo brings it back.', 'Delete', { danger: true }))) return;
+        await op({ op: 'tab-delete', sheet: t.dataset.tab }); if (E.sheet === t.dataset.tab) E.sheet = '';
+      } },
+    ]);
   });
 
   /* ---------- Live ---------- */
@@ -886,13 +878,13 @@ function mountSheet(root, opt) {
       const other = ev.by && ev.by !== 'You';
       await load(other ? ev.by : false);
       const w = $q('.se-who');
-      if (other) { w.classList.remove('warn'); w.innerHTML = `<span class="dot"></span>${esc(ev.by)} edited`; clearTimeout(toastT); toastT = setTimeout(() => { w.textContent = ''; }, 6000); }
+      if (other) { w.innerHTML = `<span class="ui-dot agent"></span>${esc(ev.by)} edited`; clearTimeout(toastT); toastT = setTimeout(() => { w.textContent = ''; }, 6000); }
       if (opt.onInfo) opt.onInfo(v);
     }, 40);
   });
 
   // Shared, or not any more: whether it can be changed here may have changed.
   api.on('share', async () => { const v = await call('sheet-open', { file: E.file }).catch(() => null); if (v && !!v.readOnly !== E.ro) open(); });
-  open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="empty">${esc(e.message || String(e))}</div>`; });
+  open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="ui-empty"><h2>Can’t open this sheet</h2><p>${esc(e.message || String(e))}</p></div>`; });
   return { focus: focusGrid, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

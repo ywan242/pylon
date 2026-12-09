@@ -68,11 +68,11 @@ select.field { padding-right: 6px; }
 /* Scroll bars: in system.css. */
 
 /* Triggers, on a connection's or app's page */
-.trigs .trow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.trigs .trow { display: flex; align-items: center; gap: var(--s-3); padding: 10px var(--s-3); }
 .trigs .trow + .trow { border-top: 1px solid var(--line); }
-.trigs .trow.off .tw { color: var(--faint); }
+.trigs .trow.off .tw { color: var(--text-faint); }
 .trigs .tw b { font-weight: 500; }
-.trigs .tl { font-size: calc(var(--fs) - 1px); margin-top: 1px; }
+.trigs .tl { font-size: var(--t-sm); margin-top: 1px; }
 .trigs .bad { color: var(--bad); }
 
 /* A small menu under a button (popMenu in common.js) */

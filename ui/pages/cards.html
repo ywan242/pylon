@@ -9,134 +9,85 @@
 <style>
   /* Cards: the vault's cards, what agents may pay with each, and what they paid. */
   html, body { height: 100%; }
-  body { background: var(--deep); overflow: hidden; }
+  body { overflow: hidden; }
   .wrap { display: flex; height: 100%; position: relative; }
-  .main { flex: 1; min-width: 0; overflow: auto; padding: 32px 36px 48px; transition: padding-right 0.2s ease; display: flex; flex-direction: column; gap: 18px; }
-  .head { display: flex; align-items: flex-start; gap: 24px; }
-  .head h1 { margin: 0; font-size: 22px; font-weight: 650; }
-  .head p { margin: 4px 0 0; color: var(--dim); }
-  .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
-  .btn:hover { background: var(--hover); }
-  .btn.primary { background: var(--text); color: var(--on-text); border-color: transparent; font-weight: 500; }
-  .btn.primary:hover { opacity: 0.88; }
-  .btn.bad { color: var(--bad); }
-  .btn svg { width: 14px; height: 14px; }
-  .list { display: flex; flex-direction: column; gap: 10px; }
-  .card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); text-align: left; width: 100%; }
-  .card:hover { box-shadow: 0 0 0 1px var(--line3); }
-  .card.on { box-shadow: 0 0 0 1.5px #2F6FDB; }
-  .mark { width: 52px; height: 34px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; display: flex; align-items: center; justify-content: center; flex: none; }
-  .card .t { font-size: 14px; font-weight: 600; }
-  .card .s { color: var(--dim); margin-top: 2px; }
-  .tag { padding: 3px 9px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
-  .tag.yes { background: rgba(59,109,17,0.12); color: #3B6D11; }
-  .tag.no { background: var(--soft); color: var(--dim); }
-  @media (prefers-color-scheme: dark) { .tag.yes { color: #9BD06A; background: rgba(155,208,106,0.14); } }
-  .sec { font-size: 11px; color: var(--dim); letter-spacing: 0.04em; text-transform: uppercase; margin: 6px 0 8px; }
-  .pays { border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); }
-  .pay { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid var(--line); }
-  .pay:first-child { border-top: 0; }
+  .main { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; transition: padding-right var(--d-slow) var(--ease-move); }
+  .body { flex: 1; display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-1) var(--s-6) var(--s-12); max-width: 1080px; width: 100%; }
+  .main.withside { padding-right: 396px; }
+  .body:has(.ui-empty) { max-width: none; }
+  .rise { animation: ui-rise var(--d-base) var(--ease-out); }
+  /* The cards */
+  .list { display: flex; flex-direction: column; gap: var(--s-2); }
+  .list:has(.ui-empty) { flex: 1; }
+  .ccard { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; color: var(--text); padding: var(--s-3) var(--s-4); }
+  .ccard.on, .ccard.on:hover { box-shadow: 0 0 0 2px var(--accent); }
+  .ccard .t { font-weight: 500; }
+  .ccard .s { color: var(--text-dim); font-size: var(--t-sm); }
+  .brand { width: 44px; height: 28px; border-radius: var(--r-sm); color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
+  /* Payments by agents */
+  .pay { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-4); }
   .pay .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pay .k { color: var(--dim); white-space: nowrap; }
+  .pay .k { color: var(--text-dim); white-space: nowrap; }
   .pay .a { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  .pay .c { width: 90px; text-align: right; }
   .pay .st { width: 80px; text-align: right; }
-  .st.paid { color: var(--ok); } .st.over-limit { color: var(--bad); } .st.filled { color: var(--dim); }
-  .empty { color: var(--dim); padding: 28px 16px; text-align: center; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2); }
+  .st.paid { color: var(--ok); } .st.over-limit { color: var(--bad); } .st.filled { color: var(--text-dim); }
   /* Card settings: a panel floating over the page's right side; it slides in when you pick a card. */
-  .main.withside { padding-right: 408px; }
-  .side { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 360px; overflow: auto; background: var(--bg); border-radius: 16px;
-    box-shadow: 0 0 0 1px var(--line2), 0 18px 48px -12px rgba(20,22,30,0.28), 0 4px 12px -4px rgba(20,22,30,0.12);
-    padding: 20px 22px; display: flex; flex-direction: column; gap: 18px;
-    opacity: 0; transform: translateX(28px); pointer-events: none; visibility: hidden;
-    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.2s; }
-  .side.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  @media (prefers-color-scheme: dark) { .side { box-shadow: 0 0 0 1px var(--line3), 0 18px 48px -12px rgba(0,0,0,0.6); } }
-  @media (prefers-reduced-motion: reduce) { .side, .side.open, .main { transition: none; } }
-  .saved { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 400; opacity: 0; transition: opacity 0.2s; }
+  .side { position: absolute; top: var(--s-3); right: var(--s-3); bottom: var(--s-3); width: 360px; overflow: auto; background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-2);
+    padding: var(--s-5) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); z-index: var(--z-popover);
+    opacity: 0; transform: translateX(16px); pointer-events: none; visibility: hidden;
+    transition: opacity var(--d-fast) var(--ease-in), transform var(--d-fast) var(--ease-in), visibility 0s linear var(--d-fast); }
+  .side.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity var(--d-slow) var(--ease-out), transform var(--d-slow) var(--ease-out); }
+  .side .top { display: flex; align-items: center; gap: var(--s-2); }
+  .side .top h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; flex: 1; }
+  .saved { opacity: 0; gap: 4px; transition: opacity var(--d-fast) var(--ease-out); }
   .saved.on { opacity: 1; }
-  .saved.ok { background: rgba(59,109,17,0.12); color: #3B6D11; }
-  .saved.bad { background: rgba(163,45,45,0.1); color: var(--bad); }
   .saved svg { width: 12px; height: 12px; }
-  .rule .money.ok { border-color: #9CC46F; }
-  .rule .tick { color: #3B6D11; display: inline-flex; margin-right: 6px; opacity: 0; transition: opacity 0.2s; }
+  .plastic { height: 168px; border-radius: var(--r-xl); color: #FFFFFF; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; justify-content: space-between; flex: none; }
+  .plastic .r { display: flex; justify-content: space-between; font-size: var(--t-sm); opacity: 0.88; }
+  .plastic .r b { font-weight: 600; }
+  .plastic .n { font-size: var(--t-lg); font-family: var(--mono); }
+  .rule { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-3); }
+  .rule .val { display: flex; align-items: center; }
+  .rule .money { width: 96px; text-align: right; }
+  .rule .money.ok { border-color: var(--ok); }
+  .rule .tick { color: var(--ok); display: inline-flex; margin-right: 6px; opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
   .rule .tick.on { opacity: 1; }
   .rule .tick svg { width: 12px; height: 12px; }
-  .rule .val { display: flex; align-items: center; }
-  @media (prefers-color-scheme: dark) { .saved.ok, .rule .tick { color: #9BD06A; } .saved.ok { background: rgba(155,208,106,0.14); } }
-  .plastic { height: 168px; border-radius: 14px; color: #fff; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between; }
-  .plastic .r { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.88; }
-  .plastic .n { font-size: 18px; letter-spacing: 0.12em; font-family: var(--mono); }
-  .rules { border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); }
-  .rule { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
-  .rule:first-child { border-top: 0; }
-  .rule input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--text); }
-  .rule .money { width: 96px; height: 28px; border-radius: 7px; border: 1px solid var(--line2); background: transparent; padding: 0 8px; text-align: right; outline: none; }
-  .rule .money:focus { border-color: var(--line3); }
-  .hint { color: var(--dim); font-size: 12px; margin: -8px 0 0; }
-  .row { display: flex; gap: 8px; margin-top: auto; }
-  .list:has(.hero) { flex: 1; }
-  .head[hidden], #paysWrap[hidden] { display: none; }
-  .side .top { display: flex; align-items: center; gap: 10px; margin: -2px 0 -4px; }
-  .side .top b { font-size: 14px; font-weight: 600; flex: 1; }
-  .x { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--dim); }
-  .x:hover { background: var(--hover); color: var(--text); }
-  .x svg { width: 14px; height: 14px; }
-  /* No cards yet: one invitation in the middle of the page. */
-  .hero { margin: auto; width: 520px; max-width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px 0; }
-  .hero .art { position: relative; width: 220px; height: 136px; margin-bottom: 28px; }
-  .hero .back { position: absolute; left: 26px; top: 0; width: 184px; height: 116px; border-radius: 12px; background: var(--soft); transform: rotate(6deg); }
-  .hero .front { position: absolute; left: 10px; top: 14px; width: 184px; height: 116px; border-radius: 12px; background: linear-gradient(135deg, #2A3350, #3E4A6E); box-shadow: 0 10px 24px -10px rgba(20,25,45,0.45); padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; color: rgba(255,255,255,0.85); text-align: left; }
-  .hero .chip { width: 26px; height: 19px; border-radius: 4px; background: linear-gradient(135deg, #E8D9A8, #C9B577); }
-  .hero .dots { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; white-space: nowrap; }
-  .hero h1 { margin: 0; font-size: 20px; font-weight: 600; }
-  .hero p { max-width: 420px; margin: 8px 0 22px; color: var(--dim); line-height: 1.5; }
-  .hero .btn { height: 36px; padding: 0 16px; }
-  .hero .pts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; margin-top: 36px; color: var(--dim); font-size: 12px; }
-  .hero .pts span { display: flex; align-items: center; gap: 6px; }
-  .hero .pts svg { width: 14px; height: 14px; color: #3B6D11; }
-  @media (prefers-color-scheme: dark) { .hero .pts svg { color: #9BD06A; } }
-  /* Add or edit a card: a sheet over the page. */
-  .veil { position: fixed; inset: 0; background: rgba(0,0,0,0.32); display: flex; align-items: center; justify-content: center; z-index: 10; }
-  .sheet { width: 400px; max-width: calc(100vw - 32px); background: var(--bg); border-radius: 14px; box-shadow: 0 0 0 1px var(--line2), 0 16px 40px rgba(0,0,0,0.25); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
-  .sheet h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
-  .sheet label { display: flex; flex-direction: column; gap: 5px; color: var(--dim); font-size: 12px; }
-  .sheet input { height: 36px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 11px; font-size: var(--fs); outline: none; }
-  .sheet input:focus { border-color: var(--line3); }
-  .sheet .two { display: flex; gap: 10px; } .sheet .two label { flex: 1; min-width: 0; }
-  .sheet { max-height: calc(100vh - 32px); overflow: auto; }
-  .billpick { display: flex; flex-direction: column; gap: 5px; }
-  .billpick .lbl { color: var(--dim); font-size: 12px; }
-  .billpick .opts { border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); }
-  .billpick .opt { flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--text); font-size: var(--fs); cursor: pointer; }
-  .billpick .opt:first-child { border-top: 0; }
-  .billpick .opt input { height: auto; width: auto; padding: 0; border: 0; margin: 2px 0 0; accent-color: var(--text); }
-  .billpick .opt b { font-weight: 600; margin-right: 6px; }
-  .billpick .opt.link { color: #2F6FDB; }
-  .billpick .newaddr { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 34px; }
+  .bill { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3); line-height: 1.45; }
+  .bill .k { font-size: var(--t-sm); color: var(--text-dim); margin-bottom: 2px; }
+  .side .ui-hint { margin: 0; font-size: var(--t-sm); }
+  .side .row { display: flex; gap: var(--s-2); margin-top: auto; }
+  /* Add or edit a card: the fields in a dialog. */
+  .cform { display: flex; flex-direction: column; gap: var(--s-3); }
+  .cform label { display: flex; flex-direction: column; }
+  .cform .two { display: flex; gap: 10px; } .cform .two label { flex: 1; min-width: 0; }
+  .billpick { display: flex; flex-direction: column; }
+  .billpick .opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; }
+  .billpick .opt input { margin: 3px 0 0; }
+  .billpick .opt b { font-weight: 500; margin-right: 6px; }
+  .billpick .opt.link { color: var(--accent-text); }
+  .billpick .newaddr { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 12px 12px 36px; }
   .billpick .newaddr[hidden] { display: none; }
-  .billpick.only .opts { box-shadow: none; } .billpick.only .newaddr { padding: 0; }
-  .billpick .three { display: flex; gap: 8px; } .billpick .three input { flex: 1; min-width: 0; } .billpick .three .st { flex: none; width: 72px; } .billpick .three .zip { flex: none; width: 96px; }
-  .dim { color: var(--dim); } .small { font-size: 12px; }
-  .bill { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line2); line-height: 1.45; }
-  .bill .k { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
-  .btn.sm { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
-  .sheet .err { color: var(--bad); font-size: 12px; min-height: 16px; }
-  .sheet .row { margin-top: 4px; justify-content: flex-end; }
+  .billpick.only .ui-rows { box-shadow: none; } .billpick.only .ui-rows > * { border-top: 0; } .billpick.only .newaddr { padding: 0; }
+  .billpick .three { display: flex; gap: var(--s-2); } .billpick .three input { flex: 1; min-width: 0; } .billpick .three .st { flex: none; width: 72px; } .billpick .three .zip { flex: none; width: 96px; }
+  .dim { color: var(--text-dim); } .small { font-size: var(--t-sm); }
+  .cform .ui-error:empty { display: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="main">
-    <div class="head" id="head">
-      <div class="grow"><h1>Cards</h1><p>Agents pay with these only when you say yes. They see a card’s name and last 4, never the number.</p></div>
-      <button class="btn primary" id="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add card</button>
+    <header class="ui-page-head" id="head"><h1>Cards</h1><span class="ui-spacer"></span>
+      <button class="ui-button primary" id="add"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Add card</button>
+    </header>
+    <div class="body">
+      <div class="list" id="list"></div>
+      <section class="ui-section" id="paysWrap"><div class="ui-section-head"><h2>Recent payments by agents</h2></div><div id="pays"></div></section>
     </div>
-    <div class="list" id="list"></div>
-    <div id="paysWrap"><div class="sec">Recent payments by agents</div><div id="pays"></div></div>
   </div>
   <div class="side" id="side" aria-hidden="true"></div>
 </div>
-<div class="veil" id="veil" hidden></div>
 <script src="ui.js"></script>
 <script src="common.js"></script>
 <script src="cards.js"></script>

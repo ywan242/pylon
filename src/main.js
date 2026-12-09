@@ -4712,6 +4712,8 @@ async function pageCommand(t, cmd, arg) {
     case 'sheet-reveal': { const p = sheetPath(a && a.file); if (p) shell.showItemInFolder(p); return true; }
     case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
     case 'files-history': return files.batches().slice(0, 50);
+    // A folder of Files in Finder (a file is shown in its folder, never opened).
+    case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) shell.openPath(p); else shell.showItemInFolder(p); return true; }
     case 'files-add': return files.add((Array.isArray(a.paths) ? a.paths : []).map(String), { into: String(a.into || ''), by: 'You' });
     case 'files-pick': {
       const r = await dialog.showOpenDialog(win, { title: 'Add files', buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections'] });
@@ -5358,7 +5360,8 @@ function serveInternal() {
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
     if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(f).toString());
+    // Pylon's own pages, styles and scripts: never kept from an earlier version.
+    return net.fetch(pathToFileURL(f).toString()).then((r) => { const h = new Headers(r.headers); h.set('cache-control', 'no-store'); return new Response(r.body, { status: r.status, headers: h }); });
   }));
 }
 

@@ -118,7 +118,7 @@
     });
   }
   // ui.confirm('Delete “Budget 2027”?', 'It goes to the Trash.', 'Delete') → true or false.
-  const confirm = (title, text, yes, opt) => dialog({ title, text, actions: [{ label: 'Cancel' }, { label: yes || 'OK', primary: true, danger: !!(opt && opt.danger !== false) && /delete|remove|trash|sign out|stop/i.test(yes || '') }] }).then((v) => v === (yes || 'OK'));
+  const confirm = (title, text, yes, opt) => dialog({ title, text, actions: [{ label: 'Cancel' }, { label: yes || 'OK', primary: true, danger: opt && 'danger' in opt ? !!opt.danger : /delete|remove|trash|sign out|stop|discard/i.test(yes || '') }] }).then((v) => v === (yes || 'OK'));
 
   // ---- Toast: ui.toast('Note moved to Trash', { action: 'Undo', run }). One at a time; stays 4s,
   // longer while hovered.

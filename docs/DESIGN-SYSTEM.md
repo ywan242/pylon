@@ -290,13 +290,13 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
   fills except small dots. 12px versions (chevrons, ×) also use 1.5px.
 - Sizes: 16px in rows, buttons and menus; 12px in small controls; 20px in empty states. App icons
   are the only filled, colored icons.
-- One file holds them (`ui/icons.js`, served to apps as `/_pylon/icons.svg`, a sprite used with
-  `<svg><use href="/_pylon/icons.svg#search"/></svg>`). An icon-only button always has an
+- Pages draw them inline as SVG. An icon-only button always has an
   `aria-label`, and a tooltip with the same words.
 - Color: `--text-dim` at rest, `--text` on hover and when chosen. Never the accent unless the icon
   is the selected state itself.
 
-**App icons.** Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
+**App icons.** Their glyphs are in `ui/system/icons.json`; `src/app-icons.js` makes each app's
+icon (a large and a small drawing). Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
 today marked), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded
 corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), App Builder (a
 cube), Inspiration (a picture in front of another), Cards (a card).
@@ -345,16 +345,17 @@ cube), Inspiration (a picture in front of another), Cards (a card).
 
 ## How apps use it
 
-One file, `ui/system.css`, holds the tokens (light and dark), the base (font, focus ring,
-selection, scroll bars, reduced motion) and the `ui-` components.
+One stylesheet, `system.css`, made by `src/design.js` from `ui/system/tokens.json` (with the
+workspace's `Design/tokens.json` on top) and `ui/system/components.css` (the base: font, focus
+ring, selection, scroll bars, reduced motion; and the `ui-` components). `ui/system/ui.js` has their
+behavior: `ui.menu`, `ui.popover`, `ui.dialog`, `ui.confirm`, `ui.toast`, and tooltips.
 
-- **The shell** (`ui/index.html`) and the note card (`ui/note.html`) link it first, then their own
-  layout file.
-- **Pylon's pages** and the **built-in apps** (`ui/pages/*.html`) link it through `page.css`,
-  which keeps only what's shared by Pylon's pages and imports `system.css`.
+- **The shell** (`ui/index.html`) and the note card (`ui/note.html`) get it put in by Pylon
+  (`insertCSS`), and again whenever it changes.
+- **Pylon's pages** and the **built-in apps** (`ui/pages/*.html`) link `system.css` before
+  `page.css`, and load `ui.js` before `common.js`.
 - **Apps people build** get it as `/_pylon/page.css`, which Pylon already injects before the app's
-  own styles (`src/apps-main.js`). Today that file carries only variables; it will carry all of
-  `system.css`. The `ui-` prefix keeps its classes off an app's own names, so an app can use
+  own styles (`src/apps-main.js`). It is all of `system.css`, and `/_pylon/ui.js` is `ui.js`. The `ui-` prefix keeps its classes off an app's own names, so an app can use
   `<button class="ui-button primary">` or ignore them. `templates/app` uses them, and
   `pyl apps check` warns about hard-coded colors.
 - **Dark mode** comes from one place: `prefers-color-scheme`, which Electron sets in every view from
@@ -373,11 +374,13 @@ The system is data that Pylon reads while it runs, not CSS spread across files.
 - Pylon merges the two into `system.css` and serves that one file to the shell, its own pages,
   the built-in apps and apps people make. When the file changes, every open view restyles at once.
 - Components use only tokens, never a raw color or size, so one value reaches all of them.
-- `Design/` is kept in git like other workspace files, so every change can be undone.
+- `Design/history.json` keeps every applied change with the values before it, so any change can be
+  undone. `Design/proposal.json` holds a change waiting for you (one at a time).
 
 ### The Design page
 
-Opened from Settings › Appearance. It's built from the real files, so it always matches the app.
+Opened from Settings › Appearance (`browser://look`). It's built from the real files, so it always
+matches the app. A value can also be changed by hand in its list; it's checked the same way.
 
 - **Ask in words**, such as "make the grays a little warmer". An agent writes the change to
   `Design/tokens.json` as a proposal.
@@ -387,7 +390,9 @@ Opened from Settings › Appearance. It's built from the real files, so it alway
   change that fails says which value and why.
 - **History** lists applied changes. Undo one, or go back to the default.
 - **Share look** shares it like an app, so a team can use the same one.
-- For agents: `pyl design show`, `pyl design set <token> <value>`, `pyl design reset`.
+- For agents: `pyl look show`, `pyl look try "<what>" <token> <value> …` (a change for you to
+  preview and apply), `pyl look set` (when you asked for exactly that), `pyl look undo`,
+  `pyl look history`, `pyl look reset`. (`pyl design` is already short for `pyl designs`.)
 
 ### New apps
 

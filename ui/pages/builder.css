@@ -1,77 +1,59 @@
-/* App Builder: the list of apps being built (browser://builder) and a build window's header (browser://build). */
-.faint { color: var(--faint); } .dim { color: var(--dim); }
+/* App Builder: the list of apps being built (browser://builder) and a build window's header
+   (browser://build). Built on system.css: ui-page-head, ui-table, ui-empty, ui-tabs, ui-button. */
+.faint { color: var(--text-faint); } .dim { color: var(--text-dim); }
 .mono { font-family: var(--mono); }
-.blist main { padding: 18px 28px 40px; display: flex; flex-direction: column; gap: 16px; max-width: 1180px; }
-.nhead { display: flex; align-items: center; gap: 12px; }
-.nhead .who { flex: 1; min-width: 0; }
-.nhead .nm { display: flex; align-items: center; gap: 8px; }
-.nhead h1 { margin: 0; font-size: 17px; font-weight: 600; }
-.nhead .sub { color: var(--faint); margin-top: 2px; }
-.bbar { display: flex; align-items: center; gap: 8px; }
-.bbar .grow { color: var(--dim); }
-.btable { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.btable table { width: 100%; border-collapse: collapse; }
-.btable th { text-align: left; font-weight: 500; font-size: calc(var(--fs) - 1px); color: var(--faint); background: var(--panel); padding: 8px 14px; border-bottom: 1px solid var(--line); }
-.btable td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.btable tr:last-child td { border-bottom: 0; }
-.btable tbody tr { cursor: default; }
-.btable tbody tr:hover td { background: var(--hover); }
-.btable .app { display: flex; align-items: center; gap: 10px; font-weight: 500; }
-.btable .app .letter { width: 22px; height: 22px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; }
-.btable .cmd { color: var(--faint); font-weight: 400; font-family: var(--mono); font-size: calc(var(--fs) - 1.5px); }
-.btable .ver { display: flex; flex-direction: column; }
-.btable .ver b { font-family: var(--mono); font-weight: 500; font-size: calc(var(--fs) - 1px); }
-.btable .ver span, .btable .who, .btable .when { color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.btable .latest { display: flex; flex-direction: column; gap: 1px; max-width: 460px; }
-.btable .latest .tx { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btable .when { white-space: nowrap; }
-.st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.st i { width: 6px; height: 6px; border-radius: 3px; flex: none; }
-.st.building { color: var(--text); }
-.st.needs { color: var(--ember); font-weight: 500; } .st.needs i { background: var(--ember); }
-.st.live { color: var(--ok); } .st.live i { background: var(--ok); }
-.st.changed { color: var(--dim); } .st.changed i { background: var(--ok); }
-.st.draft, .st.stopped { color: var(--faint); } .st.draft i, .st.stopped i { box-shadow: inset 0 0 0 1.2px var(--faint); }
-.spin { width: 10px; height: 10px; border-radius: 5px; border: 1.5px solid var(--line2); border-top-color: var(--ember); animation: bspin 0.9s linear infinite; flex: none; }
-@keyframes bspin { to { transform: rotate(360deg); } }
-.bempty { border: 1px dashed var(--line2); border-radius: 10px; padding: 40px 24px; text-align: center; color: var(--dim); display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.bempty b { color: var(--strong); }
-.more { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--faint); }
-.more:hover { background: var(--hover); color: var(--text); }
 
-/* A build window's header: its tabs, where the draft stands, Update; and the Files tab. */
+/* ---------- The list */
+body.blist { min-height: 100vh; }
+.blist main { min-height: 100vh; display: flex; flex-direction: column; }
+.blist .ui-page-head { max-width: 1180px; width: 100%; }
+.blist .content { padding: 0 var(--s-6) var(--s-10); max-width: 1180px; width: 100%; animation: ui-rise var(--d-base) var(--ease-out); }
+.blist .ui-empty { animation: ui-rise var(--d-base) var(--ease-out); }
+.btable { border-radius: var(--r-lg); box-shadow: var(--e-0); overflow: hidden; }
+.btable .ui-table th { background: var(--bg); }
+.btable .ui-table td { height: 44px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; transition: background-color var(--d-fast) var(--ease-out); }
+.btable tbody tr:last-child td { border-bottom: 0; }
+.btable .app { display: flex; align-items: center; gap: 10px; font-weight: 500; min-width: 0; }
+.btable .letter { width: 22px; height: 22px; border-radius: 5px; color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: grid; place-items: center; flex: none; }
+.btable .cmd { color: var(--text-faint); font-weight: 400; font-family: var(--mono); font-size: var(--t-sm); }
+.btable .ver { display: flex; flex-direction: column; }
+.btable .ver b { font-family: var(--mono); font-weight: 500; font-size: var(--t-sm); }
+.btable .ver span, .btable .who, .btable .when { color: var(--text-faint); font-size: var(--t-sm); }
+.btable .latest { display: flex; flex-direction: column; max-width: 460px; }
+.btable .latest .tx { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btable .when { white-space: nowrap; }
+.btable td.acts { white-space: nowrap; text-align: right; width: 1%; }
+.btable td.acts > * { vertical-align: middle; }
+
+/* Where an app stands: a dot (or the agent's caret while it builds) and a word. */
+.stc { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.st.building, .st.needs, .st.live { color: var(--text); }
+.st.needs { font-weight: 500; }
+.st.changed { color: var(--text-dim); }
+.st.stopped { color: var(--text-faint); }
+
+/* ---------- A build window's header: its tabs, where the draft stands, Update; and the pages under it. */
 body.bhead { overflow: hidden; }
-.hb { height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); }
-.hb .tab { height: 28px; padding: 0 11px; border-radius: 6px; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
-.hb .tab:hover { background: var(--hover); color: var(--text); }
-.hb .tab.on { background: var(--raise); color: var(--strong); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line2); }
-.hb .tab .n { color: var(--faint); font-weight: 400; }
-.hb .where { color: var(--faint); margin-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pubpop { position: fixed; right: 10px; top: 52px; width: 320px; background: var(--bg); border-radius: 10px; box-shadow: 0 10px 32px rgba(0,0,0,0.2), 0 0 0 1px var(--line2); padding: 14px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
-.pubpop b { font-weight: 600; }
-.pubpop textarea { min-height: 64px; resize: vertical; border: 0; border-radius: 7px; background: var(--deep); box-shadow: inset 0 0 0 1px var(--line); padding: 7px 9px; color: var(--text); font: inherit; outline: none; }
-.pubpop .row { display: flex; gap: 6px; justify-content: flex-end; }
-.pubpop .err { color: var(--bad); white-space: pre-wrap; }
-.empty { padding: 48px 32px; color: var(--dim); display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
-.empty b { color: var(--strong); font-size: 15px; }
-.files { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; overflow: auto; height: calc(100vh - 48px); box-sizing: border-box; }
-.files .fl { border: 1px solid var(--line); border-radius: 8px; }
-.files .fr { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); }
-.files .fr:first-child { border-top: 0; }
-.files .fr span { flex: 1; font-family: var(--mono); font-size: calc(var(--fs) - 1px); }
-.files .probs { color: var(--bad); }
+.hb { height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 var(--s-3); border-bottom: 1px solid var(--line); }
+.hb .ui-tabs .n { color: var(--text-faint); font-weight: 400; }
+.hb .grow { flex: 1; }
+.hb .where { color: var(--text-faint); margin-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bhead #body { height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; }
+.bhead #body > * { animation: ui-rise var(--d-base) var(--ease-out); }
+.files { padding: var(--s-5) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); max-width: 880px; }
+.files .bar { display: flex; align-items: center; gap: 8px; }
+.files .bar .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.files .fr { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 12px; }
+.files .fr span { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .probs { color: var(--bad); font-size: var(--t-sm); background: var(--bad-soft); border-radius: var(--r-md); padding: var(--s-2) var(--s-3); white-space: pre-wrap; }
 .vers { display: flex; flex-direction: column; gap: 6px; }
+.vers h2 { margin: 0 0 6px; font-size: var(--t-md); line-height: 22px; font-weight: 600; }
 .vers div { display: flex; gap: 10px; }
 .vers b { font-family: var(--mono); font-weight: 500; width: 28px; }
-.pubsheet { max-width: 520px; display: flex; flex-direction: column; gap: 10px; }
-.pubsheet b { font-size: 15px; font-weight: 600; color: var(--strong); }
-.pubsheet textarea { min-height: 80px; resize: vertical; border: 0; border-radius: 7px; background: var(--deep); box-shadow: inset 0 0 0 1px var(--line); padding: 7px 9px; color: var(--text); font: inherit; outline: none; }
-.pubsheet .row { display: flex; gap: 6px; justify-content: flex-end; }
-.pubsheet .err { color: var(--bad); white-space: pre-wrap; }
-.pubsheet .vers { margin-top: 12px; }
-.hb .grow { flex: 1; }
-.stc { display: flex; flex-direction: column; gap: 1px; }
-.stc .sub { color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.btable td.acts { white-space: nowrap; text-align: right; }
-.btable td.acts > * { vertical-align: middle; }
-.btable td.acts .more { display: inline-grid; }
+.pubsheet { max-width: 520px; display: flex; flex-direction: column; gap: var(--s-3); }
+.pubsheet h1 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; }
+.pubsheet p { margin: 0; color: var(--text-dim); }
+.pubsheet textarea { min-height: 80px; }
+.pubsheet .row { display: flex; gap: 8px; justify-content: flex-end; }
+.pubsheet .vers { margin-top: var(--s-6); }

@@ -4,24 +4,33 @@ const N = { notes: [], dir: '', conn: null, filter: 'all', q: '', trig: null };
 const short = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : s < 172800 ? 'yesterday' : Math.round(s / 86400) + ' days ago'; };
 const theirs = (n) => !!(n.share && n.share.owner);
 const mine = (n) => !n.agent && !theirs(n);
+const svg = (d, fill) => `<svg width="16" height="16" viewBox="0 0 16 16" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true">${d}</svg>`;
+const ICON = {
+  search: svg('<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/>'),
+  more: svg('<circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/>', true),
+  plus: svg('<path d="M8 3.5v9M3.5 8h9"/>'),
+  note: svg('<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8.5h4M6 11h3"/>'),
+  folder: svg('<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
+};
 
 function render() {
   const c = N.conn;
   const counts = { all: N.notes.length, mine: N.notes.filter(mine).length, agents: N.notes.filter((n) => n.agent && !theirs(n)).length, shared: N.notes.filter(theirs).length };
   const q = N.q.trim().toLowerCase();
   const shown = N.notes.filter((n) => (N.filter === 'all' || (N.filter === 'mine' ? mine(n) : N.filter === 'shared' ? theirs(n) : n.agent && !theirs(n))) && (!q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q)));
-  let h = `<header class="nhead">${c ? chipOf(c, 32) : ''}<div class="who"><div class="nm"><h1>Notes</h1><span class="kind">app</span><span class="stt"><span class="dot ok"></span>On this Mac</span></div>
-    <div class="sub"><button class="link mono" data-act="folder" title="Show in Finder">${esc(N.dir.replace(/^\/Users\/[^/]+/, '~'))}</button></div></div>
-    <label class="search"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="q" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>
-    <button class="btn primary" data-act="new">New note</button></header>`;
-  if (!N.notes.length) {
-    h += `<div class="nempty"><p><b>No notes yet.</b></p><button class="btn" data-act="new">New note</button></div>`;
+  const has = N.notes.length > 0;
+  let h = `<header class="ui-page-head"><h1>Notes</h1>${has ? `<span class="ui-count">${counts.all}</span>` : ''}<span class="ui-spacer"></span>
+    ${has ? `<label class="ui-search">${ICON.search}<input id="q" class="ui-field" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>` : ''}
+    <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button>
+    ${has ? `<button class="ui-button primary" data-act="new">${ICON.plus}New note</button>` : ''}</header>`;
+  if (!has) {
+    h += `<div class="ui-empty">${ICON.note}<h2>No notes yet</h2><p>Write one, or ask an agent in a task to take notes.</p><button class="ui-button primary" data-act="new">${ICON.plus}New note</button></div>`;
   } else {
-    h += `<div class="nbar"><div class="segbar" role="group" aria-label="Show">${[['all', 'All'], ['mine', 'Mine'], ['agents', 'By agents']].concat(counts.shared ? [['shared', 'Shared']] : []).map(([k, l]) => `<button class="${N.filter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="faint">${counts[k]}</span></button>`).join('')}</div><span class="grow"></span></div>`;
-    h += `<table class="ntable"><thead><tr><th>Title</th><th class="w-f">Folder</th><th class="w-e">Last edit</th><th class="w-w">Words</th></tr></thead><tbody>`;
-    h += shown.map((n) => `<tr data-rel="${esc(n.rel)}" tabindex="0"><td><div class="t">${esc(n.title)}${shareBadge(n.share)}</div><div class="s">${esc(n.snippet) || '<span class="faint">Empty</span>'}</div></td>
-      <td class="dim">${esc(n.folder) || '<span class="faint">—</span>'}</td><td class="dim">${esc(n.by)} · ${esc(short(n.at))}</td><td class="dim num">${n.words.toLocaleString()}</td></tr>`).join('');
-    if (!shown.length) h += `<tr class="none"><td colspan="4" class="faint">No matches.</td></tr>`;
+    h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['mine', 'Mine'], ['agents', 'By agents']].concat(counts.shared ? [['shared', 'Shared']] : []).map(([k, l]) => `<button class="${N.filter === k ? 'on' : ''}" aria-pressed="${N.filter === k}" data-filter="${k}">${l}<span class="ui-count">${counts[k]}</span></button>`).join('')}</div>`;
+    h += `<table class="ui-table ntable"><thead><tr><th>Title</th><th class="w-f">Folder</th><th class="w-e">Last edit</th><th class="w-w">Words</th></tr></thead><tbody>`;
+    h += shown.map((n) => `<tr data-rel="${esc(n.rel)}" tabindex="0"><td><div class="t">${esc(n.title)}${shareBadge(n.share)}</div><div class="s">${esc(n.snippet) || 'Empty'}</div></td>
+      <td>${esc(n.folder) || '<span class="faint">—</span>'}</td><td>${esc(n.by)} · ${esc(short(n.at))}</td><td class="num">${n.words.toLocaleString()}</td></tr>`).join('');
+    if (!shown.length) h += `<tr class="none"><td colspan="4">No matches</td></tr>`;
     h += '</tbody></table>';
   }
   h += triggersSection(N.trig);
@@ -42,7 +51,7 @@ document.addEventListener('click', (e) => {
   if (f) { N.filter = f.dataset.filter; render(); return; }
   const a = e.target.closest('[data-act]');
   if (a && a.dataset.act === 'new') { call('note-new', {}); return; }
-  if (a && a.dataset.act === 'folder') { call('notes-folder'); return; }
+  if (a && a.dataset.act === 'more') { window.ui.menu(a, [{ label: 'Show in Finder', icon: ICON.folder, run: () => call('notes-folder') }]); return; }
   const r = e.target.closest('tr[data-rel]');
   if (r) call('note-open', r.dataset.rel);
 });
