@@ -1,15 +1,15 @@
-# Magpie: find good examples for what you're making
+# Inspiration: find good design examples for what you're making
 
 A proposed design, December 2026. Not built yet. Mockup: https://claude.ai/artifact/U3wNZpBSVYCGu3cc2YEpc1
 
-Magpie is a search for design examples. A person (or an agent) describes what they're
+Inspiration is a search for design examples. A person (or an agent) describes what they're
 making. Agents work out which kinds of examples it needs, look in good sources for each kind,
 screen every piece against the ask, and lay the best ones out as a wall of pictures. The
 person saves the ones they like to their Library, and **Design from these** hands them to
 Designs, where an agent designs from them.
 
 It replaces the sample Library in docs/WEB-DESIGN.md as the main way to start a design: that
-library only held what we wrote, while the best examples are already out there. Magpie's
+library only held what we wrote, while the best examples are already out there. Its
 Library holds what the person saved. Live pages and
 `frames` from that plan stay; Designs needs them to design what's found.
 
@@ -27,8 +27,8 @@ Library holds what the person saved. Live pages and
 
 ## How a search runs
 
-1. **Ask.** A line or two: what it is, for whom, the mood. It can come from Magpie's
-   search page, from Designs ("Find references"), or from an agent (`pyl magpie search`).
+1. **Ask.** A line or two: what it is, for whom, the mood. It can come from the Inspiration
+   page, from Designs ("Find references"), or from an agent (`pyl inspiration search`).
 2. **Plan.** An agent reads the ask and writes the plan: the kinds it needs (whole pages,
    scroll motion, type, color, photos…), a query for each, and the sources to use, picked
    from the Sources list by kind. The person sees the plan and can untick a kind, add a
@@ -51,8 +51,8 @@ Library holds what the person saved. Live pages and
    Little else is shown: the source under each, and on hover **Save**, one line on why it
    fits, and **More like this**, which runs another round toward it. Results arrive as they
    come, so the person can start looking at once. Moving pieces play.
-6. **Open one.** Tapping a piece opens its real page in a Pylon tab, with a small Magpie
-   bar over it: previous and next, why it fits, Save, More like this. No detail page of our
+6. **Open one.** Tapping a piece opens its real page in a Pylon tab, with a small
+   Inspiration bar over it: previous and next, why it fits, Save, More like this. No detail page of our
    own: the source page shows it best and gets the visit.
 7. **Library.** Saved pieces go to the person's Library, in collections (one per project,
    named after the search unless changed). A piece keeps its picture, frames, address,
@@ -66,7 +66,7 @@ Library holds what the person saved. Live pages and
 The list of sources is a file the person and agents can change: `data/sources.json`.
 Pylon ships a starter list (below). It has its own page, Sources, away from the search: a
 card per source, grouped by kind, tapped to turn it on or off, and a box to paste a site to
-add. Agents use `pyl magpie sources`.
+add. Agents use `pyl inspiration sources`.
 
 A source:
 
@@ -106,7 +106,7 @@ Kinds: `pages` (whole sites and landing pages), `screens` (app and web UI, flows
 (stock photos and video usable in a design), `icons` (icons and illustrations), `3d`
 (models, scenes, textures), `brand` (logos and identity), `systems` (design systems).
 
-Adding one: paste an address on the Sources page, or `pyl magpie sources add <url>`. An agent
+Adding one: paste an address on the Sources page, or `pyl inspiration sources add <url>`. An agent
 fills in the rest: it finds the search address by trying one, reads the terms (setting `terms` and `via`) and license,
 picks the kinds, and writes a line of notes. One an agent adds on its own shows as **New**
 until the person keeps it, and isn't used in plans before that. Removing one is a switch, or
@@ -181,7 +181,7 @@ Bits and Uiverse are references, as everywhere in our plans: we write our own.
 Products that already do part of this, to learn from: Mobbin's plain-language search and
 its MCP; Refero's semantic search and "Styles" with an MCP for coding agents; Savee and
 Cosmos, which search by image and color. None plans a search across many sources and screens
-the results for one ask; that is what Magpie adds.
+the results for one ask; that is what Inspiration adds.
 
 ## Rights and good manners
 
@@ -197,7 +197,7 @@ the results for one ask; that is what Magpie adds.
 
 ## The app
 
-Magpie is a Pylon app (APPS.md): `cmd` `magpie`.
+Inspiration is a Pylon app (APPS.md): `cmd` `inspiration`.
 
 ```
 data/sources.json            the sources (above)
@@ -208,7 +208,7 @@ data/library/<collection>/<n>.json  a saved piece, with its picture and frames b
 data/searches/<id>/shots/    its pictures and frames
 ```
 
-| `pyl magpie …` | |
+| `pyl inspiration …` | |
 | --- | --- |
 | `search "<ask>" [--for <design>]` | plans and runs a search; prints its id |
 | `plan <id>` / `plan <id> "<change>"` | the plan, or change it |
@@ -219,12 +219,12 @@ data/searches/<id>/shots/    its pictures and frames
 | `sources add <url> [--kinds …]` / `sources remove <id>` / `sources on|off <id>` | change the list |
 | `use <collection> --design <design>` | Design from these |
 
-The design agent in Designs reads a search with `pyl magpie library <collection>` and the
+The design agent in Designs reads a search with `pyl inspiration library <collection>` and the
 pictures in its folder.
 
 ## Look
 
-Magpie shows other people's best work, so it has to look the part, plainly: light, like
+Inspiration shows other people's best work, so it has to look the part, plainly: light, like
 the rest of Pylon, with no decoration that means nothing; one big search box; a wall of
 pictures with almost no text, so the work carries the colour. The mockup's five screens:
 
@@ -232,7 +232,7 @@ pictures with almost no text, so the work carries the colour. The mockup's five 
    plans to look for as chips (tap one to leave it out, + to add); recent searches.
 2. **The wall:** pictures at their own shapes, filter chips by kind, Save and More like
    this on hover.
-3. **Open one:** the source's own page, with the Magpie bar.
+3. **Open one:** the source's own page, with the Inspiration bar.
 4. **Library:** saved pieces by collection; Design from these.
 5. **Sources:** cards by kind, each with a small check for on; a site agents found, waiting
    for Keep; a box to add one.
@@ -244,7 +244,7 @@ pictures with almost no text, so the work carries the colour. The mockup's five 
   connection exists.
 - Plan, collect, screen and the wall; Save, More like this, opening the source page; the
   Library; Design from these into Designs.
-- The Sources page and `pyl magpie sources`.
+- The Sources page and `pyl inspiration sources`.
 
 Later: the other kinds, starting from App Builder and Dashboards, sharing a search, and
 a person's taste learned across searches.
