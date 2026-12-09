@@ -3184,40 +3184,63 @@ const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.ope
 // An agent's fetch tools are often turned away (a 403 from a site's bot check); a real browser
 // isn't. This one is hidden and kept apart from the user's: its own cookies, none of their
 // sign-ins, so a page an agent reads never gets the user's session.
-let browseWin = null, browseBusy = Promise.resolve();
-function browser() {
-  if (browseWin && !browseWin.isDestroyed()) return browseWin;
+// Up to BROWSE_AT_ONCE hidden windows, so agents looking at the web in parallel load their pages
+// at the same time; more visits than that wait for a free window. They share one cookie jar, so a
+// bot check passed in one counts in all.
+const BROWSE_AT_ONCE = 4, BROWSE_MAX = 60000;
+const browseFree = [], browseWait = [];
+let browseCount = 0;
+function browseWindow() {
   const { BrowserWindow } = require('electron');
-  browseWin = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: 'persist:pyl-browse', sandbox: true, contextIsolation: true, javascript: true, backgroundThrottling: false } });
-  browseWin.webContents.setUserAgent(app.userAgentFallback);
-  browseWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  browseWin.on('closed', () => { browseWin = null; });
-  return browseWin;
+  const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: 'persist:pyl-browse', sandbox: true, contextIsolation: true, javascript: true, backgroundThrottling: false } });
+  w.webContents.setUserAgent(app.userAgentFallback);
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  return w;
 }
-// Load a page and wait until it settles (a bot check may send it on once or twice).
-async function browseLoad(url) {
-  const w = browser(), wc = w.webContents;
+function browseTake() {
+  while (browseFree.length) { const w = browseFree.pop(); if (!w.isDestroyed()) return Promise.resolve(w); browseCount--; }
+  if (browseCount < BROWSE_AT_ONCE) { browseCount++; return Promise.resolve(browseWindow()); }
+  return new Promise((r) => browseWait.push(r));
+}
+function browseGive(w, broken) {
+  if (broken || w.isDestroyed()) { if (!w.isDestroyed()) w.destroy(); browseCount--; const next = browseWait.shift(); if (next) { browseCount++; next(browseWindow()); } return; }
+  const next = browseWait.shift();
+  if (next) next(w); else browseFree.push(w);
+}
+// Load a page and wait until it settles (a bot check may send it on once or twice). A page that
+// never finishes loading is stopped at 25 s and read as it is: loadURL alone can wait forever.
+async function browseLoad(w, url) {
+  const wc = w.webContents;
   let last = Date.now();
   const moved = () => { last = Date.now(); };
   wc.on('did-navigate', moved); wc.on('did-finish-load', moved);
+  const until = Date.now() + 25000;
   try {
-    await wc.loadURL(url).catch(() => {});
-    const until = Date.now() + 25000;
+    await Promise.race([wc.loadURL(url).catch(() => {}), sleep(20000)]);
     while (Date.now() < until && (wc.isLoading() || Date.now() - last < 1500)) await sleep(250);
+    if (wc.isLoading()) wc.stop();
   } finally { wc.off('did-navigate', moved); wc.off('did-finish-load', moved); }
   return wc;
 }
-const browseOne = (fn) => { const p = browseBusy.then(fn, fn); browseBusy = p.catch(() => {}); return p; };
+// One visit in one window, none longer than 60 s: a window stuck past that (a page whose script
+// never lets go) is thrown away and a fresh one takes its place.
+async function browseOne(fn) {
+  const w = await browseTake();
+  let timer, broken = false;
+  const cap = new Promise((_, no) => { timer = setTimeout(() => { broken = true; no(new Error('The page took too long to load. Try another page.')); }, BROWSE_MAX); });
+  try { return await Promise.race([fn(w), cap]); }
+  finally { clearTimeout(timer); browseGive(w, broken); }
+}
 const PYLON_API = {
-  page: (url) => browseOne(async () => {
-    const wc = await browseLoad(url);
+  page: (url) => browseOne(async (w) => {
+    const wc = await browseLoad(w, url);
     const r = await wc.executeJavaScript(`({ title: document.title, url: location.href,
       text: (document.body && document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n'),
       links: [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: (a.innerText || a.title || '').trim().replace(/\\s+/g, ' ').slice(0, 120) })).filter((l) => /^https?:/.test(l.href)).slice(0, 400) })`, true);
     return r;
   }),
-  shot: (url) => browseOne(async () => {
-    const wc = await browseLoad(url);
+  shot: (url) => browseOne(async (w) => {
+    const wc = await browseLoad(w, url);
     const img = await wc.capturePage();
     const dir = path.join(app.getPath('userData'), 'screenshots');
     fs.mkdirSync(dir, { recursive: true });
@@ -3227,10 +3250,10 @@ const PYLON_API = {
   }),
   // A file (a PDF, an .ics): fetched in the same browser, after its site's page, so a bot check
   // passed there counts.
-  fetch: (url, from) => browseOne(async () => {
+  fetch: (url, from) => browseOne(async (w) => {
     const ses = session.fromPartition('persist:pyl-browse');
     let r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback } }).catch(() => null);
-    if ((!r || r.status === 403 || r.status === 503) && from) { await browseLoad(from); r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback, Referer: from } }).catch(() => null); }
+    if ((!r || r.status === 403 || r.status === 503) && from) { await browseLoad(w, from); r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback, Referer: from } }).catch(() => null); }
     if (!r) return { status: 0, type: '', buf: Buffer.alloc(0) };
     return { status: r.status, type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()) };
   }),
