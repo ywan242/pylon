@@ -3,9 +3,15 @@
 // New tiles wait for Keep; a tile's ··· opens its settings (refresh, time range, how it works).
 // Drag a tile's title to move it, its corner to size it.
 const ITEM = params.get('d') || '';
-const S = { d: null, open: '', asking: null, busy: new Set() };
-const PAL = ['#2F7CF6', '#E8572B', '#2F8F4E', '#7A5AF8', '#0E7490', '#B7791F', '#C11574', '#5D6067'];
-const MORE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
+const S = { d: null, open: '', asking: null, busy: new Set(), seen: null, vals: new Map() };
+// Chart series take the data colors, in this order.
+const PAL = ['blue', 'orange', 'green', 'purple', 'teal', 'yellow', 'pink', 'gray'].map((c) => `var(--c-${c})`);
+const MORE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
+const PLUS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const CHART = '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3"/></svg>';
+// A motion token's value, in ms or as an easing.
+const tok = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const msOf = (name, d) => { const v = tok(name); return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : d; };
 const EVERY = [[300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour'], [86400, 'Every day']];
 const everyText = (s) => { const e = EVERY.find((x) => x[0] === s); return e ? e[1].toLowerCase() : s < 3600 ? `every ${Math.round(s / 60)} min` : s < 86400 ? `every ${Math.round(s / 3600)} h` : `every ${Math.round(s / 86400)} d`; };
 
@@ -57,9 +63,9 @@ function chartSvg(t, w, h) {
     d.series.forEach((s, si) => {
       let p = '', on = false;
       s.values.forEach((v, i) => { if (v === null) { on = false; return; } p += `${on ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; on = true; });
-      if (d.series.length === 1 && !s.values.includes(null)) marks += `<path d="${p}L${x(n - 1).toFixed(1)} ${y(lo).toFixed(1)}L${x(0).toFixed(1)} ${y(lo).toFixed(1)}Z" fill="${PAL[0]}" opacity="0.08"/>`;
-      marks += `<path d="${p}" fill="none" stroke="${PAL[si % PAL.length]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-      if (n <= 40) s.values.forEach((v, i) => { if (v !== null) marks += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${n <= 14 ? 2.6 : 1.6}" fill="${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></circle>`; });
+      if (d.series.length === 1 && !s.values.includes(null)) marks += `<path d="${p}L${x(n - 1).toFixed(1)} ${y(lo).toFixed(1)}L${x(0).toFixed(1)} ${y(lo).toFixed(1)}Z" style="fill:${PAL[0]}" opacity="0.08"/>`;
+      marks += `<path d="${p}" fill="none" style="stroke:${PAL[si % PAL.length]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (n <= 40) s.values.forEach((v, i) => { if (v !== null) marks += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${n <= 14 ? 2.6 : 1.6}" style="fill:${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></circle>`; });
     });
     for (let i = 0; i < n; i += every) marks += `<text x="${x(i).toFixed(1)}" y="${h - 4}" text-anchor="${n === 1 ? 'middle' : i === 0 ? 'start' : 'middle'}">${esc(d.labels[i])}</text>`;
   } else {
@@ -69,7 +75,7 @@ function chartSvg(t, w, h) {
         const v = s.values[i];
         if (v === null) return;
         const x0 = left + i * slot + gap / 2 + si * bw, y0 = y(Math.max(0, v)), y1 = y(Math.min(0, v));
-        marks += `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(1, bw - (k > 1 ? 1 : 0)).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" rx="${bw > 6 ? 2 : 0}" fill="${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></rect>`;
+        marks += `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(1, bw - (k > 1 ? 1 : 0)).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" rx="${bw > 6 ? 2 : 0}" style="fill:${PAL[si % PAL.length]}"><title>${esc(d.labels[i])}${s.name ? ' · ' + esc(s.name) : ''}: ${esc(fmt(v, unit))}</title></rect>`;
       });
       if (i % every === 0) marks += `<text x="${(left + i * slot + slot / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle">${esc(d.labels[i])}</text>`;
     }
@@ -81,13 +87,13 @@ function spark(vals, tone) {
   if (!vals || vals.length < 2) return '';
   const w = 120, h = 28, lo = Math.min(...vals), hi = Math.max(...vals);
   const p = vals.map((v, i) => `${i ? 'L' : 'M'}${((i / (vals.length - 1)) * w).toFixed(1)} ${(h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4)).toFixed(1)}`).join('');
-  const c = tone === 'down' || tone === 'bad' ? 'var(--down)' : tone === 'up' || tone === 'ok' ? 'var(--up)' : PAL[0];
-  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${p}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  const c = tone === 'down' || tone === 'bad' ? 'var(--bad)' : tone === 'up' || tone === 'ok' ? 'var(--ok)' : PAL[0];
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${p}" fill="none" style="stroke:${c}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 }
 const isNum = (s) => /^[\s$€£¥+-]*[\d,.]+\s*[%kKMB]?\s*$/.test(s);
 function body(t) {
   const d = t.data;
-  if (!d) return t.error ? '' : `<div class="tnote" style="margin-top:8px">${t.busy ? 'Getting its data…' : 'No data yet.'}</div>`;
+  if (!d) return t.error ? '' : `<div class="tnote gap">${t.busy ? 'Getting its data…' : 'No data yet.'}</div>`;
   if (t.as === 'number') {
     return `<div class="num" title="${esc(fmt(d.value, d.unit))}">${esc(fmt(d.value, d.unit))}</div>` +
       (d.delta ? `<div class="delta ${esc(d.tone)}">${d.tone === 'up' ? '▲ ' : d.tone === 'down' ? '▼ ' : ''}${esc(d.delta)}</div>` : '') +
@@ -95,7 +101,7 @@ function body(t) {
   }
   if (t.as === 'table') {
     const r = d.columns.map((_, i) => d.rows.length && d.rows.every((row) => !row[i] || isNum(row[i])));
-    return `<div class="tbody"><table class="ttable"><thead><tr>${d.columns.map((c, i) => `<th${r[i] ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>` +
+    return `<div class="tbody"><table class="ui-table ttable"><thead><tr>${d.columns.map((c, i) => `<th${r[i] ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>` +
       (d.rows.length ? d.rows.map((row) => `<tr>${d.columns.map((_, i) => `<td${r[i] ? ' class="r"' : ''} title="${esc(row[i])}">${esc(row[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${d.columns.length}" class="tnote">No rows.</td></tr>`) +
       '</tbody></table></div>';
   }
@@ -119,20 +125,20 @@ function tileHtml(t) {
   const broken = !making && !failed && t.error;
   const cls = ['tile', 'w' + w, chart && !making && !failed ? 'chart' : '', S.open === t.id ? 'on' : fresh ? 'fresh' : '', making ? 'making' : '', broken && !fresh ? 'broken' : ''].filter(Boolean).join(' ');
   const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow' && t.range !== S.d.range) ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
-  const badge = making ? '<span class="badge mk">Being made</span>' : failed ? '<span class="badge bad">Not made</span>' : fresh ? `<span class="badge new">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="badge bad">Broken</span>' : t.paused ? '<span class="badge pz">Paused</span>' : '';
-  const more = making || failed ? '' : `<button class="more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
+  const badge = making ? '<span class="ui-badge accent">Being made</span>' : failed ? '<span class="ui-badge bad">Not made</span>' : fresh ? `<span class="ui-badge accent">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="ui-badge bad">Broken</span>' : t.paused ? '<span class="ui-badge">Paused</span>' : '';
+  const more = making || failed ? '' : `<button class="ui-button ui-icon-button sm more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
   const rows = t.h ? `;grid-row:span ${t.h}` : '';
-  let h = `<section class="${cls}${t.h ? ' sized' : ''}" style="grid-column:span ${w}${rows}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
+  let h = `<section class="ui-card ${cls}${t.h ? ' sized' : ''}" style="grid-column:span ${w}${rows}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
   if (making) {
-    h += `<div class="tnote" style="margin-top:4px">You asked: “${esc(t.ask)}”</div>`;
+    h += `<div class="tnote">You asked: “${esc(t.ask)}”</div>`;
     const steps = (t.work && t.work.steps) || [];
     h += `<div class="steps">${steps.length ? steps.map((s, i) => `<div><b>${i === steps.length - 1 ? '…' : '✓'}</b><span>${esc(s)}</span></div>`).join('') : `<div><b>…</b><span>${esc(S.d.agent)} is looking for the data</span></div>`}</div>`;
-    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="btn small" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="btn small" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="ui-button sm" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
     return h + '</section>';
   }
   if (failed) {
-    h += `<div class="tnote" style="margin-top:4px">You asked: “${esc(t.ask)}”</div><div class="terr">${esc(t.note || 'The agent didn’t make it.')}</div>`;
-    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="btn small" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="btn small" data-act="discard" data-id="${esc(t.id)}">Discard</button><button class="btn small primary" data-act="again" data-id="${esc(t.id)}">Ask again</button></div>`;
+    h += `<div class="tnote">You asked: “${esc(t.ask)}”</div><div class="terr">${esc(t.note || 'The agent didn’t make it.')}</div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">Discard</button><button class="ui-button sm primary" data-act="again" data-id="${esc(t.id)}">Ask again</button></div>`;
     return h + '</section>';
   }
   h += body(t);
@@ -141,16 +147,16 @@ function tileHtml(t) {
   if (fresh) {
     const ask = (t.change && t.change.ask) || t.ask;
     h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} made this tile.`}</span>` +
-      `<button class="btn small" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
-      `<button class="btn small" data-act="askchange" data-id="${esc(t.id)}">Ask for changes</button>` +
-      (t.data ? `<button class="btn small primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : '') + '</div>';
+      `<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
+      `<button class="ui-button sm" data-act="askchange" data-id="${esc(t.id)}">Ask for changes</button>` +
+      (t.data ? `<button class="ui-button sm primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : '') + '</div>';
   } else if (broken) {
-    h += `<div class="tbar"><span class="why"></span><button class="btn small" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
+    h += `<div class="tbar"><span class="why"></span><button class="ui-button sm" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
   }
   // Being changed: a ring turns around the tile; its number shows the change in the task.
-  if (work) h += `<svg class="ring" aria-hidden="true"><rect width="100%" height="100%" rx="10" pathLength="100"/><rect class="run" width="100%" height="100%" rx="10" pathLength="100"/></svg>` +
+  if (work) h += `<svg class="ring" aria-hidden="true"><rect width="100%" height="100%" rx="8" pathLength="100"/><rect class="run" width="100%" height="100%" rx="8" pathLength="100"/></svg>` +
     (t.change.id ? `<button class="rn" data-act="askfocus" data-id="${esc(t.change.id)}" title="Change ${esc(t.change.n)}: show it in the task">${esc(t.change.n)}</button>` : '');
-  if (!making && !failed) h += `<span class="grip" data-grip="${esc(t.id)}" title="Drag to resize · double-click for its usual size" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>`;
+  if (!making && !failed) h += `<span class="grip" data-grip="${esc(t.id)}" title="Drag to resize · double-click for its usual size" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>`;
   return h + '</section>';
 }
 function drawCharts() {
@@ -168,12 +174,12 @@ function liveText() {
   const busy = S.d.tiles.some((t) => t.busy) || S.busy.size;
   const last = Math.max(0, ...kept.map((t) => t.okAt || 0));
   if (!kept.length) return '';
-  if (busy) return '<i></i>Updating…';
+  if (busy) return '<span class="ui-spinner sm"></span>Updating…';
   if (kept.every((t) => t.paused)) return '';
-  return `<i></i>Live${last ? ' · updated ' + esc(ago(last)) : ''}`;
+  return `<span class="ui-dot ok"></span>Live${last ? ' · updated ' + esc(ago(last)) : ''}`;
 }
 // Resizing a tile by its corner grip: the outline snaps to whole columns and to rows of ROW px.
-const ROW = 132, GAP = 14;
+const ROW = 132, GAP = 16; // as in dash.css (.dgrid4)
 const usualW = (t) => (t.as === 'number' ? 1 : 2);
 let rs = null;
 document.addEventListener('mousedown', (e) => {
@@ -275,13 +281,13 @@ function slide(change) {
   for (const el of tiles) {
     const a = before.get(el), b = el.getBoundingClientRect();
     if (!a || (a.left === b.left && a.top === b.top)) continue;
-    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: msOf('--d-slow', 240), easing: tok('--ease-move') || 'ease' });
   }
 }
 function render() {
   if (mv && mv.on) { mv.later = true; return; }
   const d = S.d;
-  if (!d) { $('grid').innerHTML = '<div class="dempty2"><b>This dashboard is gone.</b><span>It was deleted or renamed.</span></div>'; return; }
+  if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('refresh').hidden = true; return; }
   document.title = d.title;
   $('name').textContent = d.title;
   const n = d.tiles.length, fresh = d.tiles.filter((t) => t.state === 'new').length;
@@ -290,16 +296,34 @@ function render() {
   $('live').innerHTML = lv;
   $('live').hidden = !lv;
   $('refresh').hidden = !d.tiles.some((t) => t.state === 'kept');
+  // While it's empty, the empty state carries the one primary button.
+  $('ask').hidden = !n;
   Frame.set({ title: d.title, meta: $('meta').textContent, actions: [{ id: 'ask', label: 'New tile', primary: true }, { id: 'refresh', label: 'Refresh' }] });
   if (!n) {
-    $('grid').innerHTML = `<div class="dempty2" style="grid-column:1/-1"><b>No tiles yet.</b><span>Ask for one in your own words, like “orders today”, “revenue by day” or “disk space on my server”. An agent finds the data in your connections or sheets and makes the tile; you keep it if it's right.</span><button class="btn small primary" data-act="ask">New tile</button></div>`;
+    $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>No tiles yet</h2><p>Ask an agent for one in your own words, like “orders today”.</p><button class="ui-button primary" data-act="ask">${PLUS}New tile</button></div>`;
   } else {
     // New tiles first, so they're seen; then as the agent and the user placed them.
     $('grid').innerHTML = d.tiles.map(tileHtml).join('');
+    marks();
   }
   renderSet();
   drawCharts();
   fitRows();
+}
+// Tiles that weren't there before fade in; a number that changed flashes once. Nothing else moves
+// when data updates.
+function marks() {
+  const first = !S.seen;
+  if (first) S.seen = new Set();
+  for (const t of S.d.tiles) {
+    const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"]`);
+    if (!el) continue;
+    if (!first && !S.seen.has(t.id)) el.classList.add('arrive');
+    S.seen.add(t.id);
+    const num = el.querySelector('.num'), v = num ? num.textContent : null, was = S.vals.get(t.id);
+    if (num && was !== undefined && was !== v) num.classList.add('ui-flash');
+    S.vals.set(t.id, v);
+  }
 }
 // The grid's rows are ROW px: a tile someone sized spans its rows; any other spans as many as its
 // content needs. So a tall tile doesn't stretch the ones beside it: they fill in next to it.
@@ -364,22 +388,22 @@ function renderSet() {
   if (t.at) how += `<dt>Last run</dt><dd>${esc(ago(t.at))}${t.ms ? '' : ''}${t.error ? ' · failed' : ''}</dd>`;
   how += `<dt>Made by</dt><dd>${esc(t.by || 'An agent')}${t.at ? '' : ''}${t.task ? ` · <button class="link" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}</dd>`;
   how += '</dl>';
-  if (script && t.code) how += `<span class="lbl">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
-  if (t.error) how += `<span class="lbl">Last error</span><pre>${esc(t.error)}</pre>`;
+  if (script && t.code) how += `<span class="ui-label">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
+  if (t.error) how += `<span class="ui-label">Last error</span><pre>${esc(t.error)}</pre>`;
   how += '<p class="hint">To change what it shows, ask: an agent edits the script.</p>';
   const openDetails = p.querySelector('details') ? p.querySelector('details').open : false;
   // The title being typed stays as typed, and where the caret was.
   const f = p.dataset.id === t.id && document.activeElement && document.activeElement.id === 'tTitle' ? { v: document.activeElement.value, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
   const top = p.scrollTop;
-  p.innerHTML = `<div class="hd"><h2 id="setT">Tile settings</h2><span class="grow" style="flex:1"></span><button class="btn small x" data-act="close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
-    <label class="lbl" for="tTitle">Title</label><input id="tTitle" class="field" value="${esc(t.title)}" maxlength="80" autocomplete="off">
-    <label class="lbl" for="tEvery">Refresh</label>
-    <div style="display:flex;gap:8px;align-items:center"><select id="tEvery" class="field" style="flex:1">${EVERY.map(([s, l]) => `<option value="${s}"${!t.paused && t.every === s ? ' selected' : ''}>${l}</option>`).join('')}${EVERY.some((e) => e[0] === t.every) ? '' : `<option value="${t.every}"${t.paused ? '' : ' selected'}>${esc(everyText(t.every || 900).replace(/^e/, 'E'))}</option>`}<option value="paused"${t.paused ? ' selected' : ''}>Paused</option></select>
-    <button class="btn small" data-act="now" data-id="${esc(t.id)}" style="height:32px"${t.state === 'kept' || t.state === 'new' ? '' : ' disabled'}>↻ Now</button></div>
+  p.innerHTML = `<div class="hd"><h2 id="setT">Tile settings</h2><span class="ui-spacer"></span><button class="ui-button ui-icon-button sm" data-act="close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
+    <label class="ui-label" for="tTitle">Title</label><input id="tTitle" class="ui-field" value="${esc(t.title)}" maxlength="80" autocomplete="off">
+    <label class="ui-label" for="tEvery">Refresh</label>
+    <div class="every"><select id="tEvery" class="ui-field">${EVERY.map(([s, l]) => `<option value="${s}"${!t.paused && t.every === s ? ' selected' : ''}>${l}</option>`).join('')}${EVERY.some((e) => e[0] === t.every) ? '' : `<option value="${t.every}"${t.paused ? '' : ' selected'}>${esc(everyText(t.every || 900).replace(/^e/, 'E'))}</option>`}<option value="paused"${t.paused ? ' selected' : ''}>Paused</option></select>
+    <button class="ui-button" data-act="now" data-id="${esc(t.id)}"${t.state === 'kept' || t.state === 'new' ? '' : ' disabled'}>Refresh now</button></div>
     <p class="hint">${esc(hint)}</p>
-    ${script ? `<label class="lbl" for="tRange">Time range</label><select id="tRange" class="field">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
+    ${script ? `<label class="ui-label" for="tRange">Time range</label><select id="tRange" class="ui-field">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
     <details${openDetails ? ' open' : ''}><summary>How this tile works</summary>${how}</details>
-    <div class="foot"><button class="btn small danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span style="flex:1"></span><button class="btn small primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
+    <div class="foot"><button class="ui-button sm danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span class="ui-spacer"></span><button class="ui-button sm primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
   p.scrollTop = p.dataset.id === t.id ? top : 0;
   p.dataset.id = t.id;
   if (f) { const i = $('tTitle'); i.value = f.v; i.focus(); i.setSelectionRange(f.a, f.b); }
@@ -419,14 +443,14 @@ function openAsk(anchor, tileId, text) {
   closeAsk();
   const t = tileId && S.d.tiles.find((x) => x.id === tileId);
   const p = document.createElement('div');
-  p.className = 'askpop';
+  p.className = 'ui-popover askpop';
   p.setAttribute('role', 'dialog');
   p.setAttribute('aria-labelledby', 'askT');
   p.innerHTML = `<label id="askT" for="askText">${t ? `Change “${esc(t.title)}”` : 'New tile'}</label>
     <p>${t ? 'Say what should be different. An agent changes it; you keep the change or undo it.' : 'Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.'}</p>
-    <textarea id="askText" placeholder="${t ? 'Like: show it by week, or only paid orders' : 'Like: revenue by day, from Stripe'}">${esc(text || '')}</textarea>
-    ${t ? '' : `<div class="chips">${IDEAS.map((x) => `<button type="button" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
-    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="btn small" data-act="askcancel">Cancel</button><button class="btn small primary" data-act="asksend">${t ? 'Ask' : 'Make it'}</button></div>`;
+    <textarea id="askText" class="ui-field" rows="3" placeholder="${t ? 'Like: show it by week, or only paid orders' : 'Like: revenue by day, from Stripe'}">${esc(text || '')}</textarea>
+    ${t ? '' : `<div class="chips">${IDEAS.map((x) => `<button type="button" class="ui-button sm" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
+    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="ui-button sm quiet" data-act="askcancel">Cancel</button><button class="ui-button sm primary" data-act="asksend">${t ? 'Ask' : 'Make it'}</button></div>`;
   document.body.appendChild(p);
   S.asking = { el: p, tile: tileId || '', anchor };
   const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 200, right: innerWidth / 2 + 200, bottom: 80 };
@@ -440,7 +464,9 @@ function openAsk(anchor, tileId, text) {
 function closeAsk() {
   if (!S.asking) return;
   const a = S.asking.anchor;
-  S.asking.el.remove();
+  const el = S.asking.el;
+  el.classList.add('leaving');
+  setTimeout(() => el.remove(), msOf('--d-fast', 100));
   S.asking = null;
   if (a && a.setAttribute) { a.setAttribute('aria-expanded', 'false'); if (a.focus && document.contains(a)) a.focus(); }
 }
@@ -487,7 +513,7 @@ document.addEventListener('click', async (e) => {
     case 'close': S.open = ''; render(); break;
     case 'task': call('design-task', a.dataset.task); break;
     case 'keep': go('dash-keep'); break;
-    case 'discard': if (!t || t.state !== 'making' || confirm('Stop the agent and discard this tile?')) go('dash-discard'); break;
+    case 'discard': if (!t || t.state !== 'making' || await window.ui.confirm('Discard this tile?', 'The agent stops making it.', 'Discard', { danger: true })) go('dash-discard'); break;
     case 'stop': go('dash-stop'); break;
     case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
     case 'clearchange': go('dash-change-clear'); break;
@@ -495,7 +521,7 @@ document.addEventListener('click', async (e) => {
     case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;
     case 'fix': if (t) openAsk(a, id, `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;
     case 'now': S.busy.add(id); render(); await call('dash-refresh', { item: ITEM, id }).catch((err) => toast(err.message)); S.busy.delete(id); load(); break;
-    case 'remove': if (t && confirm(`Remove “${t.title}” from this dashboard?`)) { S.open = ''; go('dash-tile-remove'); } break;
+    case 'remove': if (t && await window.ui.confirm(`Remove “${t.title}”?`, 'It comes off this dashboard.', 'Remove', { danger: true })) { S.open = ''; go('dash-tile-remove'); } break;
   }
 });
 Frame.on((id) => {
