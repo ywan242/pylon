@@ -274,6 +274,19 @@ function setupApps(M) {
     }
     return t;
   }
+  // An app's own icon.svg, if its folder has one, so an app not from the catalog shows its drawing too.
+  const ownIcons = new Map(); // file → { at, uri }
+  function ownIcon(cmd) {
+    const f = path.join(S().folder(cmd), 'icon.svg');
+    let at;
+    try { at = fs.statSync(f).mtimeMs; } catch (e) { return undefined; }
+    const c = ownIcons.get(f);
+    if (c && c.at === at) return c.uri;
+    let uri;
+    try { const b = fs.readFileSync(f); uri = b.length < 64 * 1024 ? 'data:image/svg+xml;base64,' + b.toString('base64') : undefined; } catch (e) {}
+    ownIcons.set(f, { at, uri });
+    return uri;
+  }
   // The left panel's entries: each app in this workspace, with its state.
   function sidebar() {
     return S().list().map((a) => {
@@ -281,10 +294,10 @@ function setupApps(M) {
       const cat = !sh && M.catalogMark ? M.catalogMark(M.wsNow(), a.cmd) : null; // from Pylon's catalog
       if (cat) {
         const cnote = !a.ok ? 'Has problems' : cat.waiting ? (cat.newer ? `v${cat.waiting} needs a newer Pylon` : `v${cat.waiting} is waiting for you`) : `v${cat.v}`;
-        return { id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, fromCatalog: true, icon: cat.icon || undefined, state: a.ok && !cat.waiting ? 'ok' : 'needs', stateNote: cnote, about: a.about };
+        return { id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, fromCatalog: true, icon: cat.icon || ownIcon(a.cmd), state: a.ok && !cat.waiting ? 'ok' : 'needs', stateNote: cnote, about: a.about };
       }
       const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : 'On this Mac';
-      return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, shared: !!sh, state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
+      return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, shared: !!sh, icon: ownIcon(a.cmd), state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
     });
   }
 
