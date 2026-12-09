@@ -362,16 +362,58 @@ selection, scroll bars, reduced motion) and the `ui-` components.
 - **Old names** (`--dim`, `--faint`, `--side-*`, `--line2`, `--panel`, `--deep`…) stay as aliases
   of the new tokens until every file has moved, then go.
 
+## One source, changed in one place
+
+The system is data that Pylon reads while it runs, not CSS spread across files.
+
+- **Pylon's defaults** live in `ui/system/tokens.json` (every color, size, radius, shadow and
+  motion value, light and dark) and `ui/system/icons.json` (the app glyphs).
+- **Your changes** live in `Design/tokens.json` in the workspace (`~/Pylon/<workspace>/Design/`),
+  holding only the values you changed. Pylon updates never touch it.
+- Pylon merges the two into `system.css` and serves that one file to the shell, its own pages,
+  the built-in apps and apps people make. When the file changes, every open view restyles at once.
+- Components use only tokens, never a raw color or size, so one value reaches all of them.
+- `Design/` is kept in git like other workspace files, so every change can be undone.
+
+### The Design page
+
+Opened from Settings › Appearance. It's built from the real files, so it always matches the app.
+
+- **Ask in words**, such as "make the grays a little warmer". An agent writes the change to
+  `Design/tokens.json` as a proposal.
+- **The proposal** lists each value as old → new, with a live preview of a sample app in light and
+  dark. Discard or Apply everywhere.
+- **Checks before Apply:** the values must fit the schema, and text must keep 4.5:1 contrast. A
+  change that fails says which value and why.
+- **History** lists applied changes. Undo one, or go back to the default.
+- **Share look** shares it like an app, so a team can use the same one.
+- For agents: `pyl design show`, `pyl design set <token> <value>`, `pyl design reset`.
+
+### New apps
+
+- Every app gets `/_pylon/page.css` (the merged system) and `/_pylon/ui.js` (menus, dialogs,
+  toasts, focus and motion), so a new app follows your look with no work.
+- `pyl apps new` starts from a template that already uses the `ui-` components, the page header
+  and the empty state.
+- App Builder's agent reads `pyl apps guide design`, a short version of this document.
+- `pyl apps check` flags hard-coded colors, font sizes and radii and names the token to use.
+  `pyl apps shot` captures the app in light and dark.
+- An app takes a glyph from the shared set or brings its own `icon.svg`, checked against the icon
+  rules.
+
 ## Moving to it
 
-1. Add `ui/system.css` with tokens, base and components; alias the old variables to it.
+1. Add `ui/system/tokens.json`, the merge with `Design/tokens.json` into `system.css`, and its
+   serving; add base and components; alias the old variables to it.
 2. The shell: sidebar rows, tabs, menus, toasts, the add-connection dialog.
 3. Pylon's pages: Home, a task, a connection, Settings.
 4. The apps, one at a time: page header, search, buttons, menus, empty states, then their own
    parts (Calendar's grid, Sheets' cells, Files' list, Notes' editor, Designs' board, Dashboards'
    tiles, App Builder, Inspiration).
-5. Serve all of it to apps as `/_pylon/page.css`; move the app template onto it.
-6. Remove the aliases and the old per-app copies (`.segbar`, the four spinners, `.newb`, the extra
+5. Serve all of it to apps as `/_pylon/page.css` and `/_pylon/ui.js`; move the app template onto
+   it; add `pyl apps check`, `pyl apps guide design` and `pyl design`.
+6. The Design page.
+7. Remove the aliases and the old per-app copies (`.segbar`, the four spinners, `.newb`, the extra
    toasts and menus).
 
 Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the three text sizes.
