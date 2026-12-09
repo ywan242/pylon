@@ -29,10 +29,9 @@ Library holds what the person saved. Live pages and
 
 1. **Ask.** A line or two: what it is, for whom, the mood. It can come from the Inspiration
    page, from Designs ("Find references"), or from an agent (`pyl inspiration search`).
-2. **Plan.** An agent reads the ask and writes the plan: the kinds it needs (whole pages,
-   scroll motion, type, color, photos…), a query for each, and the sources to use, picked
-   from the Sources list by kind. The person sees the plan and can untick a kind, add a
-   source, or change it in words. Search starts it.
+2. **Plan.** The person doesn't pick kinds: an agent reads the ask and picks the kinds it
+   needs (whole pages, scroll motion, type, color, photos…), 2 to 5, most useful first
+   (`pyl inspiration plan`). The wall's filter chips show what it picked.
 3. **Collect.** One hidden task per source, side by side, under the search's task (the same
    mechanism as Ask for a change). Each opens the source's search for its query, reads the
    results, and opens the best few: a picture of each, a filmstrip if it moves (`frames`),
@@ -197,30 +196,29 @@ the results for one ask; that is what Inspiration adds.
 
 ## The app
 
-Inspiration is a Pylon app (APPS.md): `cmd` `inspiration`.
+Inspiration is a Pylon framework app in the app catalog (pylon-apps, `apps/inspiration/`),
+`cmd` `inspiration`. Its page and functions use the design system (DESIGN-SYSTEM.md). An app has
+no network, so agents do the browsing; the app keeps the files and checks them.
 
 ```
-data/sources.json            the sources (above)
-data/searches/<id>/search.json  the ask, the plan, its state, the task
-data/searches/<id>/results/<n>.json  one piece: source, address, title, kind, scores, why,
-                             what to take, use and license
-data/library/<collection>/<n>.json  a saved piece, with its picture and frames beside it
-data/searches/<id>/shots/    its pictures and frames
+data/sources.json                         the sources (the starter list until first changed)
+data/searches/<id>/search.json            the ask and the kinds an agent picked
+data/searches/<id>/items/<item>.json      one example: kind, title, address, source, why, fit 1-10
+data/searches/<id>/images/<item>.<ext>    its picture
+data/library/<collection>/…               saved examples, the same shape
 ```
+
+Search on the page makes the search (`new`) and hands it to one agent with
+`pylon.agent.ask`; the agent runs `pyl inspiration guide`, picks the kinds (`plan`), and adds
+each good example as it finds it (`add --image @file`), so the wall fills in live.
 
 | `pyl inspiration …` | |
 | --- | --- |
-| `search "<ask>" [--for <design>]` | plans and runs a search; prints its id |
-| `plan <id>` / `plan <id> "<change>"` | the plan, or change it |
-| `results <id> [--kind]` | the wall as text: each piece with its scores and why |
-| `save <id> <n> [--to <collection>]` / `more <id> <n>` | as on the wall |
-| `library [<collection>]` | saved pieces |
-| `sources [--kind]` | the sources |
-| `sources add <url> [--kinds …]` / `sources remove <id>` / `sources on|off <id>` | change the list |
-| `use <collection> --design <design>` | Design from these |
-
-The design agent in Designs reads a search with `pyl inspiration library <collection>` and the
-pictures in its folder.
+| `guide` | how an agent runs a search |
+| `new --ask` / `plan --search --kind …` / `add …` / `drop` / `forget` | a search and its examples |
+| `searches` / `search --id [--kind]` | the searches, one search's examples |
+| `save --search --item [--to]` / `unsave` / `library [--collection]` | the library |
+| `sources [--kind] [--all]` / `source-add` / `source-set` / `source-remove` | the sources |
 
 ## Look
 
@@ -228,22 +226,22 @@ Inspiration shows other people's best work, so it has to look the part, plainly:
 the rest of Pylon, with no decoration that means nothing; one big search box; a wall of
 pictures with almost no text, so the work carries the colour. The mockup's five screens:
 
-1. **Search:** "Find what good looks like." One box for the ask; under it, the kinds it
-   plans to look for as chips (tap one to leave it out, + to add); recent searches.
+1. **Search:** "Find design examples." One box for the ask, and recent searches. No kind
+   picker: the agent decides.
 2. **The wall:** pictures at their own shapes, filter chips by kind, Save and More like
    this on hover.
-3. **Open one:** the source's own page, with the Inspiration bar.
+3. **Open one:** the source's own page, in a new tab. (The Inspiration bar on it comes later.)
 4. **Library:** saved pieces by collection; Design from these.
 5. **Sources:** cards by kind, each with a small check for on; a site agents found, waiting
    for Keep; a box to add one.
 
 ## First version
 
-- Kinds: pages, sections, motion, type, color, photos.
-- The starter sources for those kinds, `browse` only; signed-in sources once their
-  connection exists.
-- Plan, collect, screen and the wall; Save, More like this, opening the source page; the
-  Library; Design from these into Designs.
+- All thirteen kinds, picked by the agent from the ask.
+- The starter sources (51), `browse` ones searched by agents; person-only ones (Pinterest,
+  Dribbble, Behance) offered as "Also look yourself" links; signed-in ones off.
+- One agent per search; Save, More like this, opening the source page; the Library; Design
+  from these into Designs.
 - The Sources page and `pyl inspiration sources`.
 
 Later: the other kinds, starting from App Builder and Dashboards, sharing a search, and
