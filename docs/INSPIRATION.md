@@ -29,9 +29,10 @@ Library holds what the person saved. Live pages and
 
 1. **Ask.** A line or two: what it is, for whom, the mood. It can come from the Inspiration
    page, from Designs ("Find references"), or from an agent (`pyl inspiration search`).
-2. **Plan.** The person doesn't pick kinds: an agent reads the ask and picks the kinds it
-   needs (whole pages, scroll motion, type, color, photos…), 2 to 5, most useful first
-   (`pyl inspiration plan`). The wall's filter chips show what it picked.
+2. **Plan.** The person doesn't pick kinds: an agent reads the ask and picks the kind of the
+   thing being made (a landing page: whole pages; a logo: brand), almost always one. A second
+   only when the ask names it; never ingredients it didn't ask for (`pyl inspiration plan`).
+   Mood and behavior in the ask ("calm", "scroll story") are what to look for in that kind.
 3. **Collect.** One hidden task per source, side by side, under the search's task (the same
    mechanism as Ask for a change). Each opens the source's search for its query, reads the
    results, and opens the best few: a picture of each, a filmstrip if it moves (`frames`),
@@ -228,7 +229,7 @@ pictures with almost no text, so the work carries the colour. The mockup's five 
 
 1. **Search:** "Find design examples." One box for the ask, and recent searches. No kind
    picker: the agent decides.
-2. **The wall:** pictures at their own shapes, filter chips by kind, Save and More like
+2. **The wall:** pictures at their own shapes, filter chips by kind when there are several, Save and More like
    this on hover.
 3. **Open one:** the source's own page, in a new tab. (The Inspiration bar on it comes later.)
 4. **Library:** saved pieces by collection; Design from these.
