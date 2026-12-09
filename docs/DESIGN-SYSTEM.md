@@ -296,6 +296,20 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
 - Color: `--text-dim` at rest, `--text` on hover and when chosen. Never the accent unless the icon
   is the selected state itself.
 
+**App icons.** Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
+day dots), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded corner),
+Designs (a frame with crop marks), Dashboards (three bars on a baseline), App Builder (a cube),
+Inspiration (a picture in front of another), Cards (a card).
+- Drawn white on the app's data color, on a 24px grid with round ends, filling 62% of the tile
+  (78% at 16 to 20px).
+- The line is 1.6px at 48px and up, 1.9px at 28 to 40px, and 2.4px at 16 to 20px, so small sizes stay sharp.
+- The tile's corner is 24% of its size, with a 0.5px darker edge so light colors hold on white.
+- Sizes: 16px in the sidebar and tabs, 40px on Home, 64px and up in the app's own page and
+  the Dock.
+- A soft finish (a faint top light) is an option, not the default.
+- Letters stay only for connections without a site icon, and for apps people make that bring no
+  `icon.svg`.
+
 ## Motion rules
 
 1. Animate only what appears, leaves, moves or changes state. Never text, numbers or whole lists
