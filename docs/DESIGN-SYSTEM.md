@@ -297,16 +297,20 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
   is the selected state itself.
 
 **App icons.** Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
-day dots), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded corner),
-Designs (a frame with crop marks), Dashboards (three bars on a baseline), App Builder (a cube),
-Inspiration (a picture in front of another), Cards (a card).
-- Drawn white on the app's data color, on a 24px grid with round ends, filling 62% of the tile
-  (78% at 16 to 20px).
-- The line is 1.6px at 48px and up, 1.9px at 28 to 40px, and 2.4px at 16 to 20px, so small sizes stay sharp.
-- The tile's corner is 24% of its size, with a 0.5px darker edge so light colors hold on white.
-- Sizes: 16px in the sidebar and tabs, 40px on Home, 64px and up in the app's own page and
-  the Dock.
-- A soft finish (a faint top light) is an option, not the default.
+today marked), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded
+corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), App Builder (a
+cube), Inspiration (a picture in front of another), Cards (a card).
+- Solid and flat: a white glyph on the app's data color, with no gradient or gloss.
+- On a 24px grid with a light line and round ends: the line is about 5% of the glyph (1.2 units at
+  48px and up, 1.3 at 28 to 40px). At most one filled detail (today, the sun, the latest point).
+- At 16 to 20px the line is heavier (2.2 units), and Sheets, Notes and Designs use simpler drawings,
+  so the sidebar stays sharp.
+- The glyph fills 62% of the tile (78% at 16 to 20px). The tile's corner is 24% of its size, with a
+  0.5px darker edge.
+- Sizes: 16px in the sidebar and tabs, 40px on Home, 64px and up on the app's own page and in the
+  Dock.
+- Weight checked against open icon sets for reference only: Lucide's 2px line looks heavy on a
+  colored tile, and Phosphor's Light weight reads cleanest. Our drawings are our own.
 - Letters stay only for connections without a site icon, and for apps people make that bring no
   `icon.svg`.
 
