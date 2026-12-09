@@ -1,0 +1,359 @@
+# Design system
+
+One look for Pylon and every app in it: the shell (sidebar, tabs, menus, task lines), Pylon's own
+pages (Home, a task, a connection, Settings), the built-in apps (Calendar, Sheets, Files, Notes,
+Designs, Dashboards, App Builder, Inspiration) and apps people build.
+
+It is ours. We read other systems to learn what works (Apple's HIG, Radix Colors, Vercel Geist,
+GitHub Primer, Atlassian, Material 3 motion, Linear, Raycast) and copied none of their values or
+code.
+
+Mockup: the design canvas "Pylon design system" (token sheet, components, before and after),
+https://claude.ai/artifact/3uK6TrAeLTs9cuceaE1bfz
+
+## Principles
+
+1. **Light first.** Design and check every screen in light. Dark is a second set of the same tokens,
+   never a separate design.
+2. **Quiet by default.** White page, gray sidebar, near-black text, one blue accent. Color means
+   something: blue is where you are or what you can act on, ember is an agent at work or waiting on
+   you, red is danger. Nothing else gets a color.
+3. **No decoration that means nothing.** No glows, gradients, floating pictures, dashed boxes or
+   badges that say what is already obvious ("APP").
+4. **Same thing, same look.** A button, a menu, a search field, a page header or an empty state
+   looks and moves the same in the shell, in Settings and in every app.
+5. **Dense but calm.** 13px text, 28px controls, 4px grid. Space separates groups; lines are a last
+   resort.
+6. **Motion explains, then gets out of the way.** Short, eased, and only for things that appear,
+   leave or move. Off when the system asks for reduced motion.
+7. **Plain words.** Short labels, sentence case, the verb on the button.
+
+## Where we are (audit, December 2026)
+
+Each part of Pylon grew its own small style. Counted across `ui/style.css`, `ui/note.css`,
+`ui/pages/*.css` and the app template:
+
+| What | Today | Examples |
+| --- | --- | --- |
+| Colors | 118 distinct hex values; three palettes with different names for the same thing (`--side-dim`, `--dim`; `--field`, `--bg`; `--card` is `#FAFAF8` in the shell and `var(--bg)` in pages) | `ui/style.css:3-27`, `ui/pages/page.css:2-25`, `ui/note.css:4-19` |
+| Reds | four reds for "danger": `#C2410C`, `#C2412D`, `#C8371F`, `#B65A4A` | `ui/style.css:11`, `:82`, `:140`, `:174` |
+| Blues | five blues, one per app: `#2F7CF6` (selection), `#3B6FD8` (Files), `#2563EB` (Dashboards), `#6EA0FF`, `#4F5BD5` (Inspiration mockup) | `ui/style.css:11`, `ui/pages/files.css:9`, `ui/pages/dash.css:3` |
+| Faint text | `#8A8C92` on white is 3.4:1, under the 4.5:1 that small text needs | `ui/style.css:9`, `ui/pages/page.css:19` |
+| Type sizes | 30 sizes, from 8px to 22px, half of them fixed px that ignore the Text size setting | `font-size: 12.5px` ×28, `11.5px` ×7, `calc(var(--fs) - 1.5px)` ×20 |
+| Weights | 400, 500, 600, 650 and 700 | |
+| Radii | 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18px | buttons 6px (`page.css:53`), toolbar buttons 8px (`calendar.css:9`) and 9px (`files.css:34`) |
+| Control heights | 20, 22, 24, 26, 28, 30, 32, 34, 36px | `.btn` 28px in pages, 30px in the shell (`style.css:261`), `.btn.small` 26px in pages, 24px in a sheet (`sheet.css:6`) |
+| Buttons | two `.btn` definitions that differ (shell: gray fill; pages: white with a ring); primary buttons hand-made per app (`calendar.css:15 .newb`, `style.css:232 .addr-conn.connect`, `style.css:288 .hand-back`) | |
+| Segmented controls | `.seg` (26px, 3px track) in pages, `.segbar` (22px, 2px track) copied into Notes and Designs | `page.css:66`, `notes.css:6`, `designs.css:8` |
+| Search fields | white with a line (Notes, Designs), gray fill and 2× wider (Files), and the shell's address bar | `notes.css:21`, `designs.css:22`, `files.css` |
+| Menus | four: `.rowmenu` (9px radius), `.wsmenu`, `.pmenu` (8px, 12.5px text), Notes' own `.menu` (9px, 30px rows) | `style.css:134`, `style.css:72`, `page.css:115`, `notes.css:51` |
+| Dialogs | the shell's `.add` (12px, 30/80 shadow), the note card's modal (`note.css:30`), Calendar's `.sheet` (`calendar.css:130`) | |
+| Toasts | three: the shell's dark bar (`style.css:165`), the pages' dark pill (`page.css:95`, again in `settings.css:72`), the note card's toast (`note.css:117`) | |
+| Shadows | 31 different `box-shadow` recipes for raised things | |
+| Page headers | every app different: Notes, Designs and Dashboards show an icon, an "APP" badge, "On this Mac" and the folder path; Sheets and Files a bare title; Calendar the dates; "Triggers" is an uppercase label in Notes and a 21px heading in Designs | screenshots in the mockup |
+| Empty states | seven: dashed boxes (`notes.css:35`, `designs.css:40`, `dash.css:33`, `builder.css:37`), centered blocks with a colored tile (`sheets.css:25`), centered text (`files.css:76`, `dash.css:124`), a left-aligned block (`builder.css:55`) | |
+| Focus | ten different focus styles: ember outline in the shell (`style.css:36`), gray outline in pages (`page.css:38`), ember ring on fields (`style.css:81`), green inset in a sheet, blue inset in Dashboards, none on some fields | |
+| Motion | 13 durations (0.1s to 0.6s), five easings, 22 keyframes, four copies of the same spinner (`spin`, `dspin`, `aspin`, `bspin`, `askspin`); reduced motion is handled in the shell and pages but not in apps | |
+| Z-index | 17 values from 1 to 50 with no plan | |
+| Icons | stroke widths 1.3, 1.35, 1.4, 1.5, 1.6, 1.7, 1.8, 2, 2.2 on 16, 12, 10 and 24px grids | |
+| Dark mode | two switches: the shell reads `body.dark` (set from settings), pages and apps read `prefers-color-scheme`; the pages' file is written dark first with light as the override | `style.css:17`, `page.css:2-25` |
+| Apps | an app gets only page.css's variables (`src/apps-main.js:189`), so the template makes its own buttons and fields (`templates/app/page/app.css`), with a different font order | |
+
+## Tokens
+
+All tokens are CSS custom properties in one file (see How apps use it). Names are plain: what the
+thing is for, not what color it is.
+
+### Color, light
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--bg` | `#FFFFFF` | the page |
+| `--bg-soft` | `#F6F6F4` | the sidebar, a table's header row, a segmented control's track, wells |
+| `--bg-raised` | `#FFFFFF` | menus, popovers, dialogs (set apart by their shadow) |
+| `--text` | `#16171A` | text and icons |
+| `--text-dim` | `#5D6067` | secondary text (6.3:1 on white) |
+| `--text-faint` | `#6C6F76` | captions, counts, placeholders (5.0:1 on white, 4.6:1 on `--bg-soft`) |
+| `--text-off` | `#A6A8AD` | disabled text only |
+| `--line` | `#EDEDEA` | separators, table rules |
+| `--line-strong` | `#DEDED9` | borders of fields, outlined buttons, cards |
+| `--hover` | `rgba(22,23,26,0.045)` | a row or quiet button under the pointer |
+| `--pressed` | `rgba(22,23,26,0.08)` | while pressed; an open menu's button |
+| `--selected` | `#ECECE8` | the chosen row in a list or the sidebar |
+| `--solid` | `#16171A` | primary buttons, switches on, the toast |
+| `--on-solid` | `#FFFFFF` | text on `--solid` |
+| `--accent` | `#4F5BD5` | links, focus ring, selected cells and items, checkboxes, the current day |
+| `--accent-soft` | `rgba(79,91,213,0.10)` | a selection's fill, a field's focus halo |
+| `--accent-text` | `#3F4AB8` | accent-colored text on white (7.3:1) |
+| `--agent` | `#E8572B` | an agent running (the caret), something waiting on you (the dot); marks only, never text (3.6:1) |
+| `--agent-soft` | `rgba(232,87,43,0.12)` | behind the agent's live pill |
+| `--ok` | `#2F7D4A` | done, connected |
+| `--warn` | `#A85F00` | needs attention, not broken |
+| `--bad` | `#C8371F` | errors, delete, failed |
+| `--bad-soft` | `rgba(200,55,31,0.08)` | behind an error message |
+| `--scrim` | `rgba(16,17,20,0.24)` | behind a dialog |
+
+**Data colors** are a separate set, for things people color themselves (calendars, chart series,
+an app's icon tile, a workspace's dot). They never mean state:
+`--c-gray #6B6E75`, `--c-red #D1453B`, `--c-orange #D9692B`, `--c-yellow #C69214`,
+`--c-green #3A8C5C`, `--c-teal #2E8A94`, `--c-blue #3F6FD9`, `--c-indigo #5B5FD6`,
+`--c-purple #8457C7`, `--c-pink #C2477F`. Each has a `-soft` partner at 12% for fills (a
+calendar entry's block).
+
+App colors live only in the app's icon. Inside a page every app uses the shared tokens, so
+Sheets' grid selection, Files' drop zone and Dashboards' new tile all use `--accent`.
+
+### Color, dark
+
+The same names, a second set of values under `prefers-color-scheme: dark`:
+
+`--bg #131316`, `--bg-soft #18181B`, `--bg-raised #1E1F23`, `--text #F2F2F0`,
+`--text-dim #A3A3AD`, `--text-faint #8A8A94`, `--text-off #5C5C66`,
+`--line rgba(255,255,255,0.08)`, `--line-strong rgba(255,255,255,0.14)`,
+`--hover rgba(255,255,255,0.05)`, `--pressed rgba(255,255,255,0.09)`,
+`--selected rgba(255,255,255,0.09)`, `--solid #F2F2F0`, `--on-solid #111214`,
+`--accent #8D96F2`, `--accent-soft rgba(141,150,242,0.16)`, `--accent-text #A9B0F6`,
+`--agent #FF6B3D`, `--ok #6CCB84`, `--warn #E0A447`, `--bad #FF8A75`,
+`--scrim rgba(0,0,0,0.5)`. Shadows get darker and the 1px ring lighter (below).
+
+### Type
+
+Inter, then the system font. Mono: `ui-monospace, "SF Mono", Menlo, monospace`.
+Sizes follow Settings › Text size (`--fs`: 12, 13 or 14.5px); every size is a step from it, never a
+fixed px value.
+
+| Token | Default | Line height | Weight | Use |
+| --- | --- | --- | --- | --- |
+| `--t-xs` | 11px | 14px | 500 | badges, keyboard keys, tiny counts |
+| `--t-sm` | 12px | 16px | 400 | captions, hints, table headers, menu shortcuts |
+| `--t-base` | 13px | 20px | 400 / 500 | everything else: body, labels, buttons, rows |
+| `--t-md` | 15px | 22px | 600 | section titles ("Triggers"), dialog titles, empty-state titles |
+| `--t-lg` | 18px | 24px | 600 | the page title, one per page |
+| `--t-xl` | 24px | 30px | 600 | rare: a big number on a dashboard tile |
+
+Weights: 400 for text, 500 for labels, buttons and the chosen row, 600 for titles. No 650 or 700.
+No uppercase labels with letter spacing; section labels are sentence case. Numbers in tables use
+`font-variant-numeric: tabular-nums`.
+
+### Space
+
+A 4px grid: `--s-1 4px`, `--s-2 8px`, `--s-3 12px`, `--s-4 16px`, `--s-5 20px`, `--s-6 24px`,
+`--s-8 32px`, `--s-10 40px`, `--s-12 48px`. Two half steps for tight spots: `2px` and `6px`.
+
+- Inside a control: 8 to 12px across.
+- Between controls in a row: 8px. Between a label and its field: 6px.
+- Between groups on a page: 24px. Between sections: 32px.
+- Page padding: 24px on the sides, 20px at the top; content up to 1080px wide, or the full width for
+  grids, calendars and sheets.
+
+### Size
+
+Controls: `--h-sm 24px`, `--h-md 28px` (default), `--h-lg 32px`. Rows in lists and menus: 28px;
+table rows: 36px, or 44px with a second line. Icons: 16px (12px inside small controls, 20px in empty
+states).
+
+### Radius
+
+`--r-sm 4px` (badges, checkboxes, keys), `--r-md 6px` (buttons, fields, rows, menu items, tabs),
+`--r-lg 8px` (cards, menus, popovers, tables), `--r-xl 12px` (dialogs, the task box, big panels),
+`--r-full 999px` (pills, avatars, switches). A thing inside another gets a smaller radius than its
+container.
+
+### Elevation
+
+Four levels. Each above flat is a 1px ring plus a soft shadow, so edges stay crisp on white.
+
+| Token | Use | Light |
+| --- | --- | --- |
+| `--e-0` | flat: cards and tables | `0 0 0 1px var(--line)` |
+| `--e-1` | lifted on hover: a card you can open, a dragged item | `0 0 0 1px var(--line-strong), 0 1px 2px rgba(16,17,20,0.06)` |
+| `--e-2` | floating: menus, popovers, tooltips, the Share card | `0 0 0 1px var(--line-strong), 0 2px 4px rgba(16,17,20,0.05), 0 8px 24px -4px rgba(16,17,20,0.12)` |
+| `--e-3` | over everything: dialogs, toasts | `0 0 0 1px var(--line-strong), 0 4px 8px rgba(16,17,20,0.06), 0 24px 56px -12px rgba(16,17,20,0.24)` |
+
+Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255,0.1)` ring.
+
+### Motion
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--d-fast` | 100ms | hover and press colors, a checkbox, anything leaving |
+| `--d-base` | 160ms | menus and popovers appearing, a switch, a segmented control's thumb, a toast |
+| `--d-slow` | 240ms | a dialog, the side panel opening, a sheet sliding |
+| `--ease-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | things arriving or settling (the curve Pylon's panel already uses) |
+| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
+| `--ease-move` | `cubic-bezier(0.4, 0, 0.2, 1)` | things moving from one place to another on screen |
+
+Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms. Those are
+the only two loops.
+
+### Layers
+
+`--z-raised 1` (a sticky table header), `--z-sticky 10` (page headers, toolbars), `--z-menu 30`,
+`--z-popover 40` (Share card, pickers), `--z-modal 50`, `--z-toast 60`, `--z-tooltip 70`.
+
+## Components
+
+Each is a `ui-` class in the shared file, so it can't collide with an app's own class names. Every
+interactive component has the same five states: rest, hover (`--hover` or a darker fill), pressed
+(`--pressed`), focus (the ring below) and disabled (40% opacity, no hover).
+
+**Focus ring.** One for everything that takes the keyboard: `outline: 2px solid var(--accent);
+outline-offset: 2px`, shown on `:focus-visible` only. Fields show it as their border turning
+`--accent` plus a 3px `--accent-soft` halo. Cells and rows inside a grid use an inset 2px ring.
+
+**Button** `ui-button`
+- Kinds: `primary` (`--solid` fill, `--on-solid` text; one per view), default (white, a
+  `--line-strong` ring), `quiet` (no fill until hover; toolbars), `danger` (default look, `--bad`
+  text; filled `--bad` only in a confirm dialog).
+- Sizes: `sm` 24px, md 28px, `lg` 32px. Padding 10px (sm 8px). Radius `--r-md`. Text `--t-base`
+  500. An icon sits 6px before the label.
+- `ui-icon-button`: square, same heights, quiet by default, an `aria-label` always.
+- A keyboard hint inside a button: `ui-kbd`, 60% opacity.
+
+**Field** `ui-field` (input, select, textarea)
+- 28px (32px in dialogs), `--r-md`, `--bg` fill, `--line-strong` border, placeholder `--text-faint`.
+- Focus: `--accent` border and halo. Error: `--bad` border, the message under it in `--t-sm --bad`.
+- `ui-search`: a field with a 16px search icon inside on the left, up to 240px wide, the same in
+  every app.
+- A label sits above its field (`--t-sm` 500 `--text-dim`), or to the left in Settings rows.
+
+**Segmented control** `ui-seg`: a `--bg-soft` track, 2px inset, `--r-md`; the chosen item is a
+white thumb with `--e-1`. 24px (sm) or 28px. For 2 to 4 short choices, like Week, Month, Year.
+
+**Switch** `ui-switch`: 32×18px, off `--line-strong`, on `--solid`; the knob slides at `--d-base`.
+**Checkbox** and **radio**: 14px, `--r-sm`, checked `--accent`.
+
+**Menu** `ui-menu`: `--bg-raised`, `--e-2`, `--r-lg`, 4px padding, 180 to 280px wide. Items 28px,
+`--r-md`, a 16px icon at the left, a shortcut or detail in `--text-faint` at the right, a chevron for
+a submenu. Separators: 1px `--line` with 4px around. A group title: `--t-sm` `--text-faint`. Danger
+items in `--bad`. Opens at `--d-base` (fade plus 4px), closes at `--d-fast` (fade). One menu for the
+sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
+
+**Popover** `ui-popover`: the menu's surface with 12 to 16px padding, for small forms (Share,
+pickers, a confirm under its button). A confirm says what will happen and has the danger button on
+the right.
+
+**Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
+title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`
+(fade plus scale from 0.98), closes at `--d-fast`. Escape closes it; focus stays inside.
+
+**Toast** `ui-toast`: `--solid` with `--on-solid` text, `--r-lg`, `--e-3`, bottom center, 36px high;
+one line and at most one action (Undo) in `--accent` on dark. Stays 4s, longer while hovered.
+
+**Tooltip** `ui-tooltip`: `--solid`, `--t-sm`, `--r-sm`, after 500ms of hover, for icon-only
+buttons and cut-off names.
+
+**Badge** `ui-badge`: `--t-xs` 500, 18px, `--r-sm`, `--bg-soft` fill and `--text-dim` text; tinted
+kinds `ok`, `warn`, `bad`, `accent`. For counts and short states ("Draft", "Shared"), never for
+labels the page already shows.
+
+**Status dot** `ui-dot`: 6px. `ok` connected, `agent` waiting on you, `bad` failed, hollow for off.
+The **agent caret** (a 3×11px `--agent` bar, blinking) means an agent is working; it is the only
+blinking thing in Pylon.
+
+**Tabs** `ui-tabs`: pills 28px, `--r-md`; the current one `--bg-soft` with `--line` ring and 500
+weight. Same in the shell's strip and inside apps (a sheet's tabs, Settings' sections).
+
+**List row** `ui-row`: 28px, `--r-md`, 8px across, 16px icon, name, then a count or a status at the
+right; hover `--hover`, chosen `--selected` and 500. The sidebar, Settings' sections and any picker
+use it. Its ⋯ shows on hover in place of the status.
+
+**Table** `ui-table`: header row `--t-sm` `--text-faint` 500 on `--bg`, rows 36px (44px with a
+second line), `--line` between rows, `--hover` under the pointer, the chosen row `--accent-soft`.
+Inside a card when it sits among other content; edge to edge when it is the page.
+
+**Card** `ui-card`: `--bg`, `--e-0`, `--r-lg`, 16px padding. A card you can open lifts to `--e-1`
+on hover at `--d-fast`. Settings groups are cards of rows split by `--line`.
+
+**Page header** `ui-page-head`: one pattern for every app and Pylon page. 56px; the title
+(`--t-lg`), an optional count in `--text-faint`, then on the right the search, quiet buttons, a ⋯
+for the rest, and at most one primary button. No app icon, "APP" badge, "On this Mac" or folder path
+in the header; "Show in Finder" lives in the ⋯ menu. Views (All, Mine, By agents) sit under it as a
+`ui-seg`.
+
+**Section** `ui-section`: a `--t-md` title, an optional count and action on its right, 12px above
+its content, 32px from the section before.
+
+**Empty state** `ui-empty`: centered in the space it fills, up to 360px wide: a 20px icon in
+`--text-faint`, the title (`--t-md`, what's missing, "No notes yet"), one line in `--text-dim`
+(what to do), and one button. No dashed box, no colored tile. Inside a section (no triggers yet) it
+is a single `--text-faint` line instead. While a page is empty, its header drops the primary button and the empty state carries it.
+
+**Progress** `ui-spinner` (16px ring, 1.5px stroke, one per view) and `ui-progress` (a 4px bar,
+`--accent`). Skeletons only for content that takes over 300ms, as plain `--bg-soft` blocks.
+
+**Keyboard key** `ui-kbd`: `--t-xs`, `--r-sm`, a `--line-strong` ring.
+
+## Icons
+
+- Our own set, drawn on a 16px grid with a 1.5px stroke, round caps and joins, `currentColor`, no
+  fills except small dots. 12px versions (chevrons, ×) also use 1.5px.
+- Sizes: 16px in rows, buttons and menus; 12px in small controls; 20px in empty states. App icons
+  are the only filled, colored icons.
+- One file holds them (`ui/icons.js`, served to apps as `/_pylon/icons.svg`, a sprite used with
+  `<svg><use href="/_pylon/icons.svg#search"/></svg>`). An icon-only button always has an
+  `aria-label`, and a tooltip with the same words.
+- Color: `--text-dim` at rest, `--text` on hover and when chosen. Never the accent unless the icon
+  is the selected state itself.
+
+## Motion rules
+
+1. Animate only what appears, leaves, moves or changes state. Never text, numbers or whole lists
+   when data updates; a changed cell or row may flash `--accent-soft` once (600ms).
+2. Arriving: fade plus a 4px rise (menus, toasts) or scale from 0.98 (dialogs), `--ease-out`.
+   Leaving: fade only, `--d-fast`, `--ease-in`. Leaving is always faster than arriving.
+3. Moving (the side panel, a sheet, a reordered row): `--ease-move`, `--d-slow`; content inside
+   doesn't reflow while it moves.
+4. Hover and press change color only, at `--d-fast`, never size or position.
+5. Nothing waits on an animation: input works at once, and a second click while a menu opens
+   closes it.
+6. Under 100ms the eye reads a change as instant; over 300ms it reads as slow. Stay between.
+7. **Reduced motion** (`prefers-reduced-motion: reduce`): no movement and no scale; fades stay but
+   at `--d-fast`; the agent caret stays solid instead of blinking; spinners turn slower (1.6s)
+   so you still see that something is going on. The shared file does this for every page and app.
+
+## Copy
+
+- Sentence case everywhere: "New note", "Show in Finder", not "New Note".
+- The verb on the button: "Add files", "Delete", not "OK". A confirm names the thing: "Delete
+  “Budget 2027”?".
+- Short: page titles are one word or two, hints one line. Drop any line that repeats what the
+  screen shows.
+- Empty states: what's missing, then what to do. "No dashboards yet" / "Make one, then ask an
+  agent for tiles."
+- Errors: what happened and what to try, never a code alone.
+- No "please", no exclamation marks, no internal words (app, function, workspace path) where a
+  plain one fits.
+
+## How apps use it
+
+One file, `ui/system.css`, holds the tokens (light and dark), the base (font, focus ring,
+selection, scroll bars, reduced motion) and the `ui-` components.
+
+- **The shell** (`ui/index.html`) and the note card (`ui/note.html`) link it first, then their own
+  layout file.
+- **Pylon's pages** and the **built-in apps** (`ui/pages/*.html`) link it through `page.css`,
+  which keeps only what's shared by Pylon's pages and imports `system.css`.
+- **Apps people build** get it as `/_pylon/page.css`, which Pylon already injects before the app's
+  own styles (`src/apps-main.js`). Today that file carries only variables; it will carry all of
+  `system.css`. The `ui-` prefix keeps its classes off an app's own names, so an app can use
+  `<button class="ui-button primary">` or ignore them. `templates/app` uses them, and
+  `pyl apps check` warns about hard-coded colors.
+- **Dark mode** comes from one place: `prefers-color-scheme`, which Electron sets in every view from
+  Settings › Theme (`nativeTheme.themeSource`). `body.dark` goes away.
+- **Old names** (`--dim`, `--faint`, `--side-*`, `--line2`, `--panel`, `--deep`…) stay as aliases
+  of the new tokens until every file has moved, then go.
+
+## Moving to it
+
+1. Add `ui/system.css` with tokens, base and components; alias the old variables to it.
+2. The shell: sidebar rows, tabs, menus, toasts, the add-connection dialog.
+3. Pylon's pages: Home, a task, a connection, Settings.
+4. The apps, one at a time: page header, search, buttons, menus, empty states, then their own
+   parts (Calendar's grid, Sheets' cells, Files' list, Notes' editor, Designs' board, Dashboards'
+   tiles, App Builder, Inspiration).
+5. Serve all of it to apps as `/_pylon/page.css`; move the app template onto it.
+6. Remove the aliases and the old per-app copies (`.segbar`, the four spinners, `.newb`, the extra
+   toasts and menus).
+
+Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the three text sizes.
