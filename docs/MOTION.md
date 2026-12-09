@@ -87,6 +87,35 @@ mcp.motion.dev; GreenSock's `gsap-skills`; LottieFiles' `motion-design-skill`. A
 No skill handles "take this effect from a catalog and graft it onto existing markup", and none
 can see the result: an agent can't watch an animation. Motion fills both gaps.
 
+### MotionSites' skill (github.com/Motionsites-AI/claude-skill)
+
+A free Claude plugin, about 3,000 stars, for building whole cinematic landing pages, not single
+effects. Its instructions, references and screenshot script are MIT. Its 16 example designs
+and its media (hosted hero videos) are © MotionSites and may not be redistributed. As with
+every source here, we take ideas, not text or code. What it does well:
+
+- **Start from a strong reference, then make it yours.** The agent picks one finished design
+  that fits the brief's mood, keeps its structure and its one memorable idea, and replaces
+  copy, colors and media.
+- **Recipes with real numbers.** 58 techniques in 7 files (video, surfaces and buttons, type
+  and text, depth and pointer, scroll, 3D, layout). Each says what it is and when to use it,
+  gives exact values (durations, easing curves, blur radii), and has a vanilla version, a React
+  variant, notes for reduced motion and phones, and a cost: light, medium or heavy.
+- **One signature per page.** One memorable technique, two to four quiet ones (an entrance, a
+  material, a reveal), at most one heavy one, never five effects in one screen. It names a few
+  sets that work together, such as a video hero or an editorial portfolio.
+- **Pick by eye.** Media sits on numbered contact sheets, so the agent looks at pictures
+  instead of guessing from names.
+- **Look once, fix what matters.** A script takes desktop, mobile and an early frame (to catch
+  a blank flash), and reports console errors, broken media, overflow and missing fonts. A
+  rubric scores ten things from 1 to 10; the agent fixes every blocking problem and the two
+  weakest scores, then looks once more.
+- **A paid MCP** for the full library, with the free sample in the skill.
+
+What we take from it, each built our own way (see Design): a cost and a mood on each effect,
+sets, a contact sheet, a QA report with frames, and the one-signature rule in the guide. What
+we don't: whole-page templates and a video shelf. Motion is about the parts of a page.
+
 ## Why App Builder wasn't enough
 
 App Builder makes an app from a description, and the result is generic. Here the hard part is
@@ -142,8 +171,9 @@ Each effect, from the library or the person's own:
 
 ```
 effects/<id>/
-  effect.json   name, category, one line, tech (css | js), works in (designs, apps, pages),
-                knobs (name, default, what it does), inspired (what we looked at, optional)
+  effect.json   name, category, one line, when to use it, tech (css | js), cost (light |
+                medium | heavy), mood words (calm, playful, technical…), works in (designs,
+                apps, pages), knobs (name, default, what it does), inspired (optional)
   effect.css    the effect, scoped to one class (.glow), with its reduced-motion rule
   effect.js     only if it needs JS: no libraries, cleans up after itself
   demo.html     the preview: a small page using the effect, nothing from the network
@@ -166,7 +196,9 @@ not), and it loads nothing from the network and no library.
 | `list [--cat] [--find]` | the effects, a line each, library and the person's own |
 | `show <id>` | its files and notes, fetched if they aren't cached: what an agent reads before applying it |
 | `guide` | the rules above, as the agent's skill for any animation work |
-| `frames <target> [--at 0,150,300]` | a filmstrip: the page or artboard with every animation paused at those times (`document.getAnimations()`, `currentTime`), so an agent can see motion |
+| `frames <target> [--at 0,150,300]` | a filmstrip: the page or artboard with every animation paused at those times (`document.getAnimations()`, `currentTime`), so an agent can see motion. Also a QA report: desktop and phone width, the first frame (no blank flash), console errors, overflow, and whether reduced motion turns it off |
+| `sheet [--cat] [--mood]` | a contact sheet: numbered posters of the effects that match, so an agent picks by eye |
+| `sets` | effects that work together on one page: one signature and its quiet partners |
 | `used <id> --where … --n …` | records where it went |
 
 `frames` is the one new power. It runs in Pylon's screenshot session, like `pyl apps shot`
@@ -212,11 +244,13 @@ check it.
 
 - About 30 of our own effects across the six categories, all CSS-first, published to the
   library in `pylon-apps`.
-- The library, an effect, Use it on designs and app pages, and the `guide`, `show`, `list`
-  and `frames` commands.
+- The library, an effect, Use it on designs and app pages, and the `guide`, `show`, `list`,
+  `sheet` and `frames` commands.
+- The guide includes the one-signature rule: one memorable effect per screen, two to four quiet
+  ones, at most one heavy one.
 
-Later: pages in tabs and project folders as targets, New effect from a page, variants, and
-sharing an effect.
+Later: pages in tabs and project folders as targets, New effect from a page, variants, sets,
+and sharing an effect.
 
 ### Open questions
 
