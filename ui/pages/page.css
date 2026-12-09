@@ -1,13 +1,5 @@
 /* Pylon's own pages: home, a connection, a task, a terminal, settings. */
-/* Colors, type and sizes come from system.css (the design system), linked before this file. These
-   older names point at its tokens until every page has moved to them. */
-:root {
-  --panel: var(--bg-soft); --raise: var(--bg-soft); --deep: var(--bg-soft); --chip: var(--c-gray);
-  --line2: var(--line-strong); --line3: var(--text-off); --soft: var(--pressed);
-  --strong: var(--text); --dim: var(--text-dim); --faint: var(--text-faint);
-  --ember: var(--agent); --ember-soft: var(--agent-soft); --on-ember: #FFFFFF; --on-text: var(--on-solid);
-  --barc: var(--bg-soft);
-}
+/* Colors, type and sizes come from system.css (the design system), linked before this file. */
 
 
 /* Base: font, focus ring, selection and scroll bars are in system.css. */

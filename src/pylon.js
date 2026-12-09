@@ -247,6 +247,7 @@ More:
                                              or when something happens; pyl triggers lists them
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
+  pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -272,7 +273,22 @@ pyl apps guide has the whole spec.
   pyl apps changes <cmd> [<n>]               changes asked on its page, with their threads
   pyl apps reply <cmd> <n> "<text>" [--ask]  say something in change n's thread; --ask: a question
   pyl apps guide                             how apps work: app.json, the page, functions
+  pyl apps guide design                      how an app follows Pylon's look: tokens and ui- components
   pyl <cmd> help                             an app's functions, as pyl commands`,
+
+  look: `pyl look — Pylon's look: colors, type, corners, shadows and motion, for every page and app.
+Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refuses changes that don't.
+
+  pyl look [show]                          every token and its value, and what's changed
+  pyl look try "<what>" <token> <value> [<token> <value>…] [--dark]
+                                             a change for the user to see on the Design page with a
+                                             preview, and apply or discard (colors are for light
+                                             unless --dark)
+  pyl look set "<what>" <token> <value> … [--dark]
+                                             change it now, when the user asked for exactly that
+  pyl look history                         changes so far
+  pyl look undo [<id>]                     take back the last change, or one from the history
+  pyl look reset                           back to Pylon's own look`,
 
   memo: `pyl memo — what's known about a connection. Read it before you start; add to it as you learn.
 
@@ -3342,6 +3358,12 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    if (verb === 'look') {
+      let r;
+      try { r = o.designCmd ? await o.designCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     // Apps made for Pylon (docs/APPS.md): pyl apps manages them; pyl <cmd> runs one's functions.
     if (verb === 'apps' || verb === 'app') {
       let r;
@@ -3457,7 +3479,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault' };
+const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

@@ -321,6 +321,59 @@ function setupApps(M) {
     } catch (e) { return { out: e.message, code: 1 }; }
   }
 
+  const DESIGN_GUIDE = `How an app follows Pylon's look (docs/DESIGN-SYSTEM.md has all of it).
+
+Pylon puts its design system first in every app's page: /_pylon/page.css. It has the tokens and the
+ui- components. When the person changes Pylon's look (its Design page), the app changes with it, as
+long as it uses them. Add <script src="/_pylon/ui.js"></script> for menus, dialogs and toasts.
+
+Tokens (CSS variables):
+  color   --bg --bg-soft --bg-raised --text --text-dim --text-faint --line --line-strong --hover
+          --pressed --selected --solid --on-solid --accent --accent-soft --accent-text --ok --warn
+          --bad --agent (only for "an agent is working") and data colors --c-gray … --c-pink
+  type    --t-xs --t-sm --t-base --t-md --t-lg --t-xl; --font, --mono. Weights 400, 500, 600.
+  space   --s-1 (4px) … --s-12 (48px); control heights --h-sm 24px, --h-md 28px, --h-lg 32px
+  shape   --r-sm --r-md --r-lg --r-xl --r-full; shadows --e-0 … --e-3
+  motion  --d-fast --d-base --d-slow; --ease-out (arriving) --ease-in (leaving) --ease-move
+Dark mode comes by itself (prefers-color-scheme): use tokens, not colors, and it just works.
+
+Components (classes):
+  ui-button [primary | quiet | danger | sm | lg], ui-icon-button (with aria-label)
+  ui-field, ui-search (svg + input), ui-label, ui-seg (buttons, .on), ui-switch, ui-check
+  ui-page-head (h1, ui-spacer, buttons), ui-section + ui-section-head, ui-card [open], ui-rows
+  ui-row, ui-table, ui-tabs, ui-badge [ok | warn | bad | accent], ui-dot, ui-kbd
+  ui-empty (svg, h2, p, one button), ui-spinner, ui-progress, ui-skeleton
+With ui.js: ui.menu(button, items), ui.popover(button, node), ui.dialog({ title, text, actions }),
+ui.confirm(title, text, 'Delete'), ui.toast('Saved', { action: 'Undo', run }).
+
+Rules: one primary button per view. Sentence case. Short words on buttons ("Add note", not "OK").
+An empty list says what's missing and what to do. Hover changes color only. No gradients or glows.
+pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <cmd> shows the page.`;
+
+  // Colors, sizes and corners written by hand in an app's page, where Pylon's tokens would follow
+  // the look people choose (Design page). Warnings, not errors: the app works either way.
+  function designWarnings(dir) {
+    const out = [];
+    const walk = (d, rel) => { let n = []; try { n = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.') || x.name === 'node_modules') continue; const r = rel ? rel + '/' + x.name : x.name; if (x.isDirectory()) walk(path.join(d, x.name), r); else if (/\.(css|html)$/i.test(x.name)) check(path.join(d, x.name), r); } };
+    const check = (f, rel) => {
+      let text = '';
+      try { text = fs.readFileSync(f, 'utf8'); } catch (e) { return; }
+      if (/\.html$/i.test(f)) text = (text.match(/<style[\s\S]*?<\/style>|style="[^"]*"/gi) || []).join('\n');
+      const lines = text.split('\n');
+      lines.forEach((l, i) => {
+        if (/^\s*(\/\*|\*)/.test(l) || /--[a-z0-9-]+\s*:/.test(l)) return;
+        const at = `page/${rel}:${i + 1}`;
+        const col = l.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/i);
+        if (col && !/svg|url\(/i.test(l)) out.push(`${at}: the color ${col[0]}; use a token (--text, --text-dim, --line, --bg-soft, --accent, --bad…)`);
+        if (/font-size\s*:\s*\d/.test(l) || /\bfont\s*:[^;]*\d+px/.test(l)) out.push(`${at}: a font size in px; use --t-sm, --t-base, --t-md or --t-lg`);
+        if (/border-radius\s*:\s*\d+px/.test(l)) out.push(`${at}: a radius in px; use --r-sm, --r-md, --r-lg or --r-xl`);
+        if (/box-shadow\s*:\s*\d/.test(l)) out.push(`${at}: a shadow by hand; use --e-1, --e-2 or --e-3`);
+      });
+    };
+    walk(path.join(dir, 'page'), '');
+    return out.slice(0, 30);
+  }
+
   async function appsCmd(argv, who, ctx, h) {
     const [sub, cmd, ...rest] = argv;
     const b = buildOf(ctx);
@@ -346,6 +399,7 @@ function setupApps(M) {
       const x = M.askAgentReply(M.wsFor(ctx), cmd, rest[0], text, rest.includes('--ask'), who, ctx);
       return { out: rest.includes('--ask') ? `Asked in change #${x.n}. Stop here: the user's answer comes back to you.` : `Replied in change #${x.n}.`, code: 0 };
     }
+    if (sub === 'guide' && cmd === 'design') return { out: DESIGN_GUIDE, code: 0 };
     if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }
     if (sub === 'new') {
       if (!cmd) return { out: 'pyl apps new <cmd> [--name "…"] [--about "…"]', code: 64 };
@@ -385,6 +439,8 @@ function setupApps(M) {
     }
     if (sub === 'check') {
       const p = St.problems(cmd);
+      const w = designWarnings(St.folder(cmd));
+      if (w.length && !p.length) return { out: `${cmd} works. To follow Pylon's look (pyl apps guide design), ${w.length} thing${w.length === 1 ? '' : 's'} to change:\n- ${w.join('\n- ')}`, code: 0 };
       return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
     }
     if (sub === 'open' && isDraft(ws)) { if (M.showBuild) M.showBuild(b.id, 'app'); return { out: `Showing the draft of ${cmd} in the App tab.`, code: 0 }; }

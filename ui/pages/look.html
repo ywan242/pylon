@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Design</title>
+<link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="look.css">
+</head>
+<body>
+<div class="ui-page-head">
+  <h1>Design</h1><span class="ui-count" id="sum"></span>
+  <span class="ui-spacer"></span>
+  <button class="ui-button quiet" id="reset" hidden>Reset to default</button>
+</div>
+<div class="look">
+  <div class="look-main">
+    <form class="ask" id="ask">
+      <input class="ui-field" id="askText" placeholder="Describe a change, like “make the grays a little warmer”" autocomplete="off">
+      <button class="ui-button primary" id="askGo">Try it</button>
+    </form>
+    <div class="working" id="working" hidden><span class="ui-caret"></span><span class="grow">An agent is working on it. The change shows here to preview.</span><button class="ui-button quiet sm" id="workingOpen">Open task</button></div>
+    <div class="tokens ui-rows">
+      <div class="prop" id="prop" hidden>
+        <span class="ui-dot agent"></span><span class="prop-title" id="propTitle"></span><span class="ui-hint" id="propNote"></span>
+        <span class="ui-spacer"></span><button class="ui-button quiet" id="discard">Discard</button><button class="ui-button primary" id="apply">Apply everywhere</button>
+      </div>
+      <div class="cats"><div class="ui-seg" id="cats"></div></div>
+      <div id="rows"></div>
+    </div>
+    <section class="ui-section">
+      <div class="ui-section-head"><h2>History</h2></div>
+      <div class="ui-rows" id="hist"></div>
+    </section>
+  </div>
+  <aside class="look-side">
+    <div class="side-head"><span class="h2">Preview</span><span class="ui-hint" id="prevNote">Pylon’s look now</span><span class="ui-spacer"></span><div class="ui-seg sm" id="scheme"><button data-s="light" class="on">Light</button><button data-s="dark">Dark</button></div></div>
+    <div class="preview" id="preview">
+      <div class="pv-app">
+        <div class="pv-head"><img id="pvIcon" alt="" width="20" height="20"><span class="pv-title">Notes</span><span class="ui-spacer"></span><button class="ui-button primary" tabindex="-1">New note</button></div>
+        <div class="pv-body">
+          <div class="pv-list">
+            <div class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/></svg><input class="ui-field" placeholder="Search" tabindex="-1"></div>
+            <div class="pv-row on"><b>Trip to Lisbon</b><span>Today</span></div>
+            <div class="pv-row"><b>Q1 plan</b><span>Yesterday</span></div>
+            <div class="pv-row"><b>Reading list</b><span>Dec 3</span></div>
+          </div>
+          <div class="pv-note">
+            <div class="pv-h">Trip to Lisbon</div>
+            <p>Flights on the 14th. Book the hotel near the river and ask about late check-in.</p>
+            <div class="pv-acts"><button class="ui-button" tabindex="-1">Share</button><button class="ui-button quiet" tabindex="-1">Move to Trash</button><span class="ui-badge accent">Shared</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pv-icons" id="pvIcons"></div>
+      <div class="pv-toast">Note moved to Trash<button tabindex="-1">Undo</button></div>
+    </div>
+  </aside>
+</div>
+<script src="ui.js"></script>
+<script src="common.js"></script>
+<script src="look.js"></script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+/* The Design page: Pylon's look, a change waiting, its history, and a preview. */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; }
+.look { flex: 1; min-height: 0; display: flex; gap: var(--s-8); padding: 0 var(--s-6) var(--s-6); overflow: auto; }
+.look-main { flex: 1; min-width: 0; max-width: 760px; display: flex; flex-direction: column; gap: var(--s-5); }
+.look-side { width: 460px; flex: none; display: flex; flex-direction: column; gap: var(--s-3); position: sticky; top: 0; align-self: flex-start; }
+.h2 { font-size: var(--t-md); line-height: 22px; font-weight: 600; }
+.side-head { display: flex; align-items: center; gap: var(--s-2); height: var(--h-md); }
+
+.ask { display: flex; gap: var(--s-2); }
+.ask .ui-field { flex: 1; height: var(--h-lg); }
+.ask .ui-button { height: var(--h-lg); }
+.working { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); min-height: 40px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); }
+
+.tokens { overflow: hidden; }
+.prop { display: flex; align-items: center; gap: var(--s-2); min-height: 48px; padding: 0 var(--s-4); background: var(--bg-soft); }
+.prop-title { font-weight: 500; }
+.prop .ui-hint.bad { color: var(--bad); }
+.cats { display: flex; align-items: center; min-height: 44px; padding: 0 var(--s-4); }
+.trow { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-4); border-top: 1px solid var(--line); }
+.trow .tname { width: 170px; flex: none; display: flex; flex-direction: column; }
+.trow .tname code { font: 500 var(--t-sm)/16px var(--mono); color: var(--text); }
+.trow .tname span { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); }
+.trow .tval { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.trow .tval input { width: auto; field-sizing: content; min-width: 64px; max-width: 320px; height: var(--h-sm); padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-dim); font: var(--t-sm) var(--mono); text-align: right; outline: none; }
+.trow .tval input:hover { border-color: var(--line-strong); }
+.trow .tval input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--text); background: var(--bg); text-align: left; }
+.trow .old { color: var(--text-faint); text-decoration: line-through; font: var(--t-sm) var(--mono); }
+.trow .arrow { color: var(--text-faint); }
+.trow .new { font: 500 var(--t-sm) var(--mono); }
+.sw { width: 20px; height: 20px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px rgba(127,127,127,0.25); flex: none; }
+.sw.shadow { background: var(--bg); }
+.sw.radius { background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.trow .group { font-size: var(--t-xs); color: var(--text-faint); width: 36px; text-align: right; flex: none; }
+.empty-line { padding: var(--s-3) var(--s-4); color: var(--text-faint); }
+
+#hist .hrow { display: flex; align-items: center; gap: var(--s-3); min-height: 40px; padding: 0 var(--s-2) 0 var(--s-4); }
+#hist .hrow b { font-weight: 500; }
+
+/* The preview: the same components, with the change in place. */
+.preview { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border-radius: var(--r-xl); background: var(--bg-soft); color: var(--text); color-scheme: light; }
+.preview.dark { color-scheme: dark; }
+.pv-app { border-radius: var(--r-lg); background: var(--bg); box-shadow: var(--e-1); overflow: hidden; }
+.pv-head { display: flex; align-items: center; gap: var(--s-2); height: 48px; padding: 0 var(--s-4); border-bottom: 1px solid var(--line); }
+.pv-head img { border-radius: 5px; }
+.pv-title { font-size: var(--t-md); font-weight: 600; }
+.pv-body { display: flex; min-height: 200px; }
+.pv-list { width: 180px; flex: none; padding: var(--s-3); display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); }
+.pv-list .ui-search { width: 100%; margin-bottom: var(--s-2); }
+.pv-row { display: flex; flex-direction: column; padding: 6px var(--s-2); border-radius: var(--r-md); }
+.pv-row.on { background: var(--selected); }
+.pv-row b { font-weight: 500; }
+.pv-row span { font-size: var(--t-sm); color: var(--text-faint); }
+.pv-note { flex: 1; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-2); }
+.pv-h { font-size: var(--t-lg); font-weight: 600; }
+.pv-note p { margin: 0; color: var(--text-dim); }
+.pv-acts { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-2); }
+.pv-icons { display: flex; gap: var(--s-2); }
+.pv-icons img { width: 28px; height: 28px; }
+.pv-toast { align-self: flex-start; height: 36px; display: flex; align-items: center; gap: var(--s-3); padding: 0 6px 0 14px; border-radius: var(--r-lg); background: var(--solid); color: var(--on-solid); box-shadow: var(--e-3); font-weight: 500; }
+.pv-toast button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: color-mix(in srgb, var(--accent) 60%, var(--on-solid)); font-weight: 500; }
+.preview button { pointer-events: none; }

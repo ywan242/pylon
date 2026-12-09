@@ -9,22 +9,19 @@
 <link rel="stylesheet" href="calendar.css">
 </head>
 <body class="calpage">
-<header class="chd">
+<header class="ui-page-head chd">
   <h1 id="ttl"></h1><span class="yr" id="yr"></span>
-  <span class="grow"></span>
-  <button class="tb" data-nav="-1" aria-label="Back"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
-  <button class="tb txt" data-nav="0">Today</button>
-  <button class="tb" data-nav="1" aria-label="Forward"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
-  <span class="vsep"></span>
-  <div class="views" role="group" aria-label="View"><button class="tb txt" data-view="week">Week</button><button class="tb txt" data-view="month">Month</button><button class="tb txt" data-view="year">Year</button></div>
-  <button class="tb txt" data-act="export" aria-haspopup="menu" aria-expanded="false" title="Save as .ics">Export</button>
-  <button class="newb" data-act="new"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New</button>
+  <span class="ui-spacer"></span>
+  <button class="ui-button ui-icon-button" data-nav="-1" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button>
+  <button class="ui-button" data-nav="0">Today</button>
+  <button class="ui-button ui-icon-button" data-nav="1" aria-label="Forward"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button>
+  <div class="ui-seg views" role="group" aria-label="View"><button data-view="week">Week</button><button data-view="month">Month</button><button data-view="year">Year</button></div>
+  <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-haspopup="menu" aria-expanded="false" aria-label="More"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
+  <button class="ui-button primary" data-act="new"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>New</button>
 </header>
 <div class="cals" id="cals" role="group" aria-label="Calendars"></div>
 <main id="view" class="cview"></main>
-<div class="pop" id="pop" hidden></div>
-<div class="veil" id="veil" hidden></div>
-<section class="sheet" id="sheet" role="dialog" aria-label="New entry" hidden></section>
+<div class="ui-popover pop" id="pop" role="dialog" aria-label="Entry" hidden></div>
 <script src="ui.js"></script>
 <script src="common.js"></script>
 <script src="calendar.js"></script>

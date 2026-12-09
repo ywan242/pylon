@@ -14,8 +14,7 @@ const sameDay = (a, b) => dk(a) === dk(b);
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const hm = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
-const cal = (id) => (C.data ? C.data.cals.find((c) => c.id === id) : null) || { color: '#9A9CA2', name: '' };
-const tint = (hex) => hex + '22';
+const cal = (id) => (C.data ? C.data.cals.find((c) => c.id === id) : null) || { color: 'var(--c-gray)', name: '' };
 const shown = (it) => !cal(it.cal).hidden;
 // The last day of an entry: a whole-day entry may span several.
 const lastDay = (it) => (it.allDay && it.end && it.end.slice(0, 10) > it.start.slice(0, 10) ? it.end.slice(0, 10) : it.start.slice(0, 10));
@@ -54,7 +53,9 @@ function header() {
     $('yr').textContent = String(b.getFullYear());
   } else if (C.view === 'month') { $('ttl').textContent = MON[C.at.getMonth()]; $('yr').textContent = String(C.at.getFullYear()); }
   else { $('ttl').textContent = 'Year'; $('yr').textContent = ''; }
-  for (const b of document.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === C.view);
+  for (const b of document.querySelectorAll('[data-view]')) { b.classList.toggle('on', b.dataset.view === C.view); b.setAttribute('aria-pressed', String(b.dataset.view === C.view)); }
+  const unit = C.view === 'week' ? 'week' : C.view === 'month' ? 'month' : 'year';
+  for (const b of document.querySelectorAll('.chd [data-nav="-1"], .chd [data-nav="1"]')) b.setAttribute('aria-label', `${b.dataset.nav === '1' ? 'Next' : 'Previous'} ${unit}`);
   document.title = 'Calendar';
   // Beside a task this header is the panel's bar (docs/PANEL.md); its buttons press the same ones here.
   Frame.set({ title: $('ttl').textContent, meta: $('yr').textContent, actions: [
@@ -82,13 +83,13 @@ Frame.on((id) => {
 function calsRow() {
   if (!C.data) return;
   $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
-    + (C.newCal ? '<input class="newcal" id="newcal" placeholder="Calendar name" aria-label="Calendar name">' : '<button data-act="newcal" aria-label="Add a calendar" title="Add a calendar">+</button>');
+    + (C.newCal ? '<input class="ui-field newcal" id="newcal" placeholder="Calendar name" aria-label="Calendar name">' : `<button class="add" data-act="newcal" title="Add a calendar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Add</button>`);
   if (C.newCal) setTimeout(() => $('newcal') && $('newcal').focus(), 0);
 }
 
 /* ---------- An entry, as a block or a line ---------- */
 function ownerChip(it) {
-  if (!it.ownerLook) return `<span class="dot" style="background:${esc(cal(it.cal).color)}"></span>`;
+  if (!it.ownerLook) return '';
   const o = it.ownerLook;
   return o.icon ? `<span class="oi"><img src="${esc(o.icon)}" alt=""></span>` : `<span class="oi" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>`;
 }
@@ -108,7 +109,7 @@ function week() {
   const first = dk(days[0]), last = dk(days[6]);
   const ad = items.filter((it) => it.allDay && it.start.slice(0, 10) <= last && lastDay(it) >= first).sort((x, y) => x.start.localeCompare(y.start) || lastDay(y).localeCompare(lastDay(x)));
   const col = (k) => Math.max(0, Math.min(6, Math.round((parse(k) - days[0]) / 86400000)));
-  if (ad.length) h += `<div class="allday"><div class="lab">all day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};background:${tint(c.color)}"><span class="dot" style="background:${esc(c.color)}"></span><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
+  if (ad.length) h += `<div class="allday"><div class="lab">All day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
   h += `<div class="wscroll" id="wscroll"><div class="wgrid" style="--h:${HPX}px;height:${24 * HPX}px"><div class="hrs">${[...Array(23)].map((_, i) => `<span style="top:${(i + 1) * HPX}px">${i + 1}</span>`).join('')}</div><div class="lines"></div>`;
   for (const d of days) {
     const dayItems = items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start));
@@ -130,8 +131,8 @@ function week() {
       const ht = Math.max(22, ((it._e - it._s) / 60000) * HPX / 60 - 2);
       const w = 100 / it._n;
       const sub = it.kind === 'agent' ? `${hm(it._s)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(it._s)} – ${hm(it._e)}`;
-      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 5px);width:calc(${w}% - 10px);background:${tint(c.color)};color:var(--text)">
-        <div class="t">${ownerChip(it)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
+        <div class="t">${ownerChip(it)}<span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
     if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
     h += '</div>';
@@ -177,7 +178,7 @@ function month() {
       if (it._lane >= LANES) continue;
       const c = cal(it.cal);
       const cont = it.start.slice(0, 10) < first, goes = lastDay(it) > last;
-      h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};background:${tint(c.color)}"><span class="dot" style="background:${esc(c.color)}"></span><span class="nm">${esc(it.title)}</span></button>`;
+      h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`;
     }
     h += '</div>';
   }
@@ -303,43 +304,49 @@ function openPop(it, el) {
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}${own ? '' : ` · ${esc(it.ownerName)}`}${it.on ? '' : ' · paused'}</div><h3>${esc(it.title)}</h3></div>
       ${it.says && it.says !== it.title ? `<p>${esc(it.says)}</p>` : ''}
       <div class="rows"><div><span class="k">Runs</span><span>${esc(it.every.charAt(0).toUpperCase() + it.every.slice(1))}</span></div><div><span class="k">When</span><span>${esc(when)}</span></div>
-      ${it.done ? `<div><span class="k">Result</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">Result</span><span class="faint">Didn’t run</span></div>' : ''}</div>
-      <div class="acts"><button data-pact="run" data-id="${esc(it.id)}">Run now</button><button data-pact="${it.on ? 'pause' : 'resume'}" data-id="${esc(it.id)}">${it.on ? 'Pause' : 'Resume'}</button><span class="grow"></span>${own ? `<button class="bad" data-pact="remove" data-id="${esc(it.id)}">Remove</button>` : `<button class="q" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
+      ${it.done ? `<div><span class="k">Result</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">Result</span><span class="ui-hint">Didn’t run</span></div>' : ''}</div>
+      <div class="acts"><button class="ui-button quiet" data-pact="run" data-id="${esc(it.id)}">Run now</button><button class="ui-button quiet" data-pact="${it.on ? 'pause' : 'resume'}" data-id="${esc(it.id)}">${it.on ? 'Pause' : 'Resume'}</button><span class="grow"></span>${own ? `<button class="ui-button quiet danger" data-pact="remove" data-id="${esc(it.id)}">Remove</button>` : `<button class="ui-button quiet" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
   } else {
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</div><h3>${esc(it.title)}</h3></div>
       <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Reminder</span><span>${it.remind} min before</span></div>` : ''}</div>
       ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
-      <div class="acts"><button data-pact="edit" data-id="${esc(it.key)}">Edit</button><span class="grow"></span><button class="bad" data-pact="remove" data-id="${esc(it.id)}">Delete</button></div>`;
+      <div class="acts"><button class="ui-button quiet" data-pact="edit" data-id="${esc(it.key)}">Edit</button><span class="grow"></span><button class="ui-button quiet danger" data-pact="remove" data-id="${esc(it.id)}">Delete</button></div>`;
   }
   const p = $('pop');
+  clearTimeout(popT); p.classList.remove('leaving');
   p.innerHTML = h;
   p.hidden = false;
   const r = el.getBoundingClientRect();
   const left = r.right + 10 + 340 < innerWidth ? r.right + 10 : Math.max(10, r.left - 350);
   p.style.left = left + 'px';
   p.style.top = Math.max(10, Math.min(innerHeight - p.offsetHeight - 10, r.top)) + 'px';
-  for (const x of document.querySelectorAll('.ev.sel')) x.classList.remove('sel');
+  for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel');
   el.classList.add('sel');
 }
-function closePop() { $('pop').hidden = true; C.sel = ''; for (const x of document.querySelectorAll('.ev.sel')) x.classList.remove('sel'); }
+// Leaving: a quick fade (the shared popover's .leaving), then hidden.
+let popT = null;
+function closePop() {
+  const p = $('pop');
+  if (!p.hidden && !p.classList.contains('leaving')) { p.classList.add('leaving'); clearTimeout(popT); popT = setTimeout(() => { p.hidden = true; p.classList.remove('leaving'); }, 100); }
+  C.sel = ''; for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel'); }
 
 /* ---------- New / edit: say it, check what Pylon understood, add ---------- */
 const S = { touched: false, edit: null, cal: '', agent: '' };
 function sheetHtml(f) {
   const cals = C.data.cals;
   const isAgent = cal(S.cal).agents;
-  return `${S.edit ? '' : `<label class="say"><input id="say" placeholder="What and when" aria-label="What and when" value="${esc(f.text || '')}"></label>`}
+  return `${S.edit ? '' : `<input class="ui-field say" id="say" placeholder="What and when, like “Lunch with Sam Friday 12:30”" aria-label="What and when" value="${esc(f.text || '')}">`}
     <div class="form">
-      <label for="sTitle">${isAgent ? 'Task' : 'Title'}</label><input class="f title" id="sTitle" value="${esc(f.title || '')}">
-      <span class="k">Calendar</span><div class="calpick" role="radiogroup" aria-label="Calendar">${cals.filter((c) => !S.edit || !c.agents).map((c) => `<button role="radio" aria-checked="${S.cal === c.id}" class="${S.cal === c.id ? 'on' : ''}" data-scal="${esc(c.id)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
-      <label for="sDate">When</label><div class="row"><input class="f" type="date" id="sDate" value="${esc((f.start || '').slice(0, 10))}">
-        <input class="f" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>${isAgent ? '' : `<span ${f.allDay ? 'hidden' : ''}>–</span><input class="f" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
-        <span ${f.allDay ? '' : 'hidden'}>to</span><input class="f" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
-        <label class="row" style="gap:6px"><input type="checkbox" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
-      <label for="sRepeat">Repeats</label><div class="row"><select class="f" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        ${isAgent ? `<select class="f" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="f" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
+      <label for="sTitle">${isAgent ? 'Task' : 'Title'}</label><input class="ui-field title" id="sTitle" value="${esc(f.title || '')}">
+      <span class="k">Calendar</span><div class="calpick" role="radiogroup" aria-label="Calendar">${cals.filter((c) => !S.edit || !c.agents).map((c) => `<button type="button" role="radio" aria-checked="${S.cal === c.id}" class="ui-button${S.cal === c.id ? ' on' : ''}" data-scal="${esc(c.id)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
+      <label for="sDate">When</label><div class="row"><input class="ui-field" type="date" id="sDate" value="${esc((f.start || '').slice(0, 10))}">
+        <input class="ui-field" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>${isAgent ? '' : `<span ${f.allDay ? 'hidden' : ''}>–</span><input class="ui-field" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
+        <span ${f.allDay ? '' : 'hidden'}>to</span><input class="ui-field" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
+        <label><input type="checkbox" class="ui-check" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
+      <label for="sRepeat">Repeats</label><div class="row"><select class="ui-field" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${isAgent ? `<select class="ui-field" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="ui-field" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
     </div>
-    <div class="foot"><span class="err" id="sErr"></span>${S.edit ? '<button class="btn quiet del" data-sact="delete">Delete</button>' : ''}<button class="btn quiet" data-sact="cancel">Cancel</button><button class="btn primary" data-sact="save">${S.edit ? 'Save' : 'Add'}</button></div>`;
+    <div class="ui-error err" id="sErr" role="alert"></div>`;
 }
 function fields() {
   const allDay = $('sAll') ? $('sAll').checked : false;
@@ -349,17 +356,27 @@ function fields() {
     repeat: $('sRepeat').value, remind: $('sRemind') ? Number($('sRemind').value) : 0, agent: $('sAgent') ? $('sAgent').value : '' };
 }
 function drawSheet(f) { $('sheet').innerHTML = sheetHtml(f); }
+// The sheet is open while the shared dialog holds it (#sheet inside it).
+const sheetOpen = () => !!$('sheet');
+// New / edit in the shared dialog (ui.dialog): Escape, a click outside or Cancel close it; Enter in
+// a field or the primary button saves; it stays open while saving fails.
 function openSheet(prefill, edit) {
+  if (sheetOpen()) return;
   closePop();
   S.edit = edit || null; S.touched = !!edit;
   S.cal = (prefill && prefill.cal) || (C.data.cals.find((c) => !c.agents && !c.hidden) || C.data.cals[0]).id;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const f = Object.assign({ start: st(now), end: st(new Date(now.getTime() + 3600000)), repeat: '', remind: 0 }, prefill || {});
-  drawSheet(f);
-  $('veil').hidden = false; $('sheet').hidden = false;
-  setTimeout(() => ($('say') || $('sTitle')).focus(), 0);
+  const body = document.createElement('div');
+  body.id = 'sheet'; body.className = 'sheet';
+  body.innerHTML = sheetHtml(f);
+  const id = S.edit;
+  window.ui.dialog({ title: id ? 'Edit entry' : 'New entry', wide: true, body, actions: [
+    ...(id ? [{ label: 'Delete', danger: true, run: async () => { await call('cal-remove', id); load(); } }] : []),
+    { label: 'Cancel' },
+    { label: id ? 'Save' : 'Add', primary: true, run: saveSheet },
+  ] }).then(() => { S.edit = null; });
 }
-function closeSheet() { $('veil').hidden = true; $('sheet').hidden = true; S.edit = null; }
 let sayT = null;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'say') {
@@ -368,7 +385,7 @@ document.addEventListener('input', (e) => {
     sayT = setTimeout(async () => {
       if (!text.trim()) return;
       const r = await call('cal-parse', text);
-      if (!r || $('sheet').hidden) return;
+      if (!r || !sheetOpen() || !$('say')) return;
       if (r.agent && !S.touchedCal) S.cal = C.data.cals.find((c) => c.agents).id;
       else if (!r.agent && !S.touchedCal && cal(S.cal).agents) S.cal = (C.data.cals.find((c) => !c.agents && !c.hidden) || C.data.cals[0]).id;
       const pos = $('say').selectionStart;
@@ -377,39 +394,36 @@ document.addEventListener('input', (e) => {
     }, 180);
   }
   if (e.target.id === 'newcal') e.target.dataset.v = e.target.value;
+  if (e.target.id === 'sTitle') { e.target.classList.remove('error'); $('sErr').textContent = ''; }
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'sAll') drawSheet(fields()); });
 async function saveSheet() {
   const f = fields();
-  if (!f.title) { $('sErr').textContent = 'Add a title.'; return; }
+  if (!f.title) { $('sErr').textContent = 'Add a title.'; $('sTitle').classList.add('error'); $('sTitle').focus(); return false; }
   try {
     if (S.edit) await call('cal-change', { id: S.edit, patch: { title: f.title, cal: f.cal, start: f.start, end: f.end, allDay: f.allDay, repeat: f.repeat, remind: f.remind } });
     else await call('cal-add', Object.assign(f, { prompt: f.title }));
-    closeSheet();
     load();
-  } catch (err) { $('sErr').textContent = String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, ''); }
+    return true;
+  } catch (err) { if ($('sErr')) $('sErr').textContent = String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, ''); return false; }
 }
 
 /* ---------- Clicks and keys ---------- */
 document.addEventListener('click', async (e) => {
   const el = (s) => e.target.closest(s);
   let b;
-  if ((b = el('[data-sact]'))) {
-    const a = b.dataset.sact;
-    if (a === 'cancel') closeSheet();
-    if (a === 'save') saveSheet();
-    if (a === 'delete') { await call('cal-remove', S.edit); closeSheet(); load(); }
-    return;
-  }
   if ((b = el('[data-scal]'))) { const f = fields(); S.cal = b.dataset.scal; S.touchedCal = true; drawSheet(f); return; }
-  if (el('#sheet')) return;
-  if (el('#veil')) { closeSheet(); return; }
+  if (el('#sheet') || el('.ui-scrim')) return;
   if ((b = el('[data-task]'))) { e.preventDefault(); call('cal-task', b.dataset.task); return; }
   if ((b = el('[data-pact]'))) {
     const a = b.dataset.pact, id = b.dataset.id;
     if (a === 'run') { b.disabled = true; b.textContent = 'Running…'; const r = await call('cal-run', id); toast(r && r.ok ? r.result || 'Started' : (r && r.result) || 'Didn’t run'); closePop(); load(); }
     if (a === 'pause' || a === 'resume') { await call('cal-pause', { id, on: a === 'resume' }); closePop(); load(); }
-    if (a === 'remove') { if (b.dataset.sure) { await call('cal-remove', id); closePop(); load(); } else { b.dataset.sure = '1'; b.textContent = 'Remove?'; } }
+    if (a === 'remove') {
+      const it = findItem(C.sel), agent = it && it.kind === 'agent', name = it ? `“${it.title}”` : 'this';
+      closePop();
+      if (await window.ui.confirm(agent ? `Remove ${name}?` : `Delete ${name}?`, agent ? 'It won’t run again.' : 'This can’t be undone.', agent ? 'Remove' : 'Delete', { danger: true })) { await call('cal-remove', id); load(); }
+    }
     if (a === 'owner') call('open-conn', id);
     if (a === 'edit') { const it = findItem(id); if (it) openSheet({ title: it.title, cal: it.cal, start: it.allDay ? it.first : it.first, end: it.firstEnd, allDay: it.allDay, repeat: it.repeat, remind: it.remind }, it.id); }
     return;
@@ -435,7 +449,10 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cal]'))) { const c = cal(b.dataset.cal); await call('cal-show', { id: c.id, on: !!c.hidden }); return; }
   if ((b = el('[data-act]'))) {
     if (b.dataset.act === 'new') openSheet();
-    if (b.dataset.act === 'export') popMenu(b, calExports(), calExport);
+    if (b.dataset.act === 'more') {
+      const ex = calExports().filter((x) => !x.sep);
+      window.ui.menu(b, [{ group: 'Export as .ics' }, ...ex.map((x) => ({ label: x.label, run: () => calExport(x.id) }))]);
+    }
     if (b.dataset.act === 'newcal') { C.newCal = true; calsRow(); }
     return;
   }
@@ -460,16 +477,16 @@ document.addEventListener('keydown', async (e) => {
     if (e.key === 'Escape') { C.newCal = false; calsRow(); }
     return;
   }
-  if (e.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else closePop(); }
-  if (e.key === 'Enter' && !$('sheet').hidden && (e.target.id === 'say' || e.target.id === 'sTitle')) { e.preventDefault(); saveSheet(); }
-  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.target.closest('input, select, textarea') && $('sheet').hidden) { e.preventDefault(); openSheet(); }
+  if (e.defaultPrevented || sheetOpen() || document.querySelector('.ui-scrim')) return; // the dialog has its own keys
+  if (e.key === 'Escape') closePop();
+  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.target.closest('input, select, textarea')) { e.preventDefault(); openSheet(); }
 });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'newcal') setTimeout(() => { if (C.newCal && document.activeElement && document.activeElement.id !== 'newcal') { C.newCal = false; calsRow(); } }, 150); });
 
 let soon = null;
-const again = () => { clearTimeout(soon); soon = setTimeout(() => { if ($('sheet').hidden && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
+const again = () => { clearTimeout(soon); soon = setTimeout(() => { if (!sheetOpen() && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
 api.on('calendar', again);
-setInterval(() => { if (C.view === 'week' && $('sheet').hidden && $('pop').hidden) render(); }, 60000); // the now line
+setInterval(() => { if (C.view === 'week' && !sheetOpen() && $('pop').hidden) render(); }, 60000); // the now line
 // Beside a task (its panel): tighter, and Month by default, to see what it did at a glance.
 if (params.get('for')) { document.body.classList.add('side'); C.view = 'month'; }
 else try { const v = localStorage.getItem('calView'); if (['week', 'month', 'year'].includes(v)) C.view = v; } catch (e) { /* first time */ }

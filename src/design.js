@@ -164,7 +164,7 @@ function show(ws) {
   const d = defaults(), m = mine(ws);
   const rows = [];
   for (const g of GROUPS) for (const [k, v] of Object.entries(d[g])) rows.push({ group: g, token: k, value: (m[g] && m[g][k]) || v, pylon: v, changed: !!(m[g] && k in m[g]) });
-  return { tokens: rows, mine: m, history: history(ws), problems: check(m) };
+  return { tokens: rows, mine: m, history: history(ws), problems: check(m), proposal: proposal(ws) };
 }
 
 // Calls fn when a workspace's Design folder changes (an agent or a person editing tokens.json).
@@ -172,11 +172,38 @@ function watch(ws, fn) {
   const dir = dirOf(ws);
   let w = null, t = null;
   const fire = () => { clearTimeout(t); t = setTimeout(fn, 120); };
-  try { fs.mkdirSync(dir, { recursive: true }); w = fs.watch(dir, (ev, name) => { if (!name || /^tokens\.json$/.test(name)) fire(); }); } catch (e) { /* no folder to watch */ }
+  try { fs.mkdirSync(dir, { recursive: true }); w = fs.watch(dir, (ev, name) => { if (!name || /^(tokens|proposal)\.json$/.test(name)) fire(); }); } catch (e) { /* no folder to watch */ }
   // Pylon's own files too, while developing Pylon.
   let w2 = null;
   try { w2 = fs.watch(SYS, () => fire()); } catch (e) { /* packaged */ }
   return () => { clearTimeout(t); if (w) w.close(); if (w2) w2.close(); };
 }
 
-module.exports = { css, merged, mine, defaults, check, apply, undo, reset, show, history, watch, contrast, GROUPS };
+// A proposal: a change an agent suggests (pyl look try), shown on the Design page with a preview,
+// for the person to apply or discard. One at a time.
+const propFile = (ws) => path.join(dirOf(ws), 'proposal.json');
+function propose(ws, changes, title) {
+  const d = defaults(), cur = mine(ws), next = JSON.parse(JSON.stringify(cur));
+  let n = 0;
+  for (const g of GROUPS) for (const [k, v] of Object.entries((changes && changes[g]) || {})) {
+    if (!(k in d[g])) throw new Error(`“${k}” isn't one of Pylon's ${g === 'all' ? '' : g + ' '}tokens.`);
+    next[g] = next[g] || {}; next[g][k] = String(v); n++;
+  }
+  if (!n) throw new Error('Nothing to change.');
+  const problems = check(next);
+  const p = { at: Date.now(), title: String(title || 'A change').slice(0, 80), changes, problems };
+  fs.mkdirSync(dirOf(ws), { recursive: true });
+  fs.writeFileSync(propFile(ws), JSON.stringify(p, null, 2) + '\n');
+  return p;
+}
+const proposal = (ws) => readJson(propFile(ws), null);
+function dropProposal(ws) { try { fs.unlinkSync(propFile(ws)); } catch (e) { /* none */ } }
+function applyProposal(ws) {
+  const p = proposal(ws);
+  if (!p) throw new Error('No change waiting.');
+  const r = apply(ws, p.changes, p.title);
+  dropProposal(ws);
+  return r;
+}
+
+module.exports = { propose, proposal, dropProposal, applyProposal, css, merged, mine, defaults, check, apply, undo, reset, show, history, watch, contrast, GROUPS };

@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}</title>
 <link rel="stylesheet" href="app.css">
+<script src="/_pylon/ui.js"></script>
 </head>
 <body>
 <main>
-  <ul id="notes"></ul>
-  <form id="add"><input id="text" placeholder="Add a note" autocomplete="off"><button>Add</button></form>
+  <ul id="notes" class="ui-rows"></ul>
+  <form id="add"><input id="text" class="ui-field" placeholder="Add a note" autocomplete="off"><button class="ui-button primary">Add</button></form>
 </main>
 <script src="app.js"></script>
 </body>

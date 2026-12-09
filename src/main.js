@@ -45,10 +45,11 @@ const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
-const { makePylon, signInUrl, commandList } = require('./pylon');
+const { makePylon, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
+const { uri: appIconUri } = require('./app-icons');
 const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
@@ -392,7 +393,7 @@ function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
   if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : 'home'; // All apps is a view of Home
-  if (k === 'settings') return k;
+  if (k === 'settings' || k === 'look') return 'settings';
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
@@ -887,6 +888,7 @@ function tabView(t) {
   else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
   else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
+  else if (k === 'look') v.title = 'Design';
   else if (k === 'app') {
     // An app made for Pylon: its name, its letter, and what its page put in the bar (pylon.frame).
     const cmd = apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '';
@@ -4872,6 +4874,26 @@ async function pageCommand(t, cmd, arg) {
     case 'trigger-set': triggers.set(String(a.id), { on: !!a.on }); return true;
     case 'trigger-remove': triggers.remove(String(a)); return true;
     case 'trigger-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
+    // The Design page (look.html): the tokens, a change waiting, the history.
+    case 'look-show': return Object.assign(design.show(designDir()), { defaults: design.defaults(), icons: Object.fromEntries(['calendar', 'files', 'sheets', 'notes', 'designs', 'dashboards', 'builder', 'cards'].map((id) => [id, appIconUri(id)])) });
+    case 'look-open': showDesignPage(); return true;
+    case 'look-apply': return design.applyProposal(designDir());
+    case 'look-discard': design.dropProposal(designDir()); designChanged(); return true;
+    case 'look-undo': return design.undo(designDir(), String(a));
+    case 'look-reset': return design.reset(designDir());
+    case 'look-check': return design.check(a || {});
+    case 'look-set': return design.apply(designDir(), a.changes, String(a.title || 'A change'));
+    case 'look-task-open': openPage(`browser://task/?id=${encodeURIComponent(String(a))}`); return true;
+    case 'look-ask': {
+      // Ask for a change in words: a task whose agent writes it with pyl design try.
+      const text = String(a || '').trim().slice(0, 500);
+      if (!text) return null;
+      const prompt = `Change Pylon's look: ${text}\n\nUse pyl look show to see the tokens, then pyl look try "<a short name for the change>" <token> <value> … (with --dark for the dark values too, if they should change) so I can preview it on the Design page and apply it there. Change as few tokens as needed, and keep text readable.`;
+      const task = conns.addTask({ connId: '', prompt, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow(), name: `Design: ${text.slice(0, 60)}` });
+      runTask(task, prompt, true);
+      pushState();
+      return task.id;
+    }
     case 'note-export': {
       const rel = String(a.rel), as = String(a.as);
       if (as === 'copy') { clipboard.writeText(notes.read(rel)); return { copied: true }; }
@@ -5252,6 +5274,58 @@ function designChanged() {
   }
   sendPages('design', null);
 }
+// pyl look: the look, for agents. show, try (a change for the person to apply on the Design
+// page), set (when the person asked for it outright), undo, reset, history.
+async function designCmd(argv, who, ctx) {
+  const ws = workspaces.dir(workspaces.of(wsFor(ctx)).id);
+  const [sub, ...rest] = argv;
+  const flag = (k) => { const i = rest.indexOf('--' + k); if (i < 0) return ''; const v = rest[i + 1] || ''; rest.splice(i, 2); return v; };
+  const has = (k) => { const i = rest.indexOf('--' + k); if (i < 0) return false; rest.splice(i, 1); return true; };
+  // token value pairs → { light | dark | all: { token: value } }
+  const pairs = (list, scheme) => {
+    const d = design.defaults(), out = {};
+    if (!list.length || list.length % 2) throw new Error('Give tokens and values in pairs: accent "#3F6FD9" r-md 8px');
+    for (let i = 0; i < list.length; i += 2) {
+      const k = list[i].replace(/^--/, ''), v = list[i + 1];
+      const g = k in d.all ? 'all' : scheme;
+      if (!(k in d[g])) throw new Error(`“${k}” isn't one of Pylon's tokens. pyl look show lists them.`);
+      (out[g] = out[g] || {})[k] = v;
+    }
+    return out;
+  };
+  if (!sub || sub === 'show') {
+    const S = design.show(ws);
+    const rows = S.tokens.map((t) => `  ${(t.group === 'all' ? '' : t.group + ' ').padEnd(6)}${('--' + t.token).padEnd(16)} ${t.value}${t.changed ? `   (changed; Pylon's: ${t.pylon})` : ''}`);
+    return { out: `${rows.join('\n')}\n\n${S.proposal ? `Waiting on the Design page: “${S.proposal.title}”.\n` : ''}${S.history.length ? `${S.history.length} change${S.history.length === 1 ? '' : 's'} so far: pyl look history.\n` : ''}Change one: pyl look try "<what>" <token> <value> … (the user applies it on the Design page).`, code: 0 };
+  }
+  if (sub === 'history') {
+    const h = design.history(ws);
+    return { out: h.length ? h.map((x) => `  ${x.id}  ${new Date(x.at).toLocaleString()}  ${x.title}`).join('\n') + '\n\nUndo one: pyl look undo <id>' : 'No changes yet: Pylon’s own look.', code: 0 };
+  }
+  if (sub === 'try' || sub === 'set') {
+    const scheme = has('dark') ? 'dark' : 'light';
+    const title = flag('title') || (rest.length % 2 ? rest.shift() : '');
+    const changes = pairs(rest, scheme);
+    if (sub === 'try') {
+      const p = design.propose(ws, changes, title);
+      if (ctx.task && ws === workspaces.dir(wsNow())) showDesignPage();
+      return { out: p.problems.length ? `Not shown: ${p.problems.join(' ')}` : `Shown on the Design page as “${p.title}”, with a preview. The user applies or discards it there.`, code: p.problems.length ? 1 : 0 };
+    }
+    const r = design.apply(ws, changes, title || 'A change');
+    return { out: `Changed ${r.changed} value${r.changed === 1 ? '' : 's'}; every open view has the new look. pyl look undo takes it back.`, code: 0 };
+  }
+  if (sub === 'undo') {
+    const h = design.history(ws);
+    const id = rest[0] || (h[0] && h[0].id);
+    if (!id) return { out: 'Nothing to undo.', code: 1 };
+    design.undo(ws, id);
+    return { out: 'Undone.', code: 0 };
+  }
+  if (sub === 'reset') { const r = design.reset(ws); return { out: r.changed ? 'Back to Pylon’s own look.' : 'Already Pylon’s own look.', code: 0 }; }
+  return { out: AREA_HELP.look, code: sub === 'help' ? 0 : 64 };
+}
+function showDesignPage() { if (!tabs) return; const ex = tabs.all().find((t) => /^browser:\/\/look/.test(t.wc.getURL())); if (ex) tabs.select(ex.id); else tabs.open('browser://look/'); }
+
 let designStop = null;
 function watchDesign() { if (designStop) designStop(); designStop = designDir() ? design.watch(designDir(), designChanged) : null; }
 
@@ -5466,7 +5540,7 @@ async function start() {
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {

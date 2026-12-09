@@ -3,6 +3,15 @@
    Pylon's pages, the built-in apps, and apps people make (/_pylon/page.css). Every value here is a
    token, so a change to a token reaches every component. See docs/DESIGN-SYSTEM.md. */
 
+/* ---------- Older names, still used by apps made before these tokens: each points at its token. */
+:root {
+  --panel: var(--bg-soft); --raise: var(--bg-soft); --deep: var(--bg-soft); --chip: var(--c-gray);
+  --line2: var(--line-strong); --line3: var(--text-off); --soft: var(--pressed);
+  --strong: var(--text); --dim: var(--text-dim); --faint: var(--text-faint);
+  --ember: var(--agent); --ember-soft: var(--agent-soft); --on-ember: #FFFFFF; --on-text: var(--on-solid);
+  --barc: var(--bg-soft);
+}
+
 /* ---------- Base */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
