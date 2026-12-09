@@ -86,6 +86,21 @@ Screenlane and UI Movement are gone (both redirect to Page Flows).
 | motion.dev examples | 555 examples in 28 categories | `?category=`, `?platform=` | Poster + live demo | Yes (some paid) |
 | 60fps.design | Best for app micro-interactions (mobile) | `/shots/filter/{tag}` | **MP4** | No |
 
+**Sources that come with the prompt or code** (checked 9 Dec 2026). For motion these beat any
+gallery: a result carries what made it, so an agent can build in that style instead of guessing
+from a clip.
+
+| Source | What it is | Way in | Each item has |
+| --- | --- | --- | --- |
+| MotionSites (motionsites.ai) | 1,000+ animated site designs, hero sections, sections, pricing, 3D and interactive; by industry | **MCP** `studio.motionsites.ai/api/mcp` (sign in; free to connect, every design on paid plans); browse `/design/{slug}` | Live preview, the prompt, code (paid), background videos |
+| Prompt Motion (prompt-motion.com) | Motion videos made with Claude, each with the prompt or skill behind it | Browse by topic (Product UI, Kinetic type, Charts, Diagrams, Particles…), item `/{handle}-{id}`; a Claude "Pro" library is on a waitlist | Video, the prompt, model and effort, link to the maker's post |
+| Prompt Motion (promptmotion.io) | Curated code-driven animations, many its own studies | Browse by topic (Typography, Charts & data, Explainers, UI motion, Abstract) | Video, prompt, **open HTML and MP4** |
+| Design Bookmark, Motion (designbookmark.com/motion) | ~70 animated UI components running live (buttons, inputs, cards, text, AI) | Browse by kind; some Pro | Live demo, "copy for Claude / Codex" |
+| Design Bookmark, Inspirations (designbookmark.com/inspirations) | Hand-picked work from makers on X: web, interface, motion, branding, illustration, posters | Browse by kind | Picture or clip, the maker credited, link to the post |
+
+Design Bookmark's home page is a directory of 2,900 design tools, not inspiration; only the two
+pages above are sources.
+
 CodePen and Dribbble have the content but no way in: both put a human check on every page,
 CodePen's API has no search or picks, Dribbble's API only covers your own shots. Muzli has an
 MCP and a daily feed of picks from both; worth testing as the way to reach them.
@@ -234,6 +249,16 @@ its results you've saved, and when it last answered. Four ways to add one:
 
 Your own sources stay on your Mac. Sharing one with someone is sharing its recipe; their
 sign-ins are their own.
+
+### Items that carry how they were made
+
+A saved item can hold more than a picture: the prompt that made it, its code or a link to it,
+and the model it was made with, when the source gives them (MotionSites, Prompt Motion, Design
+Bookmark's Motion, Codrops). The item page shows them under **How it's made**, and **Use in a
+design** hands them to the agent with the frames, so it starts from a working recipe rather than
+a still. Pylon also looks at the element itself on save (a video, a WebGL canvas, CSS or Lottie)
+and says so. Our own samples' notes take the same shape: what to ask for, timing and easing,
+layers, and what to keep.
 
 ### Which sources a search uses
 
