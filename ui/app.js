@@ -107,7 +107,7 @@ function renderRowMenu() {
   const multi = RM.kind === 'multi' && SEL.size > 0;
   const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
   const html = multi || row ? menuItems() : '';
-  if (!html) { if (m) m.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!html) { if (m) m.remove(); const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   m.innerHTML = html;
@@ -116,6 +116,7 @@ function renderRowMenu() {
     const h = m.offsetHeight, w = m.offsetWidth;
     m.style.left = Math.max(8, Math.min(RM.at.x, window.innerWidth - w - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
+    renderSub();
     return;
   }
   const r = (row.closest('.row, .trow') || row).getBoundingClientRect();
@@ -123,7 +124,7 @@ function renderRowMenu() {
   m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
 }
-function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.check = null; renderSide(); }
+function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.sub = ''; RM.check = null; renderSide(); }
 
 /* Several connections at once: ⌘-click or ⇧-click rows in Connections to pick them, then right-click
    (or right-click one) for Add to / Move to another workspace. A connection is shared, so Add keeps
@@ -160,7 +161,7 @@ function selLabel(ids) {
 function multiItems(mi, sep) {
   const ids = [...SEL], label = selLabel(ids), here = S.ws ? S.ws.cur : '';
   const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
-  const go = (act, label, sub) => `<button class="wsi" role="menuitem" data-ract="${act}"><span class="name">${esc(label)}</span>${sub ? `<span class="k">${esc(sub)}</span>` : ''}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
+  const go = (act, label, sub) => `<button class="wsi${RM.sub && act === 'step:' + RM.sub ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub && act === 'step:' + RM.sub ? 'true' : 'false'}" data-ract="${act}" data-sub="${act.slice(5)}"><span class="name">${esc(label)}</span>${sub ? `<span class="k">${esc(sub)}</span>` : ''}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
   if (RM.step === 'confirm') {
     const to = wsNameOf(RM.to), from = wsNameOf(here);
     return `<div class="conf">Move <b>${esc(label)}</b> to <b>${esc(to)}</b>? ${ids.length === 1 ? 'It leaves' : 'They leave'} ${esc(from)}, with ${ids.length === 1 ? 'its' : 'their'} sign-ins, keys and memos. In ${esc(from)}, these stop working until you add ${ids.length === 1 ? 'it' : 'them'} back:</div>`
@@ -168,24 +169,42 @@ function multiItems(mi, sep) {
       + `<div class="conf">Tasks, files and dashboards stay in ${esc(from)}.</div>`
       + `<div class="cb"><button class="p" data-ract="move-yes">Move</button><button class="q" data-ract="add-instead">Add to ${esc(to)} instead</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   }
-  if (RM.step === 'add' || RM.step === 'move') {
-    const add = RM.step === 'add';
-    let h = `<div class="mh">${add ? 'Add' : 'Move'} ${esc(label)} to</div>`;
-    h += others.map((w) => {
-      const there = ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
-      return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${add && there ? ' disabled' : ''}>${wsDot(w)}<span class="name">${esc(w.name)}</span>${add && there ? `<span class="k">Already there</span>` : ''}</button>`;
-    }).join('');
-    return h + sep + `<button class="wsi" role="menuitem" data-ract="step:"><span class="name">‹ Back</span></button>`;
-  }
   let h = `<div class="mh">${esc(label)}</div>`;
   if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
   else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
   if (ids.length === 1) h += sep + mi('task', 'plus', 'New task');
   return h;
 }
+// Add to / Move to: the workspaces, in a submenu beside the item, open while the pointer is on it.
+function subItems() {
+  const ids = [...SEL], here = S.ws ? S.ws.cur : '', add = RM.sub === 'add';
+  return (S.ws ? S.ws.list.filter((w) => w.id !== here) : []).map((w) => {
+    const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
+    return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${there ? ' disabled' : ''}>${wsDot(w)}<span class="name">${esc(w.name)}</span>${there ? '<span class="k">Already there</span>' : ''}</button>`;
+  }).join('');
+}
+function renderSub() {
+  let f = $('rowSub');
+  const m = $('rowMenu');
+  const item = m && RM.sub && m.querySelector(`[data-sub="${RM.sub}"]`);
+  if (!item || RM.kind !== 'multi' || RM.step === 'confirm') { if (f) f.remove(); return; }
+  if (!f) { f = document.createElement('div'); f.id = 'rowSub'; f.className = 'rowmenu'; f.setAttribute('role', 'menu'); document.body.appendChild(f); }
+  f.innerHTML = subItems();
+  const r = item.getBoundingClientRect(), mr = m.getBoundingClientRect(), w = f.offsetWidth, h = f.offsetHeight;
+  const right = mr.right + 2 + w <= window.innerWidth - 8;
+  f.style.left = (right ? mr.right + 2 : Math.max(8, mr.left - 2 - w)) + 'px';
+  f.style.top = Math.max(8, Math.min(r.top - 4, window.innerHeight - h - 8)) + 'px';
+}
+document.addEventListener('mouseover', (e) => {
+  if (RM.kind !== 'multi' || !e.target.closest) return;
+  if (e.target.closest('#rowSub')) return;
+  const it = e.target.closest('#rowMenu [data-sub]');
+  const sub = it ? it.dataset.sub : e.target.closest('#rowMenu .wsi') ? '' : RM.sub;
+  if (sub !== RM.sub) { RM.sub = sub; renderRowMenu(); }
+});
 async function multiAct(act) {
   const ids = [...SEL], here = S.ws.cur;
-  if (act.startsWith('step:')) { RM.step = act.slice(5); renderRowMenu(); return; }
+  if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
   if (act === 'cancel') { closeMenu(); return; }
   if (act === 'newws') { closeMenu(); WSM.open = true; WSM.edit = 'new'; renderWs(); return; }
   if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
@@ -193,6 +212,7 @@ async function multiAct(act) {
   if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
   if (act.startsWith('ws:')) {
     const to = act.slice(3);
+    RM.step = RM.sub;
     if (RM.step === 'add') { closeMenu(); doAdd(ids, to); return; }
     const check = await api.invoke('conns-ws-check', { ids, from: here }).catch(() => ({ breaks: [] }));
     if (!check.breaks.length) { closeMenu(); doMove(ids, here, to); return; }
@@ -237,7 +257,7 @@ document.addEventListener('contextmenu', (e) => {
   const ids = unitIds(u);
   if (!ids.length) return;
   if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); selAnchor = ids[0]; }
-  Object.assign(RM, { kind: 'multi', id: '', confirm: false, step: '', check: null, at: { x: e.clientX, y: e.clientY } });
+  Object.assign(RM, { kind: 'multi', id: '', confirm: false, step: '', sub: '', check: null, at: { x: e.clientX, y: e.clientY } });
   renderSide();
 });
 function startRename(kind, id) {
@@ -292,7 +312,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape' && SEL.size) { e.stopPropagation(); SEL.clear(); renderSide(); }
 }, true);
 document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
-document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('[data-rmenu]')) closeMenu(); });
+document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('#rowSub') && !e.target.closest('[data-rmenu]')) closeMenu(); });
 window.addEventListener('blur', () => { if (RM.kind) closeMenu(); });
 $('side').addEventListener('scroll', () => { if (RM.kind) closeMenu(); }, true);
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
