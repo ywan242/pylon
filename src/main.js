@@ -3047,9 +3047,8 @@ async function agentAsk(wc, sp, cmd, a) {
   const y = A.B.appAsks.get(x.id);
   if (!home && y.task) { A.St.worked(cmd, files, y.task); }
   const shownIn = conns.task(y.home || y.task);
-  const name = shownIn ? taskName(shownIn) : A.name;
-  prompt({ tab: tab ? tab.id : '', type: 'ack', tone: 'done', from: '', state: '', title: home ? `Asked · ${name}` : `Started a task for ${A.name}`, detail: '',
-    buttons: [{ id: 'open', label: 'Open', primary: true }] }, (c) => { if (c === 'open' && shownIn) { openTask(shownIn.id); sendPages('changefocus', { task: shownIn.id, item: 'app:' + cmd, id: x.id }); } }, 8000);
+  // No card saying it started: the app's page shows the work (a ring on what's changing, results
+  // filling in), and the task is in the sidebar.
   pushState();
   return { id: x.id, n: x.n, task: shownIn ? shownIn.id : '', started: !home };
 }
