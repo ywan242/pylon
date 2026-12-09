@@ -96,31 +96,75 @@ a way to check, not just a page.
 
 ## Design
 
-Motion is a Pylon app (APPS.md): `Apps/motion/`, with `cmd` set to `motion`. It's bundled
-with Pylon and comes with its library.
+Motion is a Pylon app (APPS.md): `Apps/motion/`, with `cmd` set to `motion`. The app is
+bundled with Pylon. Its library isn't: effects load from the web, so new ones arrive without a
+new Pylon.
+
+### Where effects live
+
+**The library is hosted next to the app catalog,** in the same GitHub repo (`pylon-apps`) and
+published the same way (APPS.md, The catalog):
+
+```
+pylon-apps/
+  apps/…                      the app catalog, as now
+  effects/<id>/               one effect: effect.json, effect.css, effect.js?, demo.html, notes.md, poster.webp
+  dist/effects/index.json     every effect: id, name, category, one line, tech, works in, version, size, sha256
+  dist/effects/index.json.sig signed with the catalog's key
+  dist/effects/<id>.json      one effect's files, as a bundle
+```
+
+- **Publishing:** `node bin/pylon-catalog.js effects <repo> --key …` runs the effect checks
+  (below), writes each bundle, and signs a new index; push `dist/`. Adding an effect is a
+  commit to the repo, nothing in Pylon changes.
+- **Loading:** Pylon fetches the index when Motion opens (at most hourly) and checks its
+  signature with the key it already ships with. The grid draws from the index and each effect's
+  `poster.webp`. An effect's bundle is fetched when it is opened, previewed live or used, then
+  checked against its hash and kept in a cache. Offline, the cached effects and posters still
+  work, and the rest show as not loaded.
+- **Why Pylon fetches, not the page:** effects carry CSS and JS that run in previews and get
+  written into people's pages, so only signed effects get in. The app's page still can't reach
+  the network: it asks Pylon for the index and bundles through `pylon.call`, as it does for
+  everything else.
+- **Two kinds of effect:** library effects are read-only, in Pylon's cache outside the
+  workspace. The person's own effects (New effect, Ask for a variant) are files in the app's
+  `data/effects/`, shown with the library and marked Yours. A variant of a library effect is a
+  copy in `data/` that names the effect it came from.
+- **Scale:** the index stays small (a line per effect, about 300 bytes; 1,000 effects is about
+  300 KB), so search and filters run on it locally. If it outgrows that, it can be split by
+  category without changing the bundles.
+- **Hosting:** `raw.githubusercontent.com`, like the app catalog. Moving to GitHub Pages or a
+  CDN later only changes the address in `catalog-config.json`; the signatures don't change.
 
 ### Its files
 
+Each effect, from the library or the person's own:
+
 ```
-data/effects/<id>/
+effects/<id>/
   effect.json   name, category, one line, tech (css | js), works in (designs, apps, pages),
                 knobs (name, default, what it does), inspired (what we looked at, optional)
   effect.css    the effect, scoped to one class (.glow), with its reduced-motion rule
   effect.js     only if it needs JS: no libraries, cleans up after itself
   demo.html     the preview: a small page using the effect, nothing from the network
   notes.md      how to apply it, what to watch for, how to adapt the knobs
+  poster.webp   a still for the grid, before it plays (library effects; made by the build)
+
+The app's own data/:
+data/effects/<id>/  the person's own effects, in the same shape
 data/uses.json  where each effect went: design / app / page, the part, the change's number
 ```
 
-`checkData` checks each effect: it has a reduced-motion rule, its hover is gated, it animates
-only compositor properties (or says why not), and it loads no library.
+The same checks run in the library's build and in `checkData` for the person's own: an effect
+has a reduced-motion rule and gated hover, it animates only compositor properties (or says why
+not), and it loads nothing from the network and no library.
 
 ### Functions (`pyl motion …`)
 
 | | |
 | --- | --- |
-| `list [--cat]` | the effects, a line each |
-| `show <id>` | its files and notes: what an agent reads before applying it |
+| `list [--cat] [--find]` | the effects, a line each, library and the person's own |
+| `show <id>` | its files and notes, fetched if they aren't cached: what an agent reads before applying it |
 | `guide` | the rules above, as the agent's skill for any animation work |
 | `frames <target> [--at 0,150,300]` | a filmstrip: the page or artboard with every animation paused at those times (`document.getAnimations()`, `currentTime`), so an agent can see motion |
 | `used <id> --where … --n …` | records where it went |
@@ -166,7 +210,8 @@ check it.
 
 ### First version
 
-- About 30 of our own effects across the six categories, all CSS-first.
+- About 30 of our own effects across the six categories, all CSS-first, published to the
+  library in `pylon-apps`.
 - The library, an effect, Use it on designs and app pages, and the `guide`, `show`, `list`
   and `frames` commands.
 
