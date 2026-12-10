@@ -85,6 +85,11 @@ function makeAppRunner(o) {
       if (!h.app.uses[role]) throw new Error(`“${role}” isn’t one of its roles (uses in app.json: ${Object.keys(h.app.uses).join(', ') || 'none'}).`);
       return o.conn(h.ws, h.app, role, String(a.method || 'GET').toUpperCase(), String(a.path || '/'), a.body, c);
     }
+    if (op === 'web') {
+      if (!(h.app.needs || []).includes('web')) throw new Error('Reading web pages needs "web" in its needs (app.json).');
+      if (!o.web) throw new Error('The browser isn’t ready.');
+      return o.web(String(a.op), String(a.url || ''), String(a.from || ''));
+    }
     if (op === 'items') {
       if (a.op === 'get') { const it = S.items(cmd)[String(a.id)]; return it === undefined ? null : it; }
       if (a.op === 'list') return Object.entries(S.items(cmd)).map(([id, values]) => ({ id, values }));

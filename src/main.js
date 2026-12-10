@@ -3230,12 +3230,40 @@ async function browseOne(fn) {
   try { return await Promise.race([fn(w), cap]); }
   finally { clearTimeout(timer); browseGive(w, broken); }
 }
+// Runs in a page: each linked picture on it (a gallery's result cards), its link and its best
+// source (lazy-loaded ones too), largest first; and the page's own share picture.
+function pagePics() {
+  const best = (img) => {
+    const set = img.getAttribute('srcset') || img.getAttribute('data-srcset') || '';
+    const fromSet = set.split(',').map((s) => s.trim().split(/\s+/)).filter((p) => p[0]).map((p) => ({ u: p[0], w: parseInt(p[1], 10) || 0 })).sort((a, b) => b.w - a.w)[0];
+    const lazy = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('data-original') || '';
+    let u = (fromSet && fromSet.u) || lazy || img.currentSrc || img.src || '';
+    if (/^data:/.test(u)) u = lazy || (fromSet && fromSet.u) || '';
+    try { return u ? new URL(u, location.href).href : ''; } catch (e) { return ''; }
+  };
+  const out = [], seen = new Set();
+  for (const img of document.querySelectorAll('a img, a picture img')) {
+    const a = img.closest('a[href]');
+    const src = best(img);
+    if (!a || !src || !/^https?:/.test(a.href) || seen.has(a.href + src)) continue;
+    const r = img.getBoundingClientRect();
+    const w = img.naturalWidth || Math.round(r.width), h = img.naturalHeight || Math.round(r.height);
+    if ((w && w < 120) || (h && h < 80)) continue; // icons and avatars
+    seen.add(a.href + src);
+    const card = a.closest('article, li, figure, [class*="card"], [class*="item"]') || a;
+    const title = (img.alt || a.title || a.getAttribute('aria-label') || (card.querySelector('h1,h2,h3,h4,[class*="title"]') || {}).innerText || a.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    out.push({ href: a.href, src, w, h, title });
+  }
+  const og = document.querySelector('meta[property="og:image"], meta[name="og:image"], meta[name="twitter:image"]');
+  return { cards: out.slice(0, 80), og: og ? new URL(og.content, location.href).href : '' };
+}
 const PYLON_API = {
   page: (url) => browseOne(async (w) => {
     const wc = await browseLoad(w, url);
     const r = await wc.executeJavaScript(`({ title: document.title, url: location.href,
       text: (document.body && document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n'),
       links: [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, text: (a.innerText || a.title || '').trim().replace(/\\s+/g, ' ').slice(0, 120) })).filter((l) => /^https?:/.test(l.href)).slice(0, 400) })`, true);
+    r.pics = await wc.executeJavaScript(`(${pagePics.toString()})()`, true).catch(() => []);
     return r;
   }),
   shot: (url) => browseOne(async (w) => {
@@ -3257,6 +3285,28 @@ const PYLON_API = {
     return { status: r.status, type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()) };
   }),
 };
+
+// An app's functions reading the web (needs: ["web"]): public addresses only, in the same hidden
+// browser as pyl browse. A page comes back with its links and pictures; a file as bytes.
+function publicWeb(u) {
+  let x;
+  try { x = new URL(u); } catch (e) { return null; }
+  if (!/^https?:$/.test(x.protocol)) return null;
+  const h = x.hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '[::1]' || /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || /^\[?(fc|fd|fe80)/i.test(h)) return null;
+  return x.toString();
+}
+async function appWeb(op, url, from) {
+  const u = publicWeb(url);
+  if (!u) throw new Error(`${url} isn’t a public web address.`);
+  if (op === 'page') return PYLON_API.page(u);
+  if (op === 'fetch') {
+    const r = await PYLON_API.fetch(u, from ? publicWeb(from) : null);
+    if (r.buf.length > 8 * 1024 * 1024) throw new Error('That file is over 8 MB.');
+    return { status: r.status, type: r.type, bytes: new Uint8Array(r.buf) };
+  }
+  throw new Error(`web.${op} isn’t a thing: page or fetch.`);
+}
 
 /* ---------- Files, Pylon's third app ---------- */
 // Real files in ~/Pylon/Files, sorted by the user's coding agent (files.js). Its page shows a file
@@ -5623,6 +5673,7 @@ async function start() {
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
+    web: appWeb,
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
   setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);

@@ -335,6 +335,7 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 | `pointer-lock`, `fullscreen`, `gamepad` | what a game needs |
 | `keys` | ⌘W, the arrows and the like go to the app while it has focus (⌘Q and ⌘, stay Pylon's) |
 | `commands` | functions may run programs (a Blender command line); asks the user each time |
+| `web` | functions may read public web pages: `ctx.web.page(url)` (title, text, links, and `pics`: each linked picture with its link) and `ctx.web.fetch(url, { from })` (bytes), in Pylon's hidden browser, several at once |
 
 - **Assets** are the user's files: the builder asks for them, and the user drops them on the app's
   page or names a path. They're streamed with range requests. Loaders that fetch a whole file

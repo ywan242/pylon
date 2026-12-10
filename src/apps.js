@@ -19,7 +19,7 @@ const CMD_RE = /^[a-z][a-z0-9-]{1,23}$/;
 const ARG_TYPES = ['text', 'number', 'boolean', 'date', 'list', 'json', 'file'];
 const DOES = ['read', 'change', 'danger'];
 const KINDS = ['web', 'api', 'ssh'];
-const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands'];
+const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands', 'web'];
 // pyl's own words: an app can't take one as its command.
 const RESERVED = new Set(['help', 'list', 'ls', 'memo', 'about', 'add', 'remove', 'rm', 'web', 'api', 'ssh', 'run', 'run-start', 'run-end', 'call', 'call-start', 'ask',
   'browse', 'vault', 'triggers', 'trigger', 'on', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',

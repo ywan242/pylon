@@ -64,6 +64,11 @@ function ctxFor(call0) {
     data: { read: (file, fallback) => call('data', { op: 'read', file, fallback }), write: (file, value) => call('data', { op: 'write', file, value }), list: (folder) => call('data', { op: 'list', folder }), remove: (file) => call('data', { op: 'remove', file }) },
     emit: (event, values) => { send({ t: 'emit', event: String(event), values: values === undefined ? {} : values, call: call0.id }); },
     notify: (title, body, o) => { send({ t: 'notify', title: String(title || ''), body: String(body || ''), item: o && o.item !== undefined ? String(o.item) : '' }); },
+    // needs: ["web"]: public web pages, read in Pylon's hidden browser (several at once).
+    web: {
+      page: (url) => call('web', { op: 'page', url: String(url || '') }),
+      fetch: (url, o) => call('web', { op: 'fetch', url: String(url || ''), from: String((o && o.from) || '') }),
+    },
     by: inCtx(call0.by || {}),
     me: String(call0.me || ''),
   });

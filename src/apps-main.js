@@ -115,7 +115,7 @@ function setupApps(M) {
     } catch (e) { /* no notifications here */ }
   }
 
-  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log });
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
   function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
