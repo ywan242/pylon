@@ -249,8 +249,7 @@ More:
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
-  pyl image make "<what it shows>"           a picture, saved in your task folder (pyl image help);
-                                             pyl image edit <picture> "<change>" changes one
+  pyl image make | edit …                    make a picture, or change one (pyl image help)
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
