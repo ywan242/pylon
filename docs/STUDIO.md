@@ -232,6 +232,11 @@ In the catalog as `studio` (pylon-apps/apps/studio):
 - home (describe an object, add a picture, the objects with a ring while one is being made) and
   the object page: spin and zoom, the Setting menu, Export, and Ask for a change on a part. The
   ring follows the part as the object turns;
+- textures: a part wears a picture the agent makes with `pyl image make` (grain, stone, weave, a
+  printed label or pattern), `{ texture: 'textures/walnut.png', tile }`, laid on from three sides
+  in model space so any shape works, or `wrap: 'uv'` for a print around a lathe. Tested: asked on
+  the mug's Coaster ("real walnut with visible grain") and its Mug ("a band of blue botanical
+  leaves"), two agents at once made a walnut picture and a leaf band and wrapped them on;
 - the framework additions: `ctx.page.run` and `pylon.jobs`, `ctx.dataDir`, `agent.ask`'s `ring`,
   page errors in `pyl apps logs`, and a command's first argument given without its name.
 
@@ -242,7 +247,7 @@ changed just that part, with the ring on it until done.
 
 **Later:** compare and the round log; Undo on the object page; glTF and LDraw import; decals;
 motion and video; Glass on black and hidden lights; matching a reference picture closely; Final
-render; sharing an object; a richer wood grain.
+render; sharing an object.
 
 ## Open questions
 
