@@ -160,7 +160,11 @@ any other ask. The object page is for changes to **one part**, and works like De
 far as their latest pictures. One being worked on says what the agent is doing.
 
 **An object:** the 3D view fills the page; drag to spin, scroll to zoom. A floating toolbar at the
-bottom has **Ask for a change (C)** and the Setting (Warm glow, Studio white). Ask for a change:
+bottom has **Ask for a change (C)** and the **Setting** button (its swatch and name). The Setting
+button opens the list of Settings, each with a swatch and one line ("Warm key light, light beams,
+glow on"); picking one re-renders at once. The agent picks the first one for the object. Tuning a
+Setting's values (softer shadows, a bluer background) is asked in the task; the agent edits it and
+saves it under a new name. Ask for a change:
 click a part of the object (it outlines as you hover), a box opens under it ("On the star", "What
 should change?", Ask), and the change runs on its own, as in Designs. A pin stays on that part,
 and follows it as the object turns, with a ring turning around the part while it's being changed;
