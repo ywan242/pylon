@@ -334,7 +334,8 @@ function renderPrivacy() {
 
 // Installed Pylon (install.sh) updates itself; one run from a checkout updates with git pull.
 function updateLine(u) {
-  if (!u || !u.installed) return ' · from source (git pull to update)';
+  if (!u) return '';
+  if (!u.installed) return u.checking ? ' · checking for updates…' : u.latest ? ' · up to date' : '';
   if (u.checking) return ' · checking for updates…';
   if (u.downloading) return ` · downloading ${esc(u.latest)}…`;
   if (u.ready) return ` · ${esc(u.ready)} is ready`;
@@ -342,10 +343,11 @@ function updateLine(u) {
   return u.latest ? ' · up to date' : '';
 }
 function updateBtn(u) {
-  if (!u || !u.installed) return '';
-  // One click gets the newest: it checks, downloads if needed, and restarts into it.
-  if (u.checking || u.downloading) return btn('Updating…', 'none', {}, 'small');
-  return u.ready ? btn('Update now', 'update-now', {}, 'primary small') : btn('Update to latest', 'update-now', {}, 'small');
+  // Always there. One click gets the newest: it checks, downloads if needed, and restarts into it.
+  // Checks; updates and restarts only when there's something new.
+  if (!u) return btn('Check for updates', 'update-now', {}, 'small');
+  if (u.checking || u.downloading) return btn(u.downloading ? 'Updating…' : 'Checking…', 'none', {}, 'small');
+  return u.ready ? btn('Update now', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small');
 }
 function renderAbout() {
   const A = S.about;

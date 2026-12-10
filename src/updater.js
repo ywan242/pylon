@@ -46,11 +46,38 @@ function setUp({ prompt, feed, changed }) {
 
   // One click: download the newest if it isn't here yet, then restart into it.
   async function updateNow() {
-    if (!installed) return { ok: false, message: 'This Pylon runs from source: git pull, then reopen it.' };
+    if (!installed) return fromSource();
     if (!state.ready) await check();
     if (!state.ready) return { ok: false, message: state.error || 'Pylon is up to date.' };
     restart();
     return { ok: true };
+  }
+
+  // A Pylon run from a checkout: the newest code is a git pull away (and npm install, when the
+  // packages changed); then it reopens on it.
+  async function fromSource() {
+    const { execFile } = require('child_process');
+    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':') }) },
+      (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err && err.message || '') })));
+    let dir = '';
+    try { dir = fs.realpathSync(app.getAppPath()); } catch (e) { return { ok: false, message: 'Couldn’t find Pylon’s folder.' }; }
+    state.checking = true; tell();
+    try {
+      const before = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
+      const pull = await run('git', ['pull', '--ff-only']);
+      if (!pull.ok) return { ok: false, message: 'Couldn’t update: ' + (pull.err.trim().split('\n').pop() || 'git pull failed') };
+      const after = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
+      // Nothing new: it stays as it is.
+      if (before && before === after && require(path.join(dir, 'package.json')).version === app.getVersion()) { state.latest = app.getVersion(); return { ok: false, message: 'Pylon is up to date.' }; }
+      const changedPkgs = before !== after && (await run('git', ['diff', '--name-only', before, after])).out.split('\n').some((f) => /^package(-lock)?\.json$/.test(f));
+      if (changedPkgs) {
+        const npm = await run('npm', ['install', '--no-audit', '--no-fund']);
+        if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
+      }
+      app.relaunch();
+      app.quit();
+      return { ok: true };
+    } finally { state.checking = false; tell(); }
   }
 
   async function fetchUpdate(buildUrl) {
