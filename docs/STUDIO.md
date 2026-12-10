@@ -8,14 +8,11 @@ materials, and shows it under a **Setting**: the lighting, background, ground, g
 finish around it. The agent looks at its own renders from many angles and keeps fixing the model
 or the Setting until it looks right.
 
-**It works in two steps.**
-
-1. **Goal.** Studio starts from a picture of how the finished render should look. If the person
-   gives one, that's the goal. If not, Studio draws one from the brief, and the person can ask for
-   changes and redraw until it's right.
-2. **Build.** The agent builds the model and renders it, again and again, comparing each render
-   with the goal, until it looks close enough. It picks shapes, materials and the Setting itself;
-   the person doesn't pick materials or tune lights. They can watch, stop, or change the goal.
+**The person only says what they want.** "A brick holiday tree with warm lights", "this mug in
+brushed steel", "make the star glass". They can add a picture or a model file. The agent makes the
+model, picks the best materials and Setting for it, and keeps rendering and fixing until it looks
+right. The person sees the object, spins it, and asks for changes. They never pick materials, tune
+lights or watch the agent's rounds; that's the agent's own process.
 
 ## What it's for
 
@@ -39,7 +36,8 @@ or the Setting until it looks right.
 | **Setting** | everything around the model | `data/settings/<name>.json` (built-in ones read-only) |
 | **View** | a saved camera: angle, height, lens, framing | `views.json` in the project |
 | **Shot** | a picture or video made from a view | `data/projects/<id>/shots/` |
-| **Round** | one pass of render, look and fix: what was seen, what changed, its pictures | `rounds/<n>.json` + pictures |
+| **Version** | the object after each change the person asked for, so Undo can go back | `versions/<n>/` |
+| **Round** | one pass of the agent's render, look and fix; its own notes, not shown | `rounds/<n>.json` + pictures |
 
 The model never says how it's lit, and a Setting never says what's in it. So any model works under
 any Setting.
@@ -127,11 +125,11 @@ looking tree in twelve rounds, and the loop caught bugs no one asked about.
 4. **Measure when eyes disagree.** The page can give the average color of a region and switch
    effects off one at a time. In the prototype this found that bloom, not the new light, was
    washing the tree out, after several rounds of guessing.
-5. **Log the round** (pictures, what was seen, what changed), so the person can follow it and go
-   back to any round.
+5. **Log the round** (pictures, what was seen, what changed) in its own notes, so a later fix can
+   build on it.
 
-The agent stops when it looks right, not after a fixed count, and shows the person the result
-and the sheet.
+The agent stops when it looks right, not after a fixed count, and saves a new version. If the
+person gave a picture, the agent compares its renders with it; if not, it judges against the ask.
 
 ### Lessons from the prototype
 
@@ -152,21 +150,17 @@ and the sheet.
 
 ## Pages
 
-Mockup: the Studio mockups design canvas (home, goal, build, beside a task).
+Mockup: the Studio mockups design canvas (home, an object, beside a task).
 
-**Home:** projects as their latest pictures, with their state (goal ready, building, done). The
-brief box takes a line, a picture of how it should look, or both.
+**Home:** a box to describe an object (and add a picture or a model file), and the objects made so
+far as their latest pictures. One being worked on says what the agent is doing.
 
-**Goal:** the goal picture, large, with its earlier versions under it; the brief; a box to change
-the goal and Redraw; and **Build to this goal**.
+**An object:** the 3D view fills the page; drag to spin, scroll to zoom. Setting chips on the view
+(Warm glow, Studio white, a close-up). On the side, the materials the agent chose for each part
+(to read, not to pick), a line on what it's doing now, and a box to ask for a change. Undo, Video
+and Export at the top.
 
-**Build:** the goal and the latest render side by side, and under them the agent's read of the
-difference ("close on shape and colors; bulbs too dim; the goal has light beams") and what it will
-try next. A strip of rounds shows the progress; clicking one shows it beside the goal. Open 3D
-view to spin and zoom; Stop. When it's done, Export.
-
-**Beside a task (480 px):** the latest render fills the panel with the goal small in a corner, and
-the agent's last read under it.
+**Beside a task (480 px):** the 3D view and the Setting chips; the task's own chat asks for changes.
 
 ## What agents do
 
@@ -174,9 +168,8 @@ the agent's last read under it.
 
 | Function | Does | |
 | --- | --- | --- |
-| `list` | projects, with state and last shot | read |
-| `new --brief "…" [--goal @pic.png]` | makes a project; with no picture, draws a goal | change |
-| `goal <project> --change "…"` | redraws the goal; keeps earlier versions | change |
+| `list` | projects, with what the agent is doing and the last shot | read |
+| `new --brief "…" [--picture @pic.png]` | makes a project from a brief, a picture, or both | change |
 | `render <project> [--view front] [--sheet] [--setting "Warm glow"] [--size 1600]` | renders and saves pictures; gives their paths | read |
 | `measure <project> --region x,y,w,h [--without bloom]` | average color of a region, with effects on or off | read |
 | `setting <project> --use "Warm glow"` / `setting save "Name"` | picks or saves a Setting | change |
@@ -184,8 +177,9 @@ the agent's last read under it.
 | `video <project> [--motion orbit] [--seconds 6]` | records a video | read |
 | `export <project> --as glb\|png` | writes the model or a still | read |
 | `check <project>` | geometry checks and measured render problems, as JSON | read |
-| `compare <project> [--round n]` | the goal and a render side by side, for the agent to judge | read |
-| `round log <project> --saw "…" --changed "…"` | records a round for the Build page | change |
+| `compare <project> [--round n]` | the person's picture and a render side by side, for the agent to judge | read |
+| `round log <project> --saw "…" --changed "…"` | records a round in the agent's notes | change |
+| `save <project> --note "…"` | saves a version when a change is done; Undo goes back to it | change |
 
 Every command answers in JSON with file paths, so an agent can read pictures back and act on
 numbers, not only on looks.
@@ -219,10 +213,10 @@ The smallest part that's useful alone:
 - projects with model.js, the brick kit and the shape kit;
 - three Settings: Studio white, Warm glow, Dark studio;
 - the render, look and fix loop: `render` with the contact sheet, `measure`, rounds;
-- `check`, `compare` and `round log`, and the Goal and Build pages;
-- the goal step: a given picture, or one drawn from the brief and redrawn on request;
+- `check`, `compare`, `round log` and `save`;
+- the home and object pages: ask, look, spin, ask for a change, Undo;
 - a starter library of about a dozen materials the agent chooses from;
-- a 3D view to spin and zoom, and PNG export;
+- PNG export;
 - the framework addition for page jobs.
 
 **Later:** glTF and LDraw import; the full material library and decals; Settings saved by the
@@ -231,11 +225,8 @@ export; Final render; sharing a project.
 
 ## Open questions
 
-- **What draws the goal picture.** Claude reads pictures but doesn't make them, so the goal step
-  needs an image model behind it (a connector or an API key the person adds).
-- **When it's close enough.** The agent judges by eye against the goal, with `measure` for color
-  and brightness. A round limit (say 20) stops it from running forever.
-
+- **When it's good enough.** The agent judges by eye, with `measure` for color and brightness. A
+  round limit (say 20) stops it from running forever.
 - **Name.** Studio (`pyl studio`) is the working name.
 - **Where the kit lives.** Bundled with the app (simple), or a library agents can extend per
   project (more flexible, harder to check)?
