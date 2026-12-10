@@ -6,8 +6,13 @@ a showcase renderer, a glass sphere) built and tuned over a dozen rounds of rend
 Studio is a Pylon app for 3D. An agent builds a model as code (or imports one), dresses it with
 materials, and shows it under a **Setting**: the lighting, background, ground, glow, camera and
 finish around it. The agent looks at its own renders from many angles and keeps fixing the model
-or the Setting until it looks right. The person spins and zooms it, picks a Setting, points at a
-part to ask for a change, and exports pictures or a video.
+or the Setting until it looks right.
+
+**Studio is mainly a tool for agents.** Agents craft objects, test materials and judge renders;
+the person mostly watches the work, compares results and picks. So the commands and what they
+return come first, and the pages show the agent's work: before and after, what it saw, what it
+changed, what its checks found, and versions side by side to pick from. Spinning and zooming the
+model are still there, one click away.
 
 ## What it's for
 
@@ -144,26 +149,31 @@ and the sheet.
 
 ## Pages
 
-Agents do the work; the person looks and decides (docs/APPS.md). The page is for seeing, picking
-and asking, not for modelling by hand.
+Agents do the work; the person looks and decides (docs/APPS.md). The pages show the agent's work
+and ask the person only to compare and pick, not to model by hand. Mockup: the Studio mockups
+design canvas (home, the bench, testing a material, beside a task).
 
-**Home:** the projects, as a grid of their latest shots: name, state (working, needs you, done),
-when it last changed. New project takes a line of brief (and an optional reference picture) and
-hands it to an agent. Empty home: a short line and the brief box.
+**Home:** projects and material tests, each as its latest shot, with its state (agent working,
+needs you, done). The brief box hands a line (and an optional reference picture) to an agent:
+"make a brick lighthouse", "test a teal glaze for a mug".
 
-**A project:**
-- **The view:** the model under its Setting, large. Drag spins, scroll and pinch zoom; these are
-  the person's own controls.
-- **Settings:** a row of chips (Studio white, Warm glow, …) to switch at once.
-- **Views:** a strip of saved angles; the contact sheet on demand.
-- **Ask:** point at a part, or the whole, and type what to change. It goes to an agent
-  (`pylon.agent.ask` with a picture of that part); a ring turns on the part while it's made.
-- **Rounds:** the last few rounds as small pictures; one opens its log.
-- **Export:** a picture (PNG at any size, clear background optional), a turntable or the
-  Setting's motion as a video (MP4/WebM), or the model as GLB.
+**A project: the bench.** The latest round first:
+- **Before and after**, side by side, under the same Setting and view.
+- **What the agent saw** and **what it changed**, each change marked Model or Setting.
+- **Checks:** geometry (open edges, floating or overlapping parts), counts (parts, shapes,
+  materials), and measured render problems (haze, glare, washed-out color). Problems are named
+  plainly ("glare on the star from above").
+- **Rounds:** every round as a picture and a line; one opens its 12-angle sheet and log.
+- **Tell the agent:** a box for what to change; in the 3D view, pointing at a part makes it exact.
+- **Open 3D view** for spinning and zooming under any Setting; **Export** for pictures, video, GLB.
 
-Beside a task (480 px) the view fills the panel, with the Setting chips under it and the bar's
-actions for Export and Views.
+**Testing a material.** A material is tested on a standard test ball, in a few versions, under
+each Setting, in one grid. The agent says which it would pick and why; the person picks, and the
+pick is saved to the library. Library swatches carry what the agent found ("frosted glass reads as
+white plastic: nothing behind it to bend").
+
+**Beside a task (480 px):** the latest render fills the panel; Views swaps in the 12-angle sheet;
+under it, the Setting chips and what the agent is doing now.
 
 ## What agents do
 
@@ -179,6 +189,14 @@ actions for Export and Views.
 | `import <project> --file @model.glb` | brings in a model | change |
 | `video <project> [--motion orbit] [--seconds 6]` | records a video | read |
 | `export <project> --as glb\|png` | writes the model or a still | read |
+| `check <project>` | geometry checks and measured render problems, as JSON | read |
+| `compare <a> <b> [--setting …]` | before and after pictures, and how much changed | read |
+| `material test <name> --try '{"roughness":0.12}' --try … [--settings all]` | renders each version on the test ball under each Setting; a grid and its pictures | read |
+| `material save <name> [--from <version>]` | puts a tested version in the library | change |
+| `round log <project> --saw "…" --changed "…"` | records a round for the bench | change |
+
+Every command answers in JSON with file paths, so an agent can read pictures back and act on
+numbers, not only on looks.
 
 `checkData` checks that model.js builds, that a Setting's values are in range, and that every
 material name exists, so a bad edit is reported before anyone sees a broken page.
@@ -209,7 +227,9 @@ The smallest part that's useful alone:
 - projects with model.js, the brick kit and the shape kit;
 - three Settings: Studio white, Warm glow, Dark studio;
 - the render, look and fix loop: `render` with the contact sheet, `measure`, rounds;
-- the project page: view, Setting chips, Ask, rounds, PNG export;
+- `check`, `compare` and `round log`, and the bench page that shows them;
+- material tests on the test ball, and a starter library of about a dozen materials;
+- a 3D view to spin and zoom, and PNG export;
 - the framework addition for page jobs.
 
 **Later:** glTF and LDraw import; the full material library and decals; Settings saved by the
