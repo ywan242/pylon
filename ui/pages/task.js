@@ -128,7 +128,7 @@ function attHtml() {
   if (!T.att.length && !T.attWait) return '';
   const x = (i, f) => `<button type="button" class="attx" data-unatt="${i}" aria-label="Remove ${esc(f.name)}">${ICONS.x}</button>`;
   return T.att.map((f, i) => (f.thumb
-    ? `<span class="att img" title="${esc(f.name)}"><img src="${esc(f.thumb)}" alt="${esc(f.name)}">${x(i, f)}</span>`
+    ? `<span class="att img" title="${esc(f.name)}" data-attview="${esc(f.path)}" data-thumb="${esc(f.thumb)}" role="button" tabindex="0" aria-label="Show ${esc(f.name)} large"><img src="${esc(f.thumb)}" alt="${esc(f.name)}">${x(i, f)}</span>`
     : `<span class="att file" title="${esc(f.name)}"><span class="afi">${ICONS.file}</span><span class="an"><span class="nm">${esc(f.name)}</span><span class="as">${fsize(f.size)}</span></span>${x(i, f)}</span>`)).join('')
     + '<span class="att wait"><span class="ui-spinner sm"></span></span>'.repeat(T.attWait);
 }
@@ -159,6 +159,27 @@ async function pickFiles() {
   const b = attBox();
   if (b) b.focus();
 }
+// A picture shown large over the task: its thumbnail at once, then the full picture. A click
+// anywhere or Esc closes it.
+function viewPic(p, thumb, name) {
+  closePic();
+  const box = document.createElement('div');
+  box.className = 'picview';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', name || 'Picture');
+  const img = document.createElement('img');
+  img.alt = name || '';
+  if (thumb) img.src = thumb;
+  box.append(img);
+  box.addEventListener('click', (e) => { e.stopPropagation(); closePic(); });
+  document.body.append(box);
+  call('attach-full', p).then((src) => { if (src && box.isConnected) img.src = src; }).catch(() => {});
+}
+function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); return true; } return false; }
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
+}, true);
 // In the conversation: what a message carried. Click one to open it.
 function youFiles(list) {
   if (!list || !list.length) return '';
@@ -167,7 +188,7 @@ function youFiles(list) {
     if (IS_IMG.test(p)) {
       const src = T.thumbs[p];
       if (src === undefined) { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; renderTask(); }).catch(() => { T.thumbs[p] = null; }); }
-      if (src !== null) return `<button class="yimg" data-attopen="${esc(p)}" title="${esc(name)}">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
+      if (src !== null) return `<button class="yimg" data-attview="${esc(p)}" title="${esc(name)}" aria-label="Show ${esc(name)} large">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
     }
     return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
   }).join('')}</div>`;
@@ -555,6 +576,14 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const r = $('replyText');
     r.placeholder = hint;
     if (r.value !== keep) { r.value = keep; grow(r); }
+    // A task done: a likely next task in the box, selected so typing replaces it (once per suggestion,
+    // and never over what's being written).
+    const sug = t.status === 'done' && !rt && t.next ? `${t.id}|${t.next}` : '';
+    if (sug && T.suggested !== sug && !r.value && !T.att.length) {
+      T.suggested = sug;
+      r.value = t.next; grow(r);
+      r.focus(); r.select();
+    }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim() && !T.att.length);
   }
@@ -906,6 +935,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
+  if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
   if ((b = el('[data-attopen]'))) { call('attach-open', b.dataset.attopen); return; }
   if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }

@@ -2454,11 +2454,11 @@ function attachInfo(f) {
   const image = IMG_EXT.test(f);
   return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? attachThumb(f) : '' };
 }
-function attachThumb(f) {
+function attachThumb(f, side) {
   const img = nativeImage.createFromPath(f);
   if (img.isEmpty()) return '';
   const { width, height } = img.getSize();
-  const k = 240 / Math.max(width, height);
+  const k = (side || 240) / Math.max(width, height);
   return (k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img).toDataURL();
 }
 // The files a message carries (only Pylon's own copies), moved into the task's folder.
@@ -2517,7 +2517,7 @@ function runTask(task, text, first, shown) {
   if (!first) {
     const t = conns.task(task.id);
     const step = shown ? { kind: 'you', text: shown.text, on: shown.on, ...(shown.files && shown.files.length ? { files: shown.files } : {}), at: Date.now() } : { kind: 'you', text, at: Date.now() };
-    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false });
+    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false, next: '' });
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
@@ -2733,8 +2733,30 @@ function wireTask(id, r) {
       dropAutoDesign(id);
       pushState();
       endCheck(id);
+      suggestNext(id);
     }
   });
+}
+
+// A task done: a likely next task for its reply box, from one quick model call that sees what was
+// asked and the agent's last words. Not for hidden or fast tasks (an app's quick jobs).
+async function suggestNext(id) {
+  const t = conns.task(id);
+  if (!t || t.status !== 'done' || t.hidden || t.fast || !t.answer) return;
+  const you = [...(t.steps || [])].reverse().find((x) => x.kind === 'you');
+  const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
+  const n = (t.steps || []).length;
+  const system = 'You suggest the next task. The user message holds, in tags, what someone asked an agent and the agent\'s last words when it finished. Do not do the task. Reply with only the most likely next thing they would ask, as they would type it: one short sentence, under 15 words, starting with a verb, no quotes, no full stop. If nothing natural follows, reply NONE.';
+  const input = `<asked>\n${asked}\n</asked>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
+  let out = '';
+  try { out = t.agent === 'codex' ? await codexThink(system, input) : await think(system, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
+  const next = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+  const clean = next.replace(/^["“'`]+|["”'`.]+$/g, '').trim();
+  if (!clean || /^none$/i.test(clean) || clean.length > 160) return;
+  const now = conns.task(id);
+  if (!now || now.status !== 'done' || (now.steps || []).length !== n) return; // moved on since
+  conns.updateTask(id, { next: clean });
+  pushState();
 }
 
 /* ---------- The command line ---------- */
@@ -4722,6 +4744,8 @@ async function pageCommand(t, cmd, arg) {
       return out;
     }
     case 'attach-thumb': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f) : ''; }
+    // A picture large, for looking at it in the task (big enough for a full screen).
+    case 'attach-full': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f, 2400) : ''; }
     case 'attach-open': { const f = inAtt(a); if (f) shell.openPath(f); return !!f; }
     // The user answering a task's question on its page, as on the card.
     case 'task-key': {
