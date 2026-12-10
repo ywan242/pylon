@@ -41,6 +41,7 @@ class Asks extends EventEmitter {
       anchor: a ? { kind: a.kind === 'area' ? 'area' : 'el', x: num(a.x), y: num(a.y), w: num(a.w), h: num(a.h), path: String(a.path || '').slice(0, 600), label: String(a.label || '').slice(0, 120) } : null,
       files: (o.files || []).slice(0, 20), thumb: o.thumb || '', extra: String(o.extra || '').slice(0, 6000),
       ...(o.dash ? { kind: 'dash', dash: { item: String(o.dash.item), tile: String(o.dash.tile) } } : {}),
+      ...(o.fast ? { fast: true } : {}),
       msgs: [{ by: o.by || 'You', text: String(o.text).slice(0, 4000), at: Date.now() }], state: 'queued', at: Date.now(),
     };
     this.list.push(x);

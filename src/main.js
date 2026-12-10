@@ -2515,7 +2515,10 @@ function runTask(task, text, first, shown) {
     const step = shown ? { kind: 'you', text: shown.text, on: shown.on, ...(shown.files && shown.files.length ? { files: shown.files } : {}), at: Date.now() } : { kind: 'you', text, at: Date.now() };
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false });
   }
-  r.run(taskPrompt(task, text, first), { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
+  // A fast task (an app's quick job, like a search the person is watching): a small model, low
+  // effort, where the agent has one; otherwise the person's own choice.
+  const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
+  r.run(taskPrompt(task, text, first), fast ? fast : { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
@@ -3040,7 +3043,7 @@ async function agentAsk(wc, sp, cmd, a) {
   const dataDir = path.join(A.dir, 'data');
   const extra = `${me()} asked this on the page of the app “${A.name}”${title ? `, about “${title}”` : ''}${A.draft ? ' (the draft being built)' : ''}. ` +
     (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}.` : `Its data: ${dataDir}.`) + (pic ? ` Picture of the page: ${pic}` : '');
-  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra,
+  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra, fast: !!a.fast,
     anchor: p ? Object.assign({ kind: 'area' }, p) : null });
   A.St.worked(cmd, files, home ? home.id : '');
   pumpAsks(A.ws);
@@ -3052,6 +3055,7 @@ async function agentAsk(wc, sp, cmd, a) {
   pushState();
   return { id: x.id, n: x.n, task: shownIn ? shownIn.id : '', started: !home };
 }
+const FAST_MODEL = { claude: { model: 'haiku', effort: 'low' } };
 const M_ME = () => settings.get('yourName') || 'The person';
 function askPrompt(B, x, first) {
   if (x.kind === 'dash') {
@@ -3063,6 +3067,13 @@ function askPrompt(B, x, first) {
   try { dir = St.folder(x.app.cmd); name = St.get(x.app.cmd).name; } catch (e) { /* has problems */ }
   const home = x.home && x.home !== x.task ? conns.task(x.home) : null;
   const cmd = x.app.cmd;
+  // A quick job the page shows as it goes (a search): done with the app's commands, not a change
+  // to the app itself, so no checking or screenshots of it.
+  if (x.fast) {
+    const job = `Do it with the app “${name}”'s commands (pyl ${cmd} help), quickly: the person is watching its page fill in. ` +
+      `Don't change the app's own files, and don't check it or take screenshots of it. End with one short sentence on what you did.`;
+    return `${x.msgs[0].by} asked on the app “${name}”:\n${x.msgs[x.msgs.length - 1].text}\n\n${job}`;
+  }
   const how = `The app “${name}” (${cmd}${x.app.draft ? ', the draft being built' : ''}): its folder is ${dir}; pyl ${cmd} help has its commands and files. ` +
     (home ? `It's worked on in task ${home.id}: pyl tasks show ${home.id} says what was asked and decided there. ` : '') +
     `Make the change, touching only what this asks (its data files directly where that's simpler), then pyl apps check ${cmd}, and look at it with pyl apps shot ${cmd}. ` +
@@ -3093,7 +3104,7 @@ function startAsk(B, x) {
   if (first) task = conns.addTask({ connId: x.kind === 'dash' ? (dashboardsConn() || {}).id || '' : '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: B.id });
   B.appAsks.edit(x.id, (y) => { y.state = 'working'; y.task = task.id; if (!y.home) y.home = task.id; y.run = { at: Date.now() }; });
   askRuns.set(task.id, { ws: B.id, id: x.id });
-  if (first) conns.updateTask(task.id, Object.assign({ name: `${x.on} #${x.n}: ${short}` }, home ? { hidden: true, under: home.id } : {}));
+  if (first) conns.updateTask(task.id, Object.assign({ name: `${x.on} #${x.n}: ${short}` }, home ? { hidden: true, under: home.id } : {}, x.fast ? { fast: true } : {}));
   if (x.kind === 'dash') dashStarted(B, B.appAsks.get(x.id), task.id);
   runTask(task, text, first);
 }

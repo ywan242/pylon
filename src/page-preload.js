@@ -54,7 +54,7 @@ if (location.protocol === 'browser:') {
         if (!navigator.userActivation || !navigator.userActivation.isActive) throw new Error('pylon.agent.ask works right after the person clicks or presses a key.');
         o = o || {};
         const pic = o.picture === true ? true : o.picture && typeof o.picture === 'object' ? { x: o.picture.x, y: o.picture.y, w: o.picture.w || o.picture.width, h: o.picture.h || o.picture.height } : false;
-        try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic }); }
+        try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic, fast: !!o.fast }); }
         catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, '')); }
       },
       // The changes asked on this app that are waiting or being made: { id, n, state, title, files }.
