@@ -74,8 +74,14 @@ function ctxFor(call0) {
     ai: {
       ask: (prompt, o) => call('ai', { prompt: String(prompt || ''), system: String((o && o.system) || ''), images: (o && o.images) || [], json: !!(o && o.json) }),
     },
+    // Work only the app's page can do (it has a GPU): a job its page answers with pylon.jobs.on.
+    page: {
+      run: (name, args) => call('page', { name: String(name || ''), args: args === undefined ? {} : args }),
+    },
     by: inCtx(call0.by || {}),
     me: String(call0.me || ''),
+    // Where its data/ folder is on this Mac: for telling an agent where a file is (it can't be read from here).
+    dataDir: String(call0.dataDir || ''),
   });
 }
 

@@ -35,6 +35,27 @@ if (location.protocol === 'browser:') {
   // Bytes for a file argument: a Blob, ArrayBuffer or typed array.
   const bytesOf = async (v) => (v instanceof Blob ? new Uint8Array(await v.arrayBuffer()) : v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : v);
   const url = (sub, p) => `app://${cmd}/${sub}/${String(p || '').split('/').map(encodeURIComponent).join('/')}`;
+  // Jobs its functions hand the page (ctx.page.run): Pylon runs them in a hidden copy of the page.
+  const jobFns = {};
+  const jobsWaiting = [];
+  const outBytes = async (v) => {
+    if (v instanceof Blob) return new Uint8Array(await v.arrayBuffer());
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    if (Array.isArray(v)) return Promise.all(v.map(outBytes));
+    if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = await outBytes(x); return o; }
+    return v;
+  };
+  const runJob = async (j) => {
+    let r;
+    try { r = { id: j.id, value: await outBytes(await jobFns[j.name](j.args || {})) }; }
+    catch (e) { r = { id: j.id, error: String((e && e.message) || e) }; }
+    ipcRenderer.invoke('app', 'job-done', r).catch(() => {});
+  };
+  ipcRenderer.on('app:job', (e, j) => {
+    if (!j || !j.name) return;
+    if (jobFns[j.name]) runJob(j); else jobsWaiting.push(j);
+  });
   contextBridge.exposeInMainWorld('pylon', {
     call: async (fn, args) => {
       const a = {};
@@ -54,7 +75,7 @@ if (location.protocol === 'browser:') {
         if (!navigator.userActivation || !navigator.userActivation.isActive) throw new Error('pylon.agent.ask works right after the person clicks or presses a key.');
         o = o || {};
         const pic = o.picture === true ? true : o.picture && typeof o.picture === 'object' ? { x: o.picture.x, y: o.picture.y, w: o.picture.w || o.picture.width, h: o.picture.h || o.picture.height } : false;
-        try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic, fast: !!o.fast }); }
+        try { return await ipcRenderer.invoke('app', 'agent-ask', { text: String(text || ''), files: o.files || [], title: String(o.title || ''), picture: pic, fast: !!o.fast, ring: String(o.ring || '').slice(0, 300) }); }
         catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method 'app': (Error: )?/, '')); }
       },
       // The changes asked on this app that are waiting or being made: { id, n, state, title, files }.
@@ -63,6 +84,16 @@ if (location.protocol === 'browser:') {
       show: (id) => ipcRenderer.invoke('app', 'ask-focus', { id: String(id || '') }).catch(() => false),
     },
     share: () => ipcRenderer.invoke('app', 'share', {}),
+    // ctx.page.run(name, args) in its functions lands here; what fn returns (bytes too) goes back.
+    jobs: {
+      on: (name, fn) => {
+        if (typeof fn !== 'function') return;
+        jobFns[String(name)] = fn;
+        for (const j of jobsWaiting.splice(0)) { if (jobFns[j.name]) runJob(j); else jobsWaiting.push(j); }
+      },
+      // True in the hidden page Pylon opens for jobs: draw nothing the person would see.
+      hidden: /[?&]job=1\b/.test(location.search),
+    },
   });
   // Beside a task that builds it: point at a part of the running app and ask for a change. All of
   // it is Pylon's, in a closed shadow root over the page; the app's page and its pylon don't change.
@@ -96,6 +127,8 @@ function askRings(list, point) {
   if (S.list.length && !S.host.isConnected) document.documentElement.appendChild(S.host);
   const box = (a) => {
     if (a.path) { try { const el = document.querySelector(a.path); if (el) { const r = el.getBoundingClientRect(); if (r.width || r.height) return { x: r.left, y: r.top, w: r.width, h: r.height }; } } catch (e) { /* not a selector here */ } }
+    // A ring the page moves itself (pylon.agent.ask's ring): none while its element isn't there.
+    if (a.follow) return null;
     return { x: a.x - (scrollX - (a.sx || 0)), y: a.y - (scrollY - (a.sy || 0)), w: a.w, h: a.h };
   };
   const draw = () => {
@@ -104,6 +137,7 @@ function askRings(list, point) {
     if (!S.list.length) { out.innerHTML = S.last = ''; S.host.remove(); return; }
     const h = S.list.map((x) => {
       const b = box(x.anchor), run = x.state === 'working';
+      if (!b) return '';
       return `<svg class="${run ? '' : 'pt'}" style="left:${b.x - 5}px;top:${b.y - 5}px;width:${b.w + 10}px;height:${b.h + 10}px"><rect width="100%" height="100%" rx="8" pathLength="100"/>${run ? '<rect class="run" width="100%" height="100%" rx="8" pathLength="100"/>' : ''}</svg>` +
         `<a data-id="${String(x.id).replace(/[^\w-]/g, '')}" title="Change ${x.n}: show it in the task" style="left:${b.x + b.w + 3}px;top:${b.y - 3}px">${x.n}</a>`;
     }).join('');

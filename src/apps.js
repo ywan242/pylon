@@ -310,7 +310,13 @@ function argsOf(fn, input, readFile) {
     for (let i = 0; i < input.length; i++) {
       const w = String(input[i]);
       const m = /^--([a-z][a-z0-9-]*)(?:=(.*))?$/.exec(w);
-      if (!m) throw new Error(`“${w}” isn’t an argument: they’re --<name> <value>.`);
+      if (!m) {
+        // The first required text argument can go without its name (pyl studio show holiday-tree),
+        // as most commands take the thing they act on.
+        const first = Object.keys(spec).find((k) => !spec[k].optional && spec[k].type === 'text');
+        if (first && given[first] === undefined && !input.slice(0, i).some((x) => x === '--' + first || String(x).startsWith('--' + first + '='))) { given[first] = w; continue; }
+        throw new Error(`“${w}” isn’t an argument: they’re --<name> <value>.`);
+      }
       const k = m[1];
       if (!spec[k]) throw new Error(`It takes no --${k}.${Object.keys(spec).length ? ` It takes ${Object.keys(spec).map((x) => '--' + x).join(', ')}.` : ' It takes no arguments.'}`);
       let v = m[2];

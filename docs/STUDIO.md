@@ -205,9 +205,9 @@ material name exists, so a bad edit is reported before anyone sees a broken page
 
 Functions can't draw (they have no GPU), so the page renders. `render`, `measure` and `video` ask
 Pylon to open the app's page hidden (as `pyl apps shot` does), tell it what to draw, and wait for
-the pictures it saves. **This needs one addition to the app framework:** a function can run a job
-on its page and get the answer (`ctx.page.run('render', args)`), with the page answering through
-`pylon.jobs.on('render', fn)`. Other heavy apps can use it too.
+the pictures it saves. A function runs a job on its page and gets the answer
+(`ctx.page.run('render', args)`), with the page answering through `pylon.jobs.on('render', fn)`
+(docs/APPS.md). Other heavy apps can use it too.
 
 `needs`: `wasm` (manifold-3d, Draco and meshopt decoders), `workers`. Videos use the browser's
 MediaRecorder; no ffmpeg.
@@ -220,22 +220,29 @@ For a final still that needs it, a later **Final render** step can trace light f
 per picture. The prototype's WebGPU path tracer was too slow at 10–40 s a frame and was dropped;
 revisit when a faster one exists, or use an AI polish pass on the still.
 
-## First version
+## First version (built)
 
-The smallest part that's useful alone:
+In the catalog as `studio` (pylon-apps/apps/studio):
 
-- projects with model.js, the brick kit and the shape kit;
-- three Settings: Studio white, Warm glow, Dark studio;
-- the render, look and fix loop: `render` with the contact sheet, `measure`, rounds;
-- `check`, `compare`, `round log` and `save`;
-- the home and object pages: look, spin, ask for a change on a part (pins, threads, Undo);
-- a starter library of about a dozen materials the agent chooses from;
-- PNG export;
-- the framework addition for page jobs.
+- objects with model.js, the brick kit and the shape kit (`k.part(name, { material })` names parts);
+- twenty materials (plastic, metal, paint, ceramic, glass, wood, fabric, paper, rubber, stone,
+  light) and three Settings: Studio white, Warm glow, Dark studio; saved Settings in `settings/`;
+- `new`, `render` (one view, or a 4 × 3 sheet), `check`, `measure`, `materials`, `settings`,
+  `setting`, `export` (GLB or PNG) and `remove`; every render runs in a hidden copy of the page;
+- home (describe an object, add a picture, the objects with a ring while one is being made) and
+  the object page: spin and zoom, the Setting menu, Export, and Ask for a change on a part. The
+  ring follows the part as the object turns;
+- the framework additions: `ctx.page.run` and `pylon.jobs`, `ctx.dataDir`, `agent.ask`'s `ring`,
+  page errors in `pyl apps logs`, and a command's first argument given without its name.
 
-**Later:** glTF and LDraw import; the full material library and decals; Settings saved by the
-person; motion and video; Glass on black and hidden lights; matching a reference picture; GLB
-export; Final render; sharing a project.
+Checked in a test copy of Pylon: from "A ceramic coffee mug with a speckled matte glaze, on a
+walnut coaster" an agent wrote the model, chose ceramic/matte and wood/walnut, rendered and
+looked, in about a minute; asking on the tree's Base ("dark walnut instead of red and white")
+changed just that part, with the ring on it until done.
+
+**Later:** compare and the round log; Undo on the object page; glTF and LDraw import; decals;
+motion and video; Glass on black and hidden lights; matching a reference picture closely; Final
+render; sharing an object; a richer wood grain.
 
 ## Open questions
 

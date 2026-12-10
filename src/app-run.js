@@ -11,7 +11,7 @@ const { checkValue } = require('./app-data');
 const { exportsOf } = require('./apps');
 
 const HOST = path.join(__dirname, 'app-host.js');
-const CALL_MS = 120000;
+const CALL_MS = 180000; // a page job (a render, a video) can take a while
 const IDLE_MS = 10 * 60000;
 // No network for an app's functions: what they reach outside, they reach through ctx.conn.
 const SANDBOX = '(version 1)(allow default)(deny network*)';
@@ -95,6 +95,10 @@ function makeAppRunner(o) {
       if (!o.ai) throw new Error('No model is set up.');
       return o.ai({ app: h.app.name, system: String(a.system || ''), prompt: String(a.prompt || ''), images: Array.isArray(a.images) ? a.images.slice(0, 40) : [], json: !!a.json });
     }
+    if (op === 'page') {
+      if (!o.page) throw new Error('Its page can’t run jobs here.');
+      return o.page(h.ws, h.app, String(a.name || ''), a.args || {});
+    }
     if (op === 'items') {
       if (a.op === 'get') { const it = S.items(cmd)[String(a.id)]; return it === undefined ? null : it; }
       if (a.op === 'list') return Object.entries(S.items(cmd)).map(([id, values]) => ({ id, values }));
@@ -150,7 +154,7 @@ function makeAppRunner(o) {
       const c = { id, fn, res, rej, caller: caller || {}, does: h.app.functions[fn].does };
       c.timer = setTimeout(() => { c.timedOut = true; stop(h); }, CALL_MS);
       h.calls.set(id, c);
-      h.child.send({ t: 'call', id, fn, args, by: (caller || {}).by || {}, me: (caller || {}).me || '' });
+      h.child.send({ t: 'call', id, fn, args, by: (caller || {}).by || {}, me: (caller || {}).me || '', dataDir: path.join(o.store(ws).folder(cmd), 'data') });
     });
   }
   // Its own check of its data (an optional export, checkData({ files }, ctx) → a list of what's

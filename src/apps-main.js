@@ -29,6 +29,17 @@ function setupApps(M) {
   const spaceFor = (ctx, cmd) => { const b = buildOf(ctx); return b && b.cmd === cmd ? M.wsFor(ctx) + DRAFT : M.wsFor(ctx); };
   const urlOf = (sp, cmd) => `app://${cmd}${isDraft(sp) ? '.draft' : ''}/`;
 
+  // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
+  require('electron').app.on('web-contents-created', (e, wc) => {
+    if (wc.jobPage) return;
+    wc.on('console-message', (ev, level, text, line, src) => {
+      if (level < 2 || wc.jobPage) return;
+      const m = /^app:\/\/([a-z0-9-]+)(\.draft)?\//.exec(String(wc.getURL() || ''));
+      if (!m) return;
+      const ws = M.wsNow();
+      log(m[2] ? ws + DRAFT : ws, m[1], { level: 'error', text: `page: ${String(text).slice(0, 1500)}${src ? ` (${String(src).replace(/^app:\/\/[^/]+\//, '')}:${line})` : ''}` });
+    });
+  });
   function log(ws, cmd, e) {
     const k = `${ws}:${cmd}`;
     const l = logs.get(k) || [];
@@ -115,7 +126,56 @@ function setupApps(M) {
     } catch (e) { /* no notifications here */ }
   }
 
-  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai });
+  // Jobs for its page (ctx.page.run → pylon.jobs.on): work only a page can do, like rendering with
+  // the GPU. They run in a hidden copy of its page, kept open a few minutes between jobs, so the
+  // person's own view is never moved and nothing shows.
+  const JOB_MS = 170000, JOB_IDLE = 4 * 60000;
+  const jobPages = new Map(); // sp:cmd → { w, ready, idle }
+  const jobWaits = new Map(); // id → { res, rej, timer }
+  let jobSeq = 0;
+  function jobPage(sp, cmd) {
+    const k = `${sp}:${cmd}`;
+    let j = jobPages.get(k);
+    if (j && !j.w.isDestroyed()) return j;
+    const { BrowserWindow } = require('electron');
+    const { PARTITION } = require('./tabs');
+    const w = new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } });
+    w.webContents.jobPage = true;
+    j = { w, idle: null };
+    j.ready = w.loadURL(urlOf(sp, cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
+    w.on('closed', () => { if (jobPages.get(k) === j) jobPages.delete(k); });
+    w.webContents.on('console-message', (e, level, text) => { if (level >= 2) log(wsOf(sp), cmd, { level: 'error', text: `page: ${String(text).slice(0, 1500)}` }); });
+    w.webContents.on('render-process-gone', () => { try { w.destroy(); } catch (er) { /* gone */ } });
+    jobPages.set(k, j);
+    return j;
+  }
+  async function pageRun(sp, app, name, args) {
+    if (!/^[\w.-]{1,40}$/.test(name)) throw new Error('A page job needs a name: ctx.page.run("render", { … }).');
+    const j = jobPage(sp, app.cmd);
+    clearTimeout(j.idle);
+    await j.ready;
+    const id = ++jobSeq;
+    try {
+      return await new Promise((res, rej) => {
+        const timer = setTimeout(() => { jobWaits.delete(id); rej(new Error(`The page took over ${JOB_MS / 1000} s on “${name}”.`)); }, JOB_MS);
+        jobWaits.set(id, { res, rej, timer });
+        j.w.webContents.send('app:job', { id, name, args });
+      });
+    } finally {
+      j.idle = setTimeout(() => { try { j.w.destroy(); } catch (e) { /* gone */ } }, JOB_IDLE);
+    }
+  }
+  function jobDone(a) {
+    const w = jobWaits.get(Number(a && a.id));
+    if (!w) return false;
+    jobWaits.delete(Number(a.id));
+    clearTimeout(w.timer);
+    if (a.error) w.rej(new Error(String(a.error).slice(0, 2000))); else w.res(a.value === undefined ? null : a.value);
+    return true;
+  }
+  function stopJobs(cmd) { for (const [k, j] of jobPages) if (!cmd || k.endsWith(':' + cmd)) { try { j.w.destroy(); } catch (e) { /* gone */ } jobPages.delete(k); } }
+
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
   function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
@@ -132,6 +192,7 @@ function setupApps(M) {
     runner.reload(sp, ev.cmd);
     if (wsOf(sp) !== M.wsNow()) return;
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd, isDraft(sp))) wc.reloadIgnoringCache();
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd);
     M.pushState();
   }
 
@@ -208,6 +269,9 @@ function setupApps(M) {
       return true;
     }
     if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
+    // A page job's answer: only from the hidden page Pylon opened for jobs.
+    if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
+    if (op === 'job-page') return !!e.sender.jobPage;
     // Pylon's point-and-ask tools on the page (page-preload.js), beside a task that builds it.
     if (op === 'builder') return M.builderOf(e.sender);
     if (op === 'ask') return M.ask(e.sender, cmd, a || {}, ws);

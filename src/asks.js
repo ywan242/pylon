@@ -38,7 +38,7 @@ class Asks extends EventEmitter {
     const x = {
       id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n, app: { cmd: String(o.app.cmd), draft: !!o.app.draft },
       home: o.home || '', task: '', on: String(o.on || '').slice(0, 120), title: String(o.title || '').slice(0, 80),
-      anchor: a ? { kind: a.kind === 'area' ? 'area' : 'el', x: num(a.x), y: num(a.y), w: num(a.w), h: num(a.h), path: String(a.path || '').slice(0, 600), label: String(a.label || '').slice(0, 120) } : null,
+      anchor: a ? { kind: a.kind === 'area' ? 'area' : 'el', x: num(a.x), y: num(a.y), w: num(a.w), h: num(a.h), path: String(a.path || '').slice(0, 600), label: String(a.label || '').slice(0, 120), ...(a.follow ? { follow: true } : {}) } : null,
       files: (o.files || []).slice(0, 20), thumb: o.thumb || '', extra: String(o.extra || '').slice(0, 6000),
       ...(o.dash ? { kind: 'dash', dash: { item: String(o.dash.item), tile: String(o.dash.tile) } } : {}),
       ...(o.fast ? { fast: true } : {}),

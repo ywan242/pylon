@@ -131,9 +131,12 @@ await pylon.agent.ask('Make the fox calmer', { files: ['projects/fox/'], title: 
                                                                // hand it to an agent (see Asking an agent)
                                                                // fast: true for a quick job the page shows as it goes
                                                                // (a search): a quicker model at low effort, and no app checks
+                                                               // ring: '[data-ring="base"]' for a part that moves (below)
 pylon.on('asks', ({ list }) => { … })                          // its changes waiting or being made: ring those parts
 pylon.agent.show(id)                                           // show a change's card in its task
 pylon.share(button, item)                                      // the Share card for one item
+pylon.jobs.on('render', async (args) => { … })                 // work its functions hand the page (ctx.page.run)
+pylon.jobs.hidden                                              // true in the hidden copy that runs them
 ```
 
 **By default** the page can:
@@ -182,6 +185,10 @@ page):
 - No Resolve, Done or check marks. A change is done when it looks right; the person leaves it.
 - No thread, reply box or history of asks on the page: Reply is on the change's line in the task.
 - After asking, close the box and leave the page as it was, so the person sees it change.
+- **A part that moves** (a part of a 3D object that turns, a layer that scrolls): pass `ring`, a CSS
+  selector for an element over the part, and keep that element over it (`left`, `top`, `width`,
+  `height`) as it moves. Pylon draws the ring and number there and follows it; while the element
+  has no size (the part is out of view) the ring hides.
 
 ## The functions
 
@@ -214,6 +221,8 @@ exports.remind = async (args, ctx) => {
 | `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
 | `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
 | `me` | the name of the person on this Mac (Settings › Your name) |
+| `page.run(name, args)` | hands work to the page (`pylon.jobs.on(name, fn)`), for what only a page can do: drawing with WebGL, measuring layout. It runs in a hidden copy of the page, so the person's view never moves; `fn`'s answer comes back (Blobs and ArrayBuffers as bytes). Up to about 3 minutes |
+| `dataDir` | the absolute path of its `data/` folder, to give agents paths they can open |
 
 Functions run in a process of their own, one per app, with nothing from Node beyond `ctx`. Bytes
 travel in calls of up to 50 MB. Bigger files go in `assets/`.
