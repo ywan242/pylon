@@ -1,7 +1,7 @@
 {
   "name": "pylon",
   "private": true,
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Pylon: coding agents use websites, APIs and SSH hosts through the pyl command, and Pylon keeps the sign-ins.",
   "main": "src/main.js",
   "scripts": {
