@@ -157,7 +157,7 @@ button.onclick = async () => {
 - **Each ask is a change of its own.** It runs as a task of its own, hidden under the task that
   works on the app, so several run at once. That task shows it as one line: a picture, its number,
   what was asked and how it's going. Clicking the line opens the agent's reply and Reply. It
-  opens by itself when the agent asks something. Pylon tells the person where it went.
+  opens by itself when the agent asks something.
 - **Which task it shows in:** the one the page is beside; else the task that last worked on those
   files (called its functions or edited them); else, for a draft, the task building it; else a new
   task, with the person's default agent and approval mode.
