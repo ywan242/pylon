@@ -261,8 +261,14 @@ class Apps extends EventEmitter {
             return;
           }
           if (f && String(f).startsWith('.pylon')) return;
+          // Every file of a burst counts (a copy of the whole app touches page/ and others).
+          (this.filesSeen = this.filesSeen || new Map()).set(cmd, (this.filesSeen.get(cmd) || new Set()).add(String(f || '')));
           clearTimeout(this.timers.get(cmd));
-          this.timers.set(cmd, setTimeout(() => { this.cache.delete(cmd); this.emit('files', { cmd, file: String(f || '') }); }, 250));
+          this.timers.set(cmd, setTimeout(() => {
+            const files = [...(this.filesSeen.get(cmd) || [])]; this.filesSeen.delete(cmd);
+            this.cache.delete(cmd);
+            this.emit('files', { cmd, file: files.find((x) => /^(page[\\/]|app\.json)/.test(x)) || files[0] || '', files });
+          }, 250));
         });
         this.watchers.set(cmd, w);
       } catch (e) { /* gone */ }
