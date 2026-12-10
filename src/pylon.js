@@ -249,7 +249,8 @@ More:
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
-  pyl image make "<what it shows>"           a picture, saved in your task folder (pyl image help)
+  pyl image make "<what it shows>"           a picture, saved in your task folder (pyl image help);
+                                             pyl image edit <picture> "<change>" changes one
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -285,6 +286,12 @@ Each takes tens of seconds and counts against their plan: make what the task nee
                  [--like <picture>] [--out <file>] [--with openai | nanobanana]
                                              saves it in your task folder (or --out) and prints where;
                                              --like starts from a picture of yours
+  pyl image edit <picture> "<the change>" [--in-place] [--out <file>] [--with openai | nanobanana]
+                                             the same picture with only that changed ("darker, less
+                                             red", "remove the background"), saved next to it as
+                                             <name>-edited.png, or over it with --in-place (same
+                                             format and path). Crops, resizes and exact colors are
+                                             quicker in code
   pyl image status                           which makers are ready`,
 
   tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Setup).

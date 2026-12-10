@@ -2337,7 +2337,7 @@ const TASK_SYSTEM = [
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
-  'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"` (pyl image help):',
+  'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"`, and change one with `pyl image edit <picture> "<the change>"` (pyl image help):',
   'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
   'A tool the task needs is missing (ffmpeg, rg, a Python version)? `pyl tools` lists what this Mac has, and `pyl tools install <command>` installs one',
   'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
@@ -5600,6 +5600,7 @@ async function imageCmd(argv, who, ctx) {
     const r = await images.ready();
     return { out: Object.entries(IMAGES.SOURCES).map(([k, s]) => `${s.name.padEnd(12)} ${r[k].signedIn ? 'ready' : r[k].installed ? `needs ${s.via} signed in with ${s.sign}` : `needs ${s.via}`} (through ${s.via})`).join('\n') + `\nSettings › Images: ${settings.get('imageWith')}`, code: 0 };
   }
+  if (sub === 'edit') return imageEdit(rest, flag, ctx);
   if (sub !== 'make') return { out: `No pyl image ${sub}.\n\n${AREA_HELP.image}`, code: 64 };
   const words = []; for (let i = 0; i < rest.length; i++) { if (/^--/.test(rest[i])) { i++; continue; } words.push(rest[i]); }
   const prompt = words.join(' ').trim();
@@ -5617,6 +5618,40 @@ async function imageCmd(argv, who, ctx) {
   try {
     const r = await images.make(prompt, out, { size, like, with: want, signal: ctx.signal });
     return { out: `Made it with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
+  } catch (e) { return { out: e.message, code: 1 }; }
+}
+// pyl image edit <picture> "<the change>": the same picture with only that changed, saved next to
+// it (<name>-edited.png) or over it (--in-place, kept in its own format so references still work).
+async function imageEdit(rest, flag, ctx) {
+  const words = []; for (let i = 0; i < rest.length; i++) { if (rest[i] === '--in-place') continue; if (/^--/.test(rest[i])) { i++; continue; } words.push(rest[i]); }
+  const [file, ...change] = words;
+  const prompt = change.join(' ').trim();
+  if (!file || !prompt) return { out: 'pyl image edit <picture> "<the change>"  (e.g. pyl image edit walnut.png "darker, less red")', code: 64 };
+  const task = ctx.task ? conns.task(ctx.task) : null;
+  const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
+  const src = path.isAbsolute(file) ? file : path.join(base, file);
+  if (!fs.existsSync(src)) return { out: `No picture at ${src}.`, code: 64 };
+  if (!/\.(png|jpe?g|webp)$/i.test(src)) return { out: 'It edits PNG, JPEG and WebP pictures.', code: 64 };
+  const want = flag('with');
+  if (want && !IMAGES.SOURCES[want]) return { out: '--with is openai or nanobanana.', code: 64 };
+  const inPlace = rest.includes('--in-place');
+  const stem = src.replace(/\.(png|jpe?g|webp)$/i, '');
+  let out = flag('out') ? (path.isAbsolute(flag('out')) ? flag('out') : path.join(base, flag('out'))) : '';
+  if (!out && !inPlace) { out = `${stem}-edited.png`; for (let n = 2; fs.existsSync(out) || fs.existsSync(out.replace(/png$/, 'jpg')); n++) out = `${stem}-edited-${n}.png`; }
+  if (inPlace) out = path.join(os.tmpdir(), `pylon-edit-${Date.now()}.png`);
+  try {
+    const r = await images.make(prompt, out, { like: src, edit: true, with: want, signal: ctx.signal });
+    if (!inPlace) return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
+    // Over the original, in its own format.
+    const ext = path.extname(src).toLowerCase();
+    if (path.extname(r.file).toLowerCase() === ext || (ext === '.jpeg' && /\.jpg$/i.test(r.file))) fs.copyFileSync(r.file, src);
+    else {
+      const fmt = /\.jpe?g$/.test(ext) ? 'jpeg' : ext === '.webp' ? 'webp' : 'png';
+      const c = require('child_process').spawnSync('sips', ['-s', 'format', fmt, r.file, '--out', src], { encoding: 'utf8' });
+      if (c.status !== 0) { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
+    }
+    try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+    return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; }
 }
 // pyl tools: the list in Settings › Setup, for agents (src/setup.js).

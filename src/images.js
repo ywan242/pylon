@@ -65,6 +65,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   }
 
   function ask(prompt, o, saveHint) {
+    if (o.edit) return `Use your image generation tool to edit the attached picture (${o.like}): ${prompt}. Change only that; keep everything else exactly as it is (the subject, framing, shape, colors and style). ${saveHint} Don't ask questions; make your best version. Reply with only the file's path.`;
     const shape = SHAPES[o.size] ? ` Make it ${SHAPES[o.size]}.` : '';
     const like = o.like ? ` Use the attached picture (${o.like}) as the reference: keep what it shows unless told otherwise.` : '';
     return `Use your image generation tool to make this picture: ${prompt}.${shape}${like} ${saveHint} Don't ask questions; make your best version. Reply with only the file's path.`;
@@ -75,7 +76,8 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     const model = await liveModel(c).catch(() => '');
     const args = ['exec', '--skip-git-repo-check', '-s', 'workspace-write', '-C', dir, '-c', 'model_reasoning_effort="low"'];
     if (model) args.push('-m', model);
-    if (o.like) args.push('-i', o.like);
+    // -i takes several pictures: -- ends them, or the prompt is read as another.
+    if (o.like) args.push('-i', o.like, '--');
     args.push(ask(prompt, o, 'Save it in the current folder as image.png.'));
     const started = Date.now();
     const r = await run(c.path, args, { cwd: dir, env: c.env, signal: o.signal });
