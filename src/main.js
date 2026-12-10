@@ -3292,15 +3292,17 @@ const PYLON_API = {
     fs.writeFileSync(f, img.toPNG());
     return { file: f, title: wc.getTitle(), url: wc.getURL() };
   }),
-  // A file (a PDF, an .ics): fetched in the same browser, after its site's page, so a bot check
-  // passed there counts.
-  fetch: (url, from) => browseOne(async (w) => {
+  // A file (a PDF, an .ics, a picture): fetched with the same browser's cookies. A window is taken
+  // (one of the few pages open at once) only when the site turns it away: its page is loaded first,
+  // so a bot check passed there counts.
+  fetch: async (url, from) => {
     const ses = session.fromPartition('persist:pyl-browse');
-    let r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback } }).catch(() => null);
-    if ((!r || r.status === 403 || r.status === 503) && from) { await browseLoad(w, from); r = await ses.fetch(url, { headers: { 'User-Agent': app.userAgentFallback, Referer: from } }).catch(() => null); }
+    const get = (h) => ses.fetch(url, { headers: Object.assign({ 'User-Agent': app.userAgentFallback }, h) }).catch(() => null);
+    let r = await get({});
+    if ((!r || r.status === 403 || r.status === 503) && from) r = await browseOne(async (w) => { await browseLoad(w, from); return get({ Referer: from }); });
     if (!r) return { status: 0, type: '', buf: Buffer.alloc(0) };
     return { status: r.status, type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()) };
-  }),
+  },
 };
 
 // An app's functions reading the web (needs: ["web"]): public addresses only, in the same hidden
@@ -3323,6 +3325,42 @@ async function appWeb(op, url, from) {
     return { status: r.status, type: r.type, bytes: new Uint8Array(r.buf) };
   }
   throw new Error(`web.${op} isn’t a thing: page or fetch.`);
+}
+
+// An app's functions asking a model (needs: ["ai"]): one answer, no tools, quick (Sonnet at low
+// effort, as for fast agent jobs), with pictures when given. Claude Code only for now.
+const AI_PIC = 512; // a picture's longest side, enough to judge it
+function aiPicture(x) {
+  const b = Buffer.from(x && x.data ? x.data : []);
+  if (!b.length) return null;
+  const head = b.subarray(0, 12);
+  const type = head[0] === 0x89 && head[1] === 0x50 ? 'image/png' : head[0] === 0xff && head[1] === 0xd8 ? 'image/jpeg'
+    : head.toString('latin1', 0, 4) === 'GIF8' ? 'image/gif' : head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : '';
+  if (!type) return null; // an SVG or something else a model can't take
+  if (type === 'image/png' || type === 'image/jpeg') {
+    const img = nativeImage.createFromBuffer(b);
+    if (!img.isEmpty()) {
+      const { width, height } = img.getSize();
+      const s = Math.min(1, AI_PIC / Math.max(width, height));
+      return { label: x.label, type: 'image/jpeg', data: (s < 1 ? img.resize({ width: Math.round(width * s), height: Math.round(height * s), quality: 'good' }) : img).toJPEG(80).toString('base64') };
+    }
+  }
+  return b.length <= 3.5 * 1024 * 1024 ? { label: x.label, type, data: b.toString('base64') } : null;
+}
+async function appAI({ app: name, system, prompt, images, json }) {
+  if (settings.get('agent') !== 'claude') throw new Error('Asking a model needs Claude Code as the agent (Settings › Agents).');
+  const pics = [];
+  for (const x of images || []) {
+    const p = aiPicture(x);
+    if (p) pics.push(p); else if (x && x.label) pics.push({ label: `${x.label} (no picture)`, data: '' });
+  }
+  const sys = (system || `You answer for the app ${name}.`) + (json ? ' Reply with JSON only.' : '');
+  // A label with no picture travels as text before the prompt.
+  const missing = pics.filter((p) => !p.data).map((p) => p.label).join('\n');
+  const out = await think(sys, (missing ? missing + '\n\n' : '') + prompt, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, images: pics.filter((p) => p.data), ms: 90000 });
+  if (!json) return out;
+  const m = /[\[{][\s\S]*[\]}]/.exec(out);
+  try { return JSON.parse(m ? m[0] : out); } catch (e) { throw new Error('The model’s answer wasn’t JSON.'); }
 }
 
 /* ---------- Files, Pylon's third app ---------- */
@@ -5691,6 +5729,7 @@ async function start() {
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
     web: appWeb,
+    ai: appAI,
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
   setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);

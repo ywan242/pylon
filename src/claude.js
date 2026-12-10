@@ -336,9 +336,26 @@ async function think(system, input, o) {
   const c = await findClaude();
   if (!c.ok) throw new Error('Claude Code isn’t set up. Go to Settings › Agents.');
   // o.tools: tools it may use (only 'Read', to look at images in o.cwd); none by default.
-  const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  // o.images: pictures sent with the input ({ label, data: base64, type: 'image/png' …}), looked at
+  // directly: no tools, one turn.
+  const pics = (o.images || []).filter((x) => x && x.data);
+  const args = ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
   if (o.tools) args.push('--allowedTools', o.tools);
   if (o.model) args.push('--model', o.model);
+  if (o.effort) args.push('--effort', o.effort);
+  const stdin = pics.length
+    ? JSON.stringify({ type: 'user', message: { role: 'user', content: [
+      ...pics.flatMap((x) => [...(x.label ? [{ type: 'text', text: String(x.label) }] : []), { type: 'image', source: { type: 'base64', media_type: x.type || 'image/jpeg', data: x.data } }]),
+      { type: 'text', text: String(input) }] } }) + '\n'
+    : String(input);
+  // stream-json: the answer is the result line's text.
+  const answer = (out) => {
+    if (!pics.length) return out.trim();
+    let r = '';
+    for (const l of out.split('\n')) { try { const e = JSON.parse(l); if (e.type === 'result') r = e.is_error ? '' : String(e.result || ''); } catch (e) { /* not a line of it */ } }
+    return r.trim();
+  };
   return new Promise((resolve, reject) => {
     let out = '', err = '';
     let proc;
@@ -349,10 +366,11 @@ async function think(system, input, o) {
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0 && out.trim()) resolve(out.trim());
-      else reject(new Error(explain(err || out) || 'Claude Code didn’t answer.'));
+      const a = answer(out);
+      if (code === 0 && a) resolve(a);
+      else reject(new Error(explain(err || (pics.length ? '' : out)) || 'Claude Code didn’t answer.'));
     });
-    proc.stdin.end(String(input));
+    proc.stdin.end(stdin);
   });
 }
 

@@ -69,6 +69,11 @@ function ctxFor(call0) {
       page: (url) => call('web', { op: 'page', url: String(url || '') }),
       fetch: (url, o) => call('web', { op: 'fetch', url: String(url || ''), from: String((o && o.from) || '') }),
     },
+    // needs: ["ai"]: one answer from a model, no tools (judging, choosing words). Pictures go with it:
+    // images: [{ label, data: Uint8Array, type }]. Quick by default; { json: true } parses the reply.
+    ai: {
+      ask: (prompt, o) => call('ai', { prompt: String(prompt || ''), system: String((o && o.system) || ''), images: (o && o.images) || [], json: !!(o && o.json) }),
+    },
     by: inCtx(call0.by || {}),
     me: String(call0.me || ''),
   });

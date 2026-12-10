@@ -90,6 +90,11 @@ function makeAppRunner(o) {
       if (!o.web) throw new Error('The browser isn’t ready.');
       return o.web(String(a.op), String(a.url || ''), String(a.from || ''));
     }
+    if (op === 'ai') {
+      if (!(h.app.needs || []).includes('ai')) throw new Error('Asking a model needs "ai" in its needs (app.json).');
+      if (!o.ai) throw new Error('No model is set up.');
+      return o.ai({ app: h.app.name, system: String(a.system || ''), prompt: String(a.prompt || ''), images: Array.isArray(a.images) ? a.images.slice(0, 40) : [], json: !!a.json });
+    }
     if (op === 'items') {
       if (a.op === 'get') { const it = S.items(cmd)[String(a.id)]; return it === undefined ? null : it; }
       if (a.op === 'list') return Object.entries(S.items(cmd)).map(([id, values]) => ({ id, values }));

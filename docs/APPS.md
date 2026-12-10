@@ -338,6 +338,7 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 | `keys` | ⌘W, the arrows and the like go to the app while it has focus (⌘Q and ⌘, stay Pylon's) |
 | `commands` | functions may run programs (a Blender command line); asks the user each time |
 | `web` | functions may read public web pages: `ctx.web.page(url)` (title, text, links, and `pics`: each linked picture with its link) and `ctx.web.fetch(url, { from })` (bytes), in Pylon's hidden browser, several at once |
+| `ai` | functions may ask a model for one answer, with no tools: `ctx.ai.ask(prompt, { system, json, images })` (Sonnet at low effort; `json: true` parses the reply; `images`: `[{ label, data }]` with picture bytes, sent with the prompt). For choosing and judging, like which search results fit. Claude Code only |
 
 - **Assets** are the user's files: the builder asks for them, and the user drops them on the app's
   page or names a path. They're streamed with range requests. Loaders that fetch a whole file
