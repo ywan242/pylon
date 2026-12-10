@@ -77,6 +77,7 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 .row.off .chip { opacity: 0.55; }
 .row.dim { color: var(--side-ico); font-weight: 400; }
 .row.dim.on { color: var(--side-on-text); font-weight: 500; }
+.row.upd, .row.upd .ico { color: var(--agent); font-weight: 500; }
 .row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .chip { width: 16px; height: 16px; border-radius: 4px; font-size: 8.5px; }
 .row .chip.fav { box-shadow: none; }

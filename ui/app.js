@@ -8,6 +8,7 @@ const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"
 let S = null;
 
 const ICON = {
+  up: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg>',
   web: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12"/></svg>',
   api: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5c-1.4 0-2 .7-2 1.9v1.8c0 .9-.5 1.6-1.5 1.8 1 .2 1.5.9 1.5 1.8v1.8c0 1.2.6 1.9 2 1.9M10 2.5c1.4 0 2 .7 2 1.9v1.8c0 .9.5 1.6 1.5 1.8-1 .2-1.5.9-1.5 1.8v1.8c0 1.2-.6 1.9-2 1.9"/></svg>',
   ssh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.3l2 1.7-2 1.7M8.6 10h2.8"/></svg>',
@@ -475,7 +476,9 @@ function renderSide() {
   $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
   // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
   // the user's terminal can then use Pylon).
-  $('setNav').innerHTML = (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
+  // A newer Pylon, downloaded and waiting: one click restarts into it.
+  $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
+    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
   renderRowMenu();
   const i = $('rnInput');
@@ -772,6 +775,7 @@ document.addEventListener('click', async (e) => {
   if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
   if (q('#pylPath')) { api.invoke('cli-quick'); return; }
+  if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }

@@ -248,6 +248,7 @@ More:
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
+  pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -275,6 +276,16 @@ pyl apps guide has the whole spec.
   pyl apps guide                             how apps work: app.json, the page, functions
   pyl apps guide design                      how an app follows Pylon's look: tokens and ui- components
   pyl <cmd> help                             an app's functions, as pyl commands`,
+
+  tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Setup).
+
+  pyl tools                                  each tool, its version, or that it's missing
+  pyl tools install <command>                install one on the list (git, brew, node, uv, python3, gh,
+                                             rg, jq…); the user approves, and it waits until done
+  pyl tools add <command> --install "<how>" [--about "<what it's for>"]
+                                             you installed a tool the task needed: put it on the list,
+                                             so the next Mac gets it too (--install "brew install ffmpeg")
+  pyl tools remove <command>                 take one you added off the list`,
 
   look: `pyl look — Pylon's look: colors, type, corners, shadows and motion, for every page and app.
 Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refuses changes that don't.
@@ -3356,6 +3367,12 @@ function makePylon(o) {
       let r;
       try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'tools') {
+      let r;
+      try { r = o.toolsCmd ? await o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
     if (verb === 'look') {

@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
-  memos: null, cli: null, privacy: null, about: null, msg: {},
+  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null,
 };
 
 // A toast: the shared one (ui.toast in ui.js).
@@ -51,10 +51,10 @@ function signInBlock(id, a) {
   const L = S.login[id];
   if (L && L.state === 'starting') return `<div class="sub">${state('warn', 'Opening sign-in…')}</div>`;
   if (a.signingIn || (L && L.state === 'waiting')) {
-    return `<div class="sub"><div>${state('warn', 'Waiting for you')} <span class="d" style="color:var(--dim)">Approve in the sign-in tab.</span></div>
+    return `<div class="sub"><div>${state('warn', 'Finish signing in in your browser')}</div>
 <div class="codebox"><input class="ui-field" id="code-${id}" aria-label="Code" placeholder="Code, if the page shows one" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>
 ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
-<div class="codebox">${btn('Show sign-in tab', 'login-tab', { id }, 'small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div></div>`;
+<div class="codebox">${btn('Open it again', 'login-tab', { id }, 'small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div></div>`;
   }
   if (L && L.state === 'failed') return `<div class="sub"><div class="msg bad">${esc(L.message)}</div></div>`;
   if (L && L.state === 'done-ok') return `<div class="sub"><div class="msg ok">Signed in.</div></div>`;
@@ -67,15 +67,17 @@ function agentRow(id, a) {
   const name = AGENT[id];
   const dot = (cls, why) => `<span class="ui-dot ${DOT[cls] || ''}" title="${esc(why)}"></span>`;
   let st, line;
-  if (!a.found) { st = dot('off', 'Not installed'); line = 'Not installed'; }
+  const inst = (S.setup || []).find((t) => t.id === id) || {};
+  if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) { st = dot('warn', 'Installing'); line = 'Installing…'; }
+  else if (!a.found) { st = dot('off', 'Not installed'); line = 'Not installed'; }
   else if (!a.auth.signedIn) { st = dot('warn', 'Not signed in'); line = `${esc(a.version)} · not signed in`; }
   else { st = dot('ok', 'Ready'); line = `${esc(a.version)} · signed in${a.auth.method ? ' with ' + esc(a.auth.method.replace('claude.ai', 'claude.ai')) : ''}`; }
   const ready = a.found && a.auth.signedIn;
   let out = `<div class="row agent"><div class="l">${st}<div><div class="t">${esc(name)}</div><div class="d" title="${esc(a.path || '')}">${line}</div></div></div>`
-    + `<div class="r">${a.found ? modelSelects(id) : ''}</div></div>`;
-  const install = id === 'claude' ? 'curl -fsSL https://claude.ai/install.sh | bash' : id === 'codex' ? 'npm install -g @openai/codex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
+    + `<div class="r">${a.found ? modelSelects(id) : inst.state === 'installing' ? '' : btn('Install', 'setup-install', { id }, 'primary small')}</div></div>`;
   if (!a.found) {
-    out += `<div class="sub">${id === 'antigravity' && a.app ? '<div class="msg">Tasks need the Antigravity command line (agy):</div>' : ''}<div class="codebox"><code>${esc(install)}</code>${btn('Copy', 'copy', { text: install }, 'small')}${btn('Check again', 'check', {}, 'small')}</div>${id === 'antigravity' ? '<div class="msg">Then run <code>agy</code> in Terminal to sign in.</div>' : ''}</div>`;
+    if (inst.state === 'failed') out += `<div class="sub"><div class="msg bad">${esc(inst.message)}</div></div>`;
+    else if (id === 'antigravity' && a.app && !inst.state) out += '<div class="sub"><div class="msg">Tasks need the Antigravity command line (agy).</div></div>';
   } else if (!ready && id === 'antigravity') {
     out += `<div class="sub"><div class="msg">Run <code>agy</code> in Terminal to sign in.</div><div class="codebox">${btn('Copy', 'copy', { text: 'agy' }, 'small')}${btn('Check again', 'check', {}, 'small')}</div></div>`;
   } else if (!ready || S.login[id] || a.signingIn) {
@@ -117,6 +119,31 @@ function renderAgents() {
   $('agents').innerHTML = h;
   const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;
   $('flagAgents').hidden = !needs;
+}
+
+/* ---------- Setup ---------- */
+// Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
+function renderSetup() {
+  const L = S.setup && S.setup.filter((t) => t.kind === 'tool');
+  let h = head('Setup', 'Tools agents use on this Mac. When an agent installs one, it’s added here, so another Mac sets up the same way.');
+  if (!L) { $('setup').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
+  const missing = L.filter((t) => !t.ok);
+  const busy = L.find((t) => t.state === 'installing' || t.state === 'waiting');
+  h += '<div class="group">';
+  if (missing.length) h += row(`${missing.length} tool${missing.length === 1 ? '' : 's'} missing`, missing.some((t) => t.id === 'brew') ? 'Homebrew asks for your Mac’s password once. The rest install without it.' : '',
+    busy ? '' : btn('Install all', 'setup-all', {}, 'primary small'));
+  else h += row('Everything’s installed', '', btn('Check again', 'setup-check', {}, 'small quiet'));
+  for (const t of L) {
+    const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
+    const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>`
+      : (t.ok ? esc(t.version || 'Installed') : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
+    const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
+    h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
+  }
+  h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
+  h += '</div>';
+  $('setup').innerHTML = h;
+  $('flagSetup').hidden = !missing.length;
 }
 
 /* ---------- Approval ---------- */
@@ -265,6 +292,9 @@ function renderVault() {
   if (!V.available) { $('vault').innerHTML = h + '<div class="group"><div class="empty">The vault can’t open without your Mac’s Keychain.</div></div>'; return; }
   h += '<div class="group">' + row('Offer to save what you type', 'Passwords, cards and addresses.', toggle('vaultOffer', S.s.vaultOffer));
   if (V.never && V.never.length) h += row('Never offer on', `<div class="chips" style="margin-top:6px">${V.never.map((n) => `<span class="pill">${esc(n)}<button class="ui-button ui-icon-button sm" data-act="never-remove" data-host="${esc(n)}" aria-label="Offer on ${esc(n)} again">×</button></span>`).join('')}</div>`);
+  h += row('Sign in with', 'Automatic: Pylon fills in saved passwords. Otherwise you sign in in Chrome, and Pylon brings the sign-in over.',
+    seg('signInWith', [['auto', 'Automatic'], ['chrome', 'Chrome'], ['pylon', 'Pylon itself']], S.s.signInWith));
+  if ((S.s.chromeSites || []).length) h += row('Always in Chrome', `<div class="chips" style="margin-top:6px">${S.s.chromeSites.map((n) => `<span class="pill">${esc(n)}<button class="ui-button ui-icon-button sm" data-act="chrome-site-remove" data-host="${esc(n)}" aria-label="Try ${esc(n)} in Pylon again">×</button></span>`).join('')}</div>`);
   h += row('Add', '', `<div class="adds">${ADDABLE.map((k) => btn('+ ' + S.kinds[k].name, 'vault-new', { kind: k }, 'small')).join('')}</div>`);
   if (S.edit && S.edit.kind && !S.edit.id) h += vaultForm(S.edit.kind, null);
   h += '</div>';
@@ -306,13 +336,16 @@ function renderPrivacy() {
 function updateLine(u) {
   if (!u || !u.installed) return ' · from source (git pull to update)';
   if (u.checking) return ' · checking for updates…';
+  if (u.downloading) return ` · downloading ${esc(u.latest)}…`;
   if (u.ready) return ` · ${esc(u.ready)} is ready`;
   if (u.error) return ` · couldn’t check for updates (${esc(u.error)})`;
   return u.latest ? ' · up to date' : '';
 }
 function updateBtn(u) {
   if (!u || !u.installed) return '';
-  return u.ready ? btn('Restart to update', 'update-restart', {}, 'small') : btn('Check for updates', 'update-check', {}, 'small quiet');
+  // One click gets the newest: it checks, downloads if needed, and restarts into it.
+  if (u.checking || u.downloading) return btn('Updating…', 'none', {}, 'small');
+  return u.ready ? btn('Update now', 'update-now', {}, 'primary small') : btn('Update to latest', 'update-now', {}, 'small');
 }
 function renderAbout() {
   const A = S.about;
@@ -326,11 +359,12 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
 async function loadStatus() { S.status = await call('status'); renderAgents(); renderCli(); }
+async function loadSetup(fresh) { S.setup = await call('setup-list', fresh ? 1 : 0); renderSetup(); renderAgents(); }
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
 async function loadCli() { S.cli = await call('cli-info'); renderCli(); }
@@ -377,6 +411,14 @@ document.addEventListener('click', async (e) => {
     case 'copy-token': await call('copy-token'); toast('Token copied'); break;
     case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); if (S.about.update && !S.about.update.ready && !S.about.update.error) toast('Pylon is up to date'); break;
     case 'update-restart': await call('update-restart'); break;
+    case 'update-now': {
+      S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout();
+      const r = await call('update-now');
+      S.about.update = await call('about').then((a) => a.update);
+      renderAbout();
+      if (r && !r.ok) toast(r.message || 'Pylon is up to date');
+      break;
+    }
     case 'check': S.status = null; renderAgents(); await loadStatus(); break;
     case 'login':
       S.login[d.id] = { state: 'starting' }; renderAgents();
@@ -446,6 +488,17 @@ document.addEventListener('click', async (e) => {
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
+    case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
+    case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.id); if (r && !r.ok && r.message) toast(r.message); } break;
+    case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
+    case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
+    case 'setup-remove': await call('setup-remove', d.id); await loadSetup(); break;
+    case 'setup-add': {
+      const v = ($('setupAdd').value || '').trim();
+      if (!v) { $('setupAdd').focus(); return; }
+      try { await call('setup-add', v); $('setupAdd').value = ''; await loadSetup(); } catch (err) { /* shown */ }
+      break;
+    }
     case 'never-remove': S.s = await call('settings-set', { key: 'vaultNever', value: S.s.vaultNever.filter((h) => h !== d.host) }); await loadVault(); break;
     default: break;
   }
@@ -528,6 +581,7 @@ api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(
 api.on('gate', () => {});
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); } });
 api.on('vault', () => loadVault());
+api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
 api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
 api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
@@ -550,7 +604,7 @@ api.on('login', (m) => {
   prefs(await call('prefs'));
   renderAll();
   S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy();
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();

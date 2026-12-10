@@ -10,7 +10,7 @@ const path = require('path');
 
 const REPO = 'ywan242/pylon';
 const ASSET = 'Pylon-mac-arm64.tar.xz';
-const EVERY = 6 * 60 * 60 * 1000;
+const EVERY = 60 * 60 * 1000;
 
 const newer = (a, b) => { // is version a above b?
   const p = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -20,17 +20,18 @@ const newer = (a, b) => { // is version a above b?
 };
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 120000 }, (e) => (e ? reject(e) : resolve())));
 
-function setUp({ prompt, feed }) {
+function setUp({ prompt, feed, changed }) {
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
   const url = feed || process.env.PYLON_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
   const state = { installed, version: app.getVersion(), latest: '', ready: '', checking: false, error: '' };
   let staged = '', swapOnQuit = false, asked = '';
+  const tell = () => { try { if (changed) changed(Object.assign({}, state)); } catch (e) { /* the window may be gone */ } };
 
   async function check() {
     if (!installed || state.checking) return state;
-    state.checking = true; state.error = '';
+    state.checking = true; state.error = ''; tell();
     try {
       const r = await net.fetch(url, { headers: { accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(`GitHub said ${r.status}`);
@@ -39,11 +40,24 @@ function setUp({ prompt, feed }) {
       const asset = (rel.assets || []).find((a) => a.name === ASSET);
       if (state.latest && asset && newer(state.latest, state.ready || state.version)) await fetchUpdate(asset.browser_download_url);
     } catch (e) { state.error = e.message; }
-    state.checking = false;
+    state.checking = false; tell();
     return state;
   }
 
+  // One click: download the newest if it isn't here yet, then restart into it.
+  async function updateNow() {
+    if (!installed) return { ok: false, message: 'This Pylon runs from source: git pull, then reopen it.' };
+    if (!state.ready) await check();
+    if (!state.ready) return { ok: false, message: state.error || 'Pylon is up to date.' };
+    restart();
+    return { ok: true };
+  }
+
   async function fetchUpdate(buildUrl) {
+    state.downloading = true; tell();
+    try { await fetchBuild(buildUrl); } finally { state.downloading = false; tell(); }
+  }
+  async function fetchBuild(buildUrl) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
     try {
       const r = await net.fetch(buildUrl);
@@ -101,7 +115,7 @@ function setUp({ prompt, feed }) {
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
   }
-  return { check, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false) };
+  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false) };
 }
 
 module.exports = { setUp, newer };

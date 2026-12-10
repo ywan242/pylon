@@ -38,6 +38,8 @@ const DEFAULTS = {
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
+  signInWith: 'auto',      // auto (Pylon with the vault; Chrome when a site refuses Pylon or there's no saved password) | chrome | pylon
+  chromeSites: [],         // sites that refused a sign-in in Pylon: they go to Chrome straight away
 };
 
 // suggest: an OpenSearch suggestions address, answering ["query", ["suggestion", …]].
@@ -55,6 +57,7 @@ const ALLOWED = {
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
   sideSort: ['added', 'name', 'newest', 'used'], sideGroup: ['none', 'provider', 'kind'],
   mode: ['auto', 'risky', 'changes'],
+  signInWith: ['auto', 'chrome', 'pylon'],
 };
 
 class Settings extends EventEmitter {
@@ -99,7 +102,7 @@ class Settings extends EventEmitter {
       if (a === 'pageZoom') value = Math.max(50, Math.min(200, Math.round(Number(value) || 100)));
       if (a === 'yourName') value = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
       if (a === 'shareRelay') { value = String(value || '').trim().replace(/\/+$/, ''); if (value && !/^https?:\/\/[^\s/]+$/.test(value)) throw new Error('A relay is an address like https://relay.example.com'); }
-      if (a === 'vaultNever') value = Array.from(new Set((value || []).map(String))).slice(0, 500);
+      if (a === 'vaultNever' || a === 'chromeSites') value = Array.from(new Set((value || []).map(String))).slice(0, 500);
       this.v[a] = value;
     }
     fs.writeFileSync(this.file, JSON.stringify(this.v, null, 2), { mode: 0o600 });

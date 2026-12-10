@@ -14,7 +14,7 @@ const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
-const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand } = require('./claude');
+const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
@@ -25,7 +25,10 @@ const { Memory } = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
+const CHROME = require('./chrome');
+const SETUP = require('./setup');
 let updater = null;
+let setup = null; // src/setup.js: developer tools and agents to install
 const { Notes } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
@@ -82,7 +85,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standar
 let cards;
 let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
 const signIns = {};
-const signInTabs = {}; // agent id → { tab, back }: the tab its sign-in page opened in, and the tab to return to
+const signInTabs = {}; // agent id → { url }: its sign-in page, opened in the user's browser
 let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
 const NOTE_W = 320, NOTE_PAD = 16, NOTE_INSET = 12;
@@ -320,6 +323,7 @@ function lookAgain(c, minMs) {
 }
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
+  if (REFUSES.test(t.url) && signCards.get(t.id)) signCards.get(t.id).refused();
   if (signInUrl(t.url)) {
     t.wasSignIn = true;
     // Its sign-in page: whatever the status said, it needs signing in now.
@@ -928,6 +932,7 @@ function pylState() {
     conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
+    update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
     svcs: Object.fromEntries([...SV.services(conns.list().filter(inNow), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
   };
@@ -1717,27 +1722,19 @@ async function agentStatus() {
 }
 
 /* ---------- Signing agents in, in a tab here ---------- */
+// An agent's sign-in page opens in the user's own browser: Google and others refuse sign-ins in
+// an app's browser, and there the user's passwords and passkeys already are. The agent's command
+// line finishes it by itself (its page sends the user back to it on this Mac).
 function onSignInOpen(id, url) {
-  const back = tabs.active;
-  const t = tabs.open(url, { after: back || undefined });
-  signInTabs[id] = { tab: t.id, back: back ? back.id : null };
-  sendPages('login', { id, state: 'waiting', url, tab: t.id });
+  signInTabs[id] = { url };
+  shell.openExternal(url).catch(() => {});
+  sendPages('login', { id, state: 'waiting', url });
 }
 function onSignInDone(id, r) {
-  const at = signInTabs[id];
   delete signInTabs[id];
   sendPages('login', Object.assign({ id, state: 'done' }, r));
   const name = AGENT_LABEL[id];
   if (r.ok) prompt({ type: 'ack', tone: 'done', from: name, state: '', title: `${name} is signed in`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
-  if (at && (r.ok || r.cancelled)) {
-    setTimeout(() => {
-      const t = tabs.get(at.tab);
-      if (!t) return;
-      const wasActive = tabs.active === t;
-      tabs.close(at.tab);
-      if (wasActive && at.back && tabs.get(at.back)) tabs.select(at.back);
-    }, r.ok ? 1200 : 0);
-  }
   agentStatus().then((st) => sendPages('status', st)).catch(() => {});
 }
 
@@ -1806,6 +1803,9 @@ async function pressGoogle(tab) {
   await ev('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
   return true;
 }
+// Sites that refuse to sign in inside an app's browser, whatever it says it is: sent to Chrome.
+const REFUSES = /^https:\/\/accounts\.google\.com\//;
+const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 function signInCard({ conn, who, task, taskId, terminal, tab }) {
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
@@ -1827,6 +1827,43 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
     try { return vault.load().find((i) => i.kind === 'login' && i.fields.password && sameSite(hostOf(tab.url), i.site)) || null; } catch (e) { return null; }
   };
   let id = '';
+  // Signing in with Chrome (src/chrome.js): in Automatic, Pylon signs in itself when the vault has
+  // the password and the site takes it; otherwise the user signs in in Chrome and Pylon copies that
+  // site's sign-in over. chrome: null, or { state: 'waiting' | 'failed', message }.
+  let browser = null, chrome = null;
+  const site = () => CHROME.siteOf(hostOf(tab && !tab.wc.isDestroyed() && !REFUSES.test(tab.url) ? tab.url : conn.url || conn.home || ''));
+  const mode = () => settings.get('signInWith');
+  if (!terminal && tab && mode() !== 'pylon') CHROME.pick().then((b) => { if (b && open && !browser) { browser = b; const old = id; show(); answer(old, 'refresh'); } }).catch(() => {});
+  const startUrl = () => (tab && !tab.wc.isDestroyed() && /^https?:/.test(tab.url) && !REFUSES.test(tab.url) ? tab.url : conn.home || conn.url || 'https://' + site());
+  // Copies what Chrome has for the site into this tab's session, and loads the site again.
+  const bringOver = async () => {
+    const n = await CHROME.copy(browser, site(), tab.wc.session);
+    if (n && !tab.wc.isDestroyed()) { if (REFUSES.test(tab.wc.getURL())) tab.wc.loadURL(startUrl()).catch(() => {}); else tab.wc.reload(); }
+    return n;
+  };
+  const withChrome = async (reopen) => {
+    if (!browser || !open) return;
+    try {
+      chrome = { state: 'waiting' }; show();
+      const before = await CHROME.mark(browser, site());
+      // Signed in there already: that may be all it takes.
+      if (before && !reopen) await bringOver();
+      await CHROME.open(browser, startUrl());
+      let last = before;
+      while (open && chrome && chrome.state === 'waiting') {
+        await sleep(2500);
+        const now = await CHROME.mark(browser, site());
+        if (now !== last) { last = now; await sleep(1500); await bringOver(); }
+      }
+    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message }; show(); } }
+  };
+  // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
+  const refused = () => {
+    const s = site();
+    if (s && !settings.get('chromeSites').includes(s)) settings.set('chromeSites', settings.get('chromeSites').concat(s));
+    if (open && browser && !chrome) { const old = id; show(); answer(old, 'refresh'); }
+  };
+  if (tab) signCards.set(tab.id, { chrome: () => withChrome(), browser: () => browser, refused });
   // A "Continue with Google" button on the page: the card offers it. Looked for again as the page
   // loads (sign-in buttons often come a moment after the page).
   let google = false;
@@ -1841,6 +1878,24 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
   };
   const show = () => {
     const item = saved();
+    // Which way first: Chrome when it's chosen, when there's no saved password, or when the site
+    // refused Pylon before (or is about to: a Google button).
+    const viaChrome = !!browser && mode() !== 'pylon';
+    const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
+    if (viaChrome && chrome) {
+      const failed = chrome.state === 'failed';
+      id = prompt({ task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
+        type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+        title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
+        detail: failed ? chrome.message : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
+        watching: failed ? '' : 'Brings it over once you’re in',
+        why: 'Pylon copies only this site’s sign-in. Agents never see it.',
+        buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
+          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
+      }, onChoice);
+      if (taskId) { signWaits.set(taskId, { id, fill: false, google: false }); sendPages('tasks', null); }
+      return;
+    }
     id = prompt({ task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
       type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
@@ -1848,10 +1903,20 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : '',
       watching: 'Continues once you’re in',
       why: 'Agents never see your password or codes.',
-      buttons: (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
-        .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
-    }, (choice) => {
+      buttons: viaChrome
+        ? (chromeFirst ? [{ id: 'chrome', label: `Sign in with ${browser.name}`, primary: true }] : [])
+          .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !chromeFirst }] : [], chromeFirst ? [] : [{ id: 'chrome', label: `Sign in with ${browser.name}` }], [{ id: 'stop', label: 'Stop waiting' }])
+        : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
+          .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
+    }, onChoice);
+    if (taskId) { signWaits.set(taskId, { id, fill: !!item, google }); sendPages('tasks', null); }
+  };
+  function onChoice(choice) {
       if (choice === 'refresh') return; // replaced by a newer card
+      const item = saved();
+      if (choice === 'chrome' && open) { withChrome(); return; }
+      if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
+      if (choice === 'chrome-done' && open) { bringOver().catch((e) => { chrome = { state: 'failed', message: e.message }; }).finally(() => { if (open) show(); }); return; }
       if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -1865,14 +1930,14 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
         return;
       }
       open = false;
-    });
-    if (taskId) { signWaits.set(taskId, { id, fill: !!item, google }); sendPages('tasks', null); }
-  };
+  }
   show();
   look4google();
   return {
     open: () => open,
     close: (ok) => {
+      if (tab) signCards.delete(tab.id);
+      if (ok && chrome) chrome = null;
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
       if (taskId) signWaits.delete(taskId);
@@ -2005,7 +2070,7 @@ function pylContext(body, note) {
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'sign-in' ? 'Waiting for you to sign in, in Pylon…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       const now = task && conns.task(task.id);
@@ -2198,6 +2263,8 @@ const TASK_SYSTEM = [
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
+  'A tool the task needs is missing (ffmpeg, rg, a Python version)? `pyl tools` lists what this Mac has, and `pyl tools install <command>` installs one',
+  'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'Your shell commands run in a sandbox: they write only in your task folder, the connection folders and /tmp, and Pylon\'s own data folder',
@@ -5159,7 +5226,7 @@ async function pageCommand(t, cmd, arg) {
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
-    case 'login-tab': { const at = signInTabs[a]; if (at && tabs.get(at.tab)) tabs.select(at.tab); return true; }
+    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
     case 'connect-add': { const url = `http://127.0.0.1:${mcp.port}/mcp`; const r = await addToClaude(url, conf.token); return Object.assign(r, { status: await agentStatus() }); }
     case 'agent-add': case 'agent-remove': {
       const c = await findClaude();
@@ -5203,6 +5270,12 @@ async function pageCommand(t, cmd, arg) {
     case 'clear': return clearData(String(a));
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
+    case 'update-now': return updater ? updater.updateNow() : { ok: false, message: 'Updates aren’t on.' };
+    case 'setup-list': return arg ? setup.refresh() : setup.list();
+    case 'setup-install': return setup.install(String(a));
+    case 'setup-install-all': return setup.installAll();
+    case 'setup-remove': return setup.remove(String(a));
+    case 'setup-add': { const name = String(arg || '').trim(); return setup.add({ cmd: name, name, install: `brew install ${name}`, by: 'You' }); }
     case 'about': return { update: updater ? updater.state() : null, version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, data: app.getPath('userData'), mcp: VERSION };
     case 'reveal-data': shell.openPath(app.getPath('userData')); return true;
     default: return null;
@@ -5261,6 +5334,7 @@ async function command(cmd, arg) {
     case 'tab-manual': return tabManual(arg);
     case 'conns-ws-check': return connsWsCheck(arg || {});
     case 'cli-quick': return cliQuick();
+    case 'update-now': return updater ? updater.updateNow() : { ok: false };
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
@@ -5429,6 +5503,39 @@ function designChanged() {
 }
 // pyl look: the look, for agents. show, try (a change for the person to apply on the Design
 // page), set (when the person asked for it outright), undo, reset, history.
+// pyl tools: the list in Settings › Setup, for agents (src/setup.js).
+async function toolsCmd(argv, who, ctx) {
+  const [sub, ...rest] = argv;
+  const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
+  if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: setup.memo() + '\n\nMissing one? pyl tools install <command>. Installed one yourself? pyl tools add <command> --install "<how>".', code: 0 }; }
+  if (sub === 'help' || sub === '--help') return { out: AREA_HELP.tools, code: 0 };
+  const name = String(rest[0] || '').trim();
+  if (!name) return { out: `Which tool? pyl tools ${sub} <command>`, code: 64 };
+  if (sub === 'install') {
+    const t = setup.list().find((x) => x.cmd === name || x.id === name);
+    if (!t) return { out: `“${name}” isn’t on the list (pyl tools). Put it there first: pyl tools add ${name} --install "<how>".`, code: 64 };
+    if (t.ok) return { out: `${t.name} is installed (${t.version || 'yes'}).`, code: 0 };
+    const yes = await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.name} on this Mac`, detail: t.needs.length ? `Installs ${t.needs.join(', ')} first.` : t.about || '', yes: 'Install' });
+    if (!yes) return { out: 'The user didn’t allow it.', code: 1 };
+    await setup.install(t.id);
+    // Waits for it (and what it needs): up to 20 minutes.
+    const until = Date.now() + 20 * 60 * 1000;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = setup.list().find((x) => x.id === t.id);
+      if (now.ok) return { out: `${now.name} is installed (${now.version}).`, code: 0 };
+      const busy = setup.list().some((x) => x.state === 'installing' || x.state === 'waiting');
+      if (!busy) return { out: `${now.name} didn’t install: ${now.message || 'something it needs is missing'}. It’s in Settings › Setup.`, code: 1 };
+    }
+    return { out: `${t.name} is still installing; check with pyl tools.`, code: 1 };
+  }
+  if (sub === 'add') {
+    const r = setup.add({ cmd: name, name: flag('name') || name, install: flag('install'), about: flag('about'), by: agentName(who) });
+    return { out: r.already ? `${name} is on the list already (${r.already}).` : `Added ${name}. It’s in Settings › Setup.`, code: 0 };
+  }
+  if (sub === 'remove' || sub === 'rm') return { out: setup.remove(name) ? `Took ${name} off the list.` : `${name} wasn’t added by an agent or you, so it stays.`, code: 0 };
+  return { out: `No pyl tools ${sub}.\n\n${AREA_HELP.tools}`, code: 64 };
+}
 async function designCmd(argv, who, ctx) {
   const ws = workspaces.dir(workspaces.of(wsFor(ctx)).id);
   const [sub, ...rest] = argv;
@@ -5694,7 +5801,7 @@ async function start() {
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -5790,7 +5897,15 @@ async function start() {
   useWs(wsNow());
   // A website signing out can set off triggers in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
-  updater = UPD.setUp({ prompt });
+  updater = UPD.setUp({ prompt, changed: () => pushState() });
+  // Setup (Settings › Setup and the agents' Install): a tool installed changes what agents find.
+  let agentsWere = '';
+  setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
+    const l = setup.list();
+    sendPages('setup', l);
+    const now = l.filter((t) => t.kind === 'agent').map((t) => t.id + t.ok).join();
+    if (now !== agentsWere) { agentsWere = now; agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
+  } });
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(calTick, 30000);
