@@ -249,6 +249,7 @@ More:
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
+  pyl image make "<what it shows>"           a picture, saved in your task folder (pyl image help)
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -276,6 +277,15 @@ pyl apps guide has the whole spec.
   pyl apps guide                             how apps work: app.json, the page, functions
   pyl apps guide design                      how an app follows Pylon's look: tokens and ui- components
   pyl <cmd> help                             an app's functions, as pyl commands`,
+
+  image: `pyl image — pictures, made with the user's own ChatGPT (OpenAI) or Google (Nano Banana) sign-in.
+Each takes tens of seconds and counts against their plan: make what the task needs, not drafts.
+
+  pyl image make "<what it shows>" [--size square | wide | tall | landscape | portrait]
+                 [--like <picture>] [--out <file>] [--with openai | nanobanana]
+                                             saves it in your task folder (or --out) and prints where;
+                                             --like starts from a picture of yours
+  pyl image status                           which makers are ready`,
 
   tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Setup).
 
@@ -3367,6 +3377,12 @@ function makePylon(o) {
       let r;
       try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'image' || verb === 'images') {
+      let r;
+      try { r = o.imageCmd ? await o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
     if (verb === 'tools') {

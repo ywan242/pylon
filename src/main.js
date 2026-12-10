@@ -15,7 +15,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
-const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels } = require('./codex');
+const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
@@ -27,8 +27,10 @@ const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const CHROME = require('./chrome');
 const SETUP = require('./setup');
+const IMAGES = require('./images');
 let updater = null;
 let setup = null; // src/setup.js: developer tools and agents to install
+let images = null; // src/images.js: pictures, made by the coding agents the person signed in to
 const { Notes } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
@@ -2335,6 +2337,8 @@ const TASK_SYSTEM = [
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
+  'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"` (pyl image help):',
+  'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
   'A tool the task needs is missing (ffmpeg, rg, a Python version)? `pyl tools` lists what this Mac has, and `pyl tools install <command>` installs one',
   'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
@@ -3204,13 +3208,15 @@ async function agentAsk(wc, sp, cmd, a) {
   if (!home && A.draft) { const b = A.B.builds.byCmd(cmd); if (b && b.task && alive(b.task)) home = conns.task(b.task); }
   const num = (v) => Math.max(0, Math.round(Number(v) || 0));
   const p = a.picture && typeof a.picture === 'object' ? { x: num(a.picture.x), y: num(a.picture.y), w: num(a.picture.w), h: num(a.picture.h) } : null;
+  // A ring that follows a part the page moves (a 3D part as it turns): a selector of the page's own.
+  const ring = String(a.ring || '').slice(0, 300);
   const dirTask = home ? home.id : `ask-${Date.now().toString(36)}`;
   const { pic, thumb } = a.picture || p ? await askPictures(wc, p, dirTask) : { pic: '', thumb: '' };
   const dataDir = path.join(A.dir, 'data');
   const extra = `${me()} asked this on the page of the app “${A.name}”${title ? `, about “${title}”` : ''}${A.draft ? ' (the draft being built)' : ''}. ` +
     (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}.` : `Its data: ${dataDir}.`) + (pic ? ` Picture of the page: ${pic}` : '');
   const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra, fast: !!a.fast,
-    anchor: p ? Object.assign({ kind: 'area' }, p) : null });
+    anchor: ring ? Object.assign({ kind: 'area' }, p || { x: 0, y: 0, w: 0, h: 0 }, { path: ring, follow: true }) : p ? Object.assign({ kind: 'area' }, p) : null });
   A.St.worked(cmd, files, home ? home.id : '');
   pumpAsks(A.ws);
   const y = A.B.appAsks.get(x.id);
@@ -5351,6 +5357,7 @@ async function pageCommand(t, cmd, arg) {
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
     case 'update-now': return updater ? updater.updateNow() : { ok: false, message: 'Updates aren’t on.' };
+    case 'images-ready': return images.ready();
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return setup.install(String(a));
     case 'setup-install-all': return setup.installAll();
@@ -5583,6 +5590,35 @@ function designChanged() {
 }
 // pyl look: the look, for agents. show, try (a change for the person to apply on the Design
 // page), set (when the person asked for it outright), undo, reset, history.
+// pyl image: a picture made by Codex (OpenAI) or Antigravity (Nano Banana), with the person's own
+// sign-ins (src/images.js), saved in the task's folder.
+async function imageCmd(argv, who, ctx) {
+  const [sub, ...rest] = argv;
+  if (!sub || sub === 'help' || sub === '--help') return { out: AREA_HELP.image, code: sub ? 0 : 64 };
+  const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
+  if (sub === 'status') {
+    const r = await images.ready();
+    return { out: Object.entries(IMAGES.SOURCES).map(([k, s]) => `${s.name.padEnd(12)} ${r[k].signedIn ? 'ready' : r[k].installed ? `needs ${s.via} signed in with ${s.sign}` : `needs ${s.via}`} (through ${s.via})`).join('\n') + `\nSettings › Images: ${settings.get('imageWith')}`, code: 0 };
+  }
+  if (sub !== 'make') return { out: `No pyl image ${sub}.\n\n${AREA_HELP.image}`, code: 64 };
+  const words = []; for (let i = 0; i < rest.length; i++) { if (/^--/.test(rest[i])) { i++; continue; } words.push(rest[i]); }
+  const prompt = words.join(' ').trim();
+  if (!prompt) return { out: 'Say what the picture shows: pyl image make "<what it shows>"', code: 64 };
+  const task = ctx.task ? conns.task(ctx.task) : null;
+  const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
+  const resolve = (f) => (f ? (path.isAbsolute(f) ? f : path.join(base, f)) : '');
+  const like = resolve(flag('like'));
+  if (like && !fs.existsSync(like)) return { out: `No picture at ${like}.`, code: 64 };
+  const size = flag('size');
+  if (size && !IMAGES.SHAPES[size]) return { out: `--size is one of: ${Object.keys(IMAGES.SHAPES).join(', ')}.`, code: 64 };
+  const want = flag('with');
+  if (want && !IMAGES.SOURCES[want]) return { out: '--with is openai or nanobanana.', code: 64 };
+  const out = resolve(flag('out')) || path.join(base, `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.png`);
+  try {
+    const r = await images.make(prompt, out, { size, like, with: want, signal: ctx.signal });
+    return { out: `Made it with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
+  } catch (e) { return { out: e.message, code: 1 }; }
+}
 // pyl tools: the list in Settings › Setup, for agents (src/setup.js).
 async function toolsCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
@@ -5881,7 +5917,7 @@ async function start() {
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -5981,6 +6017,7 @@ async function start() {
   // Setup (Settings › Setup and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
+  images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });
   setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
     const l = setup.list();
     sendPages('setup', l);

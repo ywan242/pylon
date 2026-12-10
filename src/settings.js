@@ -40,6 +40,7 @@ const DEFAULTS = {
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
   signInWith: 'auto',      // auto (Pylon with the vault; Chrome when a site refuses Pylon or there's no saved password) | chrome | pylon
   chromeSites: [],         // sites that refused a sign-in in Pylon: they go to Chrome straight away
+  imageWith: 'auto',       // what makes pictures (src/images.js): auto | openai (through Codex) | nanobanana (through Antigravity)
 };
 
 // suggest: an OpenSearch suggestions address, answering ["query", ["suggestion", …]].
@@ -57,7 +58,7 @@ const ALLOWED = {
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
   sideSort: ['added', 'name', 'newest', 'used'], sideGroup: ['none', 'provider', 'kind'],
   mode: ['auto', 'risky', 'changes'],
-  signInWith: ['auto', 'chrome', 'pylon'],
+  signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };
 
 class Settings extends EventEmitter {

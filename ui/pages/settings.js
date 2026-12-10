@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
-  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null,
+  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null, images: null,
 };
 
 // A toast: the shared one (ui.toast in ui.js).
@@ -120,6 +120,27 @@ function renderAgents() {
   const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;
   $('flagAgents').hidden = !needs;
 }
+
+/* ---------- Images ---------- */
+// Pictures come from the coding agents' own sign-ins (src/images.js): no keys.
+const IMG = [['openai', 'OpenAI', 'Codex', 'codex', 'ChatGPT'], ['nanobanana', 'Nano Banana', 'Antigravity', 'antigravity', 'Google']];
+function renderImages() {
+  const R = S.images;
+  let h = head('Images', 'What agents use to make pictures. No keys: Pylon uses your coding agents’ sign-ins, so pictures come out of the plans you already have.');
+  if (!R) { $('images').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
+  h += '<div class="group">' + row('Make images with', 'Automatic picks one that’s signed in.', seg('imageWith', [['auto', 'Automatic'], ['openai', 'OpenAI'], ['nanobanana', 'Nano Banana']], S.s.imageWith));
+  for (const [k, name, via, agent, sign] of IMG) {
+    const r = R[k] || {};
+    const inst = (S.setup || []).find((t) => t.id === agent) || {};
+    const busy = inst.state === 'installing' || inst.state === 'waiting';
+    const cls = r.signedIn ? 'ok' : r.installed || busy ? 'warn' : 'off';
+    const line = r.signedIn ? `Through ${via} · signed in with ${sign}` : busy ? `Installing ${via}…` : r.installed ? `${via} isn’t signed in` : `Needs ${via}, signed in with ${sign}`;
+    const act = r.signedIn || busy ? '' : !r.installed ? btn('Install', 'setup-install', { id: agent }, 'primary small') : btn('Sign in', 'img-signin', { id: agent }, 'primary small');
+    h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${name}</div><div class="d">${line}</div></div></div><div class="r">${act}</div></div>`;
+  }
+  $('images').innerHTML = h + '</div>';
+}
+async function loadImages() { S.images = await call('images-ready'); renderImages(); }
 
 /* ---------- Setup ---------- */
 // Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
@@ -361,7 +382,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -492,6 +513,8 @@ document.addEventListener('click', async (e) => {
     case 'share-paste': await call('share-paste', {}); break;
     case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.id); if (r && !r.ok && r.message) toast(r.message); } break;
+    // Signing in happens where it does for the agent: Codex here, Antigravity in its own command line.
+    case 'img-signin': goTo('agents'); if (d.id === 'codex') { const sb = document.querySelector('[data-act="login"][data-id="codex"]'); if (sb) sb.click(); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
     case 'setup-remove': await call('setup-remove', d.id); await loadSetup(); break;
@@ -581,9 +604,9 @@ function prefs(p) {
 }
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
 api.on('gate', () => {});
-api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); } });
+api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); loadImages(); } });
 api.on('vault', () => loadVault());
-api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
+api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); renderImages(); });
 api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
 api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
@@ -606,7 +629,7 @@ api.on('login', (m) => {
   prefs(await call('prefs'));
   renderAll();
   S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true); loadImages();
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();
