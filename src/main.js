@@ -85,6 +85,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standar
 let cards;
 let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
 const signIns = {};
+// A task's own model and effort, as a page sent them: names only ('' is the default).
+const taskHow = (a) => ({ model: /^[\w.:\[\]\/ ()-]{0,80}$/.test(String(a.model || '')) ? String(a.model || '') : '', effort: ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(String(a.effort || '')) ? String(a.effort || '') : '' });
 const signInTabs = {}; // agent id → { url }: its sign-in page, opened in the user's browser
 let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
@@ -1674,14 +1676,53 @@ const bridgePath = () => path.join(app.getAppPath(), 'bin', 'pylon-mcp');
 // takes a model alias (fable, opus, sonnet, haiku) or a full name; Codex lists its models, each
 // with the efforts it supports (codex debug models).
 let codexModels = null;
+// What Claude Code's model names stand for (fable → Fable 5.1), as Claude Code itself says when it
+// starts: it's asked once a day per name, and stopped as soon as it has said.
+const claudeNames = { file: '', v: null };
+function claudeResolved() {
+  if (!claudeNames.v) { claudeNames.file = path.join(app.getPath('userData'), 'claude-models.json'); try { claudeNames.v = JSON.parse(fs.readFileSync(claudeNames.file, 'utf8')); } catch (e) { claudeNames.v = {}; } }
+  return claudeNames.v;
+}
+const probing = new Set();
+function probeClaude(c, alias) {
+  const key = alias || '(default)';
+  const have = claudeResolved()[key];
+  if (probing.has(key) || (have && Date.now() - have.at < 24 * 3600 * 1000)) return;
+  probing.add(key);
+  const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
+  let p, buf = '', done = false;
+  const finish = (v) => {
+    if (done) return; done = true; probing.delete(key);
+    try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
+    if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now() }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
+  };
+  try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { probing.delete(key); return; }
+  p.stdout.on('data', (d) => {
+    buf += d;
+    const line = buf.split('\n').find((l) => /"subtype":"init"/.test(l));
+    if (line) { try { const ev = JSON.parse(line); finish({ id: String(ev.model || ''), auto: !!ev.per_turn_effort_active }); } catch (e) { finish(null); } }
+  });
+  p.on('exit', () => finish(null));
+  setTimeout(() => finish(null), 30000);
+}
+// claude-fable-5-1 → Fable 5.1
+const prettyModel = (id) => { const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(id || ''); return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] && m[3].length < 3 ? '.' + m[3] : '') : ''; };
 async function agentOptions(c, x) {
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
   let cs = {};
   try { cs = JSON.parse(read(path.join(os.homedir(), '.claude', 'settings.json')) || '{}'); } catch (e) { cs = {}; }
   const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const base = String(cs.model || '').replace(/\[.*\]$/, '');
+  const R = claudeResolved();
+  if (c && c.ok) for (const a of ['', 'fable', 'opus', 'sonnet', 'haiku']) probeClaude(c, a);
+  const nameOf = (alias) => prettyModel((R[alias || '(default)'] || {}).id) || (alias ? alias[0].toUpperCase() + alias.slice(1) : 'Default');
+  const def = R[base || '(default)'] || {};
   const claude = {
     model: String(cs.model || ''), effort: String(cs.effortLevel || ''),
-    models: [['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']].map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS })),
+    // What "your default" is: Claude Code's own setting, named as Claude Code resolves it.
+    modelName: nameOf(base), modelNote: /\[1m\]/i.test(cs.model || '') ? '1M context' : '',
+    effortName: cs.effortLevel ? String(cs.effortLevel) : def.auto !== false ? 'auto' : '',
+    models: [['fable', ''], ['opus', ''], ['sonnet', ''], ['haiku', 'Fastest']].map(([id, note]) => ({ id, name: nameOf(id), note, efforts: CLAUDE_EFFORTS })),
     efforts: CLAUDE_EFFORTS,
   };
   const toml = read(path.join(os.homedir(), '.codex', 'config.toml'));
@@ -1693,8 +1734,11 @@ async function agentOptions(c, x) {
     }));
   }
   const codex = { model: tv('model'), effort: tv('model_reasoning_effort'), models: codexModels || [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+  codex.modelName = ((codexModels || []).find((m) => m.id === codex.model) || {}).name || codex.model.replace(/^gpt/i, 'GPT') || 'Default';
+  codex.effortName = codex.effort || 'auto';
   // Antigravity: its models from agy models (when signed in); efforts as its docs give them.
   const antigravity = { model: '', effort: '', models: (agyModels || []).map((m) => ({ id: m.id, name: m.name, efforts: [] /* the effort is part of the model: "Gemini 4 Neon (High)" */ })), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+  antigravity.modelName = (agyModels && agyModels[0] && agyModels[0].name) || 'Default'; // agy models lists its default first
   return { claude, codex, antigravity };
 }
 let agyModels = null;
@@ -2589,7 +2633,8 @@ function runTask(task, text, first, shown) {
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
-  r.run(taskPrompt(task, text, first), fast ? fast : { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
+  const now = conns.task(task.id) || task;
+  r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent], effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
@@ -4678,9 +4723,11 @@ async function pageCommand(t, cmd, arg) {
       // The connections checked on the new task's page, and those named with @.
       const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
       const mode = MODES[a.mode] ? a.mode : settings.get('mode');
+      const how = taskHow(a);
       // App Builder's new app: the task is its conversation, kept out of the task list.
       const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
+      if (how.model || how.effort) conns.updateTask(task.id, how);
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
       const files = attachMove(task, a.files);
       if (files.length) conns.updateTask(task.id, { attached: files });
@@ -4691,6 +4738,11 @@ async function pageCommand(t, cmd, arg) {
     // A task's mode, changed from its reply box: the next action it takes goes by it.
     case 'task-mode': {
       if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
+      return true;
+    }
+    // A task's model and effort ('' for the agent's default), from its reply box: its next turn uses them.
+    case 'task-how': {
+      if (conns.task(String(a.id))) conns.updateTask(String(a.id), taskHow(a));
       return true;
     }
     case 'task-get': {
@@ -5197,7 +5249,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'agents-ready': {
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
-      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok };
+      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
     }
     // Terminals
     case 'term-start': {

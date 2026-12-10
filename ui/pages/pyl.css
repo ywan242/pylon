@@ -176,6 +176,10 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .agentsel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* The mode: what the agent asks you before. A menu above it, as the @ menu. */
 .modewrap { position: relative; display: inline-flex; }
+.howwrap { position: relative; display: inline-flex; min-width: 0; }
+.howmenu { width: 270px; max-height: 70vh; overflow-y: auto; }
+.howmenu .mhd { padding: 6px var(--s-2) 2px; color: var(--text-faint); font-size: var(--t-xs); font-weight: 500; }
+.howmenu .mfoot { margin-top: var(--s-1); padding: 6px var(--s-2); border-top: 1px solid var(--line); color: var(--text-faint); font-size: var(--t-xs); }
 .modebtn { gap: 4px !important; border: 0; background: none; padding: 0; color: var(--text); font-size: var(--t-sm); transition: color var(--d-fast) var(--ease-out); }
 .modebtn svg { color: var(--text-faint); }
 .modebtn:hover svg { color: var(--text); }

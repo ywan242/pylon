@@ -96,7 +96,7 @@ function modelSelects(id) {
   const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
   const model = (other ? `<input class="ui-field mono" style="width:150px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="Model name" spellcheck="false" aria-label="Model name">` : '')
     + `<select class="ui-field" data-agent-model="${id}" aria-label="Model">`
-    + opt('', `Default${o.model ? ' · ' + o.model : ''}`, !cur && !other)
+    + opt('', `${o.modelName || o.model || 'Default'} · your default`, !cur && !other)
     + o.models.map((m) => opt(m.id, m.name, m.id === cur)).join('')
     + opt('__other', 'Other…', other) + '</select>';
   const m = o.models.find((x) => x.id === (cur || o.model));
@@ -104,8 +104,8 @@ function modelSelects(id) {
   // Antigravity's effort is part of its model's name ("… (High)"): no menu of its own.
   if (!base.length || id === 'antigravity') return model;
   const levels = base.concat(eff && !base.includes(eff) ? [eff] : []);
-  const name = (l) => (l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1));
-  const effort = `<select class="ui-field" data-agent-effort="${id}" aria-label="Effort" title="Higher is slower and costs more">` + opt('', `Default${o.effort ? ' · ' + name(o.effort) : ''}`, !eff)
+  const name = (l) => (l === 'xhigh' ? 'Higher' : l[0].toUpperCase() + l.slice(1));
+  const effort = `<select class="ui-field" data-agent-effort="${id}" aria-label="Effort" title="Higher is slower and costs more">` + opt('', `${o.effortName ? name(o.effortName) : 'Default'} · your default`, !eff)
     + levels.map((l) => opt(l, name(l), l === eff)).join('') + '</select>';
   return model + effort;
 }
@@ -151,7 +151,7 @@ function renderApproval() {
   const g = S.s.gate;
   $('approval').innerHTML = head('Approval', 'Risky steps: delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
     + '<div class="group">'
-    + row('Mode for new tasks', 'You can change it in each task.', seg('mode', [['auto', 'Auto'], ['risky', 'Ask before risky steps'], ['changes', 'Ask before changes']], S.s.mode))
+    + row('Mode for new tasks', 'You can change it in each task.', seg('mode', [['auto', 'Auto'], ['risky', 'Careful'], ['changes', 'Ask']], S.s.mode))
     + row('Signing in, codes, CAPTCHAs', 'Agents never see these.', '<span class="fixed">Always you</span>')
     + row('Filling in from your vault, adding or removing connections, triggers', '', '<span class="fixed">Always asks</span>')
     + '</div><div class="group">'

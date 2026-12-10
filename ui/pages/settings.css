@@ -74,7 +74,7 @@ h3 .aside { font-weight: 400; color: var(--text-faint); }
 /* An agent's row: a status dot before its name. */
 .row.agent .l { display: flex; align-items: center; gap: var(--s-3); }
 .row.agent .l > div { min-width: 0; }
-.row.agent .r .ui-field { max-width: 190px; }
+.row.agent .r .ui-field { max-width: 260px; }
 .row.inner { padding-left: var(--s-8); min-height: 44px; }
 
 /* What pyl does: tags (hover one for its commands). */
