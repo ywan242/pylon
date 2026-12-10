@@ -2519,7 +2519,7 @@ function runTask(task, text, first, shown) {
     const step = shown ? { kind: 'you', text: shown.text, on: shown.on, ...(shown.files && shown.files.length ? { files: shown.files } : {}), at: Date.now() } : { kind: 'you', text, at: Date.now() };
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false });
   }
-  // A fast task (an app's quick job, like a search the person is watching): a small model, low
+  // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   r.run(taskPrompt(task, text, first), fast ? fast : { model: settings.get('models')[task.agent], effort: settings.get('efforts')[task.agent] });
@@ -3059,7 +3059,9 @@ async function agentAsk(wc, sp, cmd, a) {
   pushState();
   return { id: x.id, n: x.n, task: shownIn ? shownIn.id : '', started: !home };
 }
-const FAST_MODEL = { claude: { model: 'haiku', effort: 'low' } };
+// Sonnet, not Haiku: in tests Haiku stopped early and judged results poorly, and Sonnet, taking
+// fewer steps, finished sooner (16–30 s a search).
+const FAST_MODEL = { claude: { model: 'sonnet', effort: 'low' } };
 const M_ME = () => settings.get('yourName') || 'The person';
 function askPrompt(B, x, first) {
   if (x.kind === 'dash') {

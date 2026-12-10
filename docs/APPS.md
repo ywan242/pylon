@@ -130,7 +130,7 @@ pylon.toast('Saved')
 await pylon.agent.ask('Make the fox calmer', { files: ['projects/fox/'], title: 'The Lighthouse Fox', picture: true })
                                                                // hand it to an agent (see Asking an agent)
                                                                // fast: true for a quick job the page shows as it goes
-                                                               // (a search): a small fast model, and no app checks
+                                                               // (a search): a quicker model at low effort, and no app checks
 pylon.on('asks', ({ list }) => { … })                          // its changes waiting or being made: ring those parts
 pylon.agent.show(id)                                           // show a change's card in its task
 pylon.share(button, item)                                      // the Share card for one item
