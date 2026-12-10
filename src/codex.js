@@ -35,6 +35,33 @@ async function codexAuth() {
   return { signedIn: r.code === 0 && !/not logged in/i.test(out), method: /chatgpt/i.test(out) ? 'ChatGPT' : /api key/i.test(out) ? 'API key' : '', detail: out.split('\n').pop() };
 }
 
+// The model to ask for, when the person didn't pick one in Pylon: always the newest Codex offers
+// (codex debug models: the first listed), not whatever ~/.codex/config.toml was set to once, which
+// goes out of date (and fails when the sign-in can't use it).
+let offered = null; // { at, models: [{ id, name }] }
+async function codexModels(c) {
+  if (offered && Date.now() - offered.at < 6 * 3600 * 1000) return offered.models;
+  const r = await sh(c.path, ['debug', 'models'], { env: c.env, timeout: 10000 });
+  try {
+    const list = JSON.parse(r.stdout).models.filter((m) => m.visibility !== 'hide').sort((a, b) => (a.priority || 99) - (b.priority || 99));
+    offered = { at: Date.now(), models: list.map((m) => ({ id: m.slug, name: m.display_name || m.slug })) };
+  } catch (e) { return (offered && offered.models) || []; }
+  return offered.models;
+}
+function configModel() {
+  try {
+    const top = fs.readFileSync(path.join(os.homedir(), '.codex', 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
+    const m = /^\s*model\s*=\s*"([^"]*)"/m.exec(top);
+    return m ? m[1] : '';
+  } catch (e) { return ''; }
+}
+// The newest model Codex offers ('' when it can't say: then its own default).
+async function liveModel(c) {
+  const list = await codexModels(c).catch(() => []);
+  return list.length ? list[0].id : '';
+}
+// After Codex updates: its list may have new models.
+function forgetModels() { offered = null; }
 const textOf = (result) => {
   if (!result) return '';
   if (typeof result === 'string') return result;
@@ -79,7 +106,8 @@ class CodexRunner extends EventEmitter {
     const pylConf = this.pyl ? [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`] : null;
     const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
     for (const x of pylConf || conf) args.push('-c', x);
-    if (o.model) args.push('-m', o.model);
+    const model = o.model || await liveModel(c);
+    if (model) args.push('-m', model);
     if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
     if (this.threadId) args.push('resume', this.threadId);
     args.push('-');
@@ -174,7 +202,8 @@ async function codexThink(system, input, o) {
   const args = ['exec'];
   for (const im of o.images || []) args.push('-i', im);
   args.push('--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), '-o', out);
-  if (o.model) args.push('-m', o.model);
+  const model = o.model || await liveModel(c);
+  if (model) args.push('-m', model);
   args.push('-');
   return new Promise((resolve, reject) => {
     let err = '';
@@ -198,4 +227,4 @@ function codexLook(system, input, images, o) {
   return codexThink(system, `${input}\n\nThe ${images.length} images attached, in order, are 1 to ${images.length}.`, Object.assign({}, o, { images }));
 }
 
-module.exports = { CodexRunner, findCodex, codexAuth, codexThink, codexLook };
+module.exports = { CodexRunner, findCodex, codexAuth, codexThink, codexLook, liveModel, configModel, forgetModels };

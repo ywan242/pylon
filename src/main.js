@@ -15,7 +15,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
-const { CodexRunner, findCodex, codexAuth, codexThink, codexLook } = require('./codex');
+const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
@@ -1705,6 +1705,31 @@ function probeClaude(c, alias) {
   p.on('exit', () => finish(null));
   setTimeout(() => finish(null), 30000);
 }
+// A dated model pinned in Claude Code's settings (claude-opus-4-1): its family's name, which always
+// means the newest of it. '' when the setting is already a name like fable (or empty).
+function claudeAlias(model) { const m = /^claude-([a-z]+)-\d/.exec(String(model || '')); return m ? m[1] : ''; }
+function claudeDefaultModel() {
+  let cs = {};
+  try { cs = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf8')); } catch (e) { return ''; }
+  const a = claudeAlias(cs.model);
+  return a ? a + (/\[1m\]/i.test(cs.model) ? '[1m]' : '') : '';
+}
+// Keeps the coding agents current, once a day each, when none of its tasks is running: a newer
+// agent offers the newest models (an older Claude Code takes "fable" to an older Fable).
+async function updateAgents() {
+  if (!setup) return;
+  for (const id of ['claude', 'codex', 'antigravity']) {
+    if (Date.now() - setup.lastUpdated(id) < 24 * 3600 * 1000) continue;
+    if ([...taskRunners.entries()].some(([tid, r]) => r.busy && (conns.task(tid) || {}).agent === id)) continue;
+    const r = await setup.update(id).catch(() => null);
+    if (r && r.changed) {
+      if (id === 'claude') { claudeResolved(); for (const k of Object.keys(claudeNames.v)) delete claudeNames.v[k]; found4agents(); }
+      if (id === 'codex') { codexModels = null; forgetCodexModels(); }
+      agentStatus().then((st) => sendPages('status', st)).catch(() => {});
+    }
+  }
+}
+function found4agents() { Promise.all([findClaude(true), findCodex(true), findAgy(true)]).catch(() => {}); }
 // claude-fable-5-1 → Fable 5.1
 const prettyModel = (id) => { const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(id || ''); return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] && m[3].length < 3 ? '.' + m[3] : '') : ''; };
 async function agentOptions(c, x) {
@@ -1712,7 +1737,7 @@ async function agentOptions(c, x) {
   let cs = {};
   try { cs = JSON.parse(read(path.join(os.homedir(), '.claude', 'settings.json')) || '{}'); } catch (e) { cs = {}; }
   const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-  const base = String(cs.model || '').replace(/\[.*\]$/, '');
+  const base = claudeAlias(cs.model) || String(cs.model || '').replace(/\[.*\]$/, '');
   const R = claudeResolved();
   if (c && c.ok) for (const a of ['', 'fable', 'opus', 'sonnet', 'haiku']) probeClaude(c, a);
   const nameOf = (alias) => prettyModel((R[alias || '(default)'] || {}).id) || (alias ? alias[0].toUpperCase() + alias.slice(1) : 'Default');
@@ -1734,7 +1759,10 @@ async function agentOptions(c, x) {
     }));
   }
   const codex = { model: tv('model'), effort: tv('model_reasoning_effort'), models: codexModels || [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
-  codex.modelName = ((codexModels || []).find((m) => m.id === codex.model) || {}).name || codex.model.replace(/^gpt/i, 'GPT') || 'Default';
+  // The default is the newest model Codex offers (src/codex.js), whatever its config says.
+  const offeredNow = codexModels || [];
+  codex.modelName = (offeredNow[0] || {}).name || codex.model.replace(/^gpt/i, 'GPT') || 'Default';
+  codex.modelNote = offeredNow.length ? 'Newest' : '';
   codex.effortName = codex.effort || 'auto';
   // Antigravity: its models from agy models (when signed in); efforts as its docs give them.
   const antigravity = { model: '', effort: '', models: (agyModels || []).map((m) => ({ id: m.id, name: m.name, efforts: [] /* the effort is part of the model: "Gemini 4 Neon (High)" */ })), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
@@ -2634,7 +2662,7 @@ function runTask(task, text, first, shown) {
   // effort, where the agent has one; otherwise the person's own choice.
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
-  r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent], effort: now.effort || settings.get('efforts')[task.agent] });
+  r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
@@ -5952,6 +5980,7 @@ async function start() {
   updater = UPD.setUp({ prompt, changed: () => pushState() });
   // Setup (Settings › Setup and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
+  setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
   setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
     const l = setup.list();
     sendPages('setup', l);

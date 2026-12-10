@@ -39,9 +39,11 @@ const TOOLS = [
   { id: 'rg', name: 'ripgrep', about: 'Fast search: rg', cmd: 'rg', needs: ['brew'], install: 'brew install ripgrep', check: 'rg --version | head -1' },
   { id: 'jq', name: 'jq', about: 'JSON on the command line', cmd: 'jq', needs: ['brew'], install: 'brew install jq', check: 'jq --version' },
   // The coding agents (Settings › Agents).
-  { id: 'claude', kind: 'agent', name: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', check: 'claude --version' },
-  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`, check: 'codex --version' },
-  { id: 'antigravity', kind: 'agent', name: 'Antigravity', cmd: 'agy', install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', check: 'agy --version' },
+  // update: its own updater. A newer agent knows the newest models (an older Claude Code takes
+  // "fable" to an older Fable), so Pylon keeps them current.
+  { id: 'claude', kind: 'agent', name: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', update: 'claude update', check: 'claude --version' },
+  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`, update: 'codex update', check: 'codex --version' },
+  { id: 'antigravity', kind: 'agent', name: 'Antigravity', cmd: 'agy', install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', update: 'agy update', check: 'agy --version' },
 ];
 
 function setUp({ dataDir, env, changed }) {
@@ -172,6 +174,20 @@ function setUp({ dataDir, env, changed }) {
     return next();
   }
 
+  // Brings an installed agent up to date with its own updater. Returns whether its version changed.
+  async function update(id) {
+    const t = get(id);
+    if (!t || !t.update || !(await check(t))) return { ok: false, changed: false };
+    const was = (found.get(t.id) || {}).version;
+    const r = await sh(t.update + ' 2>&1', await shellEnv(), 10 * 60 * 1000);
+    await check(t);
+    const now = (found.get(t.id) || {}).version;
+    const v = read(); v.updated = Object.assign({}, v.updated, { [t.id]: Date.now() }); write(v);
+    tell();
+    return { ok: r.ok, changed: !!now && now !== was, was, now };
+  }
+  const lastUpdated = (id) => ((read().updated || {})[id]) || 0;
+
   // An agent installed something: on the list from now on.
   function add({ cmd, name, install: how, about, by }) {
     cmd = String(cmd || '').trim();
@@ -198,7 +214,7 @@ function setUp({ dataDir, env, changed }) {
   function memo() {
     return list('tool').map((t) => `  ${t.cmd.padEnd(10)} ${t.ok ? (t.version || 'installed').padEnd(22) : 'not installed'.padEnd(22)} ${t.name}${t.about ? ' — ' + t.about : ''}${t.added ? ` (added${t.by ? ' by ' + t.by : ''})` : ''}`).join('\n');
   }
-  return { list, refresh, install, installAll, add, remove, memo, check: (id) => { const t = get(id); return t ? check(t).then((ok) => { tell(); return ok; }) : Promise.resolve(false); } };
+  return { list, refresh, install, installAll, add, remove, memo, update, lastUpdated, check: (id) => { const t = get(id); return t ? check(t).then((ok) => { tell(); return ok; }) : Promise.resolve(false); } };
 }
 
 module.exports = { setUp, TOOLS };
