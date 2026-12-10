@@ -36,7 +36,8 @@ lights or watch the agent's rounds; that's the agent's own process.
 | **Setting** | everything around the model | `data/settings/<name>.json` (built-in ones read-only) |
 | **View** | a saved camera: angle, height, lens, framing | `views.json` in the project |
 | **Shot** | a picture or video made from a view | `data/projects/<id>/shots/` |
-| **Version** | the object after each change the person asked for, so Undo can go back | `versions/<n>/` |
+| **Change** | a request on one part: where it points (part name and a point on the model), what was asked, its thread | `changes.json` |
+| **Version** | the object after each change, so Undo can go back | `versions/<n>/` |
 | **Round** | one pass of the agent's render, look and fix; its own notes, not shown | `rounds/<n>.json` + pictures |
 
 The model never says how it's lit, and a Setting never says what's in it. So any model works under
@@ -152,15 +153,22 @@ person gave a picture, the agent compares its renders with it; if not, it judges
 
 Mockup: the Studio mockups design canvas (home, an object, beside a task).
 
+General requests ("make it bigger", "try a darker Setting") go in the task's conversation, like
+any other ask. The object page is for changes to **one part**, and works like Designs:
+
 **Home:** a box to describe an object (and add a picture or a model file), and the objects made so
 far as their latest pictures. One being worked on says what the agent is doing.
 
-**An object:** the 3D view fills the page; drag to spin, scroll to zoom. Setting chips on the view
-(Warm glow, Studio white, a close-up). On the side, the materials the agent chose for each part
-(to read, not to pick), a line on what it's doing now, and a box to ask for a change. Undo, Video
-and Export at the top.
+**An object:** the 3D view fills the page; drag to spin, scroll to zoom. A floating toolbar at the
+bottom has **Ask for a change (C)** and the Setting (Warm glow, Studio white). Ask for a change:
+click a part of the object (it outlines as you hover), a box opens under it ("On the star", "What
+should change?", Ask), and the change runs on its own, as in Designs. A pin stays on that part,
+and follows it as the object turns, with a ring turning around the part while it's being changed;
+a finished change leaves no mark. Clicking a pin opens its thread (what was asked, the agent's
+reply, Stop, Undo). **Changes** in the header lists them all. Export and Share at the top.
 
-**Beside a task (480 px):** the 3D view and the Setting chips; the task's own chat asks for changes.
+**Beside a task (480 px):** the same view and toolbar. Pins bring their cards in the task into
+view, and each change is one line in the task, as with Designs.
 
 ## What agents do
 
@@ -179,6 +187,8 @@ and Export at the top.
 | `check <project>` | geometry checks and measured render problems, as JSON | read |
 | `compare <project> [--round n]` | the person's picture and a render side by side, for the agent to judge | read |
 | `round log <project> --saw "…" --changed "…"` | records a round in the agent's notes | change |
+| `changes <project> [<n>]` | the changes asked on parts: which part, what was asked, status | read |
+| `reply <project> <n> "…" [--ask]` | answers a change; `--ask` waits on the person | change |
 | `save <project> --note "…"` | saves a version when a change is done; Undo goes back to it | change |
 
 Every command answers in JSON with file paths, so an agent can read pictures back and act on
@@ -214,7 +224,7 @@ The smallest part that's useful alone:
 - three Settings: Studio white, Warm glow, Dark studio;
 - the render, look and fix loop: `render` with the contact sheet, `measure`, rounds;
 - `check`, `compare`, `round log` and `save`;
-- the home and object pages: ask, look, spin, ask for a change, Undo;
+- the home and object pages: look, spin, ask for a change on a part (pins, threads, Undo);
 - a starter library of about a dozen materials the agent chooses from;
 - PNG export;
 - the framework addition for page jobs.
