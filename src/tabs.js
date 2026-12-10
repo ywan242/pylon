@@ -449,6 +449,7 @@ class TabManager {
     if (!o.adopt) this.onSession(partition);
     const t = new Tab(this, 't' + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
     t.opener = o.adopt ? o.opener : null;
+    t.openedBy = o.opener ? o.opener.id : ''; // which tab it came from (a link opened from an app stays with the app)
     // Opened from a page that sits somewhere else (beside a task): it goes there too.
     const placed = !!(o.opener && this.place(t, o.opener));
     t.src = src;

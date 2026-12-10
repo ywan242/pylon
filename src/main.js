@@ -401,7 +401,11 @@ function srcOf(t) {
   if (k === 'design') { const c = designsConn(); return c ? c.id : 'home'; }
   if (k === 'dashboard') { const c = dashboardsConn(); return c ? c.id : 'home'; }
   const c = connOfTab(t);
-  return c ? c.id : 'loose';
+  if (c) return c.id;
+  // A page opened from an app (a result's link) stays beside it, in the app's tabs.
+  const by = t.openedBy && tabs.get(t.openedBy);
+  if (by && kindOf(by) === 'app') return srcOf(by);
+  return 'loose';
 }
 function srcTabs(src) {
   const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && srcOf(t) === src);
