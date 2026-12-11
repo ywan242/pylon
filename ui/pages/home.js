@@ -95,7 +95,7 @@ function renderApps() {
   h += shown.length ? `<div class="agrid">${shown.map((a) => (H.tab === 'more'
     ? card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)
     : card(a, `<button class="ui-button ui-icon-button pinb ${off.has(a.id) ? '' : 'on'}" data-pin="${esc(a.id)}" aria-pressed="${!off.has(a.id)}" aria-label="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}">${PIN}</button>`))).join('')}</div>`
-    : `<div class="ui-empty"><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
+    : `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
   h += '</div>';
   const had = document.activeElement && document.activeElement.id === 'aq';
   $('main').innerHTML = h;
