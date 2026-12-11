@@ -3900,7 +3900,7 @@ const BOARD_CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src 
 function boardResponse(store, item, id) {
   let html;
   // An artboard an agent is writing right now (see onLive): what of it has come so far.
-  if (id === '__draft') { const d = designDrafts.get(item) && store === bundle(wsOfTask(conns.task(designDrafts.get(item).task)) || wsNow()).designs ? designDrafts.get(item) : null; return new Response(d ? d.html : '', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } }); }
+  if (id === '__draft') { const d = designDrafts.get(item) && store === bundle(wsOfTask(conns.task(designDrafts.get(item).task)) || wsNow()).designs ? designDrafts.get(item) : null; return new Response(d ? store.inline(item, d.html) : '', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } }); }
   try { html = store.shown(item, id); } catch (e) { return new Response('Not found', { status: 404 }); }
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } });
 }
@@ -3977,6 +3977,9 @@ function changePrompt(m, c, first) {
     `pyl designs shot "${m.title}" "${bt}" shows it. The rest of the design: pyl designs read "${m.title}" and pyl designs shot "${m.title}" give every artboard; look at them when this should match the others. ` +
     (home ? `The design was drawn in task ${home.id}: pyl tasks show ${home.id} says what was asked and decided there. ` : '') +
     `Make the change with pyl designs write, touching only what this asks, and check it with a shot. ` +
+    `When it asks to change what a picture shows (an <img> or background from pictures/… in the HTML), change the picture itself: ` +
+    `pyl designs picture "${m.title}" --edit pictures/<name> "<the change>" makes a new one with only that changed and points the artboards at it. ` +
+    `For a different picture, make one: pyl designs picture "${m.title}" "<what it shows>". ` +
     `Then end with one or two short sentences saying what you changed: the person sees that as your reply. If you need them to decide something ` +
     `first, ask: pyl designs reply "${m.title}" ${c.n} "<question>" --ask, and stop there.`;
   if (!first) return `${last.by} replied on change #${c.n} (${changeWhere(m, c)}) of the design “${m.title}”:\n${last.text}\n\n${how}`;
@@ -5944,6 +5947,7 @@ async function start() {
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
     designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
+      image: (prompt, out, o) => images.make(prompt, out, o),
       reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },

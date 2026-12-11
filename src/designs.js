@@ -6,6 +6,9 @@
 //   changes.json  what people asked to change: each change is on an element or an area of one
 //                 artboard, and is a thread with the agent that works on it
 //   history/<id>.v<n>.html   an artboard as it was before version n changed it
+//   pictures/<name>   the pictures its artboards show (src="pictures/hero.jpg"), put in as data:
+//                 URLs wherever an artboard is shown or exported. A picture is never replaced: a
+//                 changed one is a new file, so every version of an artboard keeps its own
 // Agents write artboards (pyl designs); people ask for changes, and each one runs as its own task.
 const fs = require('fs');
 const path = require('path');
@@ -15,6 +18,11 @@ const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀
 const folderName = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled design';
 const MAX_HTML = 2 * 1024 * 1024;
 const MAX_NOTE = 4000;
+// A picture an artboard names: pictures/<name> after a quote, a bracket, a space, = or a comma.
+const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(png|jpe?g|webp|gif|svg|avif)$/i;
+const PIC_REF = /(^|["'(\s=,])(?:\.\/)?pictures\/([A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(?:png|jpe?g|webp|gif|svg|avif))(?=$|["')\s,?#])/gi;
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif' };
+const PIC_MAX = 700 * 1024; // so one goes in one sharing message (the relay takes 1 MB)
 
 class Designs extends EventEmitter {
   constructor(dir) {
@@ -103,18 +111,69 @@ class Designs extends EventEmitter {
     return path.join(this.full(item), 'boards', id + '.html');
   }
   html(item, id) { return fs.readFileSync(this.boardFile(item, id), 'utf8'); }
-  // As it's shown: an app's page in Pylon's window when the artboard says so (design-frame.js).
+  // As it's shown: its pictures put in, and an app's page in Pylon's window when the artboard says
+  // so (design-frame.js).
   shown(item, id) {
-    const html = this.html(item, id);
+    const html = this.inline(item, this.html(item, id));
     const b = (this.meta(item).boards || []).find((x) => x.id === id);
     return b && b.frame ? require('./design-frame').framed(html, b.frame) : html;
+  }
+
+  /* Pictures: files in pictures/, named by the artboards that show them. */
+  picFile(item, name) {
+    const n = String(name || '').replace(/^(\.\/)?pictures\//, '');
+    if (!PIC_NAME.test(n)) throw new Error(`Not a picture's name: ${name}`);
+    return path.join(this.full(item), 'pictures', n);
+  }
+  pictures(item) { try { return fs.readdirSync(path.join(this.full(item), 'pictures')).filter((n) => PIC_NAME.test(n)).sort(); } catch (e) { return []; } }
+  // The pictures a page names.
+  refs(html) { const out = new Set(); String(html || '').replace(PIC_REF, (all, pre, n) => { out.add(n); return all; }); return [...out]; }
+  missing(item, html) { return this.refs(html).filter((n) => !fs.existsSync(this.picFile(item, n))); }
+  // The page with each picture it names put in as a data: URL (artboards load nothing).
+  inline(item, html) {
+    const got = new Map();
+    return String(html || '').replace(PIC_REF, (all, pre, n) => {
+      if (!got.has(n)) { let u = ''; try { u = `data:${MIME[n.split('.').pop().toLowerCase()]};base64,${fs.readFileSync(this.picFile(item, n)).toString('base64')}`; } catch (e) { /* not there */ } got.set(n, u); }
+      return got.get(n) ? pre + got.get(n) : all;
+    });
+  }
+  // Puts a picture in the design: made smaller for a page (at most 1800 px; a JPEG unless it's see-
+  // through), under a name of its own (hero.jpg, else hero-2.jpg). Gives its name.
+  addPicture(item, src, want) {
+    const dir = path.join(this.full(item), 'pictures');
+    fs.mkdirSync(dir, { recursive: true });
+    const ext0 = path.extname(src).toLowerCase().replace('.jpeg', '.jpg');
+    const sips = (args) => require('child_process').spawnSync('sips', args, { encoding: 'utf8' });
+    const info = sips(['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'hasAlpha', src]).stdout || '';
+    const num = (k) => Number((info.match(new RegExp(k + ':\\s*(\\d+)')) || [])[1]) || 0;
+    const big = Math.max(num('pixelWidth'), num('pixelHeight'));
+    const alpha = /hasAlpha:\s*yes/i.test(info);
+    const keep = ext0 === '.svg' || ext0 === '.gif';
+    const ext = keep ? ext0 : alpha ? '.png' : '.jpg';
+    const base = slug(want || path.basename(src, path.extname(src))).replace(/-?\d{8,}$/, '') || 'picture';
+    let name = base + ext;
+    for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base}-${n}${ext}`;
+    const dest = path.join(dir, name);
+    if (keep) fs.copyFileSync(src, dest);
+    else {
+      for (const [side, q] of [[1800, 82], [1400, 72], [1000, 65]]) {
+        const args = ext === '.jpg' ? ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(q)] : ['-s', 'format', 'png'];
+        if (big > side) args.push('-Z', String(side));
+        const r = sips(args.concat([src, '--out', dest]));
+        if (r.status !== 0) { fs.copyFileSync(src, dest); break; }
+        if (fs.statSync(dest).size <= PIC_MAX) break;
+      }
+    }
+    return name;
   }
   // Add an artboard, or replace one: its whole HTML. o: title, w, h (h 0: as tall as its content).
   writeBoard(item, name, html, o, by, ctx) {
     o = o || {};
     html = String(html || '');
     if (!html.trim()) throw new Error('The artboard’s HTML is empty.');
-    if (Buffer.byteLength(html) > MAX_HTML) throw new Error('That artboard is over 2 MB. Put pictures in smaller files, or simplify it.');
+    if (Buffer.byteLength(html) > MAX_HTML) throw new Error('That artboard is over 2 MB. Put its pictures in the design (pyl designs picture) and name them: src="pictures/hero.jpg".');
+    const gone = this.missing(item, html);
+    if (gone.length) throw new Error(`It shows ${gone.map((n) => 'pictures/' + n).join(', ')}, which ${gone.length === 1 ? 'isn’t' : 'aren’t'} in the design. Make ${gone.length === 1 ? 'it' : 'them'} first: pyl designs picture <design> "<what it shows>" --name <name>.`);
     const m = this.meta(item);
     let b = this.boardOf(item, name);
     const isNew = !b;
@@ -190,6 +249,7 @@ class Designs extends EventEmitter {
       if (!fs.existsSync(f)) errors.push(`${label}: its page boards/${b.id}.html isn't there.`);
       else if (fs.statSync(f).size > MAX_HTML) errors.push(`${label}: boards/${b.id}.html is over 2 MB.`);
       else if (!fs.readFileSync(f, 'utf8').trim()) errors.push(`${label}: boards/${b.id}.html is empty.`);
+      else { const gone = this.missing(item, fs.readFileSync(f, 'utf8')); if (gone.length) errors.push(`${label}: it shows ${gone.map((n) => 'pictures/' + n).join(', ')}, not in the design's pictures folder.`); }
     });
     let stray = [];
     // A page Pylon knew, taken out of "boards": removed (below). One it never knew: say what to do.
@@ -302,8 +362,13 @@ class Designs extends EventEmitter {
   // artboards; b:<id>: an artboard's HTML; c:<id>: a change.
   values(item) {
     const m = this.meta(item);
-    const v = { meta: { title: m.title, boards: m.boards, version: m.version || 0, by: m.by || '', at: m.at || 0 } };
-    for (const b of m.boards) { try { v['b:' + b.id] = this.html(item, b.id); } catch (e) { /* missing */ } }
+    const v = {};
+    // Pictures first, so an artboard never arrives before what it shows. Only the ones shown now.
+    const html = {};
+    for (const b of m.boards) { try { html[b.id] = this.html(item, b.id); } catch (e) { /* missing */ } }
+    for (const n of this.refs(Object.values(html).join('\n'))) { try { v['p:' + n] = fs.readFileSync(this.picFile(item, n)).toString('base64'); } catch (e) { /* not there */ } }
+    v.meta = { title: m.title, boards: m.boards, version: m.version || 0, by: m.by || '', at: m.at || 0 };
+    for (const id of Object.keys(html)) v['b:' + id] = html[id];
     for (const c of this.changes(item)) v['c:' + c.id] = c;
     return v;
   }
@@ -313,6 +378,14 @@ class Designs extends EventEmitter {
     const old = (() => { try { return this.meta(item); } catch (e) { return { boards: [] }; } })();
     const meta = v.meta && typeof v.meta === 'object' ? v.meta : old;
     const boards = (Array.isArray(meta.boards) ? meta.boards : []).filter((b) => b && /^[a-z0-9][a-z0-9-]*$/.test(String(b.id)));
+    for (const k of Object.keys(v)) {
+      if (!k.startsWith('p:') || typeof v[k] !== 'string' || !PIC_NAME.test(k.slice(2))) continue;
+      const f = this.picFile(item, k.slice(2)), buf = Buffer.from(v[k], 'base64');
+      if (buf.length > 4 * PIC_MAX) continue;
+      let cur = null;
+      try { cur = fs.readFileSync(f); } catch (e) { /* new */ }
+      if (!cur || !cur.equals(buf)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); }
+    }
     for (const b of boards) {
       const html = v['b:' + b.id];
       if (typeof html === 'string' && Buffer.byteLength(html) <= MAX_HTML) {

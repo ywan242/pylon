@@ -19,6 +19,21 @@ design. People don't edit artboards here.
   it (whoever asked last) and `task` its task there. `thumb` is a small picture of the part asked
   about, taken as it was asked.
 - `history/<id>.v<n>.html`: each artboard as it was before version n changed it.
+- `pictures/<name>`: the pictures its artboards show (see Pictures).
+
+## Pictures
+
+Photos, illustrations and product shots are real pictures, made with `pyl designs picture` (the
+user's own OpenAI or Nano Banana sign-in, as `pyl image`). Each goes in the design's `pictures/`,
+made smaller for a page (at most 1800 px, a JPEG unless it's see-through, under 700 KB), and an
+artboard names it: `<img src="pictures/hero.jpg">` or `url(pictures/hero.jpg)`. Artboards still
+load nothing: wherever one is shown, pictured, exported or drafted, Pylon puts each picture in as
+a `data:` URL. An artboard that names a picture the design doesn't have isn't saved.
+
+A picture is never replaced. `pyl designs picture <design> --edit pictures/hero.jpg "warmer"`
+makes `hero-2.jpg` with only that changed and writes each artboard that showed `hero.jpg` again
+to show it: a new version, so Undo brings the old picture back. A change asked on a picture runs
+this way rather than redrawing the artboard. No image maker ready: the agent leaves a plain block.
 
 ## How a change runs
 
@@ -44,8 +59,8 @@ design. People don't edit artboards here.
 `pyl designs` (see `pyl designs --help`): `new`, `write` (adds or replaces an artboard), `read`
 (an artboard's HTML only, so `read > page.html`, edit, `write --file page.html` round-trips),
 `shot` (a PNG of each artboard), `changes [<n>]`, `reply <n> "<text>" [--ask]`, `open`, `remove`,
-`delete`. Artboards are complete pages with no scripts and nothing from the network: system
-fonts, inline SVG, `data:` images.
+`delete`, `picture` and `pictures`. Artboards are complete pages with no scripts and nothing from
+the network: system fonts, inline SVG, and pictures from the design's `pictures/`.
 
 ## The pages
 
@@ -77,5 +92,6 @@ Screenshots render in their own session, with scripts off and every request but 
 ## Sharing
 
 A design shares like a note or a sheet (SHARING.md): its list of artboards, each artboard's
-page, and each change are values of their own, so two people asking for changes don't overwrite
-each other. A change runs in the Pylon of whoever asked last; everyone sees its status.
+page, each picture an artboard shows, and each change are values of their own, so two people
+asking for changes don't overwrite each other. Pictures go first, and big values go in messages of
+their own, under the relay's 1 MB. A change runs in the Pylon of whoever asked last; everyone sees its status.

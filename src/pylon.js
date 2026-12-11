@@ -44,6 +44,14 @@ an agent as a task of its own; the agent's last words are its reply in the chang
                                              --bar-title, --bar-meta, --bar-actions "A,B" for its
                                              bar) [--app "<name>"]. The file is only the app's page;
                                              Pylon draws its window around it (--frame none: plain)
+  pyl designs picture <design> "<what it shows>" [--name hero] [--size wide | tall | square | landscape | portrait] [--like <picture>]
+                                             a real picture for its artboards (a photo, an illustration,
+                                             a product shot), made with the user's own image sign-in
+                                             (pyl image); show it with src="pictures/hero.jpg"
+  pyl designs picture <design> --edit pictures/<name> "<the change>"
+                                             that picture with only that changed, as a new file; the
+                                             artboards showing it now show the new one
+  pyl designs pictures <design>              its pictures
   pyl designs read <design> [<artboard>] [--out <file>]
                                              its artboards; with an artboard, its HTML
   pyl designs shot <design> [<artboard>]     pictures of each artboard, a screen at a time down
@@ -73,7 +81,11 @@ an agent as a task of its own; the agent's last words are its reply in the chang
 
 How to write an artboard: a complete page (<!doctype html>, <style> in its head). Scripts don't run and
 nothing loads from the network: no CDNs, web fonts or remote images. Use system fonts
-(-apple-system, "Inter", system-ui), inline SVG for icons, and data: URLs for small pictures. Lay it out
+(-apple-system, "Inter", system-ui) and inline SVG for icons. Photos, illustrations and product shots are real
+pictures, not shapes drawn in their place: make each with pyl designs picture (tens of seconds each, on the user's
+plan: make the ones the design needs, in the shape they're shown at) and look at it before you use it. Show it by
+its name, <img src="pictures/hero.jpg" alt="…"> or url(pictures/hero.jpg), with a plain alt. Keep one look across
+a design: make later pictures --like the first. No image maker ready? Leave a plain block where the picture goes. Lay it out
 with flex and grid so it holds at its width. Use real words and plausible data, never lorem ipsum.
 
 The user watches the design beside the task as you draw it: make the design (pyl designs new) before
@@ -1945,6 +1957,57 @@ function makePylon(o) {
         D.open(it, ctx);
         return { out: `${exists ? 'Saved' : 'Added'} the artboard “${b.title}” (${b.w}px wide) in ${store.meta(it).title}, v${store.meta(it).version}. Look at it: pyl designs shot "${store.meta(it).title}" "${b.title}"`, code: 0 };
       }
+      // A picture for the design's artboards, made with the user's own image sign-in (pyl image), or
+      // one changed: a new file with only that changed, and the artboards showing it point at it.
+      if (sub === 'picture' || sub === 'pictures' || sub === 'image') {
+        const it = find();
+        const m = store.meta(it);
+        const edit = valueOf(rest, '--edit');
+        const prompt = String(pos[1] || '').trim();
+        if (sub === 'pictures' && !prompt && edit === undefined) {
+          if (!(await read())) return no;
+          const list = store.pictures(it);
+          return { out: list.length ? `${m.title}'s pictures (show one with src="pictures/<name>"):\n${list.map((n) => '  pictures/' + n).join('\n')}` : `${m.title} has no pictures yet: pyl designs picture "${m.title}" "<what it shows>"`, code: 0 };
+        }
+        if (!prompt) return { out: `pyl designs picture <design> "<what it shows>" [--name hero] [--size wide] [--like <picture>]\npyl designs picture <design> --edit pictures/<name> "<the change>"`, code: 64 };
+        if (!D.image) return { out: 'Pictures aren’t ready yet.', code: 1 };
+        locked(it);
+        const here = (f) => { const x = String(f).replace(/^~(?=$|\/)/, require('os').homedir()); if (path.isAbsolute(x)) return x; if (/^(\.\/)?pictures\//.test(x)) return store.picFile(it, x); return path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), x); };
+        const tmp = path.join(require('os').tmpdir(), `pylon-design-pic-${Date.now()}.png`);
+        const want = valueOf(rest, '--with');
+        if (edit !== undefined) {
+          const was = String(edit).replace(/^(\.\/)?pictures\//, '');
+          let src = '';
+          try { src = store.picFile(it, was); } catch (e) { /* not a name */ }
+          if (!src || !fs.existsSync(src)) return { out: `No picture ${edit} in ${m.title}. pyl designs pictures "${m.title}" lists them.`, code: 64 };
+          if (!(await change(`Change the picture ${was} in ${m.title}: ${prompt}`))) return no;
+          let r;
+          try { r = await D.image(prompt, tmp, { like: src, edit: true, with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
+          const name = store.addPicture(it, r.file, valueOf(rest, '--name') || was.replace(/(-\d+)?\.[a-z]+$/i, ''));
+          try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+          // Each artboard that showed the old one: a new version showing the new one (Undo brings it back).
+          const esc = was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`((?:^|["'(\\s=,])(?:\\./)?pictures/)${esc}(?=$|["')\\s,?#])`, 'g');
+          const moved = [];
+          for (const b of m.boards) {
+            const html = store.html(it, b.id);
+            const now = html.replace(re, `$1${name}`);
+            if (now !== html) { store.writeBoard(it, b.id, now, {}, who, ctx); moved.push(b.title); }
+          }
+          D.open(it, ctx);
+          return { out: `Made pictures/${name} from ${was} with ${r.name} in ${Math.round(r.ms / 1000)} s${moved.length ? `; ${moved.join(', ')} now show${moved.length === 1 ? 's' : ''} it` : `; no artboard showed ${was}, so show it with src="pictures/${name}"`}. Look: pyl designs shot "${m.title}"`, code: 0 };
+        }
+        const size = valueOf(rest, '--size');
+        if (size !== undefined && !require('./images').SHAPES[size]) return { out: `--size is one of: ${Object.keys(require('./images').SHAPES).join(', ')}.`, code: 64 };
+        const like = valueOf(rest, '--like');
+        if (like !== undefined && !fs.existsSync(here(like))) return { out: `No picture at ${like}.`, code: 64 };
+        if (!(await change(`A picture for ${m.title}: ${prompt}`))) return no;
+        let r;
+        try { r = await D.image(prompt, tmp, { size, like: like === undefined ? '' : here(like), with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
+        const name = store.addPicture(it, r.file, valueOf(rest, '--name') || prompt.split(/\s+/).slice(0, 4).join(' '));
+        try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+        return { out: `Made pictures/${name} with ${r.name} in ${Math.round(r.ms / 1000)} s. Show it in an artboard with src="pictures/${name}" (or url(pictures/${name}) in CSS); Pylon puts it in wherever the design is shown or exported. Look at it first: ${store.picFile(it, name)}`, code: 0, file: store.picFile(it, name) };
+      }
       if (sub === 'read' || sub === 'info') {
         const it = find();
         if (!(await read())) return no;
@@ -1958,7 +2021,8 @@ function makePylon(o) {
           return { out: store.html(it, b.id), code: 0 };
         }
         const open = store.changes(it).filter((c) => c.state !== 'resolved');
-        return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${open.length ? `\n${open.length} open change${open.length === 1 ? '' : 's'}: pyl designs changes "${m.title}"` : ''}`, code: 0 };
+        const pics = store.pictures(it);
+        return { out: `${m.title} · v${m.version || 0}, last changed by ${m.by || 'You'} ${ago(m.at)}\nArtboards:\n${boards(m)}${pics.length ? `\nPictures: ${pics.map((n) => 'pictures/' + n).join(', ')}` : ''}${open.length ? `\n${open.length} open change${open.length === 1 ? '' : 's'}: pyl designs changes "${m.title}"` : ''}`, code: 0 };
       }
       if (sub === 'shot' || sub === 'screenshot') {
         const it = find();

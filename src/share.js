@@ -203,11 +203,21 @@ class Share extends EventEmitter {
     for (const k of Object.keys(s.state)) if (!(k in now) && s.state[k].v !== null) ops.push([k, null]);
     if (!ops.length && s.title === s.sentTitle) return 0;
     const t = ++s.clock;
-    const out = [];
-    for (const [k, v] of ops) { s.state[k] = { v, t: [t, this.me.id] }; out.push([k, v, [t, this.me.id]]); }
-    const msg = { from: this.me.id, name: this.name(), by, ops: out };
-    if (s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
-    s.outbox.push(seal(this.keyOf(s), msg));
+    // The relay takes a message up to 1 MB: big values (a design's pictures) go in several, in order.
+    const groups = [[]];
+    let size = 0;
+    for (const [k, v] of ops) {
+      s.state[k] = { v, t: [t, this.me.id] };
+      const n = JSON.stringify(v === undefined ? null : v).length + k.length;
+      if (size && size + n > 600 * 1024) { groups.push([]); size = 0; }
+      groups[groups.length - 1].push([k, v, [t, this.me.id]]);
+      size += n;
+    }
+    groups.forEach((out, i) => {
+      const msg = { from: this.me.id, name: this.name(), by, ops: out };
+      if (!i && s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
+      s.outbox.push(seal(this.keyOf(s), msg));
+    });
     this.flush(s);
     return ops.length;
   }
