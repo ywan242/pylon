@@ -95,6 +95,25 @@ function makeAppRunner(o) {
       if (!o.ai) throw new Error('No model is set up.');
       return o.ai({ app: h.app.name, system: String(a.system || ''), prompt: String(a.prompt || ''), images: Array.isArray(a.images) ? a.images.slice(0, 40) : [], json: !!a.json });
     }
+    if (op === 'image') {
+      if (!(h.app.needs || []).includes('image')) throw new Error('Making pictures needs "image" in its needs (app.json).');
+      if (!o.image) throw new Error('Pictures aren’t ready yet.');
+      const prompt = String(a.prompt || '').trim();
+      if (!prompt) throw new Error(a.op === 'edit' ? 'Say what to change: ctx.image.edit(file, "<the change>").' : 'Say what the picture shows: ctx.image.make("<what it shows>").');
+      const inData = (f, what) => { const x = S.inside(cmd, 'data', f); if (!x) throw new Error(`${what} “${f}” isn’t in its data/ folder.`); return x; };
+      const like = a.like ? inData(String(a.like), a.op === 'edit' ? 'The picture' : 'like:') : '';
+      if (like && !fs.existsSync(like)) throw new Error(`No picture at data/${a.like}.`);
+      if (a.op === 'edit' && !like) throw new Error('Which picture? ctx.image.edit("<file in data/>", "<the change>").');
+      // Where it goes: the file asked for, else next to the one edited (<name>-edited), else images/.
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      let want = a.file ? String(a.file) : a.op === 'edit' ? String(a.like).replace(/\.[a-z]+$/i, '') + '-edited.png' : `images/image-${stamp}.png`;
+      if (!/\.(png|jpe?g|webp)$/i.test(want)) want += '.png';
+      const out = inData(want, 'file:');
+      const r = await o.image(prompt, out, { size: String(a.size || ''), like, edit: a.op === 'edit' });
+      if (S.ours) S.ours.set(r.file, Date.now());
+      const rel = path.relative(path.join(S.folder(cmd), 'data'), r.file).split(path.sep).join('/');
+      return { file: rel, url: '/_data/' + rel.split('/').map(encodeURIComponent).join('/'), by: r.name, ms: r.ms };
+    }
     if (op === 'page') {
       if (!o.page) throw new Error('Its page can’t run jobs here.');
       return o.page(h.ws, h.app, String(a.name || ''), a.args || {});

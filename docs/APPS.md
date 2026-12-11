@@ -347,6 +347,7 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 | `keys` | ⌘W, the arrows and the like go to the app while it has focus (⌘Q and ⌘, stay Pylon's) |
 | `commands` | functions may run programs (a Blender command line); asks the user each time |
 | `web` | functions may read public web pages: `ctx.web.page(url)` (title, text, links, and `pics`: each linked picture with its link) and `ctx.web.fetch(url, { from })` (bytes), in Pylon's hidden browser, several at once |
+| `image` | functions may make pictures with the person's own image sign-in (OpenAI through Codex, or Nano Banana through Antigravity; Settings › Images): `ctx.image.make(prompt, { file, size, like })` and `ctx.image.edit(file, change, { file })`. Files are in `data/` (default `images/image-<time>.png`; an edit goes next to the one edited as `<name>-edited.png`); `like` and the file edited are in `data/` too. Gives `{ file, url, by, ms }`: the page shows it at `url` (`/_data/<file>`). Tens of seconds each, on the person's plan: make one when the person asks for it, not on a schedule |
 | `ai` | functions may ask a model for one answer, with no tools: `ctx.ai.ask(prompt, { system, json, images })` (Sonnet at low effort; `json: true` parses the reply; `images`: `[{ label, data }]` with picture bytes, sent with the prompt). For choosing and judging, like which search results fit. Claude Code only |
 
 - **Assets** are the user's files: the builder asks for them, and the user drops them on the app's
@@ -397,6 +398,10 @@ It asks about each part an app can have:
 6. **What happens on its own:** a schedule, events, notifications.
 7. **How heavy it is:** a list or a form, or a 3D scene or a game. That sets its `needs`, and any
    files you'll provide.
+8. **Its pictures.** Photos and illustrations are real pictures, in the design (`pyl designs
+   picture`) and in the app: ones it ships with are made once (`pyl image make`) into `page/`,
+   small (a JPEG under 150 KB); ones it makes for people as it's used come from `ctx.image`
+   (`needs: ["image"]`). Its icon stays a flat glyph.
 
 **Start small.** If the app is big, the design names a first version: the smallest part that's
 useful on its own. The rest is listed as later, and built once the first is in use.

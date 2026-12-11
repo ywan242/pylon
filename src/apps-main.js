@@ -175,7 +175,7 @@ function setupApps(M) {
   }
   function stopJobs(cmd) { for (const [k, j] of jobPages) if (!cmd || k.endsWith(':' + cmd)) { try { j.w.destroy(); } catch (e) { /* gone */ } jobPages.delete(k); } }
 
-  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, page: pageRun });
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
   function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }

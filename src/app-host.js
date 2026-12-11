@@ -74,6 +74,12 @@ function ctxFor(call0) {
     ai: {
       ask: (prompt, o) => call('ai', { prompt: String(prompt || ''), system: String((o && o.system) || ''), images: (o && o.images) || [], json: !!(o && o.json) }),
     },
+    // needs: ["image"]: a picture made with the person's own image sign-in (OpenAI or Nano Banana),
+    // saved in its data/ folder; the page shows it at /_data/<file>. Tens of seconds each.
+    image: {
+      make: (prompt, o) => call('image', { op: 'make', prompt: String(prompt || ''), file: String((o && o.file) || ''), size: String((o && o.size) || ''), like: String((o && o.like) || '') }),
+      edit: (file, change, o) => call('image', { op: 'edit', like: String(file || ''), prompt: String(change || ''), file: String((o && o.file) || '') }),
+    },
     // Work only the app's page can do (it has a GPU): a job its page answers with pylon.jobs.on.
     page: {
       run: (name, args) => call('page', { name: String(name || ''), args: args === undefined ? {} : args }),
