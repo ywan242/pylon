@@ -4,6 +4,7 @@
 // conversation, as in Claude Code, with an approval in place of the reply box when it asks, and
 // the page it works in beside it.
 const T = {
+  member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
@@ -521,6 +522,18 @@ function agentHtml(a, i, t) {
 }
 // The dock, under the conversation (and in the floating card): its question, when it has one; else the reply box.
 function renderDock(t, cur, busy, working, w, signPage) {
+  // A crew member's view: the box talks to that member.
+  const mem = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
+  if (mem && !FLOAT) {
+    const keep = $('mtalkText') ? $('mtalkText').value : '';
+    const focused = document.activeElement && document.activeElement.id === 'mtalkText';
+    put($('dock'), `<form class="bar2" id="mtalk"><textarea id="mtalkText" rows="1" spellcheck="true"></textarea><button class="send" aria-label="Send" data-tip="Send (↵)"${mem.now ? ' disabled' : ''}>${ICONS.up}</button></form>`);
+    const r = $('mtalkText');
+    r.placeholder = `Message ${mem.name}`;
+    if (r.value !== keep) { r.value = keep; grow(r); }
+    if (focused) r.focus();
+    return;
+  }
   // The dock: its question, when it has one; else the reply box.
   const q0 = t.status === 'needs' ? t.ask : null;
   const qq = q0 && q0.type === 'question' ? q0 : null;
@@ -714,8 +727,26 @@ function changeCard(c) {
   return `<div class="chg open${hot ? ' hot' : ''}" data-chg="${esc(k)}">${head}${rest}${foot}</div>`;
 }
 // The crew (pyl crew): who joined, then what they said, under a thin line; a long exchange folds.
-const crewTint = (name) => { if (name === 'Moderator') return 'm'; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return String(h % 6); };
+const crewTint = (name) => { if (name === 'Moderator') return 'm'; if (name === 'You') return 'y'; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return String(h % 6); };
 const crewFace = (name, cls) => `<span class="face f${crewTint(name)}${cls ? ' ' + cls : ''}" title="${esc(name)}">${esc(String(name).slice(0, 1).toUpperCase())}</span>`;
+// A member's face or name: a button to its view (the moderator and you aren't members).
+const crewWho = (name, inner) => (name === 'Moderator' || name === 'You' ? inner : `<button class="cwho" data-member="${esc(name)}" title="Open ${esc(name)}">${inner}</button>`);
+// One member's view: who it is, what it's doing now, and what it has seen and said (what was said
+// to everyone, to it, or by it). The box below talks to it.
+function memberHtml(t, m) {
+  const c = t.crew;
+  const seen = c.msgs.filter((x) => !x.to || x.to === m.name || x.from === m.name);
+  const said = seen.filter((x) => x.from === m.name).length;
+  const sub = [m.role, m.can === 'read' ? 'Reads files' : m.can === 'make' ? 'Makes files' : '', said ? `${said} ${said === 1 ? 'message' : 'messages'}` : ''].filter(Boolean).join(' · ');
+  const others = c.members.filter((x) => x.name !== m.name);
+  let h = `<div class="mhead"><button class="ui-button quiet sm" data-act="crewback">${ICONS.back}Back</button><span class="sp"></span>${others.length ? `<span class="faces">${others.map((x) => crewWho(x.name, crewFace(x.name))).join('')}</span>` : ''}</div>`
+    + `<div class="mwho">${crewFace(m.name, 'lg')}<div><div class="mname">${esc(m.name)}</div><div class="msub">${esc(sub)}</div></div></div>`;
+  h += m.now ? `<div class="cline"><span class="ui-caret"></span><span>${esc(m.now)}</span></div>`
+    : c.ended ? '<div class="cline meta">The crew is done</div>' : '';
+  h += seen.length ? `<div class="mlog">${seen.map((x) => `<div class="cmsg">${crewFace(x.from)}<div class="cbody"><div class="cname">${esc(x.from)}${x.to && x.from !== m.name ? `<span class="cto"> to ${esc(m.name)} only</span>` : x.to ? `<span class="cto"> to ${esc(x.to === 'You' ? 'you' : x.to)} only</span>` : ''}</div><div class="ctext say">${md(x.text)}</div></div></div>`).join('')}</div>`
+    : '<div class="cline meta">Nothing said yet.</div>';
+  return h;
+}
 const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 function crewHtml(g, t) {
   let html = '', run = [];
@@ -725,7 +756,7 @@ function crewHtml(g, t) {
     const open = T.groups.has(key);
     let shown = run, more = 0;
     if (run.length > 6 && !open) { shown = run.slice(0, 1).concat(run.slice(-3)); more = run.length - 4; }
-    const msg = ({ s }) => `<div class="cmsg">${crewFace(s.from)}<div class="cbody"><div class="cname">${esc(s.from)}${s.to ? `<span class="cto"> to ${esc(s.to)} only</span>` : ''}</div><div class="ctext say">${md(s.text)}</div></div></div>`;
+    const msg = ({ s }) => `<div class="cmsg">${crewWho(s.from, crewFace(s.from))}<div class="cbody"><div class="cname">${crewWho(s.from, esc(s.from))}${s.to ? `<span class="cto"> to ${esc(s.to === 'You' ? 'you' : s.to)} only</span>` : ''}</div><div class="ctext say">${md(s.text)}</div></div></div>`;
     html += `<div class="crew-thread">${shown.map((x, k) => (more && k === 1 ? `<button class="cmore" data-cgrp="${key}">${more} more</button>` : '') + msg(x)).join('')}${open && run.length > 6 ? `<button class="cmore" data-cgrp="${key}">Show less</button>` : ''}</div>`;
     run = [];
   };
@@ -828,7 +859,9 @@ function renderTask() {
   $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
-  $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewFace(m.name)).join('') : '';
+  $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
+  const member = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
+  if (T.member && !member) T.member = null;
   const toggle = pages.length || hasFiles ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
   // The switch: always in the same place, at the top right.
   const tg = $('ptoggle');
@@ -886,8 +919,10 @@ function renderTask() {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
     h += `<div class="cline meta">${esc(bits.join(' · '))}</div>`;
   }
+  if (member) h = memberHtml(t, member);
+  $('convo').classList.toggle('mview', !!member);
   put($('convo'), h);
-  put($('plandock'), working ? planHtml(t, true) : '');
+  put($('plandock'), working && !member ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
 
@@ -1051,6 +1086,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
+  if ((b = el('[data-member]'))) { T.member = b.dataset.member; T.stick = true; renderTask(); const r = $('mtalkText'); if (r) r.focus(); return; }
   if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
@@ -1071,6 +1107,7 @@ document.addEventListener('click', async (e) => {
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
+  if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
@@ -1104,6 +1141,15 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (e.target.id === 'payForm') { const b = e.target.querySelector('[data-pay=pay]'); if (b) b.click(); return; }
   if (e.target.id === 'keyForm') { const b = e.target.querySelector('[data-key=save]'); if (b) b.click(); return; }
+  if (e.target.id === 'mtalk') {
+    const text = $('mtalkText').value.trim(), name = T.member;
+    if (!text || !name) return;
+    $('mtalkText').value = '';
+    T.stick = true;
+    call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+    setTimeout(loadTask, 150);
+    return;
+  }
   if (e.target.id !== 'reply') return;
   const text = $('replyText').value.trim();
   if (!text && !T.att.length) return;
@@ -1137,9 +1183,11 @@ document.addEventListener('paste', (e) => {
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qopt'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim() && !T.att.length); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim() && !T.att.length); } });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
+  if (e.target.id === 'mtalkText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('mtalk').requestSubmit(); return; }
+  if (e.key === 'Escape' && T.member && !document.querySelector('.ask')) { T.member = null; T.stick = true; renderTask(); return; }
   // The agent's question: numbers pick (or tick), ↑/↓ move, return answers, esc skips.
   if (T.q && document.querySelector('.ask.question')) {
     const n = T.q.q.options.length;

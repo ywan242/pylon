@@ -4882,6 +4882,8 @@ async function pageCommand(t, cmd, arg) {
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
     }
     case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
+    // The user talking to one crew member from its view on the task page.
+    case 'crew-talk': return crewOn().talk(String(a.id), String(a.name || ''), String(a.text || ''));
     case 'task-reply': {
       const task = conns.task(a.id);
       if (!task) throw new Error('No such task');
@@ -5602,11 +5604,12 @@ function designChanged() {
 // pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
 // says so, like the agent's own live line.
 let crew = null;
-function crewCmd(argv, who, ctx) {
+function crewOn() {
   if (!crew) crew = createCrew({ conns, think, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
     live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); } });
-  return crew.cmd(argv, who, ctx);
+  return crew;
 }
+function crewCmd(argv, who, ctx) { return crewOn().cmd(argv, who, ctx); }
 async function imageCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   if (!sub || sub === 'help' || sub === '--help') return { out: AREA_HELP.image, code: sub ? 0 : 64 };

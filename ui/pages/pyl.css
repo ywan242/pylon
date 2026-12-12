@@ -475,3 +475,19 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .ctext > :last-child { margin-bottom: 0; }
 .cmore { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--text-faint); font-size: var(--t-sm); cursor: default; }
 .cmore:hover { color: var(--text); }
+/* A crew member's view (tap a face or a name): who it is, what it's doing, what it has seen. */
+.cwho { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: default; display: inline-flex; border-radius: var(--r-full); }
+.cname .cwho:hover { text-decoration: underline; text-underline-offset: 2px; }
+.cwho:hover .face { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--line-strong); }
+.face.fy { background: var(--bg-soft); color: var(--text-dim); }
+.face.lg { width: 36px; height: 36px; font-size: var(--t-md); box-shadow: none; }
+.face.busy { animation: facebusy 1.4s var(--ease-out) infinite; }
+@keyframes facebusy { 50% { opacity: .45; } }
+.convo.mview { gap: var(--s-4); }
+.mhead { display: flex; align-items: center; gap: var(--s-2); }
+.mhead .sp { flex: 1; }
+.mhead .ui-button svg { margin-right: 2px; }
+.mwho { display: flex; align-items: center; gap: var(--s-3); }
+.mname { font-weight: 600; font-size: var(--t-lg); }
+.msub { color: var(--text-dim); font-size: var(--t-sm); }
+.mlog { display: flex; flex-direction: column; gap: var(--s-4); }
