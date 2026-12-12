@@ -339,10 +339,17 @@ async function think(system, input, o) {
   // o.images: pictures sent with the input ({ label, data: base64, type: 'image/png' …}), looked at
   // directly: no tools, one turn.
   const pics = (o.images || []).filter((x) => x && x.data);
-  const args = ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  // o.pyl: a full agent with a task's access (its sandbox settings, allowed and denied tools, pyl on
+  // its PATH), Claude Code's own prompt with this one added: a crew member that works.
+  const P = o.pyl;
+  const args = P
+    ? ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--allowedTools', ...P.allow, ...(P.deny.length ? ['--disallowedTools', ...P.deny] : []), ...(P.writable || []).flatMap((d) => ['--add-dir', d]),
+      '--permission-mode', 'dontAsk', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
+    : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
   // o.allow: narrower permissions than the tools themselves (Read(//some/folder/**)).
-  if (o.tools) args.push('--allowedTools', o.allow || o.tools);
+  if (o.tools && !P) args.push('--allowedTools', o.allow || o.tools);
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
   const stdin = pics.length
@@ -360,7 +367,8 @@ async function think(system, input, o) {
   return new Promise((resolve, reject) => {
     let out = '', err = '';
     let proc;
-    try { proc = spawn(c.path, args, { cwd: o.cwd || os.homedir(), env: c.env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
+    const env = P ? Object.assign({}, c.env, P.env, { PATH: P.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    try { proc = spawn(c.path, args, { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });

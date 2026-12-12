@@ -737,7 +737,7 @@ function memberHtml(t, m) {
   const c = t.crew;
   const seen = c.msgs.filter((x) => !x.to || x.to === m.name || x.from === m.name);
   const said = seen.filter((x) => x.from === m.name).length;
-  const sub = [m.role, m.can === 'read' ? 'Reads files' : m.can === 'make' ? 'Makes files' : '', said ? `${said} ${said === 1 ? 'message' : 'messages'}` : ''].filter(Boolean).join(' · ');
+  const sub = [m.role, m.can === 'read' ? 'Reads files' : m.can === 'make' ? 'Makes files' : m.can === 'work' ? 'Works in the task' : '', said ? `${said} ${said === 1 ? 'message' : 'messages'}` : ''].filter(Boolean).join(' · ');
   const others = c.members.filter((x) => x.name !== m.name);
   let h = `<div class="mhead"><button class="ui-button quiet sm" data-act="crewback">${ICONS.back}Back</button><span class="sp"></span>${others.length ? `<span class="faces">${others.map((x) => crewWho(x.name, crewFace(x.name))).join('')}</span>` : ''}</div>`
     + `<div class="mwho">${crewFace(m.name, 'lg')}<div><div class="mname">${esc(m.name)}</div><div class="msub">${esc(sub)}</div></div></div>`;

@@ -149,7 +149,7 @@ async function runWith(body, r, cmd) {
       for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
   }
-  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', cwd: process.cwd() };
+  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd() };
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {
       if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }

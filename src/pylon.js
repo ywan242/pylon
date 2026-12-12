@@ -282,6 +282,12 @@ pyl apps guide has the whole spec.
   pyl apps check <cmd>                       what's wrong with it: app.json, functions.js
   pyl apps open <cmd>                        show its page
   pyl apps shot <cmd> [--width 480]          pictures of its page as it runs, to look at
+  pyl apps play <cmd> "<steps>" [--new] [--width 960 --height 640]
+                                             use its page as a person would, to test or play it:
+                                             steps split by ; — key <Key> [<ms held>] [x<times>],
+                                             type <text>, click <x> <y>, wait <ms>, shot. It stays
+                                             open between calls; each ends with a picture and what
+                                             the page printed ("key Space; hold Right 800; shot")
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
   pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
   pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its
@@ -651,6 +657,7 @@ function makePylon(o) {
   // isn't in a task), and a connection's own "Ask before", which is only ever stricter. "Always
   // allow … here" on a card lets that kind of action go ahead on that connection.
   async function allowed(conn, cls, who, card, ctx) {
+    if (ctx.crew && cls === 'danger') return false; // never for a crew member: the moderator does it, or asks
     const t = ctx.task && conns.task(ctx.task);
     if (!asksFirst(t && t.mode, conn, cls)) return true;
     ctx.asked = true;
@@ -3310,6 +3317,7 @@ function makePylon(o) {
   }
 
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
+  const CREW_OFF = new Set(['web', 'api', 'ssh', 'run', 'call', 'call-start', 'run-start', 'add', 'remove', 'rm', 'vault', 'on', 'triggers', 'trigger', 'ask', 'look', 'crew', 'about', 'limit']);
   const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
@@ -3343,6 +3351,11 @@ function makePylon(o) {
     if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
     if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).', code: 0 };
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
+    // A crew member: apps, pictures, public pages and earlier tasks, not the user's connections,
+    // keys, schedules or the user (those go through the moderator, the task's own agent).
+    if (ctx.crew && (CREW_OFF.has(verb) || (verb === 'tools' && name) || (verb === 'apps' && ['use', 'files', 'reply'].includes(name)) || (verb === 'memo' && rest.length))) {
+      return { out: `pyl ${verb}${name ? ' ' + name : ''} isn't for crew members: the user's connections, keys, schedules and questions to the user go through the moderator. Ask it in your message ("To Moderator: …").`, code: 77 };
+    }
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
     if (CONN_VERBS.has(verb) && name) {
       const c = conns.find(name), ws = wsOf(ctx);

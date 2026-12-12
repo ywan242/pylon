@@ -2143,6 +2143,8 @@ function pylContext(body, note) {
     // A task the user started (not a trigger): what they asked for there needs no second OK.
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
+    // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
+    crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '',
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
       if (note) note(why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
@@ -2343,6 +2345,9 @@ const TASK_SYSTEM = [
   'Clean up your working files when done.',
   'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"`, and change one with `pyl image edit <picture> "<the change>"` (pyl image help):',
   'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
+  'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
+  'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
+  'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
   'A tool the task needs is missing (ffmpeg, rg, a Python version)? `pyl tools` lists what this Mac has, and `pyl tools install <command>` installs one',
   'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
@@ -5604,8 +5609,18 @@ function designChanged() {
 // pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
 // says so, like the agent's own live line.
 let crew = null;
+// A work member's access: the task agent's own (its sandbox, folders and pyl), under its own name,
+// without subagents; pyl knows it's a member (PYL_CREW) and keeps outward commands from it.
+function memberAccess(taskId, name) {
+  const task = conns.task(taskId);
+  const r = newRunner('claude', task);
+  const p = r.pyl;
+  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name });
+  const off = ['Task', 'Agent', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
+  return { cwd: r.cwd, env, allow: p.allow.filter((x) => !off.includes(x)), deny: p.deny.concat(off, ['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings };
+}
 function crewOn() {
-  if (!crew) crew = createCrew({ conns, think, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
+  if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
     live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); } });
   return crew;
 }

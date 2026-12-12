@@ -314,6 +314,72 @@ function setupApps(M) {
     return out;
   }
 
+  // Playing it: its page in a hidden window that stays open between calls (10 minutes idle), so a
+  // game keeps its state from one call to the next. Steps: key <Key> [<ms held>], type <text>,
+  // click <x> <y>, wait <ms>, shot. Each call ends with a picture, and what the page printed.
+  const plays = new Map(); // `${task}:${cmd}` → { w, logs, timer }
+  const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace' };
+  async function play(ws, cmd, steps, o, ctx) {
+    if (wsOf(ws) !== M.wsNow()) throw new Error('That app is in another workspace.');
+    const { BrowserWindow } = require('electron');
+    const { PARTITION } = require('./tabs');
+    const key = `${ctx.task || ''}:${cmd}`;
+    let p = plays.get(key);
+    if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
+    const started = !p;
+    if (!p) {
+      const w = new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } });
+      p = { w, logs: [], width: o.width };
+      w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
+      w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
+      plays.set(key, p);
+      await w.loadURL(urlOf(ws, cmd));
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    clearTimeout(p.timer);
+    p.timer = setTimeout(() => { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); }, 600000);
+    const wc = p.w.webContents;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(30000, ms))));
+    const dir = ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
+    fs.mkdirSync(dir, { recursive: true });
+    const shots = [];
+    const snap = async () => { const f = path.join(dir, `${cmd}-play-${Date.now()}.png`); let img = await wc.capturePage(); if (img.getSize().width > p.width) img = img.resize({ width: p.width }); fs.writeFileSync(f, img.toPNG()); shots.push(f); }; // page pixels, as click takes them
+    p.w.focusOnWebView && p.w.focusOnWebView();
+    const list = String(steps || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 60);
+    for (const st of list) {
+      const [verb, ...args] = st.split(/\s+/);
+      const v = verb.toLowerCase();
+      if (v === 'key' || v === 'press' || v === 'hold') {
+        const k = KEYS[String(args[0] || '').toLowerCase()] || (String(args[0] || '').length === 1 ? args[0] : args[0]);
+        if (!k) throw new Error(`Which key? ${st}`);
+        const ms = Number(args[1]) || (v === 'hold' ? 500 : 60);
+        const times = Math.max(1, Math.min(50, Number((args[2] || '').replace(/^x/, '')) || 1));
+        for (let i = 0; i < times; i++) {
+          wc.sendInputEvent({ type: 'keyDown', keyCode: k });
+          if (k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
+          await sleep(ms);
+          wc.sendInputEvent({ type: 'keyUp', keyCode: k });
+          if (times > 1) await sleep(40);
+        }
+      } else if (v === 'type') {
+        for (const ch of st.slice(verb.length).trim()) { wc.sendInputEvent({ type: 'keyDown', keyCode: ch }); wc.sendInputEvent({ type: 'char', keyCode: ch }); wc.sendInputEvent({ type: 'keyUp', keyCode: ch }); await sleep(30); }
+      } else if (v === 'click') {
+        const x = Math.round(Number(args[0])), y = Math.round(Number(args[1]));
+        if (!(x >= 0 && y >= 0)) throw new Error(`click <x> <y>, in the page's pixels: ${st}`);
+        wc.sendInputEvent({ type: 'mouseMove', x, y });
+        wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+        await sleep(50);
+        wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      } else if (v === 'wait') await sleep(Number(args[0]) || 500);
+      else if (v === 'shot' || v === 'screenshot') await snap();
+      else throw new Error(`No step "${verb}". Steps: key <Key> [<ms held>] [x<times>], type <text>, click <x> <y>, wait <ms>, shot.`);
+    }
+    await sleep(150);
+    await snap();
+    const logs = p.logs.splice(0);
+    return { shots, logs, started };
+  }
+
   /* ---------- Opening it ---------- */
   function openApp(cmd, o) {
     o = o || {};
@@ -526,6 +592,12 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
       const files = await shot(ws, cmd, width, ctx);
       return { out: `${files.join('\n')}\n\nIts page at ${width}px wide${files.length > 1 ? ', a screen at a time' : ''}. Look at ${files.length > 1 ? 'them' : 'it'} with your Read tool.`, code: 0 };
+    }
+    if (sub === 'play') {
+      const width = Math.max(320, Math.min(1920, Number(flag('width')) || 960)), height = Math.max(320, Math.min(1200, Number(flag('height')) || 640));
+      const steps = argv.slice(2).filter((x, i, a) => !/^--/.test(x) && !/^--(width|height)$/.test(a[i - 1] || '')).join(' ');
+      const r = await play(ws, cmd, steps, { width, height, fresh: argv.includes('--new') }, ctx);
+      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
     }
     if (sub === 'logs') {
       const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));
