@@ -116,6 +116,15 @@ function renderAgents() {
   if (!st) { $('agents').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
   h += '<div class="group">' + row('Agent for new tasks', '', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent))
     + agentRow('claude', st.claude) + agentRow('codex', st.codex) + (st.antigravity ? agentRow('antigravity', st.antigravity) : '') + '</div>';
+  // Crew members (pyl crew): other agents a task brings in. They run on Claude Code.
+  if (st.claude && st.claude.found) {
+    const o = (S.status.options || {}).claude || { models: [] };
+    const cur = S.s.crewModel || '';
+    const opt = (v, label) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+    const listed = !cur || o.models.some((m) => m.id === cur);
+    h += '<div class="group">' + row('Crew members', 'The model for agents a task brings in to debate, review or test its work.',
+      `<select class="ui-field" data-set-select="crewModel" aria-label="Crew members' model">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${listed ? '' : opt(cur, cur)}</select>`) + '</div>';
+  }
   $('agents').innerHTML = h;
   const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;
   $('flagAgents').hidden = !needs;

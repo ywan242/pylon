@@ -262,6 +262,8 @@ More:
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
   pyl image make | edit …                    make a picture, or change one (pyl image help)
+  pyl crew add | say | end …                 bring other agents in to debate, review or test your
+                                             work; you moderate (pyl crew help)
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -270,6 +272,7 @@ you learn into the connection's memo as you go, so the next task starts from it.
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  crew: require('./crew').HELP,
   apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
 pyl apps guide has the whole spec.
 
@@ -3452,6 +3455,12 @@ function makePylon(o) {
     if (verb === 'image' || verb === 'images') {
       let r;
       try { r = o.imageCmd ? await o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'crew') {
+      let r;
+      try { r = o.crewCmd ? await o.crewCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }

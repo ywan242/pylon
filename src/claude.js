@@ -341,7 +341,8 @@ async function think(system, input, o) {
   const pics = (o.images || []).filter((x) => x && x.data);
   const args = ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
-  if (o.tools) args.push('--allowedTools', o.tools);
+  // o.allow: narrower permissions than the tools themselves (Read(//some/folder/**)).
+  if (o.tools) args.push('--allowedTools', o.allow || o.tools);
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
   const stdin = pics.length

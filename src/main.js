@@ -15,6 +15,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
+const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
@@ -2331,6 +2332,9 @@ const TASK_SYSTEM = [
   'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
   'read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
   'tab would click into each other\'s pages. Put what they report together yourself; your last message is the task\'s answer.',
+  'Subagents are for splitting your own work. When other views should meet (agents to debate or argue, a second opinion, someone to review,',
+  'critique or try to break what you made, players or a panel), use `pyl crew` instead (pyl crew help): the user sees each member and its',
+  'words on the task page and can talk to them; you moderate, then give the result in your own words.',
   'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
   'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
@@ -5595,6 +5599,14 @@ function designChanged() {
 // page), set (when the person asked for it outright), undo, reset, history.
 // pyl image: a picture made by Codex (OpenAI) or Antigravity (Nano Banana), with the person's own
 // sign-ins (src/images.js), saved in the task's folder.
+// pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
+// says so, like the agent's own live line.
+let crew = null;
+function crewCmd(argv, who, ctx) {
+  if (!crew) crew = createCrew({ conns, think, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
+    live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); } });
+  return crew.cmd(argv, who, ctx);
+}
 async function imageCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   if (!sub || sub === 'help' || sub === '--help') return { out: AREA_HELP.image, code: sub ? 0 : 64 };
@@ -5956,7 +5968,7 @@ async function start() {
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {

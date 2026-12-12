@@ -325,7 +325,7 @@ function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
     <div class="left" id="left">
-      <div class="thead"><span class="ttl" id="ttl"></span><span class="dragfill"></span></div>
+      <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
@@ -713,6 +713,33 @@ function changeCard(c) {
     : `<div class="chg-foot">${c.undo >= 0 ? `<button class="ui-button quiet sm" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
   return `<div class="chg open${hot ? ' hot' : ''}" data-chg="${esc(k)}">${head}${rest}${foot}</div>`;
 }
+// The crew (pyl crew): who joined, then what they said, under a thin line; a long exchange folds.
+const crewTint = (name) => { if (name === 'Moderator') return 'm'; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return String(h % 6); };
+const crewFace = (name, cls) => `<span class="face f${crewTint(name)}${cls ? ' ' + cls : ''}" title="${esc(name)}">${esc(String(name).slice(0, 1).toUpperCase())}</span>`;
+const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+function crewHtml(g, t) {
+  let html = '', run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const key = 'c' + run[0].i;
+    const open = T.groups.has(key);
+    let shown = run, more = 0;
+    if (run.length > 6 && !open) { shown = run.slice(0, 1).concat(run.slice(-3)); more = run.length - 4; }
+    const msg = ({ s }) => `<div class="cmsg">${crewFace(s.from)}<div class="cbody"><div class="cname">${esc(s.from)}${s.to ? `<span class="cto"> to ${esc(s.to)} only</span>` : ''}</div><div class="ctext say">${md(s.text)}</div></div></div>`;
+    html += `<div class="crew-thread">${shown.map((x, k) => (more && k === 1 ? `<button class="cmore" data-cgrp="${key}">${more} more</button>` : '') + msg(x)).join('')}${open && run.length > 6 ? `<button class="cmore" data-cgrp="${key}">Show less</button>` : ''}</div>`;
+    run = [];
+  };
+  for (const x of g.steps) {
+    const s = x.s;
+    if (s.op === 'msg') { run.push(x); continue; }
+    flush();
+    if (s.op === 'join') html += `<div class="cline crew-join"><span class="faces">${s.names.map((n) => crewFace(n)).join('')}</span><span>Brought in ${andList(s.names.map((n) => `<b>${esc(n)}</b>`))}</span></div>`;
+    else if (s.op === 'leave') html += `<div class="cline meta">${esc(andList(s.names))} left</div>`;
+    else if (s.op === 'end') html += `<div class="cline meta">The crew is done</div>`;
+  }
+  flush();
+  return `<div class="crew">${html}</div>`;
+}
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
   const cards = (t.changes || []).slice();
@@ -723,6 +750,13 @@ function stepsHtml(t) {
   const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
   t.steps.forEach((s, i) => {
     if (s.sub) return; // a subagent's step: drawn inside its card
+    if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') return; // its words show as the crew's
+    if (s.kind === 'crew') {
+      last = null;
+      const g = items[items.length - 1];
+      if (g && g.crew) g.steps.push({ s, i }); else items.push({ cmd: false, crew: true, s, i, steps: [{ s, i }] });
+      return;
+    }
     if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
     const read = s.cmd.match(/^read (\S+)$/);
@@ -739,7 +773,7 @@ function stepsHtml(t) {
     html += until(items[j].s.at);
     if (!items[j].cmd) {
       const s = items[j].s;
-      html += s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
+      html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
       j++; continue;
     }
     const run = [];
@@ -792,6 +826,9 @@ function renderTask() {
   }
   T.pane.drawn = true;
   $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
+  const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
+  $('tfaces').hidden = !crewOn;
+  $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewFace(m.name)).join('') : '';
   const toggle = pages.length || hasFiles ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
   // The switch: always in the same place, at the top right.
   const tg = $('ptoggle');
@@ -1014,6 +1051,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
+  if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
   if ((b = el('[data-nav]'))) { if (T.cur) call('pane-nav', { tab: T.cur.tab, what: b.dataset.nav }); return; }

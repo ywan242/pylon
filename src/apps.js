@@ -23,7 +23,7 @@ const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'ful
 // pyl's own words: an app can't take one as its command.
 const RESERVED = new Set(['help', 'list', 'ls', 'memo', 'about', 'add', 'remove', 'rm', 'web', 'api', 'ssh', 'run', 'run-start', 'run-end', 'call', 'call-start', 'ask',
   'browse', 'vault', 'triggers', 'trigger', 'on', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',
-  'dashboards', 'dashboard', 'guide']);
+  'dashboards', 'dashboard', 'guide', 'crew']);
 const MAX_ITEMS = 20 * 1024 * 1024;
 // The version of what Pylon gives apps (app.json, ctx, the page's pylon object). A shared app made
 // with a newer one asks for a newer Pylon.
