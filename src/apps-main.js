@@ -419,7 +419,7 @@ function setupApps(M) {
   }
   // The left panel's entries: each app in this workspace, with its state.
   function sidebar() {
-    return S().list().map((a) => {
+    return S().list().filter((a) => a.page).map((a) => {
       const sh = M.shareMark ? M.shareMark(M.wsNow(), a.cmd) : null; // shared with you: whose, and a version waiting
       const cat = !sh && M.catalogMark ? M.catalogMark(M.wsNow(), a.cmd) : null; // from Pylon's catalog
       if (cat) {
@@ -442,7 +442,7 @@ function setupApps(M) {
   // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
   function userApps(ctx) {
     const St = M.bundle(M.wsFor(ctx)).apps;
-    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events }; });
+    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = spaceFor(ctx, cmd);
@@ -584,8 +584,10 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const p = St.problems(cmd);
       const w = designWarnings(St.folder(cmd));
       if (w.length && !p.length) return { out: `${cmd} works. To follow Pylon's look (pyl apps guide design), ${w.length} thing${w.length === 1 ? '' : 's'} to change:\n- ${w.join('\n- ')}`, code: 0 };
-      return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, page/index.html and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
+      return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, ${St.get(cmd).page ? 'page/index.html' : 'no page (a tool: pyl only)'} and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
     }
+    // A tool has no page to open, picture or play.
+    if (['open', 'shot', 'screenshot', 'play'].includes(sub)) { try { if (!St.get(cmd).page) return { out: `${cmd} has no page: it's a tool, used through pyl ${cmd} (pyl ${cmd} help).`, code: 1 }; } catch (e) { /* its problems, below */ } }
     if (sub === 'open' && isDraft(ws)) { if (M.showBuild) M.showBuild(b.id, 'app'); return { out: `Showing the draft of ${cmd} in the App tab.`, code: 0 }; }
     if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {

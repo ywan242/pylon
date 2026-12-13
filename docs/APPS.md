@@ -22,7 +22,8 @@ Sharing items, its schedule, and `needs` beyond the page's rules are not yet.
 ```
 ~/Pylon/<workspace>/Apps/standup/
   app.json          what it is, what it uses, what it can do
-  page/             what it shows: index.html and its own CSS, JS and libraries (no CDNs)
+  page/             what it shows: index.html and its own CSS, JS and libraries (no CDNs);
+                    none makes it a tool, used only through pyl <cmd>, with no place in the sidebar
   functions.js      what it does: data, connections, events
   icon.svg          optional; else a letter on a color
   data/             its state, as plain files (JSON or Markdown): its functions and agents both edit them
@@ -75,6 +76,7 @@ changes can be undone.
 | `data` | each kind of file in `data/`: a pattern (`days/*.json`, `notes/**/*.md`), what one holds, and for JSON its `schema` | `pyl apps files`, `pyl <cmd> help`, and the checks on every write and edit (see Its data) |
 | `share` | what one shared item is called | the Share card (see Sharing) |
 | `needs` | extra powers its page needs (see Heavy apps) | loosens the page's rules for those only |
+| `skill` | when an agent should reach for it, in a line ("a number in one unit wanted in another"); `about` stands in when it has a `guide` function and no `skill` | a line in every task's list of skills; the first time a task uses it, its `guide` function's answer comes with the output (on stderr), once |
 
 ### Arguments
 

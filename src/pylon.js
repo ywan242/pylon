@@ -228,6 +228,25 @@ titles), edit the calendar's files yourself, with any tool, then check:
 
 // pyl help is a map: one line per command. Each area's details are in its own help (pyl web help,
 // pyl run help…), so an agent reads the part its task needs. AREA_HELP keys are the words after pyl.
+// Skills: how to use Pylon's apps well. A task's prompt carries only a line each (when it fits);
+// the whole of one comes with the first command that uses it in a task (pyl skills show <name>
+// again), so many apps don't crowd what the agent reads before it needs them. An installed app
+// is a skill when it has a guide function or a "skill" line in its app.json.
+const SKILLS = [
+  { id: 'notes', when: 'a write-up the user keeps: a summary, a plan, a report',
+    how: 'Write notes with pyl notes rather than editing the files: in a task the note shows beside you as you write.' },
+  { id: 'sheets', when: 'a table, a list of records or anything with totals; always made with pyl sheet, never by writing .xlsx or .csv files yourself',
+    how: 'Make and edit sheets with pyl sheet, never by writing .xlsx/.csv files with scripts: the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.' },
+  { id: 'files', when: 'the user\'s documents (PDFs, Word, slides, forms, bills, contracts): look there first when they ask about their files',
+    how: 'pyl files search, ask and read find and read them, citing file and page. A file worth keeping goes in with pyl files add.' },
+  { id: 'calendar', when: 'dates, deadlines and events',
+    how: 'Add entries in plain words (pyl calendar add "Dentist Thursday 3pm"). Agent work on a schedule is a trigger (pyl triggers), and shows on the Agents calendar.' },
+  { id: 'designs', when: 'a screen, a page, a layout or a mockup for the user to look at and comment on',
+    how: 'Each artboard is one HTML page with its own CSS. Look at it with pyl designs shot and fix what looks wrong before you say it\'s ready. The user then points at parts of it and asks for changes; each change comes to an agent as a task of its own.' },
+  { id: 'dashboards', when: 'numbers the user wants to keep an eye on (sales, sign-ups, a server\'s disk, a sheet\'s totals)',
+    how: 'A tile is a small script that reads one of their connections and prints JSON; Pylon refreshes it by itself once the user keeps it.' },
+];
+
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
 Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (or pyl help <command>), for web, api, ssh, run,
 memo, ask, browse, add, vault, tasks, triggers and each app (pyl help all: everything).
@@ -264,6 +283,7 @@ More:
   pyl image make | edit …                    make a picture, or change one (pyl image help)
   pyl crew add | say | end …                 bring other agents in to debate, review or test your
                                              work; you moderate (pyl crew help)
+  pyl skills [show <name>]                   how to use each app well: when it fits, and its guide
 ${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -3322,8 +3342,49 @@ function makePylon(o) {
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
   // right after each edit instead (pyl check-edits).
+  // The skills a task has: Pylon's apps', then the installed apps that have a guide or a skill line.
+  function skillsOf(ctx) {
+    let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
+    return SKILLS.map((k) => ({ id: k.id, name: APPS[k.id].name, cmd: APPS[k.id].cmd, when: k.when, how: k.how }))
+      .concat(mine.filter((a) => a.ok && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
+  }
+  const skillLine = (k) => `- ${k.name} (pyl ${k.cmd}): ${k.when}`;
+  // For a task's prompt: a line each.
+  function skillIndex(ctx) {
+    return 'Skills: how to use Pylon\'s apps. Each line says when one fits; use the ones the task needs and leave the rest. The first time you use one in a task, pyl prints its guide with the answer: read it before going on (pyl skills show <name> prints it again).\n'
+      + skillsOf(ctx).map(skillLine).join('\n');
+  }
+  const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
+  async function skillBody(k, ctx) {
+    if (!k.app) return `${k.name}: ${k.when}.\n${k.how}\n\n${APP_HELP[k.id] || ''}`.trim();
+    if (k.app.guide) { try { const r = await runCommand([k.cmd, 'guide'], ctx); if (r && !r.code && r.out) return `${r.out}\n\nIts commands: pyl ${k.cmd} help`; } catch (e) { /* its help, then */ } }
+    return k.app.help || `pyl ${k.cmd} help`;
+  }
+  const skillShown = new Set(); // task|crew member|skill: its guide has been given
+  async function skillsCmd(argv, ctx) {
+    const [sub, ...rest] = argv;
+    if (!sub || ['list', 'ls', 'help', '--help', '-h'].includes(sub)) return { out: skillsOf(ctx).map(skillLine).join('\n') + '\n\npyl skills show <name>: one in full.', code: 0 };
+    const k = skillFind(ctx, sub === 'show' ? rest[0] : sub);
+    if (!k) return { out: `No skill “${sub === 'show' ? rest[0] || '' : sub}”. pyl skills lists them.`, code: 64 };
+    if (ctx.task) skillShown.add(`${ctx.task}|${ctx.crew || ''}|${k.id}`);
+    return { out: await skillBody(k, ctx), code: 0 };
+  }
+
   async function command(argv, ctx) {
-    const r = await runCommand(argv, ctx);
+    let r = await runCommand(argv, ctx);
+    // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
+    if (ctx.task && r && !r.run && r.code !== 77) {
+      const k = skillFind(ctx, argv[0]);
+      const key = k && `${ctx.task}|${ctx.crew || ''}|${k.id}`;
+      // pyl <app> help doesn't count (it's only the commands); pyl <app> guide is the skill itself.
+      if (k && !skillShown.has(key) && !/^(help|--help|-h)$/.test(argv[1] || '')) {
+        skillShown.add(key);
+        if (argv[1] !== 'guide') {
+          let body = ''; try { body = await skillBody(k, ctx); } catch (e) { /* none */ }
+          if (body) r = Object.assign({}, r, { skill: `[${k.name}, the first time in this task: how to use it]\n${body}\n[end of ${k.name}'s guide]` });
+        }
+      }
+    }
     // Not after an app's own check: that has just said the same.
     const t = ctx.task && !['check-edits', 'ask'].includes(argv[0]) && argv[1] !== 'check' && conns.task(ctx.task);
     if (!t || t.agent === 'claude' || !r || typeof r.out !== 'string' || r.run) return r;
@@ -3477,6 +3538,7 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    if (verb === 'skills' || verb === 'skill') return skillsCmd(argv.slice(1), ctx);
     if (verb === 'tools') {
       let r;
       try { r = o.toolsCmd ? await o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
@@ -3594,7 +3656,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

@@ -2375,20 +2375,6 @@ const TASK_SYSTEM = [
   'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
   'a plan, a report) in a note, a file worth keeping in Files, dates and deadlines in Calendar. Then say in a line where you put it. A short',
   'answer to a question just goes in your reply.',
-  'The user\'s notes live in Pylon\'s Notes app: `pyl notes list|read|search|new|edit|append|open|export` (pyl notes help). When the user asks',
-  'for something written up (a summary, a plan, a report), put it in a note. Write notes with pyl notes rather than editing the files:',
-  'in a task the note shows beside you as you write.',
-  'The user\'s documents (PDFs, Word, slides, spreadsheets) are in Pylon\'s Files app: `pyl files search|ask|read|list|path` (pyl files help) finds',
-  'and reads them, citing file and page. When the user asks about their files, school forms, bills, contracts and the like, look there first.',
-  'Spreadsheets are Pylon\'s Sheets app: make and edit them with `pyl sheet` (new|info|read|set|append|fill|sort|format…; pyl sheet help), never by',
-  'writing .xlsx/.csv files with scripts; the user sees the sheet beside you, changing as you go. Totals and anything worked out go in formulas.',
-  'When the user asks for a design (a screen, a page, a layout, a mockup), make it in Pylon\'s Designs app: `pyl designs new|write|shot|changes|reply`',
-  '(pyl designs help). Each artboard is one HTML page with its own CSS; look at it with pyl designs shot and fix what looks wrong before you say',
-  'it\'s ready. The user then points at parts of it and asks for changes; each change comes to an agent as a task of its own.',
-  'When the user wants to keep an eye on numbers (sales, sign-ups, a server\'s disk, a sheet\'s totals), make tiles in Pylon\'s Dashboards app:',
-  '`pyl dashboards new|tile|read|run` (pyl dashboards help). A tile is a small script that reads one of their connections and prints JSON; Pylon',
-  'refreshes it by itself once the user keeps it.',
-  'The user\'s calendar is in Pylon\'s Calendar app: `pyl calendar list|add|change|remove` (pyl calendar help).',
   'Every Pylon app keeps its data in files you may edit yourself, with any tool, when its commands don\'t fit the job (many changes at once,',
   'something no command does): `pyl notes files`, `pyl sheet files <sheet>`, `pyl files folder`, `pyl calendar files`, `pyl dashboards files <d>`,',
   '`pyl designs files <d>`, `pyl apps files <app>` ask the user once and say where (each app\'s help gives the format); then, where there is one, run',
@@ -2425,6 +2411,11 @@ const TASK_SYSTEM = [
   'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
   'not work and why, and never report it as done. Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');
+// The task's prompt: TASK_SYSTEM, then a line for each skill its workspace has (pylon.js).
+function taskSystem(task) {
+  let idx = ''; try { idx = pylon ? pylon.skillIndex({ task: task.id, who: 'Pylon' }) : ''; } catch (e) { /* without */ }
+  return idx ? `${TASK_SYSTEM}\n\n${idx}` : TASK_SYSTEM;
+}
 const taskRunners = new Map(); // task id → runner
 function newRunner(agent, task) {
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
@@ -2480,7 +2471,7 @@ function newRunner(agent, task) {
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
-  const opts = { cwd: dir, pyl: { system: TASK_SYSTEM, env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };
+  const opts = { cwd: dir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {

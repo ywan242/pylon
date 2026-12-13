@@ -4,7 +4,7 @@
 // the app its pyl commands, its page (app://<cmd>/), its items and its events; the app owns only
 // its page and its functions.
 //   app.json        what it is (docs/APPS.md)
-//   page/           what it shows: index.html and its own files
+//   page/           what it shows: index.html and its own files (none: a tool, pyl <cmd> only)
 //   functions.js    what it does: one export per function in app.json
 //   data/           its own files, for its functions (ctx.data)
 //   assets/         big files its page loads
@@ -94,10 +94,14 @@ function check(raw, dir) {
   p.push(...data.problems);
 
   if (dir) {
-    if (!fs.existsSync(path.join(dir, 'page', 'index.html'))) p.push('page/index.html is missing: what it shows.');
     if (!fs.existsSync(path.join(dir, 'functions.js'))) p.push('functions.js is missing: what it does, one export per function.');
   }
-  return { app: { cmd, name: name || cmd, about, uses, functions, events, schedule, share, data: data.decl, needs: needs.filter((n) => NEEDS.includes(n)), dir }, problems: p };
+  // No page/index.html: a tool, used only through pyl <cmd> (it has no place in the sidebar).
+  const page = !dir || fs.existsSync(path.join(dir, 'page', 'index.html'));
+  // "skill": when an agent should reach for it, a line in every task's list of skills; its guide
+  // function, when it has one, is what the agent is given the first time it uses it in a task.
+  const skill = String(raw.skill || '').trim().slice(0, 240);
+  return { app: { cmd, name: name || cmd, about, uses, functions, events, schedule, share, data: data.decl, needs: needs.filter((n) => NEEDS.includes(n)), dir, page, skill }, problems: p };
 }
 
 // The exports functions.js has, read from its text: exports.<name> = … or module.exports = { … }.
@@ -128,7 +132,7 @@ class Apps extends EventEmitter {
     const dir = this.folder(cmd), f = path.join(dir, 'app.json');
     let st;
     try { st = fs.statSync(f); } catch (e) { return null; }
-    const key = `${st.mtimeMs}:${st.size}`;
+    const key = `${st.mtimeMs}:${st.size}:${fs.existsSync(path.join(dir, 'page', 'index.html'))}`;
     const c = this.cache.get(cmd);
     if (c && c.key === key) return c;
     let raw;
@@ -143,7 +147,7 @@ class Apps extends EventEmitter {
     return this.cmds().map((cmd) => {
       const r = this.read(cmd);
       const a = (r && r.app) || {};
-      return { cmd, name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'] };
+      return { cmd, name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'], page: a.page !== false, skill: a.skill || '', guide: !!(a.functions && a.functions.guide) };
     });
   }
   // An app that works, or an error saying what's wrong with it.

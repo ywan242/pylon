@@ -162,6 +162,8 @@ async function runWith(body, r, cmd) {
     try { r = await post(body); } catch (e2) { process.stderr.write(`pyl: can’t reach Pylon (${e2.message}).\n`); process.exit(69); }
   }
   const out = String(r.out || '');
+  // An app's guide, the first time it's used in a task: on stderr, so output sent to a file stays clean.
+  if (r.skill) process.stderr.write(String(r.skill) + '\n\n');
   (r.code ? process.stderr : process.stdout).write(out.endsWith('\n') || !out ? out : out + '\n');
   process.exit(typeof r.code === 'number' ? r.code : 0);
 })();
