@@ -433,6 +433,39 @@ function words(cmd) { // split like a shell, keeping quoted parts together
 const short = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > (n || 48) ? x.slice(0, (n || 48) - 1) + '…' : x; };
 // A command's set-up (cd somewhere, NAME=value) says nothing about what it does: shown without it.
 const tidy = (cmd) => String(cmd || '').replace(/^(\s*(cd\s+("[^"]*"|'[^']*'|\S+)|[A-Za-z_]\w*=("[^"]*"|'[^']*'|[^\s;&]*))\s*(;|&&)\s*)+/, '');
+// A command without the agent's own description, in plain words: what its telling part does
+// ("Committed changes", "Ran probe.py"). The command itself shows when the line is opened.
+const TRIVIAL = new Set(['cd', 'export', 'echo', 'printf', 'true', 'false', 'set', 'source', '.', 'test', '[', 'sleep', 'wait', 'time', 'sudo', 'env', 'tail', 'head']);
+function plainCmd(cmd) {
+  const segs = String(cmd || '').split(/\s*(?:&&|\|\||;|\||\n)\s*/).map((x) => words(x).filter((y) => !/^[A-Za-z_]\w*=/.test(y))).map((x) => (/^(do|then|else|\{|\()$/.test(x[0]) ? x.slice(1) : x)).filter((x) => x.length && !/^(for|while|until|if|done|fi|esac|\}|\))$/.test(x[0]));
+  if (!segs.length || segs.every((x) => TRIVIAL.has(x[0]))) return 'Ran a command';
+  const git = segs.filter((x) => x[0] === 'git').map((x) => x.find((y, i) => i > 0 && !y.startsWith('-') && !/^(-C|-c)$/.test(x[i - 1])) || '');
+  if (git.length) {
+    const has = (v) => git.includes(v);
+    return has('commit') ? (has('push') ? 'Committed and pushed changes' : 'Committed changes') : has('push') ? 'Pushed changes' : has('pull') || has('fetch') ? 'Got the latest changes'
+      : has('clone') ? 'Cloned a repository' : has('add') ? 'Staged changes' : has('checkout') || has('switch') ? 'Switched branches' : 'Looked at the changes';
+  }
+  const seg = segs.find((x) => !TRIVIAL.has(x[0])) || segs[0];
+  const [p, a] = seg, file = seg.slice(1).find((y) => /\.(js|mjs|py|sh|rb|ts)$/.test(y));
+  const name = file ? file.split('/').pop() : '';
+  if (/^(npm|pnpm|yarn|bun|pip3?|uv|brew|gem|cargo)$/.test(p) && /^(install|i|add|ci)$/.test(a || '')) return 'Installed packages';
+  if (/^(pip3?|npm)$/.test(p) && /^(download|pack)$/.test(a || '')) return 'Downloaded packages';
+  if (p === 'pwd') return 'Checked the folder';
+  if (/^(npm|pnpm|yarn)$/.test(p) && /^(run|test|start|build)$/.test(a || '')) return `Ran ${p} ${a === 'run' ? seg[2] || '' : a}`.trim();
+  if (/^(node|python3?|ruby|deno|bun|bash|sh|zsh|osascript)$/.test(p)) return seg.includes('--check') ? `Checked ${name || 'a script'}` : name ? `Ran ${name}` : 'Ran a script';
+  if (/^(grep|rg|ag|find|fd|mdfind)$/.test(p)) return 'Searched files';
+  if (p === 'sed' && seg.includes('-i')) return 'Edited a file';
+  if (/^(cat|less|sed|awk|wc|jq|diff|cmp|strings|xxd|file|stat)$/.test(p)) return 'Read a file';
+  if (/^(ls|tree|du)$/.test(p)) return 'Listed files';
+  if (/^(mv|cp|rsync)$/.test(p)) return p === 'mv' ? 'Moved files' : 'Copied files';
+  if (/^(rm|rmdir|trash)$/.test(p)) return 'Removed files';
+  if (/^(mkdir|touch|ln|chmod)$/.test(p)) return 'Made files';
+  if (/^(tar|zip|unzip|gzip|gunzip)$/.test(p)) return 'Packed files';
+  if (/^(curl|wget|http)$/.test(p)) return 'Fetched a web address';
+  if (/^(ffmpeg|ffprobe|sips|magick|convert)$/.test(p)) return 'Worked on media';
+  if (p === 'sleep' || p === 'wait') return 'Waited';
+  return `Ran ${short(p.split('/').pop(), 30)}`;
+}
 function describe(cmd, out, desc) {
   const first = String(out || '').split('\n').find((l) => l.trim()) || '';
   const file = /^(read|edit|write) (.+)$/.exec(cmd);
@@ -441,7 +474,7 @@ function describe(cmd, out, desc) {
   if (look) return { icon: 'find', text: `Searched for “${short(look[1], 40)}”` };
   cmd = tidy(cmd);
   const w = words(cmd);
-  if (w[0] !== 'pyl') return desc ? { icon: 'run', text: short(desc, 90) } : { icon: 'run', text: short(cmd.split('\n')[0], 80), mono: true };
+  if (w[0] !== 'pyl') return { icon: 'run', text: desc ? short(desc, 90) : plainCmd(cmd) };
   const [, verb, conn, act, ...rest] = w;
   if (verb === 'web') {
     const arg = rest.filter((x) => !x.startsWith('--')).join(' ');
