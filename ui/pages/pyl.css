@@ -204,51 +204,46 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .plusmenu { left: var(--s-1); width: 220px; }
 .mentions { width: 300px; }
 
-/* A question in the dock (an approval, a sign-in, an agent's question): a raised card. */
-.ask { background: var(--bg-raised); color: var(--text); border-radius: var(--r-xl); box-shadow: var(--e-2); padding: var(--s-3) var(--s-4) var(--s-4); display: flex; flex-direction: column; gap: 6px; animation: pyl-in var(--d-base) var(--ease-out); }
-.askfrom { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-sm); color: var(--text-faint); }
-.askfrom .risk { margin-left: auto; }
-.askh { font-weight: 600; font-size: var(--t-md); line-height: 22px; overflow-wrap: anywhere; }
-.askwhat { display: flex; align-items: center; gap: var(--s-2); color: var(--text-dim); overflow-wrap: anywhere; }
-.askcmd { background: var(--bg-soft); box-shadow: var(--e-0); color: var(--text); border-radius: var(--r-md); padding: var(--s-2) 10px; font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; user-select: text; }
-.opts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
-.opts .ui-button { height: var(--h-lg); padding: 0 var(--s-3); }
+/* Something that needs you, in the dock (a question, an approval, a key, a payment, a sign-in): one
+   card, a step brighter than the conversation (near-black on light, a lifted gray on dark). Who asks
+   is a muted prefix to one sentence; answers are rows with quiet digits, actions are buttons. As wide
+   as it needs (at most 560px) on the left, like the agent's words; the reply box keeps its width. */
+.ask { width: fit-content; min-width: min(100%, 320px); max-width: min(100%, 560px); margin: 0 0 10px; padding: var(--s-3) 14px; background: var(--ask); color: var(--ask-text); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; animation: pyl-in var(--d-base) var(--ease-out); }
+.ask.wide { width: min(100%, 440px); }
+.side2 .ask, body.float .ask { width: auto; max-width: none; }
+.askq { padding: 0 2px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
+.askq.wait { display: flex; align-items: center; gap: var(--s-2); white-space: normal; }
+.askfrom { color: var(--ask-dim); }
+.askfrom b { color: var(--bad); font-weight: 500; }
+.askwhat { color: var(--ask-dim); padding: 0 2px; overflow-wrap: anywhere; }
+.askcmd { margin-top: var(--s-2); background: var(--ask-well); color: var(--ask-text); border-radius: var(--r-lg); padding: 7px 10px; font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; user-select: text; }
+.ask .ui-spinner { border-color: color-mix(in srgb, var(--ask-text) 25%, transparent); border-top-color: var(--ask-text); }
+.opts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); }
+.ask .ui-button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--ask-soft); color: var(--ask-text); box-shadow: none; font-weight: 500; white-space: nowrap; }
+.ask .ui-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ask-soft) 80%, var(--ask-text)); }
+.ask .ui-button.primary { background: var(--ask-text); color: var(--ask); }
+.ask .ui-button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ask-text) 88%, var(--ask)); }
+.ask .ui-button.primary.danger { background: var(--bad); color: #FFFFFF; }
 .opt.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* An agent's question: its answers as a list. */
-/* The agent's question: a card above the box, the same width, with a gap. */
-.qcard { margin: 0 0 10px; padding: 14px 16px 10px; background: var(--bg); border-radius: var(--r-xl); box-shadow: var(--e-1); display: flex; flex-direction: column; gap: 10px; animation: pyl-in var(--d-base) var(--ease-out); }
-.qcard .qwho { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-faint); }
-.qcard .qtext { font-size: var(--t-md); line-height: 21px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
-.qcard .qlist { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
-.qcard .qi { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font-size: var(--t-sm); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
-.qcard .qi.sel { background: var(--hover); }
+/* A question's answers: rows with quiet digits; the one under the pointer or the keys is lit. */
+.qcard .qlist { display: flex; flex-direction: column; gap: 2px; margin: var(--s-2) -4px 0; }
+.qcard .qi { display: flex; align-items: baseline; gap: 10px; padding: 6px var(--s-2); border: 0; border-radius: var(--r-lg); background: none; color: var(--ask-text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+.qcard .qi.sel { background: var(--ask-soft); }
 .qcard .qi:disabled { opacity: 0.4; }
-.qcard .qi .k { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: var(--t-xs); font-weight: 500; color: var(--text-faint); box-shadow: inset 0 0 0 1px var(--line); }
-.qcard .qi.sel .k { color: var(--text); box-shadow: inset 0 0 0 1px var(--text-dim); }
-.qcard .qi.on .k { background: var(--solid); color: var(--on-solid); box-shadow: none; }
-.qcard .qi .d { color: var(--text-faint); }
-.qcard .qdone { display: flex; justify-content: flex-end; }
-body.float .qcard { margin-bottom: 6px; padding: 10px 12px 8px; border-radius: var(--r-md); }
+.qcard .qi .k { flex: none; width: 10px; color: var(--ask-dim); font-variant-numeric: tabular-nums; }
+.qcard .qi.sel .k, .qcard .qi.on .k { color: var(--ask-text); }
+.qcard .qi .d { color: var(--ask-dim); font-size: var(--t-sm); }
+body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .eff { color: var(--text-faint); margin-left: 2px; }
-.qopts { display: flex; flex-direction: column; gap: 2px; margin: var(--s-1) calc(-1 * var(--s-2)) 0; }
-.qopt { display: flex; align-items: flex-start; gap: 10px; padding: 6px var(--s-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; width: 100%; transition: background-color var(--d-fast) var(--ease-out); }
-.qopt.sel { background: var(--hover); }
-.qopt:disabled { opacity: 0.4; }
-.qnum { width: 20px; height: 20px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-strong); display: grid; place-items: center; font-size: var(--t-xs); font-weight: 500; color: var(--text-dim); flex: none; margin-top: 0; font-variant-numeric: tabular-nums; }
-.qopt.sel .qnum { box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
-.qopt.on .qnum { background: var(--solid); box-shadow: none; color: var(--on-solid); }
-.qtxt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.qlabel { font-weight: 500; overflow-wrap: anywhere; }
-.qdesc { color: var(--text-faint); font-size: var(--t-sm); overflow-wrap: anywhere; }
-.qother { display: flex; padding: var(--s-1) 0 0; }
-.qother .ui-field { flex: 1; height: var(--h-lg); }
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s-2); }
+.ask .ui-field { background: var(--ask-well); color: var(--ask-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask-text) 12%, transparent); }
+.ask .ui-field::placeholder { color: var(--ask-dim); }
 .keyfields .ui-field::placeholder { font-family: var(--font); }
 .keyfields .paypick { display: flex; align-items: center; gap: 10px; }
-.keyfields .paypick span { color: var(--text-dim); font-size: var(--t-sm); flex: none; }
+.keyfields .paypick span { color: var(--ask-dim); font-size: var(--t-sm); flex: none; }
 .keyfields .paypick select { flex: 1; min-width: 0; }
-.ask .paynote { color: var(--text-faint); font-size: var(--t-sm); margin-top: var(--s-2); }
+.ask .paynote { color: var(--ask-dim); font-size: var(--t-sm); margin-top: var(--s-2); }
 
 /* The panel: the page it works in, beside the conversation. The page itself is laid over .pbody. */
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }

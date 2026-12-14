@@ -601,17 +601,18 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const qq = q0 && q0.type === 'question' ? q0 : null;
   const q = qq ? null : q0;
   if (!qq) T.qFor = '';
+  // Who asks: a muted prefix to the question ("Claude Code · "), never a header of its own.
+  const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)$/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
   // The agent's question (pyl ask): a card above the box, its answers as rows. Click or press a
   // number; with several to pick, numbers tick and Done sends. Writing in the box instead answers
   // in your own words.
   let qhtml = '';
   if (qq) {
     if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
-    qhtml = `<div class="qcard" role="dialog" aria-label="${esc(qq.ask)}">`
-      + `<div class="qwho"><span class="ui-dot agent"></span>${esc(qq.from || 'The agent asks')}</div>`
-      + `<div class="qtext">${esc(qq.ask)}</div>`
+    qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}">`
+      + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>`
       + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}"><span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}</button>`).join('')}</div>` : '')
-      + (qq.multi ? '<div class="qdone"><button class="ui-button primary sm" data-q="submit">Done</button></div>' : '')
+      + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
   if (!qq && !q && t.key) {
@@ -620,9 +621,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const k = t.key;
     if (T.keyFor !== k.title) {
       T.keyFor = k.title;
-      put($('dock'), `<form class="ask" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
-        + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
-        + `<span class="askh">${esc(k.title)}</span><div class="askwhat">${esc(k.detail)}</div>`
+      put($('dock'), `<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
+        + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
         + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
       const first = document.querySelector('#keyForm input');
@@ -639,9 +639,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const field = (f) => (f.options
         ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
         : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-      put($('dock'), `<form class="ask" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
-        + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
-        + `<span class="askh">${esc(p.title)}</span>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
+      put($('dock'), `<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
+        + `<div class="askq">${esc(p.title)}</div>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
         + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
         + `<div class="paynote">${esc(p.note)}</div></form>`);
@@ -656,8 +655,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const go = signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
       : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
     put($('dock'), `<div class="ask" role="dialog" aria-label="Sign in">`
-      + `<div class="askfrom"><span class="ui-dot agent"></span><span>Needs you</span></div>`
-      + `<span class="askh">Sign in${w ? ` to ${esc(w.name)}` : ''}</span><div class="askwhat"><span class="ui-spinner sm"></span>Continues once you’re in.</div>`
+      + `<div class="askq wait"><span class="ui-spinner sm"></span><span>Sign in${w ? ` to ${esc(w.name)}` : ''}. It carries on once you’re in.</span></div>`
       + `<div class="opts">${go}${t.signin.google ? `<button class="ui-button opt ${go ? '' : 'primary'}" data-signin="google">Continue with Google</button>` : ''}${t.signin.fill ? `<button class="ui-button opt ${go || t.signin.google ? '' : 'primary'}" data-signin="fill">Fill it in</button>` : ''}<button class="ui-button opt" data-signin="stop">Stop waiting</button></div></div>`);
   } else if (q) {
     T.keyFor = '';
@@ -667,8 +665,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same card as the one in the corner of the window: who asks, the question, the one thing
     // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
     put($('dock'), `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
-      + `<div class="askfrom"><span class="ui-dot ${q.risky ? 'bad' : 'agent'}"></span><span>${esc(q.from || 'The agent asks')}</span>${q.risky ? '<span class="ui-badge bad risk">Risky</span>' : ''}</div>`
-      + `<span class="askh">${esc(q.ask || q.title)}</span>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
+      + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
       + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
   } else {
     T.keyFor = '';
@@ -952,7 +949,7 @@ function renderTask() {
   } else if (t.status === 'needs' && t.waiting === 'manual') {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
     h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you: see the card at the top right.</span></div>';
+  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
   else if (t.status === 'running') h += `<div class="cline"><span class="ui-caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
