@@ -2392,8 +2392,8 @@ const TASK_SYSTEM = [
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
   '(~/Library/Application Support/Pylon: the vault, sign-ins), its SSH sessions, other workspaces\' folders, and writing in ~/.ssh or the Keychain.',
-  'That is not the user\'s setting, so never ask them to change it. In the sandbox curl can\'t check https certificates: fetch with python3 (urllib or requests), WebFetch',
-  'or pyl browse instead. Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was.',
+  'That is not the user\'s setting, so never ask them to change it.',
+  'Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was.',
   'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
   'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
   'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
@@ -2503,7 +2503,9 @@ function newRunner(agent, task) {
   const closed = [data, pylon.sshDir, ...others].map(real);
   const noWrite = closed.concat([path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real));
   const settingsJson = {
-    sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
+    // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
+    // site's certificate is good; without it gh, pip and other tools fail every https check.
+    sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
       filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(imp ? [real(improve.src), real(improve.gitDir()), real(improve.base)] : [])] },
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
