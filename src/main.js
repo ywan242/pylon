@@ -5495,7 +5495,13 @@ async function pageCommand(t, cmd, arg) {
     case 'task-answer': {
       const q = asks.get(String(a.id));
       if (q && q.type === 'question') {
-        if (a.choice === 'answer') answer(q.id, 'answer', { picked: a.picked, text: a.text });
+        if (a.choice === 'answer') {
+          // The answer shows in the conversation as the user's message, as anything they write does.
+          const said = [].concat(Array.isArray(a.picked) ? a.picked : [], String(a.text || '').trim() ? [String(a.text).trim()] : []).join('\n');
+          const t = conns.task(String(a.id));
+          if (t && said) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, at: Date.now() }]) });
+          answer(q.id, 'answer', { picked: a.picked, text: a.text });
+        }
         else if (a.choice === 'skip') answer(q.id, null);
         return true;
       }
