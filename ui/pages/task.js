@@ -625,8 +625,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : T.saidNo && !busy ? 'Tell it what to do instead' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>' : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    const hint = rt ? `Reply about change ${rt.n}` : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
+    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
@@ -640,7 +640,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       r.focus(); r.select();
     }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
-    if ($('sendBtn')) $('sendBtn').classList.toggle('off', !r.value.trim() && !T.att.length);
+    sendState(r);
   }
 }
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
@@ -908,6 +908,8 @@ function renderTask() {
   } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you: see the card at the top right.</span></div>';
   else if (t.status === 'running') h += `<div class="cline"><span class="ui-caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
+  // Sent while it worked: waiting for the turn to end (or Send now).
+  for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it made: the files in the task's folder, under its answer once it has finished (not at
   // the bottom while it works, when they're half made and the conversation is still growing).
   if (t.files && t.files.length && !working) {
@@ -1104,6 +1106,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-ctoggle]')) && !el('button')) { const k = b.dataset.ctoggle; if (T.openChanges.has(k)) { T.openChanges.delete(k); if (T.replyTo && T.replyTo.key === k) { T.replyTo = null; pointAt(''); } } else T.openChanges.add(k); renderTask(); return; }
+  if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).then(loadTask).catch(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
@@ -1167,7 +1170,6 @@ document.addEventListener('submit', async (e) => {
     await loadTask();
     return;
   }
-  if (t && (t.status === 'running' || (t.status === 'needs' && t.working))) { toast('Still working. Stop it first, or wait.'); return; }
   try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
   T.att = [];
   $('replyText').value = '';
@@ -1185,7 +1187,14 @@ document.addEventListener('paste', (e) => {
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qopt'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); if ($('sendBtn')) $('sendBtn').classList.toggle('off', !e.target.value.trim() && !T.att.length); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
+// Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
+function sendState(r) {
+  const b = $('sendBtn');
+  if (!b) return;
+  const empty = !r.value.trim() && !T.att.length;
+  b.classList.toggle(b.dataset.busy ? 'hid' : 'off', empty);
+}
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
   if (e.target.id === 'mtalkText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('mtalk').requestSubmit(); return; }

@@ -276,6 +276,9 @@ class Runner extends EventEmitter {
       // With subagents in the background, the agent's turn can end while they work, and it goes on
       // when they report: that turn's result isn't the task's end.
       if (this.bgCount > 0 && !ev.is_error) return;
+      // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
+      // turn error_during_execution. It isn't a failure; the close says Stopped.
+      if (this.stopped && ev.is_error) return;
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.emit('item', { kind: 'done', ms: ev.duration_ms, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error });
     }

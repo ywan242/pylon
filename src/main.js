@@ -2781,6 +2781,26 @@ function taskPrompt(task, text, first) {
 }
 // shown: what the person's message shows, when the agent gets more than they wrote (a pointed-at
 // part of an app: { text, on }).
+// Messages the person sends while the task works wait on the task (its queue), shown under the
+// conversation with Send now. When the turn ends they go together, as one message; Send now stops
+// the turn and sends that one (and those before it) at once.
+const sendNowAt = new Map(); // task id → the queued message Send now was pressed on, while it stops
+function queueReply(task, text, files) {
+  const q = (conns.task(task.id) || task).queue || [];
+  conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text, files, at: Date.now() }]) });
+  return true;
+}
+function sendQueued(id, upTo) {
+  const t = conns.task(id);
+  const q = (t && t.queue) || [];
+  const n = upTo ? q.findIndex((x) => x.id === upTo) + 1 : q.length;
+  if (!t || n <= 0) return false;
+  const take = q.slice(0, n);
+  conns.updateTask(id, { queue: q.slice(n) });
+  const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text)).join('\n\n');
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files })));
+  return true;
+}
 function runTask(task, text, first, shown) {
   let r = taskRunners.get(task.id);
   if (!r) {
@@ -2795,8 +2815,9 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const step = shown ? { kind: 'you', text: shown.text, on: shown.on, ...(shown.files && shown.files.length ? { files: shown.files } : {}), at: Date.now() } : { kind: 'you', text, at: Date.now() };
-    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat([step]), answer: '', error: '', interrupted: false, next: '' });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), at: Date.now() });
+    const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
+    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, next: '' });
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
@@ -2966,7 +2987,9 @@ function wireTask(id, r) {
           conns.updateTask(id, { steps });
           return;
         }
-        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: (agentStep ? subReport(it.text) : String(it.text || '')).slice(0, agentStep ? 8000 : 1200), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
+        // Cut short by Stop (or Send now): Claude Code's "The user doesn't want to proceed…" is just that.
+        const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
+        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text) : String(it.text || '')).slice(0, agentStep ? 8000 : 1200), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
         conns.updateTask(id, { steps });
       }
     } else if (it.kind === 'bg-end') {
@@ -3010,6 +3033,14 @@ function wireTask(id, r) {
     else if (it.kind === 'end') {
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      // What the person queued meanwhile goes now: when the turn ended by itself, or Send now
+      // stopped it. Stopped with Stop, it waits for Send now.
+      const upTo = sendNowAt.get(id);
+      sendNowAt.delete(id);
+      const after = conns.task(id);
+      if (after && (after.queue || []).length && (upTo || after.status === 'done' || after.status === 'failed')) {
+        setTimeout(() => { try { sendQueued(id, upTo); } catch (e) { console.error('queued message:', e.message); } }, 0);
+      }
       dropAutoDesign(id);
       pushState();
       endCheck(id);
@@ -5044,16 +5075,21 @@ async function pageCommand(t, cmd, arg) {
       return conns.tasks.filter((x) => !x.hidden && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
     }
+    case 'task-send-now': {
+      const id = String(a.id), r = taskRunners.get(id);
+      if (r && r.busy) { sendNowAt.set(id, String(a.qid)); r.stop(); return true; }
+      return sendQueued(id, String(a.qid));
+    }
     case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
     // The user talking to one crew member from its view on the task page.
     case 'crew-talk': return crewOn().talk(String(a.id), String(a.name || ''), String(a.text || ''));
     case 'task-reply': {
       const task = conns.task(a.id);
       if (!task) throw new Error('No such task');
-      if ((taskRunners.get(task.id) || {}).busy) throw new Error('This task is still working.');
       const files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
       if (!text && !files.length) return false;
+      if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
       if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
       else runTask(task, text, false);
       return true;
