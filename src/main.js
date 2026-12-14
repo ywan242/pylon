@@ -5432,6 +5432,8 @@ async function pageCommand(t, cmd, arg) {
       if (p && sheets && sheets.open.has(p)) await sheets.flush(p);
       if (!p) throw new Error('That file isn’t there any more.');
       if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
+      // A picture it made, shown in the conversation: small for the grid, large when clicked.
+      if (a.act === 'thumb' || a.act === 'full') return IMG_EXT.test(p) ? attachThumb(p, a.act === 'full' ? 2400 : 640) : '';
       // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
       if (a.act === 'export') {
         const ext = path.extname(p).slice(1).toLowerCase(), as = String(a.as || '');

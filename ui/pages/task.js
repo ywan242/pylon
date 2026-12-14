@@ -203,7 +203,7 @@ async function pickFiles() {
 }
 // A picture shown large over the task: its thumbnail at once, then the full picture. A click
 // anywhere or Esc closes it.
-function viewPic(p, thumb, name) {
+function viewPic(p, thumb, name, full) {
   closePic();
   const box = document.createElement('div');
   box.className = 'picview';
@@ -215,13 +215,28 @@ function viewPic(p, thumb, name) {
   box.append(img);
   box.addEventListener('click', (e) => { e.stopPropagation(); closePic(); });
   document.body.append(box);
-  call('attach-full', p).then((src) => { if (src && box.isConnected) img.src = src; }).catch(() => {});
+  (full ? full() : call('attach-full', p)).then((src) => { if (src && box.isConnected) img.src = src; }).catch(() => {});
 }
 function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); return true; } return false; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
 }, true);
+// What a task made, under its answer: pictures as pictures (click: large), other files as links
+// (click: open). Right-click either: Show in Finder.
+function outFiles(files, kb) {
+  const pics = files.filter((f) => IS_IMG.test(f.name));
+  const rest = files.filter((f) => !IS_IMG.test(f.name));
+  const pic = (f) => {
+    const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
+    const src = T.thumbs[k];
+    if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; renderTask(); }).catch(() => { T.thumbs[k] = null; }); }
+    return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(f.name)} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(f.name)}</span></button>`;
+  };
+  return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}`
+    + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(f.name)}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
+    + '</div>';
+}
 // In the conversation: what a message carried. Click one to open it.
 function youFiles(list) {
   if (!list || !list.length) return '';
@@ -914,7 +929,7 @@ function renderTask() {
   // the bottom while it works, when they're half made and the conversation is still growing).
   if (t.files && t.files.length && !working) {
     const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    h += `<div class="files"><div class="fh">Files</div>${t.files.map((f) => `<div class="frow"><span class="fic">${ICONS.file || ''}</span><button class="fname${cur && cur.kind === 'file' && cur.name === f.name ? ' on' : ''}" data-file="${esc(f.name)}" data-fact="open">${esc(f.name)}</button><span class="fsz">${kb(f.size)}</span><button class="ui-button quiet sm" data-file="${esc(f.name)}" data-fact="reveal">Show in Finder</button></div>`).join('')}</div>`;
+    h += outFiles(t.files, kb);
   }
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
@@ -1052,6 +1067,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
+  if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
   if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
   if ((b = el('[data-attopen]'))) { call('attach-open', b.dataset.attopen); return; }
   if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
@@ -1290,3 +1306,11 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
 })();
+
+// Right-click a file it made: Show in Finder.
+document.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest && e.target.closest('.outfiles [data-file]');
+  if (!b || !T.id) return;
+  e.preventDefault();
+  call('task-file', { id: T.id, name: b.dataset.file, act: 'reveal' }).catch(() => {});
+});
