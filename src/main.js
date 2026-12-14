@@ -2,7 +2,7 @@
 // Pylon: coding agents use websites, APIs and SSH hosts through the `pyl` command, and the
 // Pylon keeps the sign-ins. One window: connections on the left, tabs on the right (websites,
 // a connection's page, tasks, SSH terminals, settings).
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -2591,7 +2591,7 @@ function improvePrompt() {
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show $PYL_TASK --steps), pyl pylon errors (what Pylon printed as errors lately), pyl pylon suggestions (what other agents suggested).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
-4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it); pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -2619,8 +2619,14 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon
   pyl pylon suggestions [--clear]            what agents suggested
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
-  pyl pylon test shot <page> [--js "<js>"] [--width 1200 --height 820]
+  pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
+                                             a picture of a page, or of the whole window as it's seen
   pyl pylon test eval <page> "<js>"
+  pyl pylon test click <page> | window (<x> <y> | "<selector or words on it>") [--double] [--right]
+  pyl pylon test hover <page> | window (<x> <y> | "<selector or words>")
+  pyl pylon test key <page> | window "<keys>"  like Enter, Escape, Cmd+W, Shift+Tab (the menu's first, as on a Mac)
+  pyl pylon test type <page> | window "<text>" into what has focus
+                                             (real mouse and keys, as a person; window: where it lands)
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)
@@ -2689,6 +2695,10 @@ async function pylonCmd(argv, who, ctx) {
       if (what === 'logs') return { out: improve.logs(Number(flag('n')) || 80), code: 0 };
       if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
       if (what === 'eval') return { out: await improve.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
+      const plain = more.filter((a, i) => !a.startsWith('--') && !['--width', '--height'].includes(more[i - 1]));
+      if (what === 'click' || what === 'hover') return { out: await improve.click(page || 'window', plain, { hover: what === 'hover', right: more.includes('--right'), double: more.includes('--double') }), code: 0 };
+      if (what === 'key') return { out: await improve.key(page || 'window', plain.join(' ')), code: 0 };
+      if (what === 'type') return { out: await improve.type(page || 'window', plain.join(' ')), code: 0 };
       return { out: IMPROVE_USAGE, code: 64 };
     }
   } catch (e) { return { out: e.message, code: 1 }; }
@@ -5613,7 +5623,57 @@ async function noteCommand(cmd, arg) {
   }
 }
 
+// Only in a test copy (Improve Pylon's, started with a DevTools port, which can do all this and
+// more already): what its agent needs to see the whole window and use it as a person does
+// (pyl pylon test shot window, click, key).
+const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
+const viewsInOrder = () => win.contentView.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed());
+async function testCommand(cmd, arg) {
+  if (cmd === 'test-window') {
+    // The window's views, bottom to top, each with its place and a picture of it.
+    if (arg && arg.w && arg.h) { win.setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
+    const [w, h] = win.getContentSize();
+    const parts = [];
+    for (const v of viewsInOrder()) {
+      const b = v.getBounds();
+      if (b.width < 1 || b.height < 1) continue;
+      try { parts.push(Object.assign({ url: v.webContents.getURL(), img: (await v.webContents.capturePage()).toDataURL() }, b)); } catch (e) { /* closed meanwhile */ }
+    }
+    return { w, h, bg: frameBg(), parts };
+  }
+  if (cmd === 'test-at') {
+    // The view on top at a point of the window, and the point in it.
+    const x = Number(arg.x), y = Number(arg.y);
+    const v = viewsInOrder().reverse().find((x0) => { const b = x0.getBounds(); return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height; });
+    if (!v) return null;
+    const b = v.getBounds();
+    return { url: v.webContents.getURL(), x: x - b.x, y: y - b.y };
+  }
+  if (cmd === 'test-focused') {
+    // The page the keyboard is on.
+    const wc = webContents.getFocusedWebContents() || (tabs.active && tabs.active.wc);
+    return wc && !wc.isDestroyed() ? wc.getURL() : null;
+  }
+  if (cmd === 'test-menu-key') {
+    // A shortcut the menu bar has (⌘W, ⌘T…): macOS gives it to the menu before any page.
+    const norm = (k) => {
+      const parts = String(k).toLowerCase().replace(/\s+/g, '').split('+');
+      const key = parts.pop();
+      const mods = parts.map((m) => (/^(cmdorctrl|commandorcontrol|cmd|command|meta|super)$/.test(m) ? 'cmd' : /^(ctrl|control)$/.test(m) ? 'ctrl' : /^(alt|option)$/.test(m) ? 'alt' : m)).sort();
+      return mods.concat([key]).join('+');
+    };
+    const want = norm(arg);
+    const walk = (items) => { for (const it of items || []) { if (it.accelerator && norm(it.accelerator) === want && it.enabled !== false) return it; const f = it.submenu && walk(it.submenu.items); if (f) return f; } return null; };
+    const m = Menu.getApplicationMenu();
+    const it = m && walk(m.items);
+    if (!it) return null;
+    it.click(undefined, win, tabs.active ? tabs.active.wc : ui.webContents);
+    return it.label;
+  }
+  return null;
+}
 async function command(cmd, arg) {
+  if (/^test-/.test(cmd)) return TEST_COPY ? testCommand(cmd, arg) : null;
   const t = tabs.active;
   switch (cmd) {
     case 'state': return pylState();

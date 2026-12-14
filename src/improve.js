@@ -82,7 +82,7 @@ function makeImprove(o) {
     if (fresh) fs.rmSync(testData, { recursive: true, force: true }), fs.rmSync(testData + '-files', { recursive: true, force: true });
     T.port = 9400 + Math.floor(Math.random() * 400);
     T.logs = [];
-    const env = Object.assign({}, process.env, { PYLON_DATA_DIR: testData });
+    const env = Object.assign({}, process.env, { PYLON_DATA_DIR: testData, PYLON_TEST_COPY: '1' });
     for (const k of Object.keys(env)) if (/^(PYL_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
     const bin = path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
     const exe = fs.existsSync(bin) ? bin : path.join(ROOT, 'node_modules', '.bin', 'electron');
@@ -135,11 +135,142 @@ function makeImprove(o) {
       return v === undefined ? '(nothing)' : typeof v === 'string' ? v : JSON.stringify(v, null, 1);
     });
   }
-  async function shot(q, js, w, h, dir) {
-    const t = await find(q);
+  const shotPath = (dir) => {
     const to = dir || shots;
     fs.mkdirSync(to, { recursive: true });
-    const out = path.join(to, `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}.png`);
+    return path.join(to, `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}.png`);
+  };
+  const shotSaid = (out, said) => `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool; it's in this task's files, where the user sees it: rename it to say what it shows, like “Before - Settings.png”)`;
+  // The chrome page (index.html): it asks its Pylon for the test commands (main.js testCommand).
+  const chrome = async () => { const ts = await targets(); const t = ts.find((x) => /\/ui\/index\.html$/.test(x.url)); if (!t) throw new Error('The test copy has no window yet.'); return t; };
+  const asChrome = async (cmd, arg) => {
+    const r = await evaluate((await chrome()).id, `window.browser.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(arg === undefined ? null : arg)})`);
+    if (/^Error: /.test(r)) throw new Error(r);
+    return r === '(nothing)' ? null : (() => { try { return JSON.parse(r); } catch (e) { return r; } })();
+  };
+  // The whole window as the user sees it: each of its views drawn where it is, bottom to top.
+  async function windowShot(js, w, h, dir) {
+    const out = shotPath(dir);
+    let said = '';
+    if (js) { const t = await chrome(); said = await evaluate(t.id, js); await sleep(700); }
+    const c = await chrome();
+    const data = await cdp(c, async (send) => {
+      const expr = `(async () => {
+        const d = await window.browser.invoke('test-window', ${JSON.stringify(w && h ? { w, h } : null)});
+        if (!d) return '';
+        const cv = document.createElement('canvas'); cv.width = d.w; cv.height = d.h;
+        const g = cv.getContext('2d'); g.fillStyle = d.bg || '#fff'; g.fillRect(0, 0, d.w, d.h);
+        for (const p of d.parts) { const im = new Image(); im.src = p.img; await im.decode(); g.drawImage(im, p.x, p.y, p.width, p.height); }
+        return cv.toDataURL('image/png');
+      })()`;
+      const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+      if (r.result && r.result.exceptionDetails) throw new Error('Error: ' + ((r.result.exceptionDetails.exception || {}).description || r.result.exceptionDetails.text));
+      return r.result && r.result.result ? r.result.result.value : '';
+    });
+    if (!data) throw new Error('This test copy can\'t picture its window: pyl pylon test restart, so it runs the latest code.');
+    fs.writeFileSync(out, Buffer.from(String(data).split(',')[1], 'base64'));
+    return shotSaid(out, said);
+  }
+
+  /* Real mouse and keys, as a person: DevTools input events on a page, or on the window (the view
+     on top where it lands). */
+  async function at(q, x, y) {
+    if (q !== 'window') return { t: await find(q), x, y };
+    const v = await asChrome('test-at', { x, y });
+    if (!v) throw new Error(`Nothing in the window at ${x}, ${y}.`);
+    const t = (await targets()).find((p) => p.url === v.url);
+    if (!t) throw new Error(`The view at ${x}, ${y} (${v.url}) isn't one DevTools can reach.`);
+    return { t, x: v.x, y: v.y };
+  }
+  // Where a selector or words are on a page: the smallest thing that matches, scrolled into view.
+  const LOCATE = (what) => `(() => {
+    const want = ${JSON.stringify(what)};
+    let el = null;
+    try { el = document.querySelector(want); } catch (e) { /* not a selector */ }
+    if (!el) {
+      const w = want.trim().toLowerCase();
+      const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+      const label = (e) => [e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder'), e.getAttribute('data-tip'), e.value].filter(Boolean).map((x) => String(x).trim().toLowerCase());
+      const all = [...document.querySelectorAll('button, a, [role=button], [role=tab], [role=menuitem], input, textarea, select, label, summary, [data-act], [tabindex], [onclick], li, span, div')].filter(seen);
+      el = all.find((e) => label(e).includes(w) && ['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY'].includes(e.tagName))
+        || all.find((e) => label(e).includes(w))
+        || all.filter((e) => label(e).some((x) => x.includes(w))).sort((a, b) => a.innerText.length - b.innerText.length)[0];
+    }
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), what: el.tagName.toLowerCase() + (el.innerText ? ' “' + el.innerText.trim().slice(0, 40) + '”' : '') };
+  })()`;
+  async function click(q, args, o) {
+    let t, x, y, what = '';
+    const nums = args.length >= 2 && args.slice(0, 2).every((a) => /^-?\d+(\.\d+)?$/.test(a));
+    if (nums) ({ t, x, y } = await at(q, Number(args[0]), Number(args[1])));
+    else {
+      const sel = args.join(' ').trim();
+      if (!sel) throw new Error('Say where: <x> <y>, or a selector or words on it.');
+      if (q === 'window') throw new Error('On the window, click a point (<x> <y>); to click words, name the page (pyl pylon test pages).');
+      t = await find(q);
+      const r = JSON.parse(await evaluate(t.id, LOCATE(sel)) || 'null');
+      if (!r) throw new Error(`Nothing on the page matches “${sel}”.`);
+      ({ x, y, what } = r);
+    }
+    await cdp(t, async (send) => {
+      const button = o.right ? 'right' : 'left';
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      if (o.hover) return;
+      for (let n = 1; n <= (o.double ? 2 : 1); n++) {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: o.right ? 2 : 1, clickCount: n });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: n });
+      }
+    });
+    await sleep(o.hover ? 300 : 800); // a page it opens has a moment to load
+    return `${o.hover ? 'Moved to' : o.double ? 'Double-clicked' : o.right ? 'Right-clicked' : 'Clicked'} ${what ? what + ' at ' : ''}${x}, ${y} on ${t.url.slice(0, 80)}. pyl pylon test shot window to see what happened.`;
+  }
+  const KEYS = {
+    enter: ['Enter', 'Enter', 13, '\r'], return: ['Enter', 'Enter', 13, '\r'], escape: ['Escape', 'Escape', 27], esc: ['Escape', 'Escape', 27], tab: ['Tab', 'Tab', 9],
+    backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46], space: [' ', 'Space', 32, ' '], up: ['ArrowUp', 'ArrowUp', 38], down: ['ArrowDown', 'ArrowDown', 40],
+    left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39], arrowup: ['ArrowUp', 'ArrowUp', 38], arrowdown: ['ArrowDown', 'ArrowDown', 40],
+    arrowleft: ['ArrowLeft', 'ArrowLeft', 37], arrowright: ['ArrowRight', 'ArrowRight', 39], home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34],
+  };
+  async function key(q, combo) {
+    const parts = String(combo || '').trim().split('+').map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) throw new Error('Say which keys: Enter, Escape, Cmd+W, Shift+Tab…');
+    const name = parts.pop();
+    const mods = parts.map((m) => m.toLowerCase());
+    // The menu bar's shortcuts first, as macOS does.
+    if (mods.length) { const hit = await asChrome('test-menu-key', combo); if (hit) { await sleep(400); return `${combo}: the menu's “${hit}”. pyl pylon test shot window to see what happened.`; } }
+    const t = q === 'window' ? await focused() : await find(q);
+    const bit = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, command: 4, meta: 4, cmdorctrl: 4, shift: 8 };
+    const modifiers = mods.reduce((a, m) => a | (bit[m] || 0), 0);
+    const k = KEYS[name.toLowerCase()];
+    const ch = name.length === 1 ? (mods.includes('shift') ? name.toUpperCase() : name.toLowerCase()) : '';
+    if (!k && !ch) throw new Error(`No key “${name}”.`);
+    const ev = k ? { key: k[0], code: k[1], windowsVirtualKeyCode: k[2], text: modifiers & 6 ? undefined : k[3] }
+      : { key: ch, code: /[a-z]/i.test(ch) ? 'Key' + ch.toUpperCase() : /\d/.test(ch) ? 'Digit' + ch : '', windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), text: modifiers & 6 ? undefined : ch };
+    await cdp(t, async (send) => {
+      await send('Input.dispatchKeyEvent', Object.assign({ type: ev.text ? 'keyDown' : 'rawKeyDown', modifiers }, ev));
+      await send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp', modifiers }, ev, { text: undefined }));
+    });
+    await sleep(300);
+    return `Pressed ${combo} on ${t.url.slice(0, 80)}. pyl pylon test shot window to see what happened.`;
+  }
+  async function type(q, text) {
+    if (!text) throw new Error('Say what to type.');
+    const t = q === 'window' ? await focused() : await find(q);
+    await cdp(t, (send) => send('Input.insertText', { text }));
+    return `Typed ${text.length} characters on ${t.url.slice(0, 80)}.`;
+  }
+  // The page the keyboard is on, as the test copy says.
+  async function focused() {
+    const url = await asChrome('test-focused');
+    const ts = await targets();
+    return ts.find((x) => x.url === url) || ts.find((x) => !/\/ui\/(index|note)\.html$/.test(x.url)) || ts[0];
+  }
+
+  async function shot(q, js, w, h, dir) {
+    if (q === 'window') return windowShot(js, w, h, dir);
+    const t = await find(q);
+    const out = shotPath(dir);
     const said = await cdp(t, async (send) => {
       let v = '';
       if (js) { const r = await send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true, userGesture: true }); v = r.result && r.result.exceptionDetails ? 'Error: ' + ((r.result.exceptionDetails.exception || {}).description || '') : JSON.stringify(r.result && r.result.result ? r.result.result.value : '') || ''; await sleep(700); }
@@ -150,7 +281,7 @@ function makeImprove(o) {
       fs.writeFileSync(out, Buffer.from(s.result.data, 'base64'));
       return v;
     });
-    return `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool; it's in this task's files, where the user sees it: rename it to say what it shows, like “Before - Settings.png”)`;
+    return shotSaid(out, said);
   }
 
   /* ---------- Updating the Pylon the user uses ---------- */
@@ -234,7 +365,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, gitDir, root: ROOT, start, stop, evaluate, shot, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, gitDir, root: ROOT, start, stop, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, versions, sync, afterStart, started };
 }
 
