@@ -116,6 +116,12 @@ The same names, a second set of values under `prefers-color-scheme: dark`:
 `--agent #FF6B3D`, `--ok #6CCB84`, `--warn #E0A447`, `--bad #FF8A75`,
 `--scrim rgba(0,0,0,0.5)`. Shadows get darker and the 1px ring lighter (below).
 
+**Something that needs you** (a question, an approval, a key, a payment, a sign-in; in a task's
+dock or at the bottom of the page outside one) is one card, a step brighter than the conversation:
+`--ask` (light `#1C1D21`, dark `#2A2B31`), `--ask-text`, `--ask-dim` (who asks, as a muted prefix),
+`--ask-soft` (a lit answer row, secondary buttons), `--ask-well` (a command, a field), `--ask-ring`
+(the faint edge, dark only). The primary button is `--ask-text` on `--ask`.
+
 ### Type
 
 Inter, then the system font. Mono: `ui-monospace, "SF Mono", Menlo, monospace`.
