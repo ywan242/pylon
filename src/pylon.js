@@ -2374,19 +2374,22 @@ function makePylon(o) {
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show <id> [--steps]';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show <id> [--steps] (your own task too: its id is in PYL_TASK)';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
     const ws = wsOf(ctx);
     // Improve Pylon's agent sees every task, in every workspace.
     const all = !!(ctx.task && conns.task(ctx.task) && conns.task(ctx.task).improve);
-    const mine = conns.tasks.filter((t) => (all || (t.ws || 'personal') === ws) && t.id !== ctx.task);
+    const where = all ? '' : ' in this workspace';
+    // The list leaves out the task asking; show finds it too, so an agent can read its own record.
+    const seen = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws);
+    const mine = seen.filter((t) => t.id !== ctx.task);
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
     if (sub === 'show' || sub === 'view') {
-      const t = mine.find((x) => x.id === argv[1]);
-      if (!t) return { out: argv[1] ? `No task “${argv[1]}” in this workspace. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
+      const t = seen.find((x) => x.id === argv[1]);
+      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
       const dir = t.folder ? taskDir(t.id) : '';
       let files = [];
       try { if (dir) files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).map((d) => d.name + (d.isDirectory() ? '/' : '')); } catch (e) { /* none */ }
@@ -2416,7 +2419,7 @@ function makePylon(o) {
     const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
     const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
       .sort((a, b) => (b.created || 0) - (a.created || 0));
-    if (!hits.length) return { out: words.length ? `No task in this workspace mentions “${words.join(' ')}”.` : 'No other tasks in this workspace yet.', code: 0 };
+    if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
     const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
