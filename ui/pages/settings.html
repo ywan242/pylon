@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="system.css">
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="cards.css">
 </head>
 <body>
 <nav id="nav" aria-label="Settings sections">
@@ -22,6 +23,7 @@
   <a class="ui-row" href="#memos" data-s="memos">Memos</a>
   <a class="ui-row" href="#cli" data-s="cli">Command line<span class="flag" id="flagCli" hidden></span></a>
   <a class="ui-row" href="#vault" data-s="vault">Vault</a>
+  <a class="ui-row" href="#cards" data-s="cards">Cards</a>
   <a class="ui-row" href="#privacy" data-s="privacy">Privacy</a>
   <a class="ui-row" href="#about" data-s="about">About</a>
 </nav>
@@ -36,10 +38,21 @@
   <section id="memos"></section>
   <section id="cli"></section>
   <section id="vault"></section>
+  <section id="cards">
+    <h2>Cards</h2>
+    <p class="lead">For agents to pay at a checkout. You say yes to each payment, and agents never see the number.</p>
+    <div class="cardsx"><div class="main"><div class="body">
+      <div class="list" id="list"></div>
+      <div class="side" id="side" aria-hidden="true"></div>
+      <div class="addrow"><button class="ui-button" id="add"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Add card</button></div>
+      <section class="ui-section" id="paysWrap"><div class="ui-section-head"><h2>Recent payments by agents</h2></div><div id="pays"></div></section>
+    </div></div></div>
+  </section>
   <section id="privacy"></section>
   <section id="about"></section>
 </main>
 <script src="ui.js"></script>
 <script src="settings.js"></script>
+<script src="cards.js"></script>
 </body>
 </html>

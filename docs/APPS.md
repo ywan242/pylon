@@ -24,7 +24,8 @@ Sharing items, its schedule, and `needs` beyond the page's rules are not yet.
   app.json          what it is, what it uses, what it can do
   page/             what it shows: index.html and its own CSS, JS and libraries (no CDNs);
                     none makes it a tool, used only through pyl <cmd>, with no place in the sidebar
-  functions.js      what it does: data, connections, events
+  functions.js      what it does: data, connections, events; none (and no "functions") makes it
+                    a page alone: a web page, a site, a game
   icon.svg          optional; else a letter on a color
   data/             its state, as plain files (JSON or Markdown): its functions and agents both edit them
   assets/           big files the page loads (models, textures, sound); not in git

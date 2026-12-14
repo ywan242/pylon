@@ -1,4 +1,5 @@
 'use strict';
+(() => { // its own scope: the Apps page loads this beside home.js
 // App Builder, the app's own page: every app you've started, saved or built here, with its
 // version, where it stands and the latest words in its conversation. Each opens in a window of its
 // own (its conversation, design, draft and files); New app starts one.
@@ -32,16 +33,25 @@ function row(b) {
     <td class="acts">${b.live ? `<button class="ui-button quiet sm" data-share="${esc(b.id)}" aria-haspopup="dialog">Share</button>` : ''}<button class="ui-button ui-icon-button sm" data-more="${esc(b.id)}" aria-label="More for ${esc(b.name)}" aria-haspopup="menu">${MORE}</button></td>
   </tr>`;
 }
+// On the Apps page (its Building tab) the list is a part of that page: home.js sets EMBED_BUILDS
+// to its own render (or false off that view) and takes the table from buildsTable().
+const EMBED = typeof window.EMBED_BUILDS === 'undefined' ? null : window.EMBED_BUILDS;
+function buildsTable() {
+  return L.list.length ? `<div class="btable ui-rows"><table class="ui-table"><thead><tr><th>Name</th><th>Version</th><th>Status</th><th>Latest</th><th>Updated</th><th></th></tr></thead><tbody>${L.list.map(row).join('')}</tbody></table></div>`
+    : `<div class="ui-empty">${CUBE}<h2>Nothing being built</h2><p>Describe what you want: an app, a tool for agents, a web page, a game. An agent asks a few questions, then builds it.</p>${EMBED ? '' : `<button class="ui-button primary" data-act="new">${PLUS}Build one</button>`}</div>`;
+}
+window.Builds = { L, table: buildsTable, load: () => load() };
 function render() {
+  if (EMBED) return EMBED();
   const n = L.list.length;
   const needs = L.list.filter((b) => b.status === 'needs').length;
   // While there are no apps, the empty state carries the one primary button.
   let h = `<header class="ui-page-head"><h1>App Builder</h1>${n ? `<span class="ui-count">${n}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}</span>` : ''}<span class="ui-spacer"></span>
-    ${n ? `<button class="ui-button primary" data-act="new">${PLUS}New app</button>` : ''}</header>`;
+    ${n ? `<button class="ui-button primary" data-act="new">${PLUS}Build one</button>` : ''}</header>`;
   if (!n) {
-    h += `<div class="ui-empty">${CUBE}<h2>No apps yet</h2><p>Describe an app, like “a standup board for my team”. An agent asks a few questions, then builds it.</p><button class="ui-button primary" data-act="new">${PLUS}New app</button></div>`;
+    h += buildsTable();
   } else {
-    h += `<div class="content"><div class="btable ui-rows"><table class="ui-table"><thead><tr><th>App</th><th>Version</th><th>Status</th><th>Latest</th><th>Updated</th><th></th></tr></thead><tbody>${L.list.map(row).join('')}</tbody></table></div></div>`;
+    h += `<div class="content">${buildsTable()}</div>`;
   }
   const was = $('main').dataset.shape, shape = n ? 'list' : 'empty';
   $('main').innerHTML = h;
@@ -54,6 +64,7 @@ async function load() {
   L.list = r.list || [];
   render();
 }
+if (EMBED !== false) {
 let timer = null;
 const later = () => { clearTimeout(timer); timer = setTimeout(load, 200); };
 document.addEventListener('click', (e) => {
@@ -87,3 +98,5 @@ api.on('tasks', later);
 api.on('share', later);
 setInterval(load, 15000);
 load();
+}
+})();

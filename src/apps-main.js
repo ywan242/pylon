@@ -431,6 +431,11 @@ function setupApps(M) {
     });
   }
 
+  // Apps with no page: tools, used through pyl only. The Apps page lists them; the sidebar doesn't.
+  function tools() {
+    return S().list().filter((a) => !a.page).map((a) => ({ id: 'app:' + a.cmd, cmd: a.cmd, name: a.name, about: a.about, icon: ownIcon(a.cmd), ok: a.ok }));
+  }
+
   /* ---------- pyl apps, pyl <cmd> ---------- */
   function isUserApp(verb, ctx) { try { return store(spaceFor(ctx, verb)).exists(verb); } catch (e) { return false; } }
   const readFrom = (ctx) => (p) => {
@@ -584,7 +589,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const p = St.problems(cmd);
       const w = designWarnings(St.folder(cmd));
       if (w.length && !p.length) return { out: `${cmd} works. To follow Pylon's look (pyl apps guide design), ${w.length} thing${w.length === 1 ? '' : 's'} to change:\n- ${w.join('\n- ')}`, code: 0 };
-      return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : { out: `${cmd} looks right: app.json, ${St.get(cmd).page ? 'page/index.html' : 'no page (a tool: pyl only)'} and functions.js (${Object.keys(St.get(cmd).functions).length} functions).`, code: 0 };
+      return p.length ? { out: `${cmd} has ${p.length} problem${p.length === 1 ? '' : 's'}:\n- ${p.join('\n- ')}`, code: 1 } : (() => { const a = St.get(cmd), n = Object.keys(a.functions).length; return { out: `${cmd} looks right: app.json, ${a.page ? 'page/index.html' : 'no page (a tool: pyl only)'}${n ? ` and functions.js (${n} function${n === 1 ? '' : 's'})` : ', no functions (a page alone)'}.`, code: 0 }; })();
     }
     // A tool has no page to open, picture or play.
     if (['open', 'shot', 'screenshot', 'play'].includes(sub)) { try { if (!St.get(cmd).page) return { out: `${cmd} has no page: it's a tool, used through pyl ${cmd} (pyl ${cmd} help).`, code: 1 }; } catch (e) { /* its problems, below */ } }
@@ -619,7 +624,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, tools, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

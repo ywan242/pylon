@@ -58,7 +58,7 @@ function check(raw, dir) {
   }
 
   const functions = {};
-  if (!isObj(raw.functions) || !Object.keys(raw.functions).length) p.push('"functions" lists what it can do: { "<name>": { "about": "…", "args": { "<arg>": "text" }, "does": "read" } }.');
+  if ((!isObj(raw.functions) || !Object.keys(raw.functions).length) && dir && !fs.existsSync(path.join(dir, 'page', 'index.html'))) p.push('"functions" lists what it can do: { "<name>": { "about": "…", "args": { "<arg>": "text" }, "does": "read" } }.');
   for (const [fn, f] of Object.entries(isObj(raw.functions) ? raw.functions : {})) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(fn)) { p.push(`functions: “${fn}” isn’t a function name (lowercase, a word, - allowed).`); continue; }
     if (fn === 'help') { p.push('functions: “help” is pyl’s; name it something else.'); continue; }
@@ -93,11 +93,13 @@ function check(raw, dir) {
   const data = AD.declOf(raw.data, dir);
   p.push(...data.problems);
 
-  if (dir) {
-    if (!fs.existsSync(path.join(dir, 'functions.js'))) p.push('functions.js is missing: what it does, one export per function.');
-  }
-  // No page/index.html: a tool, used only through pyl <cmd> (it has no place in the sidebar).
+  // No page/index.html: a tool, used only through pyl <cmd> (it has no place in the sidebar). No
+  // functions: a page alone (a web page, a site, a game), and functions.js isn't needed.
   const page = !dir || fs.existsSync(path.join(dir, 'page', 'index.html'));
+  if (dir) {
+    const fns = Object.keys(functions || {}).length;
+    if (fns && !fs.existsSync(path.join(dir, 'functions.js'))) p.push('functions.js is missing: what it does, one export per function.');
+  }
   // "skill": when an agent should reach for it, a line in every task's list of skills; its guide
   // function, when it has one, is what the agent is given the first time it uses it in a task.
   const skill = String(raw.skill || '').trim().slice(0, 240);

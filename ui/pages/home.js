@@ -7,12 +7,14 @@ const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state =
 const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd'; };
 
 const VIEW = new URLSearchParams(location.search).get('view') === 'apps' ? 'apps' : 'home';
-const H = { filter: 'all', connsAll: false, tab: 'yours', cat: '', q: '' };
+// All apps' Building tab is App Builder's list (builder.js, loaded after this file).
+window.EMBED_BUILDS = VIEW === 'apps' ? () => render() : false;
+const H = { filter: 'all', connsAll: false, tab: new URLSearchParams(location.search).get('tab') === 'building' ? 'building' : 'yours', cat: '', q: '' };
 const CONN_ROWS = 8, LAUNCH = 16;
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 // Pinned apps first (as the sidebar has them), then the rest.
 const appsOrdered = () => { const off = new Set((S.prefs || {}).unpinned || []); const a = apps(); return a.filter((x) => !off.has(x.id)).concat(a.filter((x) => off.has(x.id))); };
-const catOf = (a) => (a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
+const catOf = (a) => (a.isTool ? 'Tools' : a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
 // several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
 const head = (title, extra) => {
@@ -74,32 +76,47 @@ function render() {
   $('main').innerHTML = h;
 }
 
-// All apps: yours (pin each to the sidebar or not) and, when there are any, more to get.
+// A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
+const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
+// All apps: yours (pin each to the sidebar or not, and tools), what's being built, and more to get.
 function renderApps() {
   const more = (X && X.apps) || [];
-  if (!more.length) H.tab = 'yours';
-  const list = H.tab === 'more' ? more : appsOrdered();
+  const B = window.Builds;
+  const building = B ? B.L.list : [];
+  if (H.tab === 'more' && !more.length) H.tab = 'yours';
+  if (H.tab === 'building') return renderBuilding(more, building);
+  const tools = (S.tools || []).map((t) => Object.assign({ isTool: true }, t));
+  const list = H.tab === 'more' ? more : appsOrdered().concat(tools);
   const cats = [...new Set(list.map((a) => (H.tab === 'more' ? a.cat : catOf(a))).filter(Boolean))];
   if (H.cat && !cats.includes(H.cat)) H.cat = '';
   const q = H.q.trim().toLowerCase();
   const shown = list.filter((a) => (!H.cat || (H.tab === 'more' ? a.cat : catOf(a)) === H.cat) && (!q || (a.name + ' ' + (a.about || '')).toLowerCase().includes(q)));
   const off = new Set((S.prefs || {}).unpinned || []);
-  const builder = apps().find((a) => /builder/i.test(a.name) && !a.userApp);
-  let h = head('Apps', `<label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="aq" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>${builder ? `<button class="ui-button primary" data-conn="${esc(builder.id)}">${PLUS}Build one</button>` : ''}`) + '<div class="hbody">';
-  if (more.length || cats.length > 1) {
-    h += '<div class="abar">';
-    if (more.length) h += `<div class="ui-seg" role="tablist">${[['yours', 'Yours', apps().length], ['more', 'Get more', more.length]].map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>`).join('')}</div>`;
-    if (cats.length > 1) h += `<div class="ui-tabs cats">${[''].concat(cats).map((c) => `<button class="${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div>`;
-    h += '</div>';
-  }
+  let h = appsHead(more, building);
+  if (cats.length > 1) h += `<div class="abar"><div class="ui-tabs cats">${[''].concat(cats).map((c) => `<button class="${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div></div>`;
   h += shown.length ? `<div class="agrid">${shown.map((a) => (H.tab === 'more'
     ? card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)
+    : a.isTool ? toolCard(a)
     : card(a, `<button class="ui-button ui-icon-button pinb ${off.has(a.id) ? '' : 'on'}" data-pin="${esc(a.id)}" aria-pressed="${!off.has(a.id)}" aria-label="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}">${PIN}</button>`))).join('')}</div>`
     : `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
-  h += '</div>';
+  paint(h + '</div>');
+}
+// The header (search, Build one) and the tabs: Yours, Building, Get more.
+function appsHead(more, building) {
+  const needs = building.filter((b) => b.status === 'needs').length;
+  const tabs = [['yours', 'Yours', apps().length + (S.tools || []).length], ['building', 'Building', building.length + (needs ? ' · ' + needs + ' need' + (needs === 1 ? 's' : '') + ' you' : '')]].concat(more.length ? [['more', 'Get more', more.length]] : []);
+  return head('Apps', `${H.tab === 'building' ? '' : `<label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="aq" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>`}<button class="ui-button primary" data-act="new">${PLUS}Build one</button>`)
+    + `<div class="hbody"><div class="abar"><div class="ui-seg" role="tablist">${tabs.map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>`).join('')}</div></div>`;
+}
+// Building: everything started with Build one (apps, tools, web pages, games), each opening in a
+// window of its own: its conversation, design, draft and versions.
+function renderBuilding(more, building) {
+  paint(appsHead(more, building) + `<div class="blist-in">${window.Builds ? window.Builds.table() : ''}</div></div>`);
+}
+function paint(h) {
   const had = document.activeElement && document.activeElement.id === 'aq';
   $('main').innerHTML = h;
-  if (had) { const i = $('aq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  if (had && $('aq')) { const i = $('aq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('crow')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'aq') { H.q = e.target.value; renderApps(); } });
@@ -121,6 +138,7 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
   if (act === 'task') call('task-new', '');
+  // 'new' (Build one) is builder.js's: it listens on this page too.
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'conns-all') { H.connsAll = !H.connsAll; render(); }

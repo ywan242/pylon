@@ -1,4 +1,5 @@
 'use strict';
+(() => { // its own scope: Settings loads this beside settings.js
 // Cards: your saved cards, and what agents may pay with each. Numbers stay in the vault: this page
 // sends a new card's number once, when it's added, and only ever sees the last 4 after that.
 const C = { cards: [], payments: [], addresses: [], pick: '' };
@@ -49,7 +50,7 @@ function drawSide() {
   document.querySelector('.main').classList.toggle('withside', !!c);
   if (!c) return; // what it showed stays while it slides out
   const r = c.rules;
-  $('side').innerHTML = `<div class="top"><h2>Card settings</h2>${savedTag()}<button class="ui-button ui-icon-button" data-act="shut" aria-label="Close">${CLOSE}</button></div>`
+  $('side').innerHTML = `<div class="top"><h2>Card settings</h2>${savedTag()}<button class="ui-button ui-icon-button" data-cact="shut" aria-label="Close">${CLOSE}</button></div>`
     + `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
     + `<div class="n">•••• •••• •••• ${esc(c.last4)}</div><div class="r"><span>${esc(c.name || 'Name on card')}</span><span>${esc(c.exp)}</span></div></div>`
     + `<div class="ui-rows">`
@@ -58,9 +59,9 @@ function drawSide() {
     + `<div class="rule"><label for="rMonth">Most a month</label><span class="val">${tick('perMonth')}<input class="ui-field money${C.flash && C.flash.key === 'perMonth' && C.flash.ok ? ' ok' : ''}" id="rMonth" data-rule="perMonth" placeholder="No limit" value="${r.perMonth ? esc(money(r.perMonth)) : ''}"></span></div>`
     + `<div class="rule"><label for="rCvc">Ask me for the security code</label><input type="checkbox" class="ui-switch" id="rCvc" data-rule="askCvc"${r.askCvc || !c.hasCvc ? ' checked' : ''}${c.hasCvc ? '' : ' disabled title="None saved, so you type it each time"'}></div>`
     + `</div><div class="bill ui-rows"><div class="grow"><div class="k">Billing address</div>${c.address ? `<div>${esc(c.address.title)} · ${esc(c.address.line)}</div>` : '<div class="dim">None yet. Checkouts often ask for the ZIP.</div>'}</div>`
-    + `<button class="ui-button sm" data-act="bill">${c.address ? 'Change' : 'Add'}</button></div>`
+    + `<button class="ui-button sm" data-cact="bill">${c.address ? 'Change' : 'Add'}</button></div>`
     + `<p class="ui-hint">You confirm every payment. Over a limit, agents are told no without asking you.${r.perMonth ? ` Spent this month: ${money(c.spent) || '$0.00'}.` : ''}</p>`
-    + `<div class="row"><button class="ui-button" data-act="edit">Edit card</button><button class="ui-button danger" data-act="remove">Remove</button></div>`;
+    + `<div class="acts"><button class="ui-button" data-cact="edit">Edit card</button><button class="ui-button danger" data-cact="remove">Remove</button></div>`;
 }
 // Saving shows: a "Saved" tag by the title, and a tick by the amount just changed. Kept in C.flash
 // so a redraw while it shows keeps it.
@@ -160,13 +161,13 @@ document.addEventListener('click', async (e) => {
   const card = e.target.closest('[data-card]');
   if (card) { C.pick = C.pick === card.dataset.card ? '' : card.dataset.card; draw(); return; }
   if (e.target.closest('#add, [data-add]')) { sheet(null); return; }
-  const act = e.target.closest('[data-act]');
+  const act = e.target.closest('[data-cact]');
   if (!act) return;
   const c = C.cards.find((x) => x.id === C.pick);
-  if (act.dataset.act === 'shut') { C.pick = ''; draw(); }
-  else if (act.dataset.act === 'edit' && c) sheet(c);
-  else if (act.dataset.act === 'bill' && c) sheet(c, true);
-  else if (act.dataset.act === 'remove' && c) {
+  if (act.dataset.cact === 'shut') { C.pick = ''; draw(); }
+  else if (act.dataset.cact === 'edit' && c) sheet(c);
+  else if (act.dataset.cact === 'bill' && c) sheet(c, true);
+  else if (act.dataset.cact === 'remove' && c) {
     if (await ui.confirm(`Remove “${c.title}”?`, 'It leaves the vault, and agents can’t pay with it.', 'Remove', { danger: true })) { await call('cards-remove', c.id); C.pick = ''; load(); }
   }
 });
@@ -179,3 +180,4 @@ document.addEventListener('keydown', (e) => {
 });
 api.on('cards', () => { if (!document.activeElement || !document.activeElement.classList.contains('money')) load(); });
 load();
+})();

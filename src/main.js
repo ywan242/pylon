@@ -446,6 +446,10 @@ function srcDefault(src, not) {
   return list.find((x) => !PINNED.has(kindOf(x))) || list[0] || null;
 }
 function showSource(src) {
+  // App Builder is the Apps page's Building tab now, and Cards a section of Settings.
+  const ac = conns.get(src);
+  if (ac && ac.kind === 'app' && ac.app === 'cards') { openSettings('cards'); return; }
+  if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps&tab=building'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
   else if (src === 'home') openPage(HOME);
@@ -925,6 +929,9 @@ function siteOf(c) {
   if (c.kind === 'ssh') return '';
   try { return new URL(c.kind === 'api' ? c.baseUrl : c.url).hostname.toLowerCase(); } catch (e) { return ''; }
 }
+// Pylon's apps that live elsewhere now: App Builder is the Apps page's Building tab, Cards is in
+// Settings. Both still answer pyl and open when asked; they're just not listed as apps.
+const OFF_SIDE = new Set(['builder', 'cards']);
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
@@ -934,8 +941,9 @@ function pylState() {
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
-    conns: conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
+    tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -2561,7 +2569,7 @@ function taskFiles(task) {
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
 // A task that builds an app made for Pylon with the person ("Build an app").
-const BUILD_PROMPT = `[This task builds an app made for Pylon with the user, in App Builder: a window with this conversation and, beside it, the app's Design, App and Files tabs. App Builder is only where it's made: the app itself is used in Pylon, in its sidebar and beside tasks. Read the guide first: pyl apps guide (Building one, and Its data). Then:
+const BUILD_PROMPT = `[This task builds something made for Pylon with the user (Build one, on the Apps page): a window with this conversation and, beside it, its Design, App and Files tabs. It can be whatever they ask for, and you pick its shape: an app with a page and functions; a tool, with functions and no page (agents use it through pyl; it isn't in the sidebar); a web page or small site, a page with no functions; a game. Each is an app's folder, so it gets a draft, versions and Update the same way. This window is only where it's made: it's used in Pylon (in the sidebar, beside tasks, or by agents through pyl). Read the guide first: pyl apps guide (Building one, and Its data). Then, leaving out steps that don't fit what it is (a tool has no screens to design):
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
 2. Design it in Designs: pyl designs new "<app name>". Agents do the work in Pylon; the person looks and decides. So the page is for seeing results, picking, approving and asking for a change, not controls for making things by hand. Write one spec artboard (what it's for, what agents do, what the person decides, each kind of file in data/, its functions, its connections, and the first version if the app is big), then one artboard per screen, shown in Pylon: write only the app's own page and add --frame window (opened from the sidebar) or --frame task (beside a task, with --bar-title/--bar-meta/--bar-actions for Pylon's bar), and Pylon draws its window around it. Start with its home screen (--frame window), what opens from the sidebar: usually a list of its projects or files with each one's state and what needs the person, how a new one starts, and how it looks empty. Don't skip it. Then the main screens, and the ones used while an agent works (--frame task). Never draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself. Where the app shows photos or illustrations (a recipe's dish, a product, a cover), draw them as real pictures: pyl designs picture, not shapes in their place. Ask with pyl ask "<one line on the design>. Build it?" --option "Build it" and no other option: they type what to change instead, in the same answer.
 3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Pictures: ones the app ships with (an empty state's illustration, sample content) are made once with pyl image make --out <draft>/page/img/<name>.png and kept small (sips -Z 800 -s format jpeg, a JPEG under 150 KB: a shared app's files stay under 700 KB in all); ones the app makes for people as it's used (a cover for each book, a card's picture) come from its functions, with "image" in its needs and ctx.image.make (pyl apps guide, Heavy apps), shown at the url it gives, never made without the person asking. Keep icon.svg a flat glyph. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files, and show it as pyl apps guide says under Asking an agent: a thin ring turning around that part while its change is made (pylon.on('asks')), clicking it calls pylon.agent.show; no Working or Sent labels, no Resolve or check marks, no thread on the page (Reply is in the task).

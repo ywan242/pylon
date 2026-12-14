@@ -1,0 +1,77 @@
+/* Cards: the vault's cards, what agents may pay with each, and what they paid. Its own page
+   (browser://cards) and Settings › Cards. */
+/* Cards: the vault's cards, what agents may pay with each, and what they paid. */
+html, body { height: 100%; }
+body { overflow: hidden; }
+.wrap { display: flex; height: 100%; position: relative; }
+.main { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; transition: padding-right var(--d-slow) var(--ease-move); }
+.body { flex: 1; display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-1) var(--s-6) var(--s-12); max-width: 1080px; width: 100%; }
+.main.withside { padding-right: 396px; }
+.body:has(.ui-empty) { max-width: none; }
+.rise { animation: ui-rise var(--d-base) var(--ease-out); }
+/* The cards */
+.list { display: flex; flex-direction: column; gap: var(--s-2); }
+.list:has(.ui-empty) { flex: 1; }
+.ccard { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; color: var(--text); padding: var(--s-3) var(--s-4); }
+.ccard.on, .ccard.on:hover { box-shadow: 0 0 0 2px var(--accent); }
+.ccard .t { font-weight: 500; }
+.ccard .s { color: var(--text-dim); font-size: var(--t-sm); }
+.brand { width: 44px; height: 28px; border-radius: var(--r-sm); color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
+/* Payments by agents */
+.pay { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-4); }
+.pay .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay .k { color: var(--text-dim); white-space: nowrap; }
+.pay .a { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.pay .c { width: 90px; text-align: right; }
+.pay .st { width: 80px; text-align: right; }
+.st.paid { color: var(--ok); } .st.over-limit { color: var(--bad); } .st.filled { color: var(--text-dim); }
+/* Card settings: a panel floating over the page's right side; it slides in when you pick a card. */
+.side { position: absolute; top: var(--s-3); right: var(--s-3); bottom: var(--s-3); width: 360px; overflow: auto; background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-2);
+  padding: var(--s-5) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); z-index: var(--z-popover);
+  opacity: 0; transform: translateX(16px); pointer-events: none; visibility: hidden;
+  transition: opacity var(--d-fast) var(--ease-in), transform var(--d-fast) var(--ease-in), visibility 0s linear var(--d-fast); }
+.side.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity var(--d-slow) var(--ease-out), transform var(--d-slow) var(--ease-out); }
+.side .top { display: flex; align-items: center; gap: var(--s-2); }
+.side .top h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; flex: 1; }
+.saved { opacity: 0; gap: 4px; transition: opacity var(--d-fast) var(--ease-out); }
+.saved.on { opacity: 1; }
+.saved svg { width: 12px; height: 12px; }
+.plastic { height: 168px; border-radius: var(--r-xl); color: #FFFFFF; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; justify-content: space-between; flex: none; }
+.plastic .r { display: flex; justify-content: space-between; font-size: var(--t-sm); opacity: 0.88; }
+.plastic .r b { font-weight: 600; }
+.plastic .n { font-size: var(--t-lg); font-family: var(--mono); }
+.rule { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-3); }
+.rule .val { display: flex; align-items: center; }
+.rule .money { width: 96px; text-align: right; }
+.rule .money.ok { border-color: var(--ok); }
+.rule .tick { color: var(--ok); display: inline-flex; margin-right: 6px; opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
+.rule .tick.on { opacity: 1; }
+.rule .tick svg { width: 12px; height: 12px; }
+.bill { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3); line-height: 1.45; }
+.bill .k { font-size: var(--t-sm); color: var(--text-dim); margin-bottom: 2px; }
+.side .ui-hint { margin: 0; font-size: var(--t-sm); }
+.side .acts { display: flex; gap: var(--s-2); margin-top: auto; }
+/* Add or edit a card: the fields in a dialog. */
+.cform { display: flex; flex-direction: column; gap: var(--s-3); }
+.cform label { display: flex; flex-direction: column; }
+.cform .two { display: flex; gap: 10px; } .cform .two label { flex: 1; min-width: 0; }
+.billpick { display: flex; flex-direction: column; }
+.billpick .opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.billpick .opt input { margin: 3px 0 0; }
+.billpick .opt b { font-weight: 500; margin-right: 6px; }
+.billpick .opt.link { color: var(--accent-text); }
+.billpick .newaddr { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 12px 12px 36px; }
+.billpick .newaddr[hidden] { display: none; }
+.billpick.only .ui-rows { box-shadow: none; } .billpick.only .ui-rows > * { border-top: 0; } .billpick.only .newaddr { padding: 0; }
+.billpick .three { display: flex; gap: var(--s-2); } .billpick .three input { flex: 1; min-width: 0; } .billpick .three .st { flex: none; width: 72px; } .billpick .three .zip { flex: none; width: 96px; }
+.dim { color: var(--text-dim); } .small { font-size: var(--t-sm); }
+.cform .ui-error:empty { display: none; }
+
+/* In Settings (its Cards section): the list in the page's flow, and a card's settings under the
+   list instead of a floating panel. */
+.cardsx .main { overflow: visible; }
+.cardsx .main.withside { padding-right: 0; }
+.cardsx .body { padding: 0; gap: var(--s-6); max-width: none; }
+.cardsx .side { position: static; width: auto; opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: none; box-shadow: none; border: 1px solid var(--line); }
+.cardsx .side:not(.open) { display: none; }
+.cardsx .addrow { display: flex; }
