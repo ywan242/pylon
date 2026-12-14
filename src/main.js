@@ -104,7 +104,7 @@ const taskHow = (a) => ({ model: /^[\w.:\[\]\/ ()-]{0,80}$/.test(String(a.model 
 const signInTabs = {}; // agent id → { url }: its sign-in page, opened in the user's browser
 let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
-const NOTE_W = 320, NOTE_PAD = 16, NOTE_INSET = 12;
+const NOTE_W = 320, NOTE_ASK_W = 440, NOTE_PAD = 16, NOTE_INSET = 12;
 let noteBox = { visible: false, height: 0, mode: 'modal' };
 
 const file = (name) => path.join(app.getPath('userData'), name);
@@ -1124,14 +1124,18 @@ function reveal(t) {
 }
 const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
 // App-level cards (nothing a task asks: those wait on the task's own page). One that needs an
-// answer is a popup in the middle of the window, over the whole of it dimmed; one that only says
-// how it went (Signed in, Downloaded), or offers to save a password, is a toast at the bottom.
+// answer is the same card as a task's, at the bottom in the middle of the page, nothing dimmed;
+// one that only says how it went (Downloaded), or offers to save a password, is a toast there too.
 function placeNote() {
   if (!win || win.isDestroyed() || !note) return;
   const [w, h] = win.getContentSize();
-  if (noteBox.mode === 'modal') { note.setBounds({ x: 0, y: 0, width: w, height: h }); return; }
   const nh = Math.min(noteBox.height, h - NOTE_INSET * 4);
-  const bw = NOTE_W + NOTE_PAD * 2, bh = Math.max(0, nh) + NOTE_PAD * 2;
+  const bw = (noteBox.mode === 'modal' ? NOTE_ASK_W : NOTE_W) + NOTE_PAD * 2, bh = Math.max(0, nh) + NOTE_PAD * 2;
+  if (noteBox.mode === 'modal') {
+    const b = tabs && tabs.active ? pageBounds(tabs.active) : { x: 0, y: 0, width: w, height: h };
+    note.setBounds({ x: Math.round(b.x + Math.max(0, (b.width - bw) / 2)), y: Math.max(0, b.y + b.height - bh - 8), width: Math.min(bw, w), height: bh });
+    return;
+  }
   // An app's card sits in its page: one that asks in the top right, under the address bar; one
   // that says how it went, at the bottom in the middle.
   if ((noteBox.mode === 'corner' || noteBox.mode === 'line') && tabs.active) {

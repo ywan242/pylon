@@ -602,7 +602,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const q = qq ? null : q0;
   if (!qq) T.qFor = '';
   // Who asks: a muted prefix to the question ("Claude Code · "), never a header of its own.
-  const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)$/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
+  const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)\b/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
   // The agent's question (pyl ask): a card above the box, its answers as rows. Click or press a
   // number; with several to pick, numbers tick and Done sends. Writing in the box instead answers
   // in your own words.

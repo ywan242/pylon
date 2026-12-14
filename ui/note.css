@@ -1,111 +1,102 @@
-/* The card in the top right: an approval, a question from an agent, a sign-in Pylon is waiting for,
-   or saving to the vault. A quiet raised card in the app's own light or dark: who asks on a small
-   line, the question, the one thing it's about, and buttons (or answers) that say what they do. */
+/* Something that needs you outside a task (an approval, a question, a sign-in, saving to the vault):
+   the same card as in a task's dock, a step brighter than the page (near-black on light, a lifted
+   gray on dark). Who asks is a muted prefix to one sentence; answers are rows with quiet digits;
+   actions are buttons. It sits at the bottom in the middle of the page, nothing dimmed. */
 :root {
   /* From the design system (system.css, which Pylon puts in this view). */
-  --card: var(--bg-raised); --line2: var(--line-strong); --soft: var(--pressed);
-  --strong: var(--text); --dim: var(--text-dim); --faint: var(--text-faint);
-  --ember: var(--agent); --risk: var(--bad); --risk-btn: var(--bad); --risk-soft: var(--bad-soft);
-  --btn: var(--solid); --btn-text: var(--on-solid); --btn-hover: color-mix(in srgb, var(--solid) 86%, var(--bg));
-  --shadow: var(--e-2);
+  --card: var(--ask); --line2: color-mix(in srgb, var(--ask-text) 14%, transparent); --soft: var(--ask-soft);
+  --strong: var(--ask-text); --dim: var(--ask-dim); --faint: var(--ask-dim);
+  --ember: var(--agent); --risk: var(--bad);
+  --btn: var(--ask-text); --btn-text: var(--ask); --btn-hover: color-mix(in srgb, var(--ask-text) 88%, var(--ask));
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text); font: var(--t-base)/1.45 var(--font); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--ask-text); font: var(--t-base)/1.5 var(--font); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 button:focus-visible, .qopt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
-/* A toast: its view leaves 16px around the card, so the shadow fades out inside that. A popup: its
-   view is the whole window, dimmed, with the card in the middle. */
+/* The view leaves 16px around the card, so the shadow fades out inside that. */
 .notebody { padding: 16px; }
-body.modal { padding: 0; height: 100vh; display: grid; place-items: center; background: var(--scrim); animation: dim var(--d-slow) var(--ease-out); }
-@keyframes dim { from { background: transparent; } }
-body.modal #note { width: 380px; max-width: calc(100vw - 48px); box-shadow: var(--e-3); border-radius: var(--r-xl); animation: pop var(--d-slow) var(--ease-out); }
-body.modal #note[hidden] { display: none; }
-body.modal .nbody { max-height: 60vh; }
-@keyframes pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+body.modal #note { width: 100%; animation: rise var(--d-slow) var(--ease-out); }
 body.toast #note { animation: rise 0.2s cubic-bezier(.2,.8,.2,1); }
 body.corner #note { animation: drop 0.18s cubic-bezier(.2,.8,.2,1); }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 #note {
-  width: 320px; background: var(--card); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow);
-  display: flex; flex-direction: column; overflow: hidden; animation: slidein 0.22s cubic-bezier(.2,.8,.2,1);
+  position: relative; width: 320px; background: var(--card); color: var(--ask-text); border-radius: var(--r-xl);
+  box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; overflow: hidden;
 }
-@keyframes slidein { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #note, .nfade span { animation: none !important; } }
 
-/* Who asks, and where: a small line on top, with a dot that says it waits for you. */
-.nhead { display: flex; align-items: center; gap: 7px; padding: 7px 6px 0 12px; min-height: 28px; }
-.mark { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); flex: none; }
-#note.needs .mark { background: var(--ember); }
-#note.risky .mark { background: var(--risk); }
-.nfrom { flex: 1; min-width: 0; font-size: calc(var(--fs) - 1.5px); letter-spacing: 0.005em; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nstate { font-size: calc(var(--fs) - 2px); font-weight: 600; color: var(--dim); white-space: nowrap; }
-#note.risky .nstate { color: var(--risk); background: var(--risk-soft); padding: 2px 7px; border-radius: 5px; }
-.nclose { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--faint); flex: none; }
-.nclose:hover { background: var(--hover); color: var(--text); }
+/* Who asks: no header of its own, a muted prefix to the sentence (filled in by note.js). */
+.nhead { display: none; }
+.pfrom { color: var(--dim); }
+.pfrom b { color: var(--risk); font-weight: 500; }
+/* Closing: only on a card that doesn't ask (Esc and the card's own buttons answer one that does). */
+.nclose { position: absolute; top: 9px; right: 8px; width: 22px; height: 22px; border-radius: var(--r-md); display: none; place-items: center; color: var(--dim); }
+body.toast .nclose, body.corner .nclose { display: grid; }
+body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
+.nclose:hover { background: var(--soft); color: var(--ask-text); }
 
-.nbody { padding: 0 12px; max-height: 340px; overflow-y: auto; font-size: var(--fs); line-height: 1.5; color: var(--dim); user-select: text; cursor: auto; }
+.nbody { padding: 12px 16px 0; max-height: 340px; overflow-y: auto; font-size: var(--fs); line-height: 1.5; color: var(--dim); user-select: text; cursor: auto; }
 .nbody:empty { display: none; }
 
-.nfoot { display: flex; align-items: center; gap: 6px; padding: 10px 12px 11px; }
+.nfoot { display: flex; align-items: center; gap: 10px; padding: 12px 16px 12px; }
 .nfoot:has(.nbtns:empty) { padding-top: 4px; }
-#note.question .nfoot { padding: 6px 12px 10px; }
-.nbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+#note.question .nfoot { padding: 8px 16px 12px; }
+.nbtns { display: flex; gap: 10px; flex-wrap: wrap; }
 .nbtns:empty { display: none; }
-.nbtns button { height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line2); color: var(--text); font-size: calc(var(--fs) - 0.5px); font-weight: 500; white-space: nowrap; }
-.nbtns button:hover { background: var(--hover); }
-.nbtns button.primary { background: var(--btn); border-color: transparent; color: var(--btn-text); }
+.nbtns button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--soft); color: var(--ask-text); font-weight: 500; white-space: nowrap; }
+.nbtns button:hover { background: color-mix(in srgb, var(--soft) 80%, var(--ask-text)); }
+.nbtns button.primary { background: var(--btn); color: var(--btn-text); }
 .nbtns button.primary:hover { background: var(--btn-hover); }
-#note.risky .nbtns button.primary { background: var(--risk-btn); color: #FFFFFF; }
+#note.risky .nbtns button.primary { background: var(--risk); color: #FFFFFF; }
 #note.risky .nbtns button.primary:hover { filter: brightness(1.06); }
-.nbtns button.quiet { border-color: transparent; color: var(--faint); padding: 0 6px; }
-.nbtns button.quiet:hover { color: var(--text); background: none; }
-.nmeta { flex: 1; min-width: 0; text-align: right; font-size: calc(var(--fs) - 1.5px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nbtns button.quiet { background: none; color: var(--dim); padding: 0 6px; }
+.nbtns button.quiet:hover { color: var(--ask-text); background: none; }
+.nmeta { flex: 1; min-width: 0; text-align: right; font-size: var(--t-sm); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .nfade { height: 2px; background: transparent; }
 .nfade span { display: block; height: 2px; width: 100%; background: var(--line2); transform-origin: left; animation: drain linear forwards; }
 #note:hover .nfade span { animation-play-state: paused; }
 @keyframes drain { to { transform: scaleX(0); } }
 
-/* What it asks */
-.ptitle { font-size: calc(var(--fs) + 0.5px); line-height: 1.35; font-weight: 600; color: var(--strong); margin: 1px 0 3px; overflow-wrap: anywhere; letter-spacing: -0.005em; }
-.pdetail { color: var(--dim); font-size: calc(var(--fs) - 0.5px); margin: 0 0 1px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.pcode { display: block; font: calc(var(--fs) - 1px)/1.5 var(--mono); color: var(--text); background: var(--soft); border-radius: 8px; padding: 8px 10px; margin: 4px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; user-select: text; }
-.prows { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 5px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--soft); font-size: calc(var(--fs) - 1px); }
-.prows dt { color: var(--faint); }
-.prows.plain dd { font-family: inherit; font-size: calc(var(--fs) - 1px); }
-.prows dd { margin: 0; color: var(--text); font-family: var(--mono); font-size: calc(var(--fs) - 1.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* What it asks: one sentence, the one thing it's about. */
+.ptitle { line-height: 1.5; color: var(--strong); margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.pdetail { color: var(--dim); margin: 2px 0 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pcode { display: block; font: var(--t-sm)/1.5 var(--mono); color: var(--ask-text); background: var(--ask-well); border-radius: var(--r-lg); padding: 7px 10px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; user-select: text; }
+.prows { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; padding: 7px 10px; border-radius: var(--r-lg); background: var(--ask-well); font-size: var(--t-sm); }
+.prows dt { color: var(--dim); }
+.prows.plain dd { font-family: inherit; }
+.prows dd { margin: 0; color: var(--ask-text); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Waiting for the user to sign in: it notices by itself */
-.pwatch { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--faint); font-size: calc(var(--fs) - 1px); }
-.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--ember); flex: none; animation: spin 0.9s linear infinite; }
+.pwatch { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--dim); font-size: var(--t-sm); }
+.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line2); border-top-color: var(--ask-text); flex: none; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .pfields { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
-.pchoice { display: flex; align-items: center; gap: 12px; padding: 0 8px; font-size: calc(var(--fs) - 1px); color: var(--faint); }
-.pchoice select { flex: 1; min-width: 0; height: 26px; border: 1px solid var(--line2); border-radius: 6px; background: transparent; color: var(--text); font: inherit; padding: 0 6px; }
-.pfields input, .qother input { height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--text); padding: 0 10px; font: calc(var(--fs) - 0.5px) var(--mono); outline: none; }
-.pfields input:focus, .qother input:focus { border-color: color-mix(in srgb, var(--ember) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 16%, transparent); }
-.pfields input::placeholder, .qother input::placeholder { color: var(--faint); font-family: -apple-system, system-ui, sans-serif; }
+.pchoice { display: flex; align-items: center; gap: 12px; padding: 0 2px; font-size: var(--t-sm); color: var(--dim); }
+.pchoice select { flex: 1; min-width: 0; height: 30px; border: 0; border-radius: var(--r-lg); background: var(--ask-well); box-shadow: inset 0 0 0 1px var(--line2); color: var(--ask-text); font: inherit; padding: 0 8px; }
+.pfields input, .qother input { height: 32px; border-radius: var(--r-lg); border: 0; background: var(--ask-well); box-shadow: inset 0 0 0 1px var(--line2); color: var(--ask-text); padding: 0 10px; font: var(--t-sm) var(--mono); outline: none; }
+.pfields input:focus, .qother input:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.pfields input::placeholder, .qother input::placeholder { color: var(--dim); font-family: var(--font); }
 
-/* An agent's question: its answers as a list, as in Claude Code. A number (or a box, when several
-   can be picked), the answer, and a line on what it means; the last row is your own answer. */
-.qopts { display: flex; flex-direction: column; gap: 2px; margin: 8px -8px 0; }
-.qopt { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 8px; text-align: left; width: 100%; }
-.qopt:hover, .qopt.sel { background: var(--hover); }
-.qnum { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line2); display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--dim); flex: none; margin-top: -1px; font-variant-numeric: tabular-nums; }
-.qopt.sel .qnum { border-color: var(--text); color: var(--text); }
-.qopt.on .qnum { background: var(--btn); border-color: transparent; color: var(--btn-text); }
+/* An agent's question: its answers as rows with quiet digits (a tick when several can be picked);
+   the last row takes your own words. */
+.qopts { display: flex; flex-direction: column; gap: 2px; margin: 8px -4px 0; }
+.qopt { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: var(--r-lg); text-align: left; width: 100%; }
+.qopt:hover, .qopt.sel { background: var(--soft); }
+.qnum { width: 10px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.qopt.sel .qnum, .qopt.on .qnum { color: var(--ask-text); }
 .qtxt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.qlabel { color: var(--strong); font-weight: 500; overflow-wrap: anywhere; }
-.qdesc { color: var(--faint); font-size: calc(var(--fs) - 1px); overflow-wrap: anywhere; }
-.qother { display: flex; align-items: center; gap: 10px; padding: 6px 8px 2px; }
-.qother input { flex: 1; min-width: 0; font-family: -apple-system, system-ui, sans-serif; }
+.qlabel { color: var(--strong); overflow-wrap: anywhere; }
+.qdesc { color: var(--dim); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.qother { display: flex; align-items: center; gap: 10px; padding: 6px 4px 2px; }
+.qother input { flex: 1; min-width: 0; font-family: var(--font); }
 
 /* A toast that only says how it went: one slim dark line with a tick, like the macOS HUD. */
-#note.info { width: fit-content; max-width: 320px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--btn); color: var(--btn-text); border-color: transparent; border-radius: 8px; }
-#note.info .nhead, #note.info .nfoot, #note.info .pdetail, #note.info .nfade { display: none; }
-#note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--btn-text); }
+#note.info { width: fit-content; max-width: 320px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--solid); color: var(--on-solid); box-shadow: var(--e-2); border-radius: var(--r-lg); }
+#note.info .nclose, #note.info .nfoot, #note.info .pdetail, #note.info .nfade { display: none; }
+#note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--on-solid); }
 #note.info .nbody::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 4.5px; margin-top: -4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
-#note.info .ptitle { margin: 0; font-size: var(--fs); font-weight: 500; color: var(--btn-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#note.info .ptitle { margin: 0; padding: 0; font-size: var(--fs); font-weight: 500; color: var(--on-solid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

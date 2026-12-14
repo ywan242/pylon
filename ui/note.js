@@ -41,7 +41,18 @@ function renderPrompt(p) {
   const body = $('nBody');
   body.innerHTML = '';
   const add = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; el.textContent = text; body.appendChild(el); return el; };
-  add('p', 'ptitle', p.title || '');
+  // Who asks, as a muted prefix to the one sentence ("Claude Code · Add Example?").
+  const t = add('p', 'ptitle', '');
+  const who = String(p.from || '').replace(/\s+(asks|wants to)\b/i, '');
+  const risky = /\brisky\b/.test(p.tone || '');
+  if (who || risky || p.state) {
+    const f = document.createElement('span');
+    f.className = 'pfrom';
+    if (who) f.append(who + ' · ');
+    if (risky || p.state) { const b = document.createElement(risky ? 'b' : 'span'); b.textContent = risky ? (p.state || 'Risky') : p.state; f.append(b, ' · '); }
+    t.appendChild(f);
+  }
+  t.append(p.title || '');
   if (p.detail) add(p.mono ? 'code' : 'p', p.mono ? 'pcode' : 'pdetail', p.detail);
   if (p.rows && p.rows.length) {
     const dl = document.createElement('dl');
