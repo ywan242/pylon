@@ -316,13 +316,24 @@ async function stillSignedIn(c) {
   wc.setAudioMuted(true);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   try {
-    wc.loadURL(c.home).catch(() => {});
-    // Settled: no navigation for 3 s (or 25 s in all).
     let last = Date.now();
     wc.on('did-start-navigation', () => { last = Date.now(); });
-    const until = Date.now() + 25000;
-    while (Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
-    const url = wc.getURL();
+    const land = async (to) => {
+      last = Date.now();
+      wc.loadURL(to).catch(() => {});
+      // Settled: no navigation for 3 s (or 25 s in all).
+      const until = Date.now() + 25000;
+      while (Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
+      return wc.getURL();
+    };
+    let url = await land(c.home);
+    // The page it landed on after signing in can be one that's used once (Shopify's sign-up
+    // store picker goes back through its account chooser): the last page seen signed in says
+    // more. When that one still opens, it's the home from now on.
+    if (signInUrl(url) && c.lastOk && c.lastOk !== c.home) {
+      const again = await land(c.lastOk);
+      if (!signInUrl(again) && /^https?:/.test(again) && !wc.isLoading()) { conns.update(c.id, { home: c.lastOk }); return true; }
+    }
     if (signInUrl(url)) {
       const now = conns.get(c.id);
       if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out' }); pushState(); }
@@ -337,6 +348,7 @@ function lookAgain(c, minMs) {
   lookedAt.set(c.id, Date.now());
   stillSignedIn(c).catch(() => {});
 }
+const lastOkAt = new Map(); // connection id → when its last signed-in page was written
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
   if (REFUSES.test(t.url) && signCards.get(t.id)) signCards.get(t.id).refused();
@@ -348,8 +360,14 @@ function learnHome(t) {
     return;
   }
   if (!t.wasSignIn) {
-    // Never seen signing in here: if the page shows it's signed in already, that's its home.
     const c = connOfTab(t);
+    // Signed in and somewhere on the site: the last such page, for the quiet look (stillSignedIn).
+    if (c && c.kind === 'web' && c.home && c.state === 'ok') {
+      let at = '';
+      try { const u = new URL(t.url); at = u.origin + u.pathname; } catch (e) { /* no address */ }
+      if (at && at !== c.lastOk && at !== c.home && Date.now() - (lastOkAt.get(c.id) || 0) > 60000) { lastOkAt.set(c.id, Date.now()); conns.update(c.id, { lastOk: at }); }
+    }
+    // Never seen signing in here: if the page shows it's signed in already, that's its home.
     if (c && c.kind === 'web' && !c.home && !t.lookedSignedIn) {
       t.lookedSignedIn = true;
       setTimeout(() => { looksSignedIn(t).then((yes) => { const n = conns.get(c.id); if (yes && n && !n.home && !t.wc.isDestroyed() && connOfTab(t) === n) homeFrom(t, n); }); }, 1500);
