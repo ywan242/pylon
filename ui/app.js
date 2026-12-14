@@ -171,6 +171,9 @@ function multiItems(mi, sep) {
       + `<div class="cb"><button class="p" data-ract="move-yes">Move</button><button class="q" data-ract="add-instead">Add to ${esc(to)} instead</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   }
   let h = `<div class="mh">${esc(label)}</div>`;
+  // A service's own row (a website and its APIs): its name is Pylon's to change.
+  const svcIds = RM.svc ? S.conns.filter((c) => c.svc === RM.svc && c.kind !== 'app').map((c) => c.id) : [];
+  if (svcIds.length && svcIds.length === ids.length && svcIds.every((id) => SEL.has(id))) h += mi('rename-svc', 'pen', 'Rename') + sep;
   if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
   else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
   if (ids.length === 1) h += sep + mi('task', 'plus', 'New task');
@@ -207,6 +210,7 @@ async function multiAct(act) {
   const ids = [...SEL], here = S.ws.cur;
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
   if (act === 'cancel') { closeMenu(); return; }
+  if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
   if (act === 'newws') { closeMenu(); WSM.open = true; WSM.edit = 'new'; renderWs(); return; }
   if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
   if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
@@ -258,7 +262,7 @@ document.addEventListener('contextmenu', (e) => {
   const ids = unitIds(u);
   if (!ids.length) return;
   if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); selAnchor = ids[0]; }
-  Object.assign(RM, { kind: 'multi', id: '', confirm: false, step: '', sub: '', check: null, at: { x: e.clientX, y: e.clientY } });
+  Object.assign(RM, { kind: 'multi', id: '', svc: u.dataset.svc || '', confirm: false, step: '', sub: '', check: null, at: { x: e.clientX, y: e.clientY } });
   renderSide();
 });
 function startRename(kind, id) {
@@ -458,7 +462,7 @@ function renderSide() {
     const needs = g.members.find((m) => m.state === 'needs' || m.ask), busy = g.members.some((m) => m.working);
     const chev = `<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>`;
     const row = RN.kind === 'svc' && RN.id === g.svc ? renameRow('row svc', lead)
-      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''} ${g.members.every((m) => SEL.has(m.id)) ? 'picked' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}${dots('svc', g.svc)}</button>`;
+      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''} ${g.members.every((m) => SEL.has(m.id)) ? 'picked' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}</button>`; // no ⋯: rename is in its right-click menu
     const list = isOpen ? g.members : g.members.filter((m) => m.id === S.src);
     return row + list.map((m) => connRow(m, true)).join('');
   }
