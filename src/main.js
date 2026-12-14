@@ -470,8 +470,8 @@ function showSource(src) {
   else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
   else if (conns.get(src)) openConn(src);
 }
-// Closing shows the next tab of the same source; the last page that isn't connected (or the last
-// new task) goes back to where you were before. Closing a connection's own page, or Settings, goes
+// Closing shows the next tab of the same source; the last tab of an app or connection goes Home;
+// the last page that isn't connected (or the last new task) goes back to where you were before. Closing a connection's own page, or Settings, goes
 // Home (the connection's other tabs keep running; its name in the panel brings them back); closing
 // a task's page goes back to where you were. Home itself stays.
 function closeTab(id) {
@@ -495,7 +495,8 @@ function closeTab(id) {
   const back = away ? (prevSrc !== src ? prevSrc : 'home') : src;
   if (!next) next = srcDefault(back, t);
   tabs.close(id, next ? next.id : undefined);
-  if (!next) showSource(back);
+  // Nothing of its own left open (an app's last tab, a website's): Home, not the same page again.
+  if (!next) showSource(back === src ? 'home' : back);
 }
 // The strip: the current source's tabs, its own page first (a stand-in until it's open). While a
 // task is open, only that task.
