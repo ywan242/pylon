@@ -218,9 +218,10 @@ function viewPic(p, thumb, name, full) {
   box.append(img);
   box.addEventListener('click', (e) => { e.stopPropagation(); closePic(); });
   document.body.append(box);
+  sendPane();
   (full ? full() : call('attach-full', p)).then((src) => { if (src && box.isConnected) img.src = src; }).catch(() => {});
 }
-function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); return true; } return false; }
+function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); sendPane(); return true; } return false; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
@@ -1025,7 +1026,9 @@ function sendPane() {
   if (FLOAT) return;
   const cur = T.cur;
   let msg;
-  if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
+  // A picture open large: the panel beside (a view of its own, drawn over this page) steps aside.
+  if (document.querySelector('.picview')) msg = { open: false, tab: '' };
+  else if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
     const r = $('pbody').getBoundingClientRect();
     msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
   } else if (T.expand && $('main').querySelector('.tp.open')) {
