@@ -1,9 +1,9 @@
 /* Cards: the vault's cards, what agents may pay with each, and what they paid. Its own page
    (browser://cards) and Settings › Cards. */
 /* Cards: the vault's cards, what agents may pay with each, and what they paid. */
-html, body { height: 100%; }
-body { overflow: hidden; }
-.wrap { display: flex; height: 100%; position: relative; }
+html:has(body.cardspage), body.cardspage { height: 100%; }
+body.cardspage { overflow: hidden; }
+.cardspage .wrap { display: flex; height: 100%; position: relative; }
 .main { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; transition: padding-right var(--d-slow) var(--ease-move); }
 .body { flex: 1; display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-1) var(--s-6) var(--s-12); max-width: 1080px; width: 100%; }
 .main.withside { padding-right: 396px; }
