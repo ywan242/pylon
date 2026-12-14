@@ -3074,12 +3074,12 @@ function wireTask(id, r) {
       // The files this turn made or changed, under its answer.
       const made = now && now.turnAt ? taskFiles(now).filter((f) => f.at >= now.turnAt - 1000).map((f) => f.name) : [];
       if (made.length) { const t2 = conns.task(id); conns.updateTask(id, { steps: t2.steps.concat([{ kind: 'files', names: made, at: Date.now() }]) }); }
-      // What the person queued meanwhile goes now: when the turn ended by itself, or Send now
-      // stopped it. Stopped with Stop, it waits for Send now.
+      // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
+      // stopped, or waiting for them.
       const upTo = sendNowAt.get(id);
       sendNowAt.delete(id);
       const after = conns.task(id);
-      if (after && (after.queue || []).length && (upTo || after.status === 'done' || after.status === 'failed')) {
+      if (after && (after.queue || []).length) {
         setTimeout(() => { try { sendQueued(id, upTo); } catch (e) { console.error('queued message:', e.message); } }, 0);
       }
       dropAutoDesign(id);
