@@ -431,12 +431,17 @@ function words(cmd) { // split like a shell, keeping quoted parts together
   return out;
 }
 const short = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > (n || 48) ? x.slice(0, (n || 48) - 1) + '…' : x; };
-function describe(cmd, out) {
+// A command's set-up (cd somewhere, NAME=value) says nothing about what it does: shown without it.
+const tidy = (cmd) => String(cmd || '').replace(/^(\s*(cd\s+("[^"]*"|'[^']*'|\S+)|[A-Za-z_]\w*=("[^"]*"|'[^']*'|[^\s;&]*))\s*(;|&&)\s*)+/, '');
+function describe(cmd, out, desc) {
   const first = String(out || '').split('\n').find((l) => l.trim()) || '';
-  const read = /^read (\S+)$/.exec(cmd);
-  if (read) return { icon: 'file', text: `Read ${read[1].split('/').pop()}` };
+  const file = /^(read|edit|write) (.+)$/.exec(cmd);
+  if (file) return { icon: file[1] === 'read' ? 'file' : 'edit', text: `${{ read: 'Read', edit: 'Edited', write: 'Wrote' }[file[1]]} ${file[2].split('/').pop()}` };
+  const look = /^search ([\s\S]+)$/.exec(cmd);
+  if (look) return { icon: 'find', text: `Searched for “${short(look[1], 40)}”` };
+  cmd = tidy(cmd);
   const w = words(cmd);
-  if (w[0] !== 'pyl') return { icon: 'run', text: short(cmd, 80), mono: true };
+  if (w[0] !== 'pyl') return desc ? { icon: 'run', text: short(desc, 90) } : { icon: 'run', text: short(cmd.split('\n')[0], 80), mono: true };
   const [, verb, conn, act, ...rest] = w;
   if (verb === 'web') {
     const arg = rest.filter((x) => !x.startsWith('--')).join(' ');
@@ -487,7 +492,7 @@ function stepHtml(s, i, t, n, showWhere) {
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';
-  const d = describe(s.cmd, s.out);
+  const d = describe(s.cmd, s.out, s.desc);
   const open = T.expanded.has(i);
   const err = s.state === 'error';
   // Why it failed: the first line that says something ("Exit code 64" doesn't).
@@ -508,7 +513,7 @@ function stepHtml(s, i, t, n, showWhere) {
 }
 // What a run of steps did, in a few words: "Ran 3 commands, read 2 files".
 const KIND = {
-  file: ['read', 'file', 'files'], open: ['opened', 'page', 'pages'], click: ['clicked', 'time', 'times'], type: ['typed', 'time', 'times'],
+  file: ['read', 'file', 'files'], edit: ['edited', 'file', 'files'], find: ['searched', 'time', 'times'], open: ['opened', 'page', 'pages'], click: ['clicked', 'time', 'times'], type: ['typed', 'time', 'times'],
   read: ['looked at', 'page', 'pages'], shot: ['took', 'screenshot', 'screenshots'], memo: ['used', 'memo note', 'memo notes'],
   vault: ['used', 'vault item', 'vault items'], add: ['added', 'connection', 'connections'], api: ['made', 'API call', 'API calls'], run: ['ran', 'command', 'commands'],
 };
@@ -516,7 +521,7 @@ function sumText(items) {
   const n = {}, order = [];
   items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
   // Clicking and typing on the same page read better as one thing.
-  const parts = order.map((k) => { const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
+  const parts = order.map((k) => { const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' || k === 'find' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
   const txt = (parts.length > 3 ? parts.slice(0, 3).concat('and more') : parts).join(', ');
   return txt[0].toUpperCase() + txt.slice(1);
 }
@@ -526,7 +531,7 @@ const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.ma
 function agentHtml(a, i, t) {
   // (Its last words are its answer, shown once, below.)
   const inner = t.steps.map((s, k) => ({ s, k })).filter((x) => x.s.sub === a.id && !(x.s.kind === 'text' && a.out && x.s.text.trim() === a.out.trim()));
-  const cmds = inner.filter((x) => x.s.kind === 'cmd').map((x) => ({ d: describe(x.s.cmd, x.s.out), n: 1 }));
+  const cmds = inner.filter((x) => x.s.kind === 'cmd').map((x) => ({ d: describe(x.s.cmd, x.s.out, x.s.desc), n: 1 }));
   const open = T.groups.has('a' + i);
   const run = a.state === 'run', bad = a.state === 'error';
   const did = cmds.length ? sumText(cmds) : run ? 'Starting' : 'No steps';
@@ -538,7 +543,7 @@ function agentHtml(a, i, t) {
       + (a.out ? `<div class="aans"><div class="aanl">Answer</div><div class="say">${md(a.out)}</div></div>` : '') + '</div>';
   } else if (run) {
     const now = [...inner].reverse().find((x) => x.s.kind === 'cmd');
-    if (now) body = `<div class="anow"><span class="ui-caret"></span>${esc(describe(now.s.cmd, now.s.out).text)}</div>`;
+    if (now) body = `<div class="anow"><span class="ui-caret"></span>${esc(describe(now.s.cmd, now.s.out, now.s.desc).text)}</div>`;
   }
   return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">${icon}`
     + `<span class="atx"><span class="atl">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
@@ -811,7 +816,7 @@ function stepsHtml(t) {
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
     const read = s.cmd.match(/^read (\S+)$/);
     if (read && (s.image || IS_SHOT.test(read[1]))) return;
-    const d = describe(s.cmd, s.out);
+    const d = describe(s.cmd, s.out, s.desc);
     const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
     const key = d.icon + '|' + d.text;
     if (same && last && last.key === key) { last.n++; return; }

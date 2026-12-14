@@ -2987,9 +2987,14 @@ function wireTask(id, r) {
       steps.push(Object.assign({ kind: 'agent', id: it.id, title: String(inp.description || String(inp.prompt || '').split('\n')[0] || 'Subagent').slice(0, 80), type: String(inp.subagent_type || ''), at: Date.now(), state: 'run' }, sub));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'tool') {
-      const cmd = it.command || (it.name === 'Read' ? `read ${String((it.input || {}).file_path || '')}` : it.name);
+      const inp = it.input || {};
+      const file = String(inp.file_path || inp.notebook_path || '');
+      const cmd = it.command || ({ Read: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'write', NotebookEdit: 'edit' }[it.name] && file ? `${{ Read: 'read', Write: 'write' }[it.name] || 'edit'} ${file}`
+        : (it.name === 'Grep' || it.name === 'Glob') && inp.pattern ? `search ${String(inp.pattern)}` : it.name);
       pending.set(it.id, steps.length);
-      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' }, sub));
+      // What the command is for, in the agent's words (Claude Code's description), shown instead of the command itself.
+      const desc = it.command && inp.description ? String(inp.description).slice(0, 140) : '';
+      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' }, desc ? { desc } : {}, sub));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'result') {
       const i = pending.get(it.id);
