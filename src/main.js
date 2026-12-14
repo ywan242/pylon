@@ -710,11 +710,14 @@ const ACTIVE = new Set(['running', 'needs']);
 // The connections a task uses: the one it was started from, the ones picked or @named, and the
 // ones its pyl commands went to.
 const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
-function taskUses(task) {
+// The connections a task uses. since: only its commands from then on (a running task's current
+// turn, so a connection it touched hours ago doesn't show as in use now).
+function taskUses(task, since) {
   const out = new Set([task.connId, ...(task.mentions || [])].filter((id) => id && conns.get(id)));
-  for (const s of task.steps) { const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD); const c = m && conns.find(m[2]); if (c) out.add(c.id); }
+  const steps = since ? task.steps.filter((s) => (s.at || 0) >= since) : task.steps;
+  for (const s of steps) { const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD); const c = m && conns.find(m[2]); if (c) out.add(c.id); }
   const nc = notesConn();
-  if (nc && task.steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(s.cmd))) out.add(nc.id);
+  if (nc && steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(s.cmd))) out.add(nc.id);
   return out;
 }
 // The pages a task works in, to show beside its conversation: a website's tab, an SSH host's
@@ -968,7 +971,7 @@ function pylState() {
   const activeTask = cur && cur.kind === 'task' ? cur.task : '';
   const working = new Set();
   const waiting = cardsWaiting();
-  for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t)) working.add(id);
+  for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t, t.turnAt || 0)) working.add(id);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
     conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
