@@ -563,7 +563,7 @@ task the user started.
 
   pyl tasks [list] [<words>]                 newest first: id, when, status, name, its answer's first line;
                                              with words, the ones whose prompt or answer has them
-  pyl tasks show <id> [--steps]              what it was asked, its answer, and the files it saved
+  pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
                                              and what came back
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
@@ -1075,7 +1075,7 @@ function makePylon(o) {
     return mine;
   }
   async function webNow(conn, argv, who, ctx) {
-    const action = argv[0] || 'open';
+    const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
@@ -2386,7 +2386,7 @@ function makePylon(o) {
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show <id> [--steps] (your own task too: its id is in PYL_TASK)';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show [<id>] [--steps] (no id: this task)';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
@@ -2400,6 +2400,8 @@ function makePylon(o) {
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
     if (sub === 'show' || sub === 'view') {
+      // No id (or only --steps): the task asking.
+      if (!argv[1] || argv[1].startsWith('--')) argv = [sub, ctx.task || '', ...argv.slice(1)];
       const t = seen.find((x) => x.id === argv[1]);
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
       const dir = t.folder ? taskDir(t.id) : '';
@@ -3006,6 +3008,7 @@ function makePylon(o) {
     // spellings (pyl browse download <url>, --links, --screenshot) still work.
     const ACTS = ['text', 'links', 'screenshot', 'download'];
     const valuedB = ['--out', '--max-chars', '--match', '--from'];
+    argv = argv.map((a, i) => (a === 'shot' && !valuedB.includes(argv[i - 1]) ? 'screenshot' : a));
     const actAt = argv.findIndex((a, i) => ACTS.includes(a) && !valuedB.includes(argv[i - 1]));
     const act = actAt >= 0 ? argv[actAt] : '';
     argv = actAt >= 0 ? argv.filter((a, i) => i !== actAt) : argv;
@@ -3489,7 +3492,7 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
-    if (verb === 'files') {
+    if (verb === 'files' || verb === 'file') {
       const r = await filesCmd(argv.slice(1), who, ctx);
       log({ who, task: ctx.task || '', conn: 'files', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
@@ -3531,7 +3534,7 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
-    if (verb === 'notes') {
+    if (verb === 'notes' || verb === 'note') {
       const r = await notesCmd(argv.slice(1), who, ctx);
       log({ who, task: ctx.task || '', conn: (notesApp() || {}).id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
