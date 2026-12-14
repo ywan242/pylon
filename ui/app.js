@@ -30,7 +30,7 @@ const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.ico
 // Connections: the first ten, the rest behind "Show more". Tasks: their own section, those that
 // need you first; the ones from the last day (or the latest few when none are), the rest behind "All tasks".
 const SHOW = { conns: false, tasks: false };
-const CONN_CAP = 10, TASK_CAP = 8, TASK_RECENT = 4;
+const CONN_CAP = 5, TASK_CAP = 8, TASK_RECENT = 4;
 const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
@@ -446,7 +446,7 @@ function renderSide() {
     const head = grouped && x.grp !== lastGrp ? `<div class="sidegrp">${esc(x.grp)}</div>` : '';
     lastGrp = x.grp;
     return head + (x.members ? svcRows(x) : connRow(x));
-  }).join('') + (!grouped && units.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show less' : `Show ${units.length - CONN_CAP} more`) : '')
+  }).join('') + (!grouped && units.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show fewer' : 'All connections', SHOW.conns ? '' : String(units.length)) : '')
     : '<div class="empty-side">No connections yet. <button id="emptyAdd">Add</button></div>';
   function connRow(x, sub) {
     const off = !x.state && x.kind === 'ssh';
