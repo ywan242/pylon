@@ -161,6 +161,9 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .bar2 textarea { flex: 1; min-width: 0; align-self: center; border: 0; outline: none; background: transparent; resize: none; font-size: var(--t-md); line-height: 24px; height: 24px; max-height: 168px; padding: 0; margin: var(--s-1) 0; user-select: text; color: var(--text); }
 .bar2 textarea:focus-visible { outline: none; }
 .bar2 textarea::placeholder { color: var(--text-faint); }
+/* A suggested next task, gray in the empty box, with the key that puts it in. */
+.bar2.ghost:has(textarea:placeholder-shown)::after { content: 'Tab'; align-self: center; margin: 0 4px; padding: 1px 6px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-faint); font-size: var(--t-xs); line-height: 16px; order: 1; }
+.bar2.ghost .send { order: 2; }
 .bar2 .ic { width: var(--h-lg); height: var(--h-lg); margin: 2px 0; }
 .bar2 .ic svg { width: 16px; height: 16px; }
 .send, .stopb { width: var(--h-lg); height: var(--h-lg); margin: 2px; border: 0; padding: 0; border-radius: 50%; background: var(--solid); color: var(--on-solid); display: grid; place-items: center; flex: none; transition: opacity var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out); }

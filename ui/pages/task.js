@@ -684,16 +684,12 @@ function renderDock(t, cur, busy, working, w, signPage) {
     put($('dock'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
-    r.placeholder = hint;
+    // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
+    T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
+    r.placeholder = T.ghost || hint;
+    r.closest('.bar2').classList.toggle('ghost', !!T.ghost);
     if (r.value !== keep) { r.value = keep; grow(r); }
-    // A task done: a likely next task in the box, selected so typing replaces it (once per suggestion,
-    // and never over what's being written).
-    const sug = t.status === 'done' && !rt && t.next ? `${t.id}|${t.next}` : '';
-    if (sug && T.suggested !== sug && !r.value && !T.att.length) {
-      T.suggested = sug;
-      r.value = t.next; grow(r);
-      r.focus(); r.select();
-    }
+    if (T.ghost && T.suggested !== t.id + '|' + t.next) { T.suggested = t.id + '|' + t.next; r.focus(); }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
     markQ();
@@ -1251,6 +1247,8 @@ function sendState(r) {
   b.classList.toggle(b.dataset.busy ? 'hid' : 'off', empty);
 }
 document.addEventListener('keydown', (e) => {
+  // Tab in the empty box: the suggested next task goes in, to send or change.
+  if (e.target.id === 'replyText' && e.key === 'Tab' && !e.shiftKey && T.ghost && !e.target.value) { e.preventDefault(); e.target.value = T.ghost; grow(e.target); e.target.dispatchEvent(new Event('input', { bubbles: true })); return; }
   if (e.target.id === 'replyText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('reply').requestSubmit(); return; }
   if (e.target.id === 'mtalkText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('mtalk').requestSubmit(); return; }
   if (e.key === 'Escape' && T.member && !document.querySelector('.ask')) { T.member = null; T.stick = true; renderTask(); return; }
