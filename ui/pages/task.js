@@ -104,7 +104,10 @@ function howPicker(agent, model, effort) {
   const mName = model ? ((o.models.find((x) => x.id === model) || {}).name || model) : d.model;
   const m = o.models.find((x) => x.id === (model || ((T.ready || {}).models || {})[agent] || o.model));
   const levels = agent === 'antigravity' ? [] : (m && m.efforts.length ? m.efforts : o.efforts || []);
-  const label = [mName, levels.length ? (effort ? EFFORT_NAME[effort] || effort : d.effort) : ''].filter(Boolean).join(' · ');
+  // The model, then its effort lighter, as Claude Code shows it ("Opus 5.5 Medium"); Auto is the
+  // agent picking it per step, said as "Auto effort" so it isn't read as the approval mode.
+  const eff = levels.length ? (effort ? EFFORT_NAME[effort] || effort : d.effort) : '';
+  const label = `${esc(mName)}${eff ? `<span class="eff">${esc(eff === 'Auto' || eff === 'Default' ? eff + ' effort' : eff)}</span>` : ''}`;
   const item = (kind, v, n, note, on) => `<button role="menuitemradio" aria-checked="${on}" data-how="${kind}" data-v="${esc(v)}"><span class="mt"><span>${esc(n)}</span>${note ? `<span class="md">${esc(note)}</span>` : ''}</span>${on ? ICONS.check : '<i class="nochk"></i>'}</button>`;
   const hd = (t) => `<div class="mhd">${t}</div>`;
   const models = o.models.filter((x) => x.name !== d.model);
@@ -114,7 +117,7 @@ function howPicker(agent, model, effort) {
     + (levels.length ? hd('Effort') + item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)
       + levels.filter((l) => EFFORT_NAME[l] !== d.effort).map((l) => item('effort', l, EFFORT_NAME[l] || l, EFFORT_NOTE[l] || '', l === effort)).join('') : '')
     + `<div class="mfoot">Just this task. Defaults are in Settings › Agents.</div></div>`;
-  return `<button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen ? 'true' : 'false'}" title="Model and effort for this task">${esc(label)}${ICONS.chev}</button>` + menu;
+  return `<button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen ? 'true' : 'false'}" title="Model and effort for this task">${label}${ICONS.chev}</button>` + menu;
 }
 function setHow(kind, v) {
   T.howOpen = false;
@@ -222,6 +225,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
 }, true);
+const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // What a task made, under its answer: pictures as pictures (click: large), other files as links
 // (click: open). Right-click either: Show in Finder.
 function outFiles(files, kb) {
@@ -479,6 +483,8 @@ function describe(cmd, out) {
 function stepHtml(s, i, t, n, showWhere) {
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${md(s.text)}</div>`;
+  // What a turn made, under its answer (the ones still there).
+  if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';
   const d = describe(s.cmd, s.out);
@@ -556,25 +562,20 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const qq = q0 && q0.type === 'question' ? q0 : null;
   const q = qq ? null : q0;
   if (!qq) T.qFor = '';
+  // The agent's question (pyl ask): a card above the box, its answers as rows. Click or press a
+  // number; with several to pick, numbers tick and Done sends. Writing in the box instead answers
+  // in your own words.
+  let qhtml = '';
   if (qq) {
-    // The agent's question (pyl ask): its answers as a list, as in Claude Code. Click or press a
-    // number; with several to pick, numbers tick and Submit sends. The last row takes your own words.
-    T.opts = null;
-    T.keyFor = '';
-    if (T.qFor !== qq.id) {
-      T.qFor = qq.id;
-      T.q = { sel: 0, on: new Set(), q: qq };
-      const n = qq.options.length;
-      put($('dock'), `<div class="ask question" role="dialog" aria-label="${esc(qq.ask)}">`
-        + `<div class="askfrom"><span class="ui-dot agent"></span><span>${esc(qq.from || 'The agent asks')}</span></div>`
-        + `<span class="askh">${esc(qq.ask)}</span>`
-        + (n ? `<div class="qopts">${qq.options.map((o, i) => `<button class="qopt" data-qi="${i}"><span class="qnum">${qq.multi ? '' : i + 1}</span><span class="qtxt"><span class="qlabel">${esc(o.label)}</span>${o.desc ? `<span class="qdesc">${esc(o.desc)}</span>` : ''}</span></button>`).join('')}</div>` : '')
-        + `<form class="qother" id="qOtherForm"><input class="ui-field" id="qOther" placeholder="${n ? 'Other answer' : 'Your answer'}" autocomplete="off" spellcheck="true"></form>`
-        + `<div class="opts">${qq.multi ? '<button class="ui-button primary opt" data-q="submit">Submit</button>' : ''}<button class="ui-button quiet opt" data-q="skip" data-tip="Let the agent decide (esc)">Skip</button></div></div>`);
-      markQ();
-      if (!n) $('qOther').focus();
-    }
-  } else if (!q && t.key) {
+    if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
+    qhtml = `<div class="qcard" role="dialog" aria-label="${esc(qq.ask)}">`
+      + `<div class="qwho"><span class="ui-dot agent"></span>${esc(qq.from || 'The agent asks')}</div>`
+      + `<div class="qtext">${esc(qq.ask)}</div>`
+      + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}"><span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}</button>`).join('')}</div>` : '')
+      + (qq.multi ? '<div class="qdone"><button class="ui-button primary sm" data-q="submit">Done</button></div>' : '')
+      + '</div>';
+  }
+  if (!qq && !q && t.key) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
@@ -588,7 +589,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const first = document.querySelector('#keyForm input');
       if (first) first.focus();
     }
-  } else if (!q && t.pay) {
+  } else if (!qq && !q && t.pay) {
     // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from
     // the vault into the page; only a security code, when the card asks for one, is typed here.
     T.opts = null;
@@ -606,7 +607,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
         + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
         + `<div class="paynote">${esc(p.note)}</div></form>`);
     }
-  } else if (!q && t.signin) {
+  } else if (!qq && !q && t.signin) {
     T.keyFor = '';
     // Waiting for a sign-in: the same card as a question. Where to sign in, and that it goes on
     // by itself; a saved password fills in with one click.
@@ -639,9 +640,9 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // Replying to a change: the box says which; it goes to that change, even while the task works.
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
-    if (rt) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    if (rt || qq) busy = false;
+    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
+    put($('dock'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     r.placeholder = hint;
@@ -656,6 +657,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
+    markQ();
   }
 }
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
@@ -916,12 +918,9 @@ function renderTask() {
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
-  // What it made: the files in the task's folder, under its answer once it has finished (not at
-  // the bottom while it works, when they're half made and the conversation is still growing).
-  if (t.files && t.files.length && !working) {
-    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    h += outFiles(t.files, kb);
-  }
+  // What it made: each turn's files are under that turn's answer (its 'files' step). A task from
+  // before turns kept them: all its files under the last answer, once it has finished.
+  if (t.files && t.files.length && !working && !t.steps.some((x) => x.kind === 'files')) h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
@@ -1019,11 +1018,11 @@ async function loadTask() {
 }
 function markQ() {
   if (!T.q) return;
-  for (const b of document.querySelectorAll('.qopt')) {
+  for (const b of document.querySelectorAll('.qcard .qi')) {
     const i = Number(b.dataset.qi);
     b.classList.toggle('sel', i === T.q.sel);
     b.classList.toggle('on', T.q.on.has(i));
-    if (T.q.q.multi) b.querySelector('.qnum').textContent = T.q.on.has(i) ? '✓' : '';
+    if (T.q.q.multi) b.querySelector('.k').textContent = T.q.on.has(i) ? '✓' : '';
   }
 }
 function pickQ(i) {
@@ -1033,12 +1032,12 @@ function pickQ(i) {
   T.q.sel = i;
   markQ();
 }
-function sendQ(picked, skip) {
+function sendQ(picked, skip, words) {
   if (!T.q) return;
   const idx = picked || Array.from(T.q.on).sort((a, b) => a - b);
-  const text = (($('qOther') || {}).value || '').trim();
-  if (!skip && !idx.length && !text) { if ($('qOther')) $('qOther').focus(); return; }
-  for (const b of document.querySelectorAll('.ask.question button, .ask.question input')) b.disabled = true;
+  const text = String(words || '').trim();
+  if (!skip && !idx.length && !text) { if ($('replyText')) $('replyText').focus(); return; }
+  for (const b of document.querySelectorAll('.qcard button')) b.disabled = true;
   const q = T.q.q;
   T.q = null;
   call('task-answer', skip ? { id: T.id, choice: 'skip' } : { id: T.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text });
@@ -1166,6 +1165,15 @@ document.addEventListener('submit', async (e) => {
   if (!text && !T.att.length) return;
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
+  // A question waiting: what's written in the box is the answer, in the user's own words.
+  if (T.q && document.querySelector('.qcard') && !T.att.length) {
+    if (!text) return;
+    sendQ([], false, text);
+    $('replyText').value = '';
+    T.stick = true;
+    setTimeout(loadTask, 150);
+    return;
+  }
   if (T.replyTo) {
     if (!text) return;
     const [item, id] = T.replyTo.key.split('|');
@@ -1192,7 +1200,7 @@ document.addEventListener('paste', (e) => {
   const files = e.clipboardData && Array.from(e.clipboardData.files || []);
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
-document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qopt'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
+document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qcard .qi'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
 function sendState(r) {
@@ -1206,19 +1214,18 @@ document.addEventListener('keydown', (e) => {
   if (e.target.id === 'mtalkText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('mtalk').requestSubmit(); return; }
   if (e.key === 'Escape' && T.member && !document.querySelector('.ask')) { T.member = null; T.stick = true; renderTask(); return; }
   // The agent's question: numbers pick (or tick), ↑/↓ move, return answers, esc skips.
-  if (T.q && document.querySelector('.ask.question')) {
+  if (T.q && document.querySelector('.qcard')) {
     const n = T.q.q.options.length;
-    if (e.target.id === 'qOther') {
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (e.target.value.trim() || T.q.on.size) sendQ(); }
-      else if (e.key === 'ArrowUp' && n) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; markQ(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+    if (e.target.id === 'replyText') {
+      // In the box: ↑ from an empty box goes up to the answers.
+      if (e.key === 'ArrowUp' && n && !e.target.value) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; markQ(); }
       return;
     }
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); pickQ(Number(e.key) - 1); }
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
       e.preventDefault();
-      if (e.key === 'ArrowDown' && T.q.sel === n - 1) { $('qOther').focus(); return; }
+      if (e.key === 'ArrowDown' && T.q.sel === n - 1) { $('replyText').focus(); return; }
       T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; markQ();
     } else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
     else if (e.key === 'Escape') { e.preventDefault(); sendQ(undefined, true); }

@@ -2831,6 +2831,7 @@ function runTask(task, text, first, shown) {
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
+  conns.updateTask(task.id, { turnAt: Date.now() }); // the files this turn makes show under it
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
@@ -3043,6 +3044,9 @@ function wireTask(id, r) {
     else if (it.kind === 'end') {
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      // The files this turn made or changed, under its answer.
+      const made = now && now.turnAt ? taskFiles(now).filter((f) => f.at >= now.turnAt - 1000).map((f) => f.name) : [];
+      if (made.length) { const t2 = conns.task(id); conns.updateTask(id, { steps: t2.steps.concat([{ kind: 'files', names: made, at: Date.now() }]) }); }
       // What the person queued meanwhile goes now: when the turn ended by itself, or Send now
       // stopped it. Stopped with Stop, it waits for Send now.
       const upTo = sendNowAt.get(id);

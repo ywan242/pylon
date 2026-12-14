@@ -215,6 +215,22 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .opts .ui-button { height: var(--h-lg); padding: 0 var(--s-3); }
 .opt.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* An agent's question: its answers as a list. */
+/* The agent's question: a card above the box, the same width, with a gap. */
+.qcard { margin: 0 0 10px; padding: 14px 16px 10px; background: var(--bg); border-radius: var(--r-xl); box-shadow: var(--e-1); display: flex; flex-direction: column; gap: 10px; animation: pyl-in var(--d-base) var(--ease-out); }
+.qcard .qwho { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-faint); }
+.qcard .qtext { font-size: var(--t-md); line-height: 21px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
+.qcard .qlist { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.qcard .qi { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font-size: var(--t-sm); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+.qcard .qi.sel { background: var(--hover); }
+.qcard .qi:disabled { opacity: 0.4; }
+.qcard .qi .k { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: var(--t-xs); font-weight: 500; color: var(--text-faint); box-shadow: inset 0 0 0 1px var(--line); }
+.qcard .qi.sel .k { color: var(--text); box-shadow: inset 0 0 0 1px var(--text-dim); }
+.qcard .qi.on .k { background: var(--solid); color: var(--on-solid); box-shadow: none; }
+.qcard .qi .d { color: var(--text-faint); }
+.qcard .qdone { display: flex; justify-content: flex-end; }
+body.float .qcard { margin-bottom: 6px; padding: 10px 12px 8px; border-radius: var(--r-md); }
+/* Under the box: the model, then its effort lighter (as Claude Code shows it). */
+.modebtn .eff { color: var(--text-faint); margin-left: 2px; }
 .qopts { display: flex; flex-direction: column; gap: 2px; margin: var(--s-1) calc(-1 * var(--s-2)) 0; }
 .qopt { display: flex; align-items: flex-start; gap: 10px; padding: 6px var(--s-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; width: 100%; transition: background-color var(--d-fast) var(--ease-out); }
 .qopt.sel { background: var(--hover); }
