@@ -610,6 +610,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   if (qq) {
     if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
     qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}">`
+      + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
       + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>`
       + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}"><span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}</button>`).join('')}</div>` : '')
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
