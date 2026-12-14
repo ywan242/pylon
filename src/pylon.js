@@ -304,11 +304,23 @@ pyl apps guide has the whole spec.
   pyl apps open <cmd>                        show its page
   pyl apps shot <cmd> [--width 480]          pictures of its page as it runs, to look at
   pyl apps play <cmd> "<steps>" [--new] [--width 960 --height 640]
-                                             use its page as a person would, to test or play it:
-                                             steps split by ; — key <Key> [<ms held>] [x<times>],
-                                             type <text>, click <x> <y>, wait <ms>, shot. It stays
-                                             open between calls; each ends with a picture and what
-                                             the page printed ("key Space; hold Right 800; shot")
+                                             use its page as a person would, to test or play it.
+                                             Steps, split by ;
+                                               keys: key <Key> [<ms held>] [x<times>]; down <Key> /
+                                                 up <Key> to hold several at once; type <text>
+                                               mouse: click|rclick|dclick <x> <y>; move <x> <y> [<ms>];
+                                                 drag <x1> <y1> <x2> <y2> [<ms>]; look <dx> <dy> [<ms>]
+                                                 (a locked-pointer camera); wheel <dy>
+                                               gamepad: pad <A|B|X|Y|LB|RB|LT|RT|Start|Back|Up…> [<ms>];
+                                                 stick left|right <x> <y> [<ms>] (-1 to 1)
+                                               look: read <expr>, … (values on the page: put the
+                                                 game's state on window, like window.game);
+                                                 perf [<ms>] (fps, slowest frame, stutters);
+                                                 clip [<ms>] [<frames>] (frames in one picture,
+                                                 to judge motion); shot; wait <ms>
+                                             It stays open between calls; each ends with a picture
+                                             and what the page printed ("down Up; down Right; wait
+                                             800; up Right; up Up; read game.score; perf 2000")
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
   pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
   pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its

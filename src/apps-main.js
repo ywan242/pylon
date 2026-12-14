@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { net, Notification } = require('electron');
+const { net, Notification, nativeImage } = require('electron');
 const { makeAppRunner } = require('./app-run');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
@@ -318,7 +318,7 @@ function setupApps(M) {
   // game keeps its state from one call to the next. Steps: key <Key> [<ms held>], type <text>,
   // click <x> <y>, wait <ms>, shot. Each call ends with a picture, and what the page printed.
   const plays = new Map(); // `${task}:${cmd}` → { w, logs, timer }
-  const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace' };
+  const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace', control: 'Control', ctrl: 'Control', alt: 'Alt', option: 'Alt', cmd: 'Meta', meta: 'Meta', delete: 'Delete' };
   async function play(ws, cmd, steps, o, ctx) {
     if (wsOf(ws) !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
@@ -345,39 +345,159 @@ function setupApps(M) {
     const shots = [];
     const snap = async () => { const f = path.join(dir, `${cmd}-play-${Date.now()}.png`); let img = await wc.capturePage(); if (img.getSize().width > p.width) img = img.resize({ width: p.width }); fs.writeFileSync(f, img.toPNG()); shots.push(f); }; // page pixels, as click takes them
     p.w.focusOnWebView && p.w.focusOnWebView();
-    const list = String(steps || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 60);
+    const list = String(steps || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 80);
+    const keyOf = (a, st) => { const k = KEYS[String(a || '').toLowerCase()] || a; if (!k) throw new Error(`Which key? ${st}`); return k; };
+    const held = new Set(); // keys held down (down <Key>) until up <Key>, or the end of this call
+    let mouse = p.mouse || { x: Math.round(o.width / 2), y: Math.round(o.height / 2) };
+    const mods = () => [...held].map((k) => ({ Shift: 'shift', Control: 'control', Alt: 'alt', Meta: 'meta' })[k]).filter(Boolean);
+    // The mouse through DevTools: its moves carry movementX/Y (a locked-pointer camera) and the
+    // buttons held (a drag), which plain input events don't.
+    const dbg = wc.debugger;
+    if (!dbg.isAttached()) { try { dbg.attach('1.3'); } catch (e) { /* another one has it */ } }
+    const MODS = { alt: 1, control: 2, meta: 4, shift: 8 };
+    const mouseEv = (type, x, y, button, buttons, clickCount) => dbg.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: button || 'none', buttons: buttons || 0, clickCount: clickCount || 0, modifiers: mods().reduce((a, m) => a | MODS[m], 0) });
+    let pressed = 0; // the buttons held now (1 left, 2 right)
+    const moveTo = async (x, y, ms) => {
+      // In small steps, so a locked pointer and a drag both see the way there.
+      const n = Math.max(1, Math.round((ms || 0) / 16));
+      const x0 = mouse.x, y0 = mouse.y;
+      for (let i = 1; i <= n; i++) {
+        const xi = Math.round(x0 + ((x - x0) * i) / n), yi = Math.round(y0 + ((y - y0) * i) / n);
+        await mouseEv('mouseMoved', xi, yi, pressed & 1 ? 'left' : pressed & 2 ? 'right' : 'none', pressed);
+        if (n > 1) await sleep(16);
+      }
+      mouse = p.mouse = { x, y };
+    };
+    const num = (v, st) => { const n = Number(v); if (!Number.isFinite(n)) throw new Error(`A number, please: ${st}`); return n; };
+    const js = (code) => wc.executeJavaScript(code, true);
+    // A gamepad the page sees through navigator.getGamepads(), standard layout.
+    const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, select: 8, start: 9, ls: 10, rs: 11, up: 12, down: 13, left: 14, right: 15, home: 16 };
+    const padInit = `(() => { if (window.__pylPad) return; const pad = { id: 'Pylon virtual pad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
+      axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+      window.__pylPad = pad; navigator.getGamepads = () => [pad, null, null, null];
+      const e = new Event('gamepadconnected'); e.gamepad = pad; window.dispatchEvent(e); })()`;
+    const padSet = (code) => js(`${padInit}; (() => { const pad = window.__pylPad; ${code}; pad.timestamp = performance.now(); })()`);
+    const said = []; // what read, perf and clip found, for the output
+    // A hidden window can't lock the pointer: here a lock is granted as the page asks (the moves
+    // carry movementX/Y as they would), so a game that waits for it plays on.
+    await js(`(() => { if (window.__pylLock) return; window.__pylLock = true; let on = null;
+      Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get() { return on; } });
+      Element.prototype.requestPointerLock = function () { on = this; document.dispatchEvent(new Event('pointerlockchange')); return Promise.resolve(); };
+      Document.prototype.exitPointerLock = function () { on = null; document.dispatchEvent(new Event('pointerlockchange')); };
+      addEventListener('keydown', (e) => { if (e.key === 'Escape' && on) document.exitPointerLock(); }, true); })()`).catch(() => {});
     for (const st of list) {
       const [verb, ...args] = st.split(/\s+/);
       const v = verb.toLowerCase();
       if (v === 'key' || v === 'press' || v === 'hold') {
-        const k = KEYS[String(args[0] || '').toLowerCase()] || (String(args[0] || '').length === 1 ? args[0] : args[0]);
-        if (!k) throw new Error(`Which key? ${st}`);
+        const k = keyOf(args[0], st);
         const ms = Number(args[1]) || (v === 'hold' ? 500 : 60);
         const times = Math.max(1, Math.min(50, Number((args[2] || '').replace(/^x/, '')) || 1));
         for (let i = 0; i < times; i++) {
-          wc.sendInputEvent({ type: 'keyDown', keyCode: k });
-          if (k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
+          wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: mods() });
+          if (k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k, modifiers: mods() });
           await sleep(ms);
-          wc.sendInputEvent({ type: 'keyUp', keyCode: k });
+          wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: mods() });
           if (times > 1) await sleep(40);
         }
+      } else if (v === 'down' || v === 'up') {
+        // Keys held together: down Right; down Up; wait 800; up Right; up Up.
+        const k = keyOf(args[0], st);
+        if (v === 'down') { wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: mods() }); if (k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k }); held.add(k); }
+        else { held.delete(k); wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: mods() }); }
       } else if (v === 'type') {
         for (const ch of st.slice(verb.length).trim()) { wc.sendInputEvent({ type: 'keyDown', keyCode: ch }); wc.sendInputEvent({ type: 'char', keyCode: ch }); wc.sendInputEvent({ type: 'keyUp', keyCode: ch }); await sleep(30); }
-      } else if (v === 'click') {
+      } else if (v === 'click' || v === 'rclick' || v === 'dclick') {
         const x = Math.round(Number(args[0])), y = Math.round(Number(args[1]));
-        if (!(x >= 0 && y >= 0)) throw new Error(`click <x> <y>, in the page's pixels: ${st}`);
-        wc.sendInputEvent({ type: 'mouseMove', x, y });
-        wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-        await sleep(50);
-        wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+        if (!(x >= 0 && y >= 0)) throw new Error(`${v} <x> <y>, in the page's pixels: ${st}`);
+        const button = v === 'rclick' ? 'right' : 'left', bit = button === 'right' ? 2 : 1;
+        await moveTo(x, y, 0);
+        for (let c = 1; c <= (v === 'dclick' ? 2 : 1); c++) {
+          await mouseEv('mousePressed', x, y, button, bit, c);
+          await sleep(50);
+          await mouseEv('mouseReleased', x, y, button, 0, c);
+        }
+      } else if (v === 'move') {
+        // move <x> <y> [<ms>]: the mouse there (hover, aim), over <ms>.
+        await moveTo(Math.round(num(args[0], st)), Math.round(num(args[1], st)), Number(args[2]) || 0);
+      } else if (v === 'drag') {
+        // drag <x1> <y1> <x2> <y2> [<ms>]: press, move, let go (drag a piece, rotate a view).
+        const [x1, y1, x2, y2] = args.slice(0, 4).map((a) => Math.round(num(a, st)));
+        await moveTo(x1, y1, 0);
+        await mouseEv('mousePressed', x1, y1, 'left', 1, 1);
+        pressed = 1;
+        await moveTo(x2, y2, Number(args[4]) || 300);
+        pressed = 0;
+        await mouseEv('mouseReleased', x2, y2, 'left', 0, 1);
+      } else if (v === 'look') {
+        // look <dx> <dy> [<ms>]: turn a camera on a locked pointer (or move by that much).
+        const dx = num(args[0], st), dy = num(args[1], st);
+        await moveTo(Math.round(mouse.x + dx), Math.round(mouse.y + dy), Number(args[2]) || 200);
+      } else if (v === 'wheel') {
+        const dy = num(args[0], st);
+        await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', x: mouse.x, y: mouse.y, deltaX: 0, deltaY: dy });
+      } else if (v === 'pad') {
+        // pad <button> [<ms>]: press a gamepad button (A B X Y LB RB LT RT Back Start LS RS Up Down Left Right).
+        const b = PAD[String(args[0] || '').toLowerCase()];
+        if (b === undefined) throw new Error(`Which button? ${Object.keys(PAD).join(' ')}: ${st}`);
+        await padSet(`pad.buttons[${b}] = { pressed: true, touched: true, value: 1 }`);
+        await sleep(Number(args[1]) || 120);
+        await padSet(`pad.buttons[${b}] = { pressed: false, touched: false, value: 0 }`);
+      } else if (v === 'stick') {
+        // stick left|right <x> <y> [<ms>]: tilt a stick (-1 to 1; y down is +), then let it go.
+        const side = String(args[0] || '').toLowerCase();
+        if (side !== 'left' && side !== 'right') throw new Error(`stick left|right <x> <y> [<ms>]: ${st}`);
+        const i = side === 'left' ? 0 : 2, x = Math.max(-1, Math.min(1, num(args[1], st))), y = Math.max(-1, Math.min(1, num(args[2], st)));
+        await padSet(`pad.axes[${i}] = ${x}; pad.axes[${i + 1}] = ${y}`);
+        await sleep(Number(args[3]) || 500);
+        await padSet(`pad.axes[${i}] = 0; pad.axes[${i + 1}] = 0`);
+      } else if (v === 'read') {
+        // read <expressions, split by commas>: values from the page (what the game puts on window).
+        const exprs = st.slice(verb.length).split(',').map((x) => x.trim()).filter(Boolean);
+        for (const e of exprs) {
+          let out;
+          try { out = await js(`(() => { try { const v = (${e}); return v === undefined ? 'undefined' : JSON.stringify(v, (k, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x)).slice(0, 400); } catch (err) { return 'error: ' + err.message; } })()`); }
+          catch (err) { out = 'error: ' + err.message; }
+          said.push(`read ${e} = ${out}`);
+        }
+      } else if (v === 'perf') {
+        // perf [<ms>]: frames per second, the slowest frame and how many stuttered, as it runs.
+        const ms = Math.max(500, Math.min(15000, Number(args[0]) || 3000));
+        const r = await js(`new Promise((done) => { const t = []; let last = performance.now(); const end = last + ${ms};
+          const f = (now) => { t.push(now - last); last = now; if (now < end) requestAnimationFrame(f); else {
+            const n = t.length, s = t.slice().sort((a, b) => a - b);
+            done({ n, fps: Math.round(n / (${ms} / 1000)), avg: Math.round(${ms} / Math.max(1, n) * 10) / 10, p95: Math.round(s[Math.floor(n * 0.95)] * 10) / 10, worst: Math.round(s[n - 1] * 10) / 10, slow: t.filter((x) => x > 33.4).length,
+              heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null }); } };
+          requestAnimationFrame(f); })`);
+        said.push(`perf over ${ms} ms: ${r.fps} fps (${r.n} frames), frame ${r.avg} ms on average, 95% under ${r.p95} ms, worst ${r.worst} ms, ${r.slow} stutter${r.slow === 1 ? '' : 's'} over 33 ms${r.heap ? `, ${r.heap} MB of JS memory` : ''}`);
+      } else if (v === 'clip') {
+        // clip [<ms>] [<frames>]: frames over <ms> in one picture, left to right, top to bottom, to judge motion.
+        const ms = Math.max(200, Math.min(10000, Number(args[0]) || 2000)), n = Math.max(2, Math.min(12, Number(args[1]) || 6));
+        const frames = [];
+        const t0 = Date.now();
+        for (let i = 0; i < n; i++) {
+          const want = t0 + (ms * i) / (n - 1);
+          await sleep(want - Date.now());
+          frames.push(await wc.capturePage());
+        }
+        const cols = n <= 4 ? 2 : 3, rows = Math.ceil(n / cols), fw = Math.round(p.width / cols), sz = frames[0].getSize(), fh = Math.round((sz.height * fw) / sz.width);
+        const G = 4, W = fw * cols + G * (cols - 1), H = fh * rows + G * (rows - 1), out = Buffer.alloc(W * H * 4, Buffer.from([200, 200, 200, 255])); // light lines between frames
+        frames.forEach((img, i) => {
+          const b = img.resize({ width: fw, height: fh }).toBitmap(), cx = (i % cols) * (fw + G), cy = Math.floor(i / cols) * (fh + G);
+          for (let y = 0; y < fh; y++) b.copy(out, ((cy + y) * W + cx) * 4, y * fw * 4, (y + 1) * fw * 4);
+        });
+        const f = path.join(dir, `${cmd}-clip-${Date.now()}.png`);
+        fs.writeFileSync(f, nativeImage.createFromBitmap(out, { width: W, height: H }).toPNG());
+        shots.push(f);
+        said.push(`clip: ${n} frames over ${ms} ms in ${path.basename(f)}, left to right, top to bottom`);
       } else if (v === 'wait') await sleep(Number(args[0]) || 500);
       else if (v === 'shot' || v === 'screenshot') await snap();
-      else throw new Error(`No step "${verb}". Steps: key <Key> [<ms held>] [x<times>], type <text>, click <x> <y>, wait <ms>, shot.`);
+      else throw new Error(`No step "${verb}". Steps: key <Key> [<ms>] [x<times>], down <Key>, up <Key>, type <text>, click|rclick|dclick <x> <y>, move <x> <y> [<ms>], drag <x1> <y1> <x2> <y2> [<ms>], look <dx> <dy> [<ms>], wheel <dy>, pad <button> [<ms>], stick left|right <x> <y> [<ms>], read <expr, …>, perf [<ms>], clip [<ms>] [<frames>], wait <ms>, shot.`);
     }
+    for (const k of held) wc.sendInputEvent({ type: 'keyUp', keyCode: k }); // nothing stays held after the call
     await sleep(150);
     await snap();
     const logs = p.logs.splice(0);
-    return { shots, logs, started };
+    return { shots, logs, started, said };
   }
 
   /* ---------- Opening it ---------- */
@@ -604,7 +724,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const width = Math.max(320, Math.min(1920, Number(flag('width')) || 960)), height = Math.max(320, Math.min(1200, Number(flag('height')) || 640));
       const steps = argv.slice(2).filter((x, i, a) => !/^--/.test(x) && !/^--(width|height)$/.test(a[i - 1] || '')).join(' ');
       const r = await play(ws, cmd, steps, { width, height, fresh: argv.includes('--new') }, ctx);
-      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
+      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.${r.said && r.said.length ? `\n\n${r.said.join('\n')}` : ''}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
     }
     if (sub === 'logs') {
       const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));
