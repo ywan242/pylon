@@ -7,8 +7,8 @@
 // What differs from the others, and how it's handled:
 // - No flag for extra instructions: they go in GEMINI.md in the workspace, which agy reads by
 //   itself (Codex doesn't, so it isn't told twice).
-// - No per-run list of allowed commands: one rule in agy's own settings allows `pyl` (added once,
-//   leaving everything else there as it was); in print mode anything not allowed is refused.
+// - Permissions: on a Mac it runs in Pylon's own sandbox with its prompts off for the run (no
+//   change to agy's saved settings); elsewhere rules for the usual commands go in its settings.
 // - A known agy bug where print mode never says the turn is over: once the answer is complete
 //   and nothing more comes, the turn is ended here.
 const { spawn } = require('child_process');
@@ -16,6 +16,7 @@ const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const seatbelt = require('./seatbelt');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
@@ -98,20 +99,28 @@ class AntigravityRunner extends EventEmitter {
     fs.mkdirSync(this.cwd, { recursive: true });
     // Pylon's instructions, where agy looks for them.
     if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
-    if (this.pyl && this.pyl.cmds) PYL_RULES = this.pyl.cmds.map((c) => `command(${c})`);
-    allowPyl();
+    // On a Mac, agy runs in Pylon's own sandbox (src/seatbelt.js), the boundary every agent has:
+    // so its own prompts are off for this run only (--settings, never saved), and it may read,
+    // write and run anything there. Without it: only the usual commands, added to its settings.
+    const own = !!this.pyl && seatbelt.available();
+    if (!own && this.pyl && this.pyl.cmds) PYL_RULES = this.pyl.cmds.map((c) => `command(${c})`);
+    if (!own) allowPyl();
     // accept-edits: allowed commands (pyl) run straight away. In agy's default mode for print runs
     // ("auto") they're tried in its terminal sandbox first, where pyl can't run, so each first try
-    // failed. Anything not allowed is refused either way.
+    // failed.
     const args = ['-p', prompt, '--output-format', 'stream-json', '--print-timeout', '60m', '--disable-slash-commands', '--mode', 'accept-edits'];
+    if (own) args.push('--settings', JSON.stringify({ toolPermission: 'always-proceed', allowNonWorkspaceAccess: true, enableTerminalSandbox: false,
+      permissions: { allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)'], deny: ['command(ssh)', 'command(scp)', 'command(sftp)', 'command(security)'] } }));
     if (o.model) args.push('--model', o.model);
     if (o.effort) args.push('--effort', o.effort);
     if (this.conversationId) args.push('--conversation', this.conversationId);
-    for (const d of (this.pyl && this.pyl.writable) || []) args.push('--add-dir', d);
+    // The task's folder first: agy runs its commands in a workspace folder, not where it started.
+    for (const d of this.pyl ? [this.cwd].concat(this.pyl.writable || []) : []) args.push('--add-dir', d);
 
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
-    const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     this.proc = proc;
     this.stopped = false;
     const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), finished: false, quiet: null };

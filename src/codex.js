@@ -5,6 +5,7 @@
 const { spawn } = require('child_process');
 const EventEmitter = require('events');
 const fs = require('fs');
+const seatbelt = require('./seatbelt');
 const os = require('os');
 const path = require('path');
 const { loginEnv, cleanEnv, sh, explain, SYSTEM } = require('./claude');
@@ -104,7 +105,11 @@ class CodexRunner extends EventEmitter {
     ];
     // A Pylon task: no MCP; pyl reaches Pylon on 127.0.0.1, so the sandbox lets it connect.
     const pylConf = this.pyl ? [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`] : null;
-    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
+    // A Pylon task on a Mac runs in Pylon's own sandbox (src/seatbelt.js), the same boundary as the
+    // other agents', so Codex's own is off: its workspace-write mode allows no writes outside its
+    // roots (package caches, Downloads), and can't keep it from Pylon's data.
+    const own = this.pyl && seatbelt.available();
+    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
     for (const x of pylConf || conf) args.push('-c', x);
     const model = o.model || await liveModel(c);
     if (model) args.push('-m', model);
@@ -114,7 +119,8 @@ class CodexRunner extends EventEmitter {
 
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
-    const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = proc;
     this.stopped = false;
     let buf = '', err = '', answered = false, failed = false;

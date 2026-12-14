@@ -2372,9 +2372,9 @@ const TASK_SYSTEM = [
   'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
-  'Your shell commands run in a sandbox: they write only in your task folder, the connection folders and /tmp, and Pylon\'s own data folder',
-  '(~/Library/Application Support/Pylon: the vault, sign-ins) and other workspaces\' folders are closed to them on purpose. That is not the user\'s',
-  'setting, so never ask them to change it. In the sandbox curl can\'t check https certificates: fetch with python3 (urllib or requests), WebFetch',
+  'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
+  '(~/Library/Application Support/Pylon: the vault, sign-ins), its SSH sessions, other workspaces\' folders, and writing in ~/.ssh or the Keychain.',
+  'That is not the user\'s setting, so never ask them to change it. In the sandbox curl can\'t check https certificates: fetch with python3 (urllib or requests), WebFetch',
   'or pyl browse instead. Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was.',
   'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
   'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
@@ -2470,19 +2470,23 @@ function newRunner(agent, task) {
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
-  const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+  const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
-    'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(bash:*)', 'Bash(sh:*)', 'Bash(zsh:*)', 'Bash(eval:*)', 'Bash(security:*)', 'Bash(sqlite3:*)'];
+    'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)'];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
   // sessions, and writes only in the task's workspace, the connection folders and temp; so any
   // ordinary command may run, not only the ones named above (those stay, should a Mac not sandbox:
   // then it doesn't run at all). pyl runs inside it too, and reaches Pylon by its socket only.
+  // One rule for every agent: read and write anywhere (package caches, Downloads, other projects),
+  // run any command; closed are Pylon's data, its SSH sessions and other workspaces, and writing
+  // in ~/.ssh or the Keychain.
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
   const closed = [data, pylon.sshDir, ...others].map(real);
+  const noWrite = closed.concat([path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real));
   const settingsJson = {
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
-      filesystem: { denyRead: closed, denyWrite: closed, allowWrite: [real(mine), real(cdir), real(dir), '/private/tmp', real(os.tmpdir()), ...(imp ? [real(improve.src), real(improve.gitDir()), real(improve.base)] : [])] },
+      filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(imp ? [real(improve.src), real(improve.gitDir()), real(improve.base)] : [])] },
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
@@ -2495,7 +2499,7 @@ function newRunner(agent, task) {
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
-  const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir].concat(imp ? [improve.src, improve.base] : []), cmds: CMDS, settings: settingsJson } };
+  const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir].concat(imp ? [improve.src, improve.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {
