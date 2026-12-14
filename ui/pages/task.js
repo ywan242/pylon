@@ -9,6 +9,7 @@ const T = {
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
   build: params.get('build') === '1', // Build an app: the agent builds one with the person
+  improve: params.get('improve') === '1', // Improve Pylon's first message: the agent changes Pylon itself
   b: params.get('b') || '', // in App Builder: the app being built
   solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
   openChanges: new Set(), att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
@@ -47,12 +48,12 @@ const MARK = (st) => (st === 'running' ? '<span class="ui-caret"></span>' : st =
 
 /* ---------- A new task ---------- */
 function buildNew() {
-  document.title = T.build ? 'New app' : 'New task';
+  document.title = T.build ? 'New app' : T.improve ? 'Improve Pylon' : 'New task';
   document.body.className = 'taskpage';
   const R = T.ready || {};
   const agent = R.agent || 'claude';
   $('main').innerHTML = `<div class="nt">
-    <div class="thead"><span class="ttl">${T.build ? 'New app' : 'New task'}</span></div>
+    <div class="thead"><span class="ttl">${T.build ? 'New app' : T.improve ? 'Improve Pylon' : 'New task'}</span></div>
     <div class="mid"><div class="pick" id="pick"></div></div>
     <div class="dock">
       <div class="bar2" id="box">
@@ -241,6 +242,7 @@ const isOn = (id) => id === T.connId || T.picked.has(id);
 function renderPick() {
   let h = '';
   if (T.build) h += '<div class="pfoot">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
+  else if (T.improve) h += '<div class="pfoot">Say what Pylon should do better: a bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
     h += `<div class="pfoot">Recent tasks</div>`;
     h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="rmark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
@@ -248,7 +250,7 @@ function renderPick() {
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
   put($('selLabel'), sel.length ? `${chipOf(small(sel[0]))}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
-  $('prompt').placeholder = T.build ? 'What should the app do?' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
+  $('prompt').placeholder = T.build ? 'What should the app do?' : T.improve ? 'What should change in Pylon?' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
 function mentionMenu() {
@@ -313,7 +315,7 @@ async function run() {
   if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
     T.att = [];
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
@@ -1218,6 +1220,14 @@ document.addEventListener('keydown', (e) => {
 let soon = null;
 const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
+// Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
+api.on('focus', async (f) => {
+  if (!f || !f.attach) return;
+  try { T.att.push(await call('attach-add', { path: f.attach.path })); } catch (e) { /* call() said why */ }
+  drawAtt();
+  const b = attBox();
+  if (b) { if (f.attach.text && !b.value.trim()) b.value = f.attach.text; b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+});
 api.on('designs', reload);
 api.on('asks', reload);
 // The part a change is on, lit up on the design: while its card is hovered, or replied to.

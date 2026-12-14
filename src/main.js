@@ -38,6 +38,17 @@ const SH = require('./sheets');
 const { Designs } = require('./designs');
 const DB = require('./dashboards');
 const { Apps } = require('./apps');
+const { makeImprove } = require('./improve');
+let improve = null; // src/improve.js: Improve Pylon, where an agent changes Pylon itself
+// What went wrong in Pylon lately (the errors it printed), for Improve Pylon: pyl pylon errors.
+const RECENT_ERRORS = [];
+{
+  const orig = console.error.bind(console);
+  console.error = (...a) => {
+    try { RECENT_ERRORS.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 3000)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
+    orig(...a);
+  };
+}
 const { Builds } = require('./builds');
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
@@ -2445,6 +2456,10 @@ function newRunner(agent, task) {
   const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
+  // Improve Pylon: the agent works in its copy of Pylon's source, and may write there (and in the
+  // git folder the copy shares with the Pylon in use). That Pylon's own files stay read-only.
+  let imp = false, wdir = dir;
+  if ((conns.task(task.id) || task).improve && improve && improve.available()) { try { wdir = improve.ensureSync(); imp = true; } catch (e) { console.error('Improve Pylon: no copy', e); } }
   // What a coding agent uses day to day: files anywhere but Pylon's own data, scripts in any
   // of the usual languages, git, the package managers, the web. Not: shells that run any string
   // (bash -c), ssh (servers go through pyl), the Keychain, or anything naming Pylon's data
@@ -2466,7 +2481,7 @@ function newRunner(agent, task) {
   const closed = [data, pylon.sshDir, ...others].map(real);
   const settingsJson = {
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
-      filesystem: { denyRead: closed, denyWrite: closed, allowWrite: [real(mine), real(cdir), real(dir), '/private/tmp', real(os.tmpdir())] },
+      filesystem: { denyRead: closed, denyWrite: closed, allowWrite: [real(mine), real(cdir), real(dir), '/private/tmp', real(os.tmpdir()), ...(imp ? [real(improve.src), real(improve.gitDir()), real(improve.base)] : [])] },
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
@@ -2479,7 +2494,7 @@ function newRunner(agent, task) {
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
-  const opts = { cwd: dir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir], cmds: CMDS, settings: settingsJson } };
+  const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir].concat(imp ? [improve.src, improve.base] : []), cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {
@@ -2568,6 +2583,117 @@ function taskFiles(task) {
   return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
+// Improve Pylon (Settings › Improve Pylon, src/improve.js): one task that goes on, where an agent
+// changes Pylon itself with the person. Its first message carries this.
+function improvePrompt() {
+  return `[This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
+1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran), pyl pylon errors (what Pylon printed as errors lately), pyl pylon suggestions (what other agents suggested).
+2. Bring the copy up to date before you change it: pyl pylon sync.
+3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it); pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Put before and after pictures in your reply (their paths), so the user sees what changed.
+5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
+6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
+Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
+}
+// After a restart: the update Pylon reopened with (or the one boot.js took back), told to the
+// Improve Pylon task so its agent checks it.
+function improveAfterStart() {
+  const ok = global.pylonStarted ? global.pylonStarted() : null;
+  const bad = improve ? improve.afterStart() : null;
+  const m = bad || ok;
+  if (!m || !m.task) return;
+  const t = conns.task(m.task);
+  if (!t) return;
+  const id = String(m.to || '').slice(0, 7);
+  const note = bad
+    ? `[Pylon couldn't start with the update “${m.summary}” (${id}). ${m.how === 'failed' ? 'Going back failed too: tell the user, with what to run.' : `It went back to the version before (${m.how === 'reverted' ? `the update is reverted${m.pushedBack ? ' and that pushed' : ', not pushed yet'}` : 'reset'}).`} What went wrong:\n${m.why}\nFind out why in your copy (pyl pylon sync first), fix it, try it in the test copy, and ask to update again.]`
+    : `[Pylon reopened with the update “${m.summary}” (${id})${m.pushed ? '' : ', not pushed to GitHub'}. Check it started right (pyl pylon errors, pyl pylon state), then tell the user in a line or two.]`;
+  try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.` }); } catch (e) { console.error('Improve Pylon: note', e); }
+}
+// pyl pylon: Improve Pylon's own commands (any agent may suggest).
+const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon.
+
+  pyl pylon state                            the status of everything
+  pyl pylon errors [--n 80]                  what Pylon printed as errors lately
+  pyl pylon suggestions [--clear]            what agents suggested
+  pyl pylon sync                             bring your copy up to date with the Pylon in use
+  pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
+  pyl pylon test shot <page> [--js "<js>"] [--width 1200 --height 820]
+  pyl pylon test eval <page> "<js>"
+  pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
+  pyl pylon versions                         the latest changes in the Pylon in use
+  pyl pylon undo <id>                        take one back (asks the user)
+  pyl pylon suggest "<what and why>"         from any task: a change Pylon should make`;
+function pylonState() {
+  const out = [];
+  const head = (h) => out.push('', h);
+  out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')} · approval: ${settings.get('mode')}`);
+  head('Workspaces:');
+  for (const w of workspaces.list()) out.push(`  ${w.id}  ${w.name}${w.id === wsNow() ? '  (shown)' : ''}`);
+  head('Connections:');
+  for (const c of conns.list().filter((x) => x.kind !== 'app')) out.push(`  ${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${(c.state || 'unchecked').padEnd(9)} ${c.stateNote || ''}${c.kind !== 'app' ? `  [${wsOf(c).join(', ')}]` : ''}`);
+  head('Apps:');
+  for (const w of workspaces.list()) {
+    try { for (const a of bundle(w.id).apps.list()) out.push(`  ${a.cmd.padEnd(16)} ${a.ok ? 'ok' : 'problems: ' + (a.problems || []).join('; ').slice(0, 200)}${a.page === false ? ' (tool)' : ''}  [${w.name}]`); } catch (e) { /* */ }
+  }
+  head('Tasks:');
+  const by = {};
+  for (const t of conns.tasks) by[t.status] = (by[t.status] || 0) + 1;
+  out.push('  ' + Object.entries(by).map(([k, v]) => `${v} ${k}`).join(', '));
+  for (const t of conns.tasks.filter((x) => ['running', 'needs', 'failed'].includes(x.status)).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20))
+    out.push(`  ${t.id}  ${t.status.padEnd(8)} ${(t.name || String(t.prompt || '').split('\n')[0]).slice(0, 70)}${t.error ? '  — ' + String(t.error).split('\n')[0].slice(0, 120) : ''}`);
+  const w = conns.list().filter((c) => c.state === 'needs');
+  if (w.length) { head('Needs the user:'); for (const c of w) out.push(`  ${c.name}: ${c.stateNote || 'needs you'}`); }
+  head(`Errors lately: ${RECENT_ERRORS.length} (pyl pylon errors)`);
+  if (improve) out.push(`Test copy: ${improve.running() ? 'running' : 'not running'}`);
+  return out.join('\n');
+}
+async function pylonCmd(argv, who, ctx) {
+  const [sub, ...rest] = argv;
+  const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
+  const words = (skip) => rest.filter((a, i) => !a.startsWith('--') && !skip.includes(rest[i - 1])).join(' ').trim();
+  if (sub === 'suggest') {
+    const text = words([]).slice(0, 1500);
+    if (!text) return { out: 'pyl pylon suggest "<what Pylon should change, and why>"', code: 64 };
+    const t = ctx.task && conns.task(ctx.task);
+    const list = (settings.get('pylonSuggestions') || []).concat([{ text, from: agentName(who), task: ctx.task || '', taskName: t ? t.name || '' : '', at: Date.now() }]).slice(-100);
+    settings.set('pylonSuggestions', list);
+    sendPages('tasks', null);
+    return { out: 'Saved for Improve Pylon (Settings › Improve Pylon). Go on with your task.', code: 0 };
+  }
+  const t = ctx.task && conns.task(ctx.task);
+  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (Settings › Improve Pylon). From here you can suggest a change: pyl pylon suggest "<what and why>"', code: 3 };
+  if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
+  if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the Improve Pylon agent itself asks to update.', code: 3 };
+  if (!improve || !improve.available()) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
+  try {
+    if (sub === 'state' || sub === 'status') return { out: pylonState(), code: 0 };
+    if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
+    if (sub === 'suggestions') {
+      const list = settings.get('pylonSuggestions') || [];
+      if (rest.includes('--clear')) { settings.set('pylonSuggestions', []); sendPages('tasks', null); return { out: `Cleared ${list.length}.`, code: 0 }; }
+      return { out: list.length ? list.map((x, i) => `${i + 1}. ${x.text}\n   ${x.from}${x.taskName ? ` in “${x.taskName}”` : ''}${x.task ? ` (${x.task})` : ''} · ${new Date(x.at).toLocaleString()}`).join('\n') + '\n\nDone with them: pyl pylon suggestions --clear' : 'No suggestions.', code: 0 };
+    }
+    if (sub === 'sync') return await improve.sync();
+    if (sub === 'versions') return { out: await improve.versions(), code: 0 };
+    if (sub === 'update') return await improve.update(words([]), ctx, who);
+    if (sub === 'undo') return await improve.undo(rest[0] || '', ctx, who);
+    if (sub === 'test') {
+      const [what, page, ...more] = rest;
+      const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
+      if (what === 'start') return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 };
+      if (what === 'restart') { improve.stop(); await new Promise((r) => setTimeout(r, 1500)); return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
+      if (what === 'stop') return { out: improve.stop(), code: 0 };
+      if (what === 'pages') return { out: await improve.pagesText(), code: 0 };
+      if (what === 'logs') return { out: improve.logs(Number(flag('n')) || 80), code: 0 };
+      if (what === 'shot') return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0), code: 0 };
+      if (what === 'eval') return { out: await improve.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
+      return { out: IMPROVE_USAGE, code: 64 };
+    }
+  } catch (e) { return { out: e.message, code: 1 }; }
+  return { out: IMPROVE_USAGE, code: 64 };
+}
+
 // A task that builds an app made for Pylon with the person ("Build an app").
 const BUILD_PROMPT = `[This task builds something made for Pylon with the user (Build one, on the Apps page): a window with this conversation and, beside it, its Design, App and Files tabs. It can be whatever they ask for, and you pick its shape: an app with a page and functions; a tool, with functions and no page (agents use it through pyl; it isn't in the sidebar); a web page or small site, a page with no functions; a game. Each is an app's folder, so it gets a draft, versions and Update the same way. This window is only where it's made: it's used in Pylon (in the sidebar, beside tasks, or by agents through pyl). Read the guide first: pyl apps guide (Building one, and Its data). Then, leaving out steps that don't fit what it is (a tool has no screens to design):
 1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
@@ -2636,6 +2762,7 @@ function taskPrompt(task, text, first) {
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
   if (task.build) return BUILD_PROMPT + '\n\n' + text;
+  if (task.improve) return improvePrompt() + '\n\n' + text;
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
@@ -4274,6 +4401,29 @@ async function shotNote(rel, store) {
 }
 const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
 const openTask = (id) => { const b = buildOfTask(id); if (b) return openBuild(b.id); return openPage(`browser://task/?id=${encodeURIComponent(id)}`); };
+// Improve Pylon's task (one, kept going), or its first message's page. With a picture of a page
+// (Suggest a change to Pylon), it comes attached to the message being written.
+function improveOpen(attach) {
+  const t = conns.task(settings.get('improveTask') || '');
+  const tab = t ? openTask(t.id) : openPage('browser://task/?improve=1');
+  if (attach && tab && tab.wc) {
+    const go = () => { if (!tab.wc.isDestroyed()) tab.wc.send('page:focus', { attach }); };
+    if (tab.wc.isLoading()) tab.wc.once('did-finish-load', () => setTimeout(go, 300)); else go();
+  }
+}
+async function suggestChange() {
+  const a = tabs.active;
+  let attach = null;
+  try {
+    if (a && !a.wc.isDestroyed()) {
+      const img = await a.wc.capturePage();
+      const f = path.join(os.tmpdir(), `pylon-page-${Date.now().toString(36)}.png`);
+      fs.writeFileSync(f, img.toPNG());
+      attach = { path: f, text: `On ${a.wc.getTitle() || 'this page'} (${String(a.wc.getURL()).replace(/\?.*$/, '')}): ` };
+    }
+  } catch (e) { /* no picture */ }
+  improveOpen(attach);
+}
 const newTask = (connId) => openPage(`browser://task/?conn=${encodeURIComponent(connId || '')}`);
 
 async function connCheck(c) {
@@ -4758,6 +4908,11 @@ async function pageCommand(t, cmd, arg) {
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
+    case 'improve-open': improveOpen(); return true;
+    case 'improve-info': {
+      const t = conns.task(settings.get('improveTask') || '');
+      return { available: !!(improve && improve.available()), root: improve ? improve.root.replace(os.homedir(), '~') : '', status: t ? t.status : '', updated: t ? t.updated : 0, suggestions: (settings.get('pylonSuggestions') || []).length };
+    }
     case 'task-run': {
       const hasFiles = (Array.isArray(a.files) ? a.files : []).some(staged);
       const text = String(a.prompt || '').trim() || (hasFiles ? 'See the attached files.' : '');
@@ -4773,6 +4928,8 @@ async function pageCommand(t, cmd, arg) {
       const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
       if (how.model || how.effort) conns.updateTask(task.id, how);
+      // Improve Pylon: there's one, and this is it from now on.
+      if (a.improve) { conns.updateTask(task.id, { improve: true, name: 'Improve Pylon' }); settings.set('improveTask', task.id); }
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
       const files = attachMove(task, a.files);
       if (files.length) conns.updateTask(task.id, { attached: files });
@@ -5493,6 +5650,7 @@ function buildMenu() {
     { label: app.name, submenu: [
       { role: 'about' }, { type: 'separator' },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings('') },
+      { label: 'Suggest a Change to Pylon…', click: () => suggestChange() },
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] },
     { label: 'File', submenu: [
@@ -5952,6 +6110,8 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
+  improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length });
+  setTimeout(improveAfterStart, 20000);
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   watchDesign();
   designChanged();
@@ -5985,7 +6145,7 @@ async function start() {
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {

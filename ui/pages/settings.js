@@ -348,6 +348,20 @@ function renderVault() {
   $('vault').innerHTML = h;
 }
 
+/* ---------- Improve Pylon ---------- */
+// One task that goes on: an agent changes Pylon itself (src/improve.js). Here's its door.
+function renderImprove() {
+  const el = $('improve');
+  const v = S.improve;
+  if (!el || !v) return;
+  const st = v.status === 'running' ? state('warn', 'Working') : v.status === 'needs' ? state('warn', 'Needs you') : v.status ? state('off', 'Updated ' + ago(v.updated)) : '';
+  el.innerHTML = head('Improve Pylon', 'An agent changes Pylon itself: a fix, an improvement, something new. It works in a copy and tests it there. Nothing changes until you say Update, and then it goes to GitHub too.')
+    + '<div class="group">' + (v.available
+      ? row('The conversation', `${v.status ? 'One conversation that goes on.' : 'Starts when you say what should change.'}${v.suggestions ? ` ${v.suggestions} suggestion${v.suggestions === 1 ? '' : 's'} from agents waiting in it.` : ''}`, `${st}${btn('Open', 'improve-open', {}, 'primary')}`)
+      : row('Not available', `This Pylon isn't run from its source, so it can't change itself.`)) + '</div>';
+}
+async function loadImprove() { S.improve = await call('improve-info'); renderImprove(); }
+
 /* ---------- Privacy ---------- */
 function renderPrivacy() {
   const P = S.privacy;
@@ -391,7 +405,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderImprove(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -500,6 +514,7 @@ document.addEventListener('click', async (e) => {
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-add': wsAdd(); break;
     case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
+    case 'improve-open': call('improve-open'); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault
     case 'vault-new': S.edit = { kind: d.kind }; renderVault(); setTimeout(() => { const f = document.querySelector('[data-vault-form] input'); if (f) f.focus(); }, 0); break;
@@ -611,6 +626,7 @@ function prefs(p) {
   document.body.classList.toggle('small', p.uiText === 'small');
   document.body.classList.toggle('large', p.uiText === 'large');
 }
+api.on('tasks', () => loadImprove());
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
 api.on('gate', () => {});
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); loadImages(); } });
@@ -638,7 +654,7 @@ api.on('login', (m) => {
   prefs(await call('prefs'));
   renderAll();
   S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true); loadImages();
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadImprove(); loadPrivacy(); loadSetup(true); loadImages();
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();

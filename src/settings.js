@@ -9,6 +9,8 @@ const DEFAULTS = {
   theme: 'light',         // system | light | dark
   uiText: 'default',      // small | default | large
   pageZoom: 100,          // default zoom for web pages, in percent
+  improveTask: '',        // Improve Pylon's task (src/improve.js): the one conversation that goes on
+  pylonSuggestions: [],   // changes to Pylon agents suggested (pyl pylon suggest), for Improve Pylon
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
   tabs: 'names',          // names | icons: the tab column
   sideHidden: false,      // the tab column hidden (⌘\ or the button) for more room

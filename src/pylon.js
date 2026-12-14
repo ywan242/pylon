@@ -283,8 +283,9 @@ More:
   pyl image make | edit …                    make a picture, or change one (pyl image help)
   pyl crew add | say | end …                 bring other agents in to debate, review or test your
                                              work; you moderate (pyl crew help)
-  pyl skills [show <name>]                   how to use each app well: when it fits, and its guide
-${Object.values(APPS).filter((x) => x.cmd).map((x) => `  pyl ${x.cmd} …`.padEnd(45) + x.about).join('\n')}
+  pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
+  pyl skills [show <name>]                   when each app fits, and its guide
+  pyl pylon suggest "<what and why>"         a change Pylon itself should make, for the user
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
@@ -2378,7 +2379,9 @@ function makePylon(o) {
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
     const ws = wsOf(ctx);
-    const mine = conns.tasks.filter((t) => (t.ws || 'personal') === ws && t.id !== ctx.task);
+    // Improve Pylon's agent sees every task, in every workspace.
+    const all = !!(ctx.task && conns.task(ctx.task) && conns.task(ctx.task).improve);
+    const mine = conns.tasks.filter((t) => (all || (t.ws || 'personal') === ws) && t.id !== ctx.task);
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
     if (sub === 'show' || sub === 'view') {
@@ -3539,6 +3542,12 @@ function makePylon(o) {
       return r;
     }
     if (verb === 'skills' || verb === 'skill') return skillsCmd(argv.slice(1), ctx);
+    if (verb === 'pylon') {
+      let r;
+      try { r = o.pylonCmd ? await o.pylonCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     if (verb === 'tools') {
       let r;
       try { r = o.toolsCmd ? await o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
