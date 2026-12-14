@@ -1069,15 +1069,15 @@ function pickQ(i) {
   T.q.sel = i;
   markQ();
 }
-function sendQ(picked, skip, words) {
+function sendQ(picked, skip, words, files) {
   if (!T.q) return;
   const idx = picked || Array.from(T.q.on).sort((a, b) => a - b);
   const text = String(words || '').trim();
-  if (!skip && !idx.length && !text) { if ($('replyText')) $('replyText').focus(); return; }
+  if (!skip && !idx.length && !text && !(files && files.length)) { if ($('replyText')) $('replyText').focus(); return; }
   for (const b of document.querySelectorAll('.qcard button')) b.disabled = true;
   const q = T.q.q;
   T.q = null;
-  call('task-answer', skip ? { id: T.id, choice: 'skip' } : { id: T.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text });
+  call('task-answer', skip ? { id: T.id, choice: 'skip' } : { id: T.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: files || [] });
 }
 function answer(v) {
   if (!T.task || !T.task.ask) return;
@@ -1203,9 +1203,10 @@ document.addEventListener('submit', async (e) => {
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
-  if (T.q && document.querySelector('.qcard') && !T.att.length) {
-    if (!text) return;
-    sendQ([], false, text);
+  // Files with it go with the answer.
+  if (T.q && document.querySelector('.qcard')) {
+    sendQ([], false, text, T.att.map((f) => f.path));
+    T.att = [];
     $('replyText').value = '';
     T.stick = true;
     setTimeout(loadTask, 150);

@@ -210,10 +210,10 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* Something that needs you, in the dock (a question, an approval, a key, a payment, a sign-in): one
    card, a step brighter than the conversation (near-black on light, a lifted gray on dark). Who asks
    is a muted prefix to one sentence; answers are rows with quiet digits, actions are buttons. As wide
-   as it needs (at most 560px) on the left, like the agent's words; the reply box keeps its width. */
-.ask { width: fit-content; min-width: min(100%, 320px); max-width: min(100%, 560px); margin: 0 0 10px; padding: var(--s-3) 14px; background: var(--ask); color: var(--ask-text); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; animation: pyl-in var(--d-base) var(--ease-out); }
-.ask.wide { width: min(100%, 440px); }
-.side2 .ask, body.float .ask { width: auto; max-width: none; }
+   as it needs (at most 560px, and always narrower than the reply box) on the left, like the agent's
+   words, with the panel beside it or not; the reply box keeps its width. */
+.ask { width: fit-content; min-width: min(100% - 48px, 320px); max-width: min(100% - 48px, 560px); margin: 0 0 10px; padding: var(--s-3) 14px; background: var(--ask); color: var(--ask-text); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; animation: pyl-in var(--d-base) var(--ease-out); }
+.ask.wide { width: min(100% - 48px, 440px); }
 .askq { padding: 0 2px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .askq.wait { display: flex; align-items: center; gap: var(--s-2); white-space: normal; }
 .askfrom { color: var(--ask-dim); }
