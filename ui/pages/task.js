@@ -1291,7 +1291,8 @@ api.on('pane', (p) => {
 window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
 
 (async () => {
-  if (T.id) { await loadTask(); return; }
+  // A task's page names its model too (the picker under the box): the agents' models, as on a new task.
+  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); return; }
   [T.conns, T.ready, T.recent] = await Promise.all([call('conns'), call('agents-ready'), call('tasks-recent', T.connId)]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
