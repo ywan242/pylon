@@ -918,9 +918,9 @@ function renderTask() {
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
-  // What it made: each turn's files are under that turn's answer (its 'files' step). A task from
-  // before turns kept them: all its files under the last answer, once it has finished.
-  if (t.files && t.files.length && !working && !t.steps.some((x) => x.kind === 'files')) h += outFiles(t.files, kbOf);
+  // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
+  // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
+  if (t.files && t.files.length && !working && !t.turnAt) h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
