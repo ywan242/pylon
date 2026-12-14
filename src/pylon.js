@@ -735,9 +735,16 @@ function makePylon(o) {
   // One wait per connection: commands that arrive meanwhile (or an agent running the same command
   // again after its own time limit) join it, rather than each opening a card of its own.
   const signInWaits = new Map(); // connection id → promise of signed in or not
+  const signInStopped = new Map(); // connection id → when the user pressed Stop waiting
+  const userStopped = (conn) => Date.now() - (signInStopped.get(conn.id) || 0) < 30 * 1000;
+  const notSignedIn = (conn) => (userStopped(conn)
+    ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
+    : `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`);
   async function waitForSignIn(conn, tab, who, ctx, opened) {
     // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
     if (conn.manual) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
+    // Run again straight after the user said Stop waiting: no new card.
+    if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
     if (!w) {
@@ -760,7 +767,7 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
-          if (!card.open()) break; // the user closed it: stop waiting
+          if (!card.open()) { signInStopped.set(conn.id, Date.now()); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           yes = (await signedIn(tab)) ? yes + 1 : 0;
           if (yes >= 2) { ok = true; break; }
@@ -1158,7 +1165,7 @@ function makePylon(o) {
     }
     if (!(await signedIn(tab, conn))) {
       waited = true;
-      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`, code: 3 };
+      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn), code: 3 };
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });

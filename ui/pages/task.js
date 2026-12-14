@@ -654,9 +654,12 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
     const go = signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
       : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
+    // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
+    const si = t.signin;
+    const say = (si.title || `Sign in${w ? ` to ${w.name}` : ''}`) + (si.watching ? `. ${si.watching}.` : '');
     put($('dock'), `<div class="ask" role="dialog" aria-label="Sign in">`
-      + `<div class="askq wait"><span class="ui-spinner sm"></span><span>Sign in${w ? ` to ${esc(w.name)}` : ''}. It carries on once you’re in.</span></div>`
-      + `<div class="opts">${go}${t.signin.google ? `<button class="ui-button opt ${go ? '' : 'primary'}" data-signin="google">Continue with Google</button>` : ''}${t.signin.fill ? `<button class="ui-button opt ${go || t.signin.google ? '' : 'primary'}" data-signin="fill">Fill it in</button>` : ''}<button class="ui-button opt" data-signin="stop">Stop waiting</button></div></div>`);
+      + `<div class="askq wait"><span class="ui-spinner sm"></span><span>${esc(say)}</span></div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
+      + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
   } else if (q) {
     T.keyFor = '';
     const opts = [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [], [{ v: 'deny', label: q.no || 'No' }]);

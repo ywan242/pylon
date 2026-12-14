@@ -182,7 +182,10 @@ function sharePop(anchor, app, ref, title) {
       } finally { b.disabled = false; }
     } else if (b.dataset.sp === 'stop') {
       const owner = v.role === 'owner';
-      if (!confirm(owner ? (isApp ? `Stop sharing ${v.title}? People who installed it keep it, without updates.` : `Stop sharing “${v.title}”? Everyone else keeps the copy they have.`) : `Leave “${v.title}”? You keep your copy.`)) return;
+      const sure = owner
+        ? await ui.confirm(isApp ? `Stop sharing ${v.title}?` : `Stop sharing “${v.title}”?`, isApp ? 'People who installed it keep it, without updates.' : 'Everyone else keeps the copy they have.', 'Stop sharing')
+        : await ui.confirm(`Leave “${v.title}”?`, 'You keep your copy.', 'Leave');
+      if (!sure) return;
       await call('share-stop', { id: v.id });
       await draw();
     }

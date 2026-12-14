@@ -211,7 +211,7 @@ async function wsRename(input) {
   const name = input.value.trim();
   if (!w || name === w.name) return;
   if (!name) { input.value = w.name; return; }
-  try { S.ws = await call('ws-rename', { id: w.id, name }); toast('Renamed'); } catch (e) { input.value = w.name; }
+  try { S.ws = await call('ws-rename', { id: w.id, name }); } catch (e) { input.value = w.name; }
 }
 async function wsAdd() {
   const i = $('wsAdd'), name = i ? i.value.trim() : '';
@@ -235,7 +235,7 @@ function renderSharing() {
 document.addEventListener('focusout', async (e) => {
   const f = e.target.dataset && e.target.dataset.setText;
   if (!f || e.target.value.trim() === (S.s[f] || '')) return;
-  try { S.s = await call('settings-set', { key: f, value: e.target.value }); toast('Saved'); } catch (err) { e.target.value = S.s[f] || ''; }
+  try { S.s = await call('settings-set', { key: f, value: e.target.value }); } catch (err) { e.target.value = S.s[f] || ''; }
 });
 document.addEventListener('keydown', (e) => { if (e.target.dataset && e.target.dataset.setText && e.key === 'Enter') e.target.blur(); });
 
@@ -455,7 +455,7 @@ document.addEventListener('click', async (e) => {
     case 'copy': await call('copy', d.text); toast('Copied'); break;
     case 'look-open': call('look-open'); break;
     case 'copy-token': await call('copy-token'); toast('Token copied'); break;
-    case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); if (S.about.update && !S.about.update.ready && !S.about.update.error) toast('Pylon is up to date'); break;
+    case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); break;
     case 'update-restart': await call('update-restart'); break;
     case 'update-now': {
       S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout();
@@ -563,18 +563,16 @@ document.addEventListener('change', async (e) => {
     S.other = null;
     S.s = await call('settings-set', { key: 'models.' + id, value: am.value });
     renderAgents();
-    toast(am.value ? `${AGENT[id]} will use ${am.options[am.selectedIndex].text}` : `${AGENT[id]} will use its default model`);
     return;
   }
   const ae = e.target.closest('[data-agent-effort]');
   if (ae) {
     const id = ae.dataset.agentEffort;
     S.s = await call('settings-set', { key: 'efforts.' + id, value: ae.value });
-    toast(ae.value ? `${AGENT[id]} effort: ${ae.value}` : `${AGENT[id]} will use its default effort`);
     return;
   }
   const model = e.target.closest('[data-model]');
-  if (model) { S.s = await call('settings-set', { key: 'models.' + model.dataset.model, value: model.value }); toast(model.value.trim() ? `${AGENT[model.dataset.model]} will use ${model.value.trim()}` : `${AGENT[model.dataset.model]} will use its default model`); }
+  if (model) S.s = await call('settings-set', { key: 'models.' + model.dataset.model, value: model.value });
 });
 
 document.addEventListener('submit', async (e) => {

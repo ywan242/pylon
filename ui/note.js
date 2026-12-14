@@ -1,5 +1,5 @@
 'use strict';
-// The note in the top right. It shows one prompt at a time; one that only says how it went fades on
+// The card outside a task, at the bottom of the page. It shows one prompt at a time; one that only says how it went fades on
 // its own, one that needs you stays.
 const api = window.browser;
 const $ = (id) => document.getElementById(id);
@@ -13,12 +13,10 @@ function button(label, act, primary) {
   return b;
 }
 
-// Prompts from the browser (save to the vault, allow an agent, signed in), the first one on show.
+// Prompts from the browser (save to the vault, allow an agent, a question), the first one on show.
+// A task's own never come here: they wait on its page.
 let P = [];
-// A task's own questions and sign-ins show on its page (the page to sign in on sits beside the
-// conversation), so not here while that page is on show.
-let shownTask = '';
-const shownP = () => P.filter((x) => !x.task || x.task !== shownTask);
+const shownP = () => P;
 function renderPrompt(p) {
   const note = $('note');
   note.hidden = false;
@@ -195,14 +193,6 @@ function settle(id, choice, values) {
 
 function render() {
   const note = $('note');
-  // A note that only says how it went (Signed in) is never held back for later: for the task on
-  // show, whose page already says it carries on, it's simply done. Held, it popped up again each
-  // time you left the task.
-  for (const x of P.filter((x) => x.fade && x.task && x.task === shownTask)) {
-    P = P.filter((y) => y !== x);
-    if (fadeId === x.id) stopFade();
-    api.invoke('prompt-answer', { id: x.id, choice: null });
-  }
   if (shownP().length) { renderPrompt(shownP()[0]); return; }
   Q = null;
   note.hidden = true;
@@ -210,7 +200,7 @@ function render() {
 }
 
 let fadeTimer = null;
-// A note that fades (Signed in, Downloaded) closes itself, and only itself: never a question
+// A note that fades (Downloaded) closes itself, and only itself: never a question
 // that came in meanwhile.
 let fadeId = null;
 function startFade(id) {
@@ -250,7 +240,6 @@ function layout() {
 }
 new ResizeObserver(layout).observe($('note'));
 
-api.on('shown-task', (id) => { if (id === shownTask) return; shownTask = id || ''; render(); });
 api.on('prompt', (p) => { stopFade(); P.push(p); render(); });
 api.on('prompt-done', (id) => { if (!P.some((x) => x.id === id)) return; P = P.filter((x) => x.id !== id); stopFade(); render(); });
 function applyPrefs(p) {

@@ -148,9 +148,11 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 .rowmenu .brk i { display: block; font-style: normal; color: var(--side-dim); }
 .rowmenu .cb { flex-wrap: wrap; }
 .rowmenu .cb .p { background: var(--side-text); color: var(--side); }
-#sideToast { position: fixed; left: 12px; bottom: 12px; z-index: 40; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 9px 12px 9px 14px; border-radius: 10px; background: var(--solid); color: var(--on-solid); box-shadow: var(--e-3); font-size: var(--t-base); animation: ui-rise var(--d-base) var(--ease-out); }
-#sideToast button { color: color-mix(in srgb, var(--accent) 60%, var(--on-solid)); font-weight: 500; white-space: nowrap; }
-#sideToast button:last-child { color: var(--on-solid); }
+/* The sidebar's toast: the shared toast (ui-toast), at the sidebar's bottom left. */
+#sideToast { position: fixed; left: 12px; bottom: 12px; z-index: var(--z-toast); display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); min-height: 36px; padding: 0 6px 0 14px; border-radius: var(--r-lg); background: var(--solid); color: var(--on-solid); box-shadow: var(--e-3); font-weight: 500; animation: ui-rise var(--d-base) var(--ease-out); }
+#sideToast:not(:has(button)) { padding-right: 14px; }
+#sideToast button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: color-mix(in srgb, var(--accent) 60%, var(--on-solid)); font-weight: 500; white-space: nowrap; }
+#sideToast button:hover { background: color-mix(in srgb, var(--on-solid) 12%, transparent); }
 .trow .mark, .tmark { width: 16px; display: grid; place-items: center; flex: none; }
 .tlist .row { width: 100%; margin: 0; }
 .tlist .empty-side { margin: 2px 12px 0; }

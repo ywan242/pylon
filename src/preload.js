@@ -1,7 +1,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['pyl', 'add-conn', 'focus-address', 'prefs', 'prompt', 'prompt-done', 'shown-task'];
+const CHANNELS = ['pyl', 'add-conn', 'focus-address', 'prefs', 'prompt', 'prompt-done'];
 
 contextBridge.exposeInMainWorld('browser', {
   invoke: (cmd, arg) => ipcRenderer.invoke('ui', cmd, arg),

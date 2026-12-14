@@ -26,7 +26,7 @@ function setUp({ prompt, feed, changed }) {
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
   const url = feed || process.env.PYLON_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
   const state = { installed, version: app.getVersion(), latest: '', ready: '', checking: false, error: '' };
-  let staged = '', swapOnQuit = false, asked = '';
+  let staged = '', swapOnQuit = false;
   const tell = () => { try { if (changed) changed(Object.assign({}, state)); } catch (e) { /* the window may be gone */ } };
 
   async function check() {
@@ -99,18 +99,10 @@ function setUp({ prompt, feed, changed }) {
     if (staged) fs.rmSync(path.dirname(path.dirname(staged)), { recursive: true, force: true });
     staged = path.join(dir, 'x', 'Pylon.app');
     state.ready = state.latest;
-    swapOnQuit = true; // "Later" still gets it, the next time Pylon quits
-    offer();
+    swapOnQuit = true; // not restarting now still gets it, the next time Pylon quits
   }
 
-  function offer() {
-    if (!state.ready || asked === state.ready) return;
-    asked = state.ready;
-    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: `Pylon ${state.ready} is ready`,
-      detail: 'Running tasks carry on after the restart.',
-      buttons: [{ id: 'restart', label: 'Restart', primary: true }, { id: 'later', label: 'Later' }] },
-    (choice) => { if (choice === 'restart') restart(); });
-  }
+  // No card: the sidebar's Update Pylon row and Settings › About say it's ready until you act.
 
   // A small script outside the app swaps it once Pylon has quit, then (on Restart) opens it.
   function swap(reopen) {

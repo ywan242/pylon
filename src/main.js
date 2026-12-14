@@ -983,7 +983,7 @@ function pylState() {
 let stateTimer = null;
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); sendNote('shown-task', st.activeTask); layout(); } }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); layout(); } }, 30);
 }
 
 /* ---------- Layout ---------- */
@@ -1388,7 +1388,7 @@ function answer(id, choice, values) {
 }
 /* An app's cards: in its page while that page is on show (the note view placed over it), waiting
    on its tab while it isn't. The tab's connection gets the orange dot meanwhile. Any app can raise
-   one: prompt({ tab, … }) here, or call('notify', …) from one of Pylon's own pages. */
+   one: prompt({ tab, … }). */
 const inNote = new Set(); // ids of app cards the note view has now
 // On show: the tab in front, or the page beside the task in front (a site signed in to there).
 const cardOnShow = (t) => !!t && (tabs.active === t || paneNow() === t);
@@ -1456,7 +1456,7 @@ function watchTasks() {
     if (t.status === 'needs') needs++;
     if (first || was === t.status || was === undefined) continue;
     const name = taskName(t);
-    if (t.status === 'needs' && t.waiting !== 'signin') {
+    if (t.status === 'needs' && t.waiting !== 'sign-in') {
       const q = asks.get(t.id);
       notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
       if (app.dock && awayNow()) app.dock.bounce('informational');
@@ -1485,7 +1485,7 @@ const WHY = {
 // A task's open question, so its page can show it with the same buttons as the card.
 const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
 // A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
-const signWaits = new Map(); // task id → { id: the card's prompt id, fill: a saved sign-in to fill }
+const signWaits = new Map(); // task id → { id: the card's prompt id, card: its words and buttons }
 // What "Always allow … here" sets: changes on that connection go ahead (unless it asks before
 // changes itself), never deleting, paying, sending, sudo or the vault.
 const ALWAYS = { change: 'changes' };
@@ -1851,7 +1851,6 @@ function onSignInDone(id, r) {
   delete signInTabs[id];
   sendPages('login', Object.assign({ id, state: 'done' }, r));
   const name = AGENT_LABEL[id];
-  if (r.ok) prompt({ type: 'ack', tone: 'done', from: name, state: '', title: `${name} is signed in`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
   agentStatus().then((st) => sendPages('status', st)).catch(() => {});
 }
 
@@ -1995,13 +1994,14 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
   };
   const show = () => {
     const item = saved();
+    let card;
     // Which way first: Chrome when it's chosen, when there's no saved password, or when the site
     // refused Pylon before (or is about to: a Google button).
     const viaChrome = !!browser && mode() !== 'pylon';
     const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
     if (viaChrome && chrome) {
       const failed = chrome.state === 'failed';
-      id = prompt({ task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
+      id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
         detail: failed ? chrome.message : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
@@ -2010,10 +2010,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
         buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
       }, onChoice);
-      if (taskId) { signWaits.set(taskId, { id, fill: false, google: false }); sendPages('tasks', null); }
+      if (taskId) { signWaits.set(taskId, { id, card }); sendPages('tasks', null); }
       return;
     }
-    id = prompt({ task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
+    id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
       type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
       title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${conn.name}`,
@@ -2026,7 +2026,8 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
         : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
           .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, onChoice);
-    if (taskId) { signWaits.set(taskId, { id, fill: !!item, google }); sendPages('tasks', null); }
+    // The task's page shows the same card: its words and buttons.
+    if (taskId) { signWaits.set(taskId, { id, card }); sendPages('tasks', null); }
   };
   function onChoice(choice) {
       if (choice === 'refresh') return; // replaced by a newer card
@@ -2058,7 +2059,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
       if (taskId) signWaits.delete(taskId);
-      if (ok) prompt({ task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '', type: 'ack', tone: 'done', from: conn.name, state: '', title: `Signed in to ${conn.name}`, detail: `${task ? `“${task}”` : agentName(who)} carries on.`, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
+      // No "Signed in" card: the page shows you're in, and the task carries on where you see it.
     },
   };
 }
@@ -2123,7 +2124,6 @@ async function passkeyDone(t, n) {
       else if (use.create && c.rpId === use.rpId) {
         vault.add('passkey', { user: c.userName || use.user || '', credentialId: c.credentialId, userHandle: c.userHandle || '', displayName: c.userDisplayName || '', key: c.privateKey, signCount: String(c.signCount || 0) }, { site: c.rpId, title: c.rpId });
         sendPages('vault', vault.forUser());
-        prompt({ tab: t.id, type: 'ack', tone: 'done', from: c.rpId, state: '', title: `Passkey saved for ${c.rpId}`, detail: 'Next time, Touch ID signs you in.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
       }
     }
   } catch (e) { console.error('Passkeys:', e.message); }
@@ -2580,8 +2580,15 @@ async function runTrigger(t, events, why, ws) {
     return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
   }
   if (t.do.kind === 'notify') {
+    const body = `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}`;
+    // Looking at Pylon: a toast in it. Away: a macOS notification; clicking it opens the connection.
+    if (!awayNow()) { prompt({ type: 'ack', tone: 'done', from: c.name, state: '', title: `${c.name}: ${t.do.text}`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return { ok: true, result: 'Told you' }; }
     const { Notification } = require('electron');
-    if (Notification.isSupported()) new Notification({ title: c.name, body: `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}` }).show();
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: c.name, body });
+      n.on('click', () => { if (!win) return; win.show(); win.focus(); if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
+      n.show();
+    }
     return { ok: true, result: 'Told you' };
   }
   // A function: run as pyl run <conn> <function> would, from the connection's folder, as the trigger.
@@ -4869,19 +4876,6 @@ async function pageCommand(t, cmd, arg) {
       try { await pylon.renewToken(id); conns.setState(id, { state: 'ok', note: 'Token renewed' }); pushState(); return Object.assign(connView(id), { test: '' }); }
       catch (e) { return Object.assign(connView(id), { test: e.message }); }
     }
-    // Any of Pylon's own pages (Sheets, Calendar, Files, Notes, a connection's page) can raise a card
-    // of its own: shown in that page, like a website's. { title, detail, from, tone ('needs' | 'done'),
-    // buttons: [{ id, label, primary }], rows, fade }. Resolves with the button picked (null: closed).
-    case 'notify': {
-      const o = a || {};
-      const str = (v, n) => String(v || '').slice(0, n);
-      const c = connOfTab(t);
-      return new Promise((resolve) => prompt({ tab: t.id, type: 'ack', tone: o.tone === 'done' ? 'done' : 'needs', state: '',
-        from: str(o.from || (c ? c.name : 'Pylon'), 80), title: str(o.title, 200), detail: str(o.detail, 400),
-        rows: Array.isArray(o.rows) ? o.rows.slice(0, 6).map((r) => ({ label: str(r && r.label, 40), value: str(r && r.value, 200) })) : undefined,
-        buttons: (Array.isArray(o.buttons) && o.buttons.length ? o.buttons.slice(0, 3) : [{ id: 'ok', label: 'OK', primary: true }]).map((b) => ({ id: str(b && b.id, 40), label: str(b && b.label, 40), primary: !!(b && b.primary) })),
-        fade: !!o.fade }, (choice) => resolve(choice || null), o.fade ? 30000 : 10 * 60 * 1000));
-    }
     case 'conn-remove': {
       removeConn(String(a), t);
       setTimeout(() => { tabs.close(t.id); showSource('home'); }, 50);
@@ -5040,7 +5034,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-        signin: task.status === 'needs' && signWaits.get(task.id) ? { fill: signWaits.get(task.id).fill, google: signWaits.get(task.id).google } : null,
+        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
     }
@@ -5522,7 +5516,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'task-signin': {
       const w = signWaits.get(String(a.id));
-      if (w && ['fill', 'stop', 'google'].includes(a.choice)) answer(w.id, a.choice);
+      if (w && w.card.buttons.some((b) => b.id === a.choice)) answer(w.id, a.choice);
       return true;
     }
     case 'task-answer': {
@@ -6321,15 +6315,12 @@ async function start() {
     cardsList: () => cards.forUser(),
     onAgentSsh: (c, who, cmd, code, seen) => {
       const one = cmd.replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 300);
-      // You said Run it, outside a task (a task's page shows it already): see it run, and how it ended.
-      if (seen && seen.asked && !seen.task) {
+      // You said Run it, outside a task (a task's page shows it already): only a failure says so, as
+      // a toast. Running and done show in the terminal; you may not be looking at it when it fails.
+      if (seen && seen.asked && !seen.task && code) {
         const short = seen.label || (one.length > 140 ? one.slice(0, 140) + '…' : one);
-        if (code === null) seen.note = prompt({ type: 'ack', tone: 'done', from: `${agentName(who)} · ${c.name}`, state: 'Running', title: `Running on ${c.name}…`, detail: short, mono: true, buttons: [{ id: 'ok', label: 'Hide' }] }, () => {});
-        else {
-          if (seen.note) answer(seen.note, null);
-          const last = String(seen.output || '').trim().split('\n').slice(-3).join('\n').slice(-300);
-          prompt({ type: 'ack', tone: code ? 'needs' : 'done', from: `${agentName(who)} · ${c.name}`, state: code ? `Exit ${code}` : '', title: code ? `Failed on ${c.name}` : `Done on ${c.name}`, detail: last || short, mono: true, buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: !code }, () => {});
-        }
+        const last = String(seen.output || '').trim().split('\n').slice(-3).join('\n').slice(-300);
+        prompt({ type: 'ack', tone: 'done', from: `${agentName(who)} · ${c.name}`, state: `Exit ${code}`, title: `Failed on ${c.name}`, detail: last || short, mono: true, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
       }
       const tm = terms.get(c.id);
       if (!tm || !tm.proc) return;

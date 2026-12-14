@@ -125,7 +125,7 @@ document.addEventListener('focusout', async (e) => {
   if (e.target.id !== 'cname') return;
   const name = e.target.value.replace(/\s+/g, ' ').trim();
   if (!name || name === V.d.conn.name) { e.target.value = V.d.conn.name; return; }
-  try { V.d = await call('conn-rename', { id: ID, name }); render(); toast('Renamed'); } catch (err) { e.target.value = V.d.conn.name; }
+  try { V.d = await call('conn-rename', { id: ID, name }); render(); } catch (err) { e.target.value = V.d.conn.name; }
 });
 
 // The line on what it's for: saved when you leave the box or press Return; Esc puts it back.
@@ -159,7 +159,7 @@ document.addEventListener('click', async (e) => {
     const t = V.trig.list.find((x) => x.id === tm.dataset.trigmenu);
     if (!t) return;
     popMenu(tm, [{ id: 'run', label: 'Run now' }, { id: 'on', label: t.on ? 'Turn off' : 'Turn on' }, { sep: true }, { id: 'rm', label: 'Remove…' }], async (id) => {
-      if (id === 'run') { toast('Running…'); const r = await call('trigger-run', t.id); toast(r && r.ok ? (r.result || 'Ran') : (r && r.result) || 'Didn’t run'); }
+      if (id === 'run') { const r = await call('trigger-run', t.id); toast(r && r.ok ? (r.result || 'Ran') : (r && r.result) || 'Didn’t run'); }
       else if (id === 'on') call('trigger-set', { id: t.id, on: !t.on });
       else if (id === 'rm' && await ui.confirm(`Remove “${cap(t.name || t.doWords)}”?`, 'It won’t run again.', 'Remove')) call('trigger-remove', t.id);
     });
@@ -228,7 +228,7 @@ document.addEventListener('submit', async (e) => {
   if (e.target.id === 'addrForm') {
     const arg = { id: ID };
     for (const [k, v] of new FormData(e.target).entries()) arg[k] = String(v).trim();
-    try { V.d = await call('conn-address', arg); V.addr = false; render(); toast('Saved'); } catch (err) { /* shown */ }
+    try { V.d = await call('conn-address', arg); V.addr = false; render(); } catch (err) { /* shown */ }
     return;
   }
   if (e.target.id !== 'secretForm') return;
