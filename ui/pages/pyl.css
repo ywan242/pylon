@@ -275,11 +275,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .pbar .mode-pill { margin: 0 var(--s-1); border-radius: var(--r-full); color: var(--text-dim); }
 .pbar .mode-pill.manual { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); box-shadow: none; }
 .pbody { position: relative; flex: 1; min-height: 0; background: var(--bg); }
-.pfiles { position: absolute; inset: 0; overflow: auto; padding: 10px var(--s-3); display: flex; flex-direction: column; gap: 1px; }
-.pfrow { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; font: var(--t-sm) var(--mono); transition: background-color var(--d-fast) var(--ease-out); }
-.pfrow:hover { background: var(--hover); }
-.pfrow .fic { display: inline-flex; color: var(--text-faint); }
-.pfrow .fsz { color: var(--text-faint); font-family: var(--font); }
 
 /* A new task: recent tasks in the middle. */
 .nt { position: fixed; inset: 0; display: flex; flex-direction: column; }
@@ -350,8 +345,9 @@ button.phead:hover { background: var(--hover); }
 
 /* A task's files, under its answer once it's done. */
 /* What a task made, under its answer: pictures in a grid, other files as links. */
-.outfiles { display: flex; flex-direction: column; gap: var(--s-2); max-width: 680px; }
-.outimgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s-2); }
+.outfiles { display: flex; flex-direction: column; gap: var(--s-2); max-width: 680px; container-type: inline-size; }
+.outimgs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+@container (max-width: 480px) { .outimgs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .oimg { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: inherit; cursor: zoom-in; }
 .oimg .pic { display: block; border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--e-0); background: var(--bg-soft); aspect-ratio: 16 / 10; transition: box-shadow var(--d-fast) var(--ease-out); }
 .oimg:hover .pic { box-shadow: var(--e-1); }

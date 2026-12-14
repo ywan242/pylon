@@ -353,7 +353,7 @@ function buildTask() {
     <div class="pane" id="pane">
       <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span><button class="ui-button ui-icon-button" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout">${ICONS.expand}</button></div>
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
-      <div class="pbody" id="pbody"><div class="pfiles" id="pfiles" hidden></div><div class="paway" id="paway" hidden></div></div>
+      <div class="pbody" id="pbody"><div class="paway" id="paway" hidden></div></div>
     </div>
   </div>`;
   new ResizeObserver(sendPane).observe($('pbody'));
@@ -852,17 +852,14 @@ function renderTask() {
   const busy = t.status === 'running' || (t.status === 'needs' && t.working);
 
   // The panel beside it: everything the task works with, as tabs (its websites, notes, a terminal,
-  // the file open) and Files, the task's files to open. One button shows or hides it. It shows the
-  // tab picked, else the one the agent used last.
+  // the file open). The task's files are in the conversation, not here. One button shows or hides
+  // it. It shows the tab picked, else the one the agent used last.
   const pages = t.pages || [];
   if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? true : !!t.paneOpen;
   const valid = (id) => pages.some((p) => p.tab === id);
-  const hasFiles = !!(t.files && t.files.length);
-  const FILES = '__files';
-  const want = T.pane.pick === FILES && hasFiles ? FILES : valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
-  const paneOpen = T.pane.open && (pages.length > 0 || hasFiles);
-  const showList = paneOpen && (want === FILES || (!pages.length && hasFiles));
-  const cur = !paneOpen || showList ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
+  const want = valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
+  const paneOpen = T.pane.open && pages.length > 0;
+  const cur = !paneOpen ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
   // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
   const tp = $('main').querySelector('.tp');
   if (tp.classList.contains('open') !== paneOpen) {
@@ -879,7 +876,7 @@ function renderTask() {
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
   const member = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (T.member && !member) T.member = null;
-  const toggle = pages.length || hasFiles ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
+  const toggle = pages.length ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
   // The switch: always in the same place, at the top right.
   const tg = $('ptoggle');
   tg.hidden = !toggle;
@@ -889,22 +886,16 @@ function renderTask() {
   // The panel's layout button, in its own bar: Expand, Open in new window, Open as a tab.
   const lb = $('playout');
   if (lb.dataset.x !== String(T.expand)) { lb.dataset.x = String(T.expand); lb.innerHTML = T.expand ? ICONS.shrink : ICONS.expand; lb.classList.toggle('on', T.expand); }
-  $('pfiles').hidden = !showList;
   // A page opened in a window of its own: said here, with a way to it and back.
   if (cur) cur.away = (t.away || []).includes(cur.tab);
   T.awayTab = cur && cur.away ? cur.tab : '';
   $('paway').hidden = !T.awayTab;
   if (T.awayTab) put($('paway'), `<div>${esc(cur.name)} is in its own window.</div><div class="pawayb"><button class="ui-button" data-act="pwin">Show window</button><button class="ui-button quiet" data-act="pback">Bring back</button></div>`);
-  if (showList) {
-    const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-    put($('pfiles'), t.files.map((f) => `<button class="pfrow" data-file="${esc(f.name)}" data-fact="open"><span class="fic">${ICONS.file}</span><span class="grow">${esc(f.name)}</span><span class="fsz">${kb(f.size)}</span></button>`).join(''));
-  }
-  // The tabs: its pages, then Files.
+  // The tabs: its pages.
   if (paneOpen) {
     const busy = t.status === 'running' ? t.focus : '';
-    const on = showList ? FILES : cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join('')
-      + (hasFiles ? `<button class="ptab ${on === FILES ? 'on' : ''}" data-ptab="${FILES}"><span class="fic">${ICONS.files}</span>Files <span class="n">${t.files.length}</span></button>` : ''));
+    const on = cur ? cur.tab : '';
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
   }
 
   // The conversation
@@ -948,7 +939,7 @@ function renderTask() {
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
   // is named here. Pages don't draw a header of their own in here.
-  put($('pbar'), paneOpen ? barHtml(cur, showList ? t.files.length : -1) : '');
+  put($('pbar'), paneOpen ? barHtml(cur) : '');
   $('pbar').hidden = !paneOpen;
   T.cur = cur;
   if (atEnd || T.stick) { scroller.scrollTop = scroller.scrollHeight; T.stick = false; T.atEnd = true; }
@@ -968,8 +959,7 @@ const BAR_ICONS = {
 // The bar's three parts, the same for every page: where you are (back, then the address, the
 // folder path or the page's name, and a faint detail), what the page offers (its own buttons and
 // menus).
-function barHtml(cur, listCount) {
-  if (listCount >= 0) return `<div class="bwhere"><span class="btitle">Files</span><span class="bmeta">${listCount}</span></div>`;
+function barHtml(cur) {
   if (!cur) return '';
   if (cur.kind === 'web') {
     let addr = cur.url || '';
