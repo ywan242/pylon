@@ -567,7 +567,7 @@ function setupApps(M) {
   // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
   function userApps(ctx) {
     const St = M.bundle(M.wsFor(ctx)).apps;
-    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
+    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = spaceFor(ctx, cmd);

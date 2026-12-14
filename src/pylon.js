@@ -284,7 +284,7 @@ More:
   pyl crew add | say | end …                 bring other agents in to debate, review or test your
                                              work; you moderate (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
-  pyl skills [show <name>]                   when each app fits, and its guide
+  pyl skills                                 when each app fits; pyl <app> guide: how to use one
   pyl pylon suggest "<what and why>"         a change Pylon itself should make, for the user
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
@@ -3094,7 +3094,7 @@ function makePylon(o) {
     const w = Math.min(32, Math.max(22, ...all.map((c) => c.id.length + 1)));
     const row = (c) => {
       const state = c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked';
-      const where = c.kind === 'app' ? `pyl ${c.app}` : c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : target(c);
+      const where = c.kind === 'app' ? `pyl ${(APPS[c.app] && APPS[c.app].cmd) || c.app}` : c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : target(c);
       const about = connFor(c);
       return `${c.id.padEnd(w)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${about ? `\n${' '.repeat(w + 1)}${about}` : ''}`;
     };
@@ -3372,7 +3372,7 @@ function makePylon(o) {
   const skillLine = (k) => `- ${k.name} (pyl ${k.cmd}): ${k.when}`;
   // For a task's prompt: a line each.
   function skillIndex(ctx) {
-    return 'Skills: how to use Pylon\'s apps. Each line says when one fits; use the ones the task needs and leave the rest. The first time you use one in a task, pyl prints its guide with the answer: read it before going on (pyl skills show <name> prints it again).\n'
+    return 'Skills: how to use Pylon\'s apps. Each line says when one fits; use the ones the task needs and leave the rest. The first time you use one in a task, pyl prints its guide with the answer: read it before going on (pyl <app> guide prints it again).\n'
       + skillsOf(ctx).map(skillLine).join('\n');
   }
   const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
@@ -3384,7 +3384,7 @@ function makePylon(o) {
   const skillShown = new Set(); // task|crew member|skill: its guide has been given
   async function skillsCmd(argv, ctx) {
     const [sub, ...rest] = argv;
-    if (!sub || ['list', 'ls', 'help', '--help', '-h'].includes(sub)) return { out: skillsOf(ctx).map(skillLine).join('\n') + '\n\npyl skills show <name>: one in full.', code: 0 };
+    if (!sub || ['list', 'ls', 'help', '--help', '-h'].includes(sub)) return { out: skillsOf(ctx).map(skillLine).join('\n') + '\n\npyl <app> guide: one in full (pyl skills show <name> too).', code: 0 };
     const k = skillFind(ctx, sub === 'show' ? rest[0] : sub);
     if (!k) return { out: `No skill “${sub === 'show' ? rest[0] || '' : sub}”. pyl skills lists them.`, code: 64 };
     if (ctx.task) skillShown.add(`${ctx.task}|${ctx.crew || ''}|${k.id}`);
@@ -3432,6 +3432,8 @@ function makePylon(o) {
     if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
     if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
     if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).', code: 0 };
+    // pyl <app> guide: how to use one of Pylon's own apps (an app of the user's has its own guide).
+    if (name === 'guide' && !rest.length && verb !== 'apps') { const k = skillFind(ctx, verb); if (k && !k.app) return { out: await skillBody(k, ctx), code: 0 }; }
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
     // A crew member: apps, pictures, public pages and earlier tasks, not the user's connections,
     // keys, schedules or the user (those go through the moderator, the task's own agent).

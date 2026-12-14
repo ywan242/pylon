@@ -364,28 +364,33 @@ function argsOf(fn, input, readFile) {
   return out;
 }
 
-// pyl <cmd> help, made from app.json, in the shape of pyl notes help.
-function helpOf(app, only) {
-  if (only) {
-    const f = app.functions[only];
-    const args = Object.entries(f.args).map(([k, a]) => { const v = a.type === 'boolean' ? `--${k}` : `--${k} <${a.type === 'text' ? '…' : a.type === 'file' ? '@file' : a.type}>`; return a.optional ? `[${v}]` : v; }).join(' ');
-    return `pyl ${app.cmd} ${only} ${args}`.trimEnd() + `\n  ${f.about}${f.does === 'read' ? '' : f.does === 'change' ? ' (changes things)' : ' (risky: asks first)'}`;
-  }
-  const flag = (k, a) => {
-    const v = a.type === 'boolean' ? `--${k}` : `--${k} <${a.type === 'text' ? '…' : a.type === 'file' ? '@file' : a.type}>`;
+// pyl <cmd> help, made from app.json, in the shape of pyl notes help: the thing it acts on first,
+// without its name (as argsOf takes it), then the rest, each naming its value. brief: without its
+// files (for pyl help all; pyl <cmd> help has them).
+function usageOf(app, fn) {
+  const f = app.functions[fn];
+  const first = Object.keys(f.args).find((k) => !f.args[k].optional && f.args[k].type === 'text');
+  const val = (k, a) => (a.type === 'boolean' ? '' : ` <${a.type === 'file' ? 'file' : a.type === 'number' ? 'n' : k}${a.type === 'list' ? ',…' : ''}>`);
+  const parts = Object.entries(f.args).map(([k, a]) => {
+    const v = k === first ? `<${k}>` : `--${k}${val(k, a)}`;
     return a.optional ? `[${v}]` : v;
-  };
+  });
+  if (first) parts.sort((x, y) => (x === `<${first}>` ? -1 : y === `<${first}>` ? 1 : 0));
+  return `pyl ${app.cmd} ${fn} ${parts.join(' ')}`.trimEnd();
+}
+const riskTag = (f) => (f.does !== 'read' && f.does !== 'change' ? ' (asks the user first)' : '');
+function helpOf(app, only, brief) {
+  if (only) { const f = app.functions[only]; return `${usageOf(app, only)}\n  ${f.about}${riskTag(f)}`; }
   const lines = Object.entries(app.functions).map(([fn, f]) => {
-    const l = `  pyl ${app.cmd} ${fn} ${Object.entries(f.args).map(([k, a]) => flag(k, a)).join(' ')}`.trimEnd();
-    const tag = f.does === 'read' ? '' : f.does === 'change' ? ' (changes things)' : ' (risky: asks first)';
-    return l.length < 44 ? l.padEnd(45) + f.about + tag : `${l}\n${' '.repeat(45)}${f.about}${tag}`;
+    const l = '  ' + usageOf(app, fn);
+    return l.length < 44 ? l.padEnd(45) + f.about + riskTag(f) : `${l}\n${' '.repeat(45)}${f.about}${riskTag(f)}`;
   });
   const ev = Object.entries(app.events);
   const sch = Object.entries(app.schedule);
   return `pyl ${app.cmd} — ${app.name}: ${app.about}\n\n${lines.join('\n')}` +
     (ev.length ? `\n\nEvents (pyl triggers add ${app.cmd} "<event>" …):\n${ev.map(([e, a]) => `  ${e.padEnd(28)}${a}`).join('\n')}` : '') +
     (sch.length ? `\n\nOn its own:\n${sch.map(([fn, w]) => `  ${fn.padEnd(28)}${w}`).join('\n')}` : '') +
-    (app.data && app.data.length ? `\n\nIts files (edit them directly with any tool: pyl apps files ${app.cmd}):\n${app.data.map((d) => `  data/${d.pattern.padEnd(26)}${d.about}`).join('\n')}` : '') +
+    (app.data && app.data.length ? (brief ? `\n\nIts files: pyl ${app.cmd} help.` : `\n\nIts files (edit them directly with any tool: pyl apps files ${app.cmd}):\n${app.data.map((d) => `  data/${d.pattern.padEnd(26)}${d.about}`).join('\n')}`) : '') +
     (Object.keys(app.uses).length ? `\n\nUses: ${Object.entries(app.uses).map(([r, u]) => `${r} (${u.kind}${u.like ? ' like ' + u.like : ''}, ${u.access})`).join(', ')}` : '');
 }
 
