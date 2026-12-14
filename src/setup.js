@@ -38,6 +38,8 @@ const TOOLS = [
   { id: 'gh', name: 'GitHub CLI', about: 'gh', cmd: 'gh', needs: ['brew'], install: 'brew install gh', check: 'gh --version | head -1' },
   { id: 'rg', name: 'ripgrep', about: 'Fast search: rg', cmd: 'rg', needs: ['brew'], install: 'brew install ripgrep', check: 'rg --version | head -1' },
   { id: 'jq', name: 'jq', about: 'JSON on the command line', cmd: 'jq', needs: ['brew'], install: 'brew install jq', check: 'jq --version' },
+  // On demand: not in Install all, installed when a task needs one (pyl tools install ffmpeg).
+  { id: 'ffmpeg', name: 'FFmpeg', about: 'Sound and video: cut, convert, mix, loop, measure loudness', cmd: 'ffmpeg', needs: ['brew'], install: 'brew install ffmpeg', check: 'ffmpeg -version | head -1', onDemand: true },
   // The coding agents (Settings › Agents).
   // update: its own updater. A newer agent knows the newest models (an older Claude Code takes
   // "fable" to an older Fable), so Pylon keeps them current.
@@ -85,7 +87,7 @@ function setUp({ dataDir, env, changed }) {
       const s = state.get(t.id) || {};
       const missing = (t.needs || []).filter((n) => !has(n)).map((n) => (get(n) || {}).name || n);
       return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
-        state: s.state || '', message: s.message || '', needs: missing, how: t.how || 'run' };
+        state: s.state || '', message: s.message || '', needs: missing, how: t.how || 'run', onDemand: !!t.onDemand };
     });
   }
 
@@ -165,7 +167,7 @@ function setUp({ dataDir, env, changed }) {
   }
   async function installAll() {
     await refresh();
-    queue = all().filter((t) => (t.kind || 'tool') === 'tool' && !has(t.id)).map((t) => t.id);
+    queue = all().filter((t) => (t.kind || 'tool') === 'tool' && !t.onDemand && !has(t.id)).map((t) => t.id);
     // Each one's needs go before it.
     const order = [];
     const put = (id) => { if (order.includes(id) || has(id)) return; for (const n of (get(id) || {}).needs || []) put(n); order.push(id); };

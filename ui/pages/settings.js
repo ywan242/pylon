@@ -157,7 +157,7 @@ function renderSetup() {
   const L = S.setup && S.setup.filter((t) => t.kind === 'tool');
   let h = head('Setup', 'Tools agents use on this Mac. When an agent installs one, it’s added here, so another Mac sets up the same way.');
   if (!L) { $('setup').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
-  const missing = L.filter((t) => !t.ok);
+  const missing = L.filter((t) => !t.ok && !t.onDemand); // on demand: installed when a task needs one
   const busy = L.find((t) => t.state === 'installing' || t.state === 'waiting');
   h += '<div class="group">';
   if (missing.length) h += row(`${missing.length} tool${missing.length === 1 ? '' : 's'} missing`, missing.some((t) => t.id === 'brew') ? 'Homebrew asks for your Mac’s password once. The rest install without it.' : '',
@@ -166,7 +166,7 @@ function renderSetup() {
   for (const t of L) {
     const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
     const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>`
-      : (t.ok ? esc(t.version || 'Installed') : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
+      : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when a task needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
     const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
     h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
   }
