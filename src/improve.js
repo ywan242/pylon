@@ -37,18 +37,29 @@ function makeImprove(o) {
   // The copy: made the first time, kept after that (its branch holds work not yet updated).
   async function ensure() {
     if (!available()) throw new Error(why());
-    if (fs.existsSync(path.join(src, '.git'))) return src;
+    if (fs.existsSync(path.join(src, '.git'))) { link(); return src; }
     fs.mkdirSync(base, { recursive: true });
     await git(['worktree', 'prune']);
     const has = (await git(['rev-parse', '--verify', '--quiet', BRANCH])).code === 0;
     const r = await git(has ? ['worktree', 'add', src, BRANCH] : ['worktree', 'add', '-b', BRANCH, src, 'HEAD']);
     if (r.code) throw new Error(`Couldn't make the copy: ${r.err || r.out}`);
-    try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(src, 'node_modules')); } catch (e) { /* there */ }
+    link();
     return src;
+  }
+  // The copy runs with the Pylon in use's packages: a link git must not see (.gitignore's
+  // node_modules/ is for a folder, not a link).
+  function link() {
+    try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(src, 'node_modules')); } catch (e) { /* there */ }
+    try {
+      const ex = path.join(ROOT, '.git', 'info', 'exclude');
+      const had = fs.existsSync(ex) ? fs.readFileSync(ex, 'utf8') : '';
+      if (!/^\/node_modules$/m.test(had)) { fs.mkdirSync(path.dirname(ex), { recursive: true }); fs.appendFileSync(ex, (had && !had.endsWith('\n') ? '\n' : '') + '/node_modules\n'); }
+    } catch (e) { /* */ }
   }
   // For the runner, before an agent starts: the copy must exist then (its folder is the agent's).
   function ensureSync() {
-    if (!available() || fs.existsSync(path.join(src, '.git'))) return src;
+    if (!available()) return src;
+    if (fs.existsSync(path.join(src, '.git'))) { link(); return src; }
     const { execFileSync } = require('child_process');
     const env = Object.assign({}, process.env, { PATH: `${process.env.PATH || ''}:${GIT_PATH}` });
     fs.mkdirSync(base, { recursive: true });
@@ -56,7 +67,7 @@ function makeImprove(o) {
     let has = true;
     try { execFileSync('git', ['rev-parse', '--verify', '--quiet', BRANCH], { cwd: ROOT, env }); } catch (e) { has = false; }
     execFileSync('git', has ? ['worktree', 'add', src, BRANCH] : ['worktree', 'add', '-b', BRANCH, src, 'HEAD'], { cwd: ROOT, env });
-    try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(src, 'node_modules')); } catch (e) { /* there */ }
+    link();
     return src;
   }
   const gitDir = () => path.join(ROOT, '.git');
@@ -124,10 +135,11 @@ function makeImprove(o) {
       return v === undefined ? '(nothing)' : typeof v === 'string' ? v : JSON.stringify(v, null, 1);
     });
   }
-  async function shot(q, js, w, h) {
+  async function shot(q, js, w, h, dir) {
     const t = await find(q);
-    fs.mkdirSync(shots, { recursive: true });
-    const out = path.join(shots, `${Date.now().toString(36)}.png`);
+    const to = dir || shots;
+    fs.mkdirSync(to, { recursive: true });
+    const out = path.join(to, `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}.png`);
     const said = await cdp(t, async (send) => {
       let v = '';
       if (js) { const r = await send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true, userGesture: true }); v = r.result && r.result.exceptionDetails ? 'Error: ' + ((r.result.exceptionDetails.exception || {}).description || '') : JSON.stringify(r.result && r.result.result ? r.result.result.value : '') || ''; await sleep(700); }
@@ -138,7 +150,7 @@ function makeImprove(o) {
       fs.writeFileSync(out, Buffer.from(s.result.data, 'base64'));
       return v;
     });
-    return `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool)`;
+    return `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool; it's in this task's files, where the user sees it: rename it to say what it shows, like “Before - Settings.png”)`;
   }
 
   /* ---------- Updating the Pylon the user uses ---------- */

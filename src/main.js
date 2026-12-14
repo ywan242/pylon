@@ -2590,7 +2590,7 @@ function improvePrompt() {
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran), pyl pylon errors (what Pylon printed as errors lately), pyl pylon suggestions (what other agents suggested).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
-4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it); pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Put before and after pictures in your reply (their paths), so the user sees what changed.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it); pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -2686,7 +2686,7 @@ async function pylonCmd(argv, who, ctx) {
       if (what === 'stop') return { out: improve.stop(), code: 0 };
       if (what === 'pages') return { out: await improve.pagesText(), code: 0 };
       if (what === 'logs') return { out: improve.logs(Number(flag('n')) || 80), code: 0 };
-      if (what === 'shot') return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0), code: 0 };
+      if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
       if (what === 'eval') return { out: await improve.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
       return { out: IMPROVE_USAGE, code: 64 };
     }
@@ -4909,6 +4909,7 @@ async function pageCommand(t, cmd, arg) {
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
     case 'improve-open': improveOpen(); return true;
+    case 'improve-suggest': suggestChange(); return true;
     case 'improve-info': {
       const t = conns.task(settings.get('improveTask') || '');
       return { available: !!(improve && improve.available()), root: improve ? improve.root.replace(os.homedir(), '~') : '', status: t ? t.status : '', updated: t ? t.updated : 0, suggestions: (settings.get('pylonSuggestions') || []).length };
