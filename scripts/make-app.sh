@@ -25,15 +25,21 @@ mkdir -p "$DEST_DIR"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# The icon, from assets/icon.svg, at every size macOS asks for.
-"$ELECTRON" "$ROOT/scripts/render-icon.js" "$TMP/icon.png" >/dev/null 2>&1
-[[ -s $TMP/icon.png ]] || { echo "Couldn't draw the icon." >&2; exit 1; }
-mkdir "$TMP/icon.iconset"
-for s in 16 32 128 256 512; do
-  sips -z $s $s "$TMP/icon.png" --out "$TMP/icon.iconset/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s * 2)) $((s * 2)) "$TMP/icon.png" --out "$TMP/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$TMP/icon.iconset" -o "$TMP/icon.icns"
+# The icon, from assets/icon.svg, at every size macOS asks for. PYLON_ICNS=<an .icns made
+# before>: that one instead, where Electron can't start to draw it (an agent's sandbox).
+if [[ -n ${PYLON_ICNS:-} ]]; then
+  [[ -s $PYLON_ICNS ]] || { echo "No icon at $PYLON_ICNS." >&2; exit 1; }
+  cp "$PYLON_ICNS" "$TMP/icon.icns"
+else
+  "$ELECTRON" "$ROOT/scripts/render-icon.js" "$TMP/icon.png" >/dev/null 2>&1
+  [[ -s $TMP/icon.png ]] || { echo "Couldn't draw the icon (Electron didn't start?). PYLON_ICNS=<an .icns> uses one made before." >&2; exit 1; }
+  mkdir "$TMP/icon.iconset"
+  for s in 16 32 128 256 512; do
+    sips -z $s $s "$TMP/icon.png" --out "$TMP/icon.iconset/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s * 2)) $((s * 2)) "$TMP/icon.png" --out "$TMP/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$TMP/icon.iconset" -o "$TMP/icon.icns"
+fi
 
 # The app: a copy of Electron.app, renamed, with this repo as its app.
 rm -rf "$APP"
