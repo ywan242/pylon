@@ -71,7 +71,7 @@ const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
 // with rounded corners, GAP from the window's right and bottom edges.
-const RAIL = 84, SIDE = RAIL + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
+const SIDE = 224, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
 const DEFAULT_PORT = 47821;
 const DEV = process.env.PYLON_DEV === '1';
 const ROOT = path.join(__dirname, '..');
@@ -430,7 +430,7 @@ const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
-  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : 'home'; // All apps is a view of Home
+  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'conns' ? 'allconns' : 'home'; // All apps and Connections are views of Home
   if (k === 'settings' || k === 'look') return 'settings';
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
@@ -483,6 +483,7 @@ function showSource(src) {
   if (t) tabs.select(t.id);
   else if (src === 'home') openPage(HOME);
   else if (src === 'allapps') openPage(HOME + '?view=apps');
+  else if (src === 'allconns') openPage(HOME + '?view=conns');
   else if (src === 'settings') openSettings('');
   else if (src === 'tasks') newTask('');
   else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
@@ -946,13 +947,7 @@ function taskList(keep) {
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated, on: taskOn(t) }));
-}
-// What a task is about, in a word beside its name: its connection, else the last one it used.
-function taskOn(t) {
-  let c = t.connId && conns.get(t.connId);
-  for (let i = t.steps.length - 1; !c && i >= 0; i--) { const m = t.steps[i].kind === 'cmd' && t.steps[i].cmd.match(PYL_CMD); if (m) c = conns.find(m[2]); }
-  return c ? c.name : '';
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -981,7 +976,7 @@ function tabView(t) {
     Object.assign(v, look({ id: 'app:' + cmd, name: v.title, icon: cm && cm.icon }));
     v.frame = t.wc.appFrame || null;
   }
-  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : 'Home';
+  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Home';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : 'New task';
@@ -1027,9 +1022,7 @@ function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
-  // Settings has its own list of sections: it runs from the rail, without the list beside it.
-  const x = t && srcOf(t) === 'settings' ? RAIL : SIDE;
-  return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
+  return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
@@ -6316,7 +6309,7 @@ async function start() {
 
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 20 }, // centred on the 84px rail, 12px each side (the three are about 60px wide)
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 },
   });
   const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
   ui = layer();

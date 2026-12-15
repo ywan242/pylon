@@ -17,12 +17,13 @@ const ICON = {
   x: '<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
 };
 ICON.house = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H9.6V10H6.4v3.5H3a.5.5 0 0 1-.5-.5z"/></svg>';
+ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></svg>';
+ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
 ICON.loose = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2 1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
 ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
 ICON.more = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
-ICON.pen = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V11"/><path d="M14.5 3.5l2 2L10 12H8v-2z"/></svg>';
 ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 // A connection's mark: its site's icon when it has one, else its letter on its color.
 const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
@@ -43,7 +44,7 @@ function taskRow(t) {
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   if (RN.kind === 'task' && RN.id === t.id) return renameRow('trow' + (on ? ' on' : ''), '');
-  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)} ${menuOn('task', t.id) ? 'menu' : ''}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${t.on ? `<span class="tconn">${esc(t.on)}</span>` : ''}${cue(k, title)}${dots('task', t.id)}</button>`;
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)} ${menuOn('task', t.id) ? 'menu' : ''}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('task', t.id)}</button>`;
 }
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
@@ -334,10 +335,9 @@ const SELECT = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stro
 function renderWs() {
   if (!S.ws) { $('wsNav').innerHTML = ''; return; }
   const cur = S.ws.list.find((w) => w.id === S.ws.cur) || S.ws.list[0];
-  // On the rail: the workspace's letter on its color; its name in the tooltip and the menu.
-  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-label="Workspace: ${esc(cur.name)}" aria-expanded="${WSM.open}">${wsDot(cur)}</button>`;
+  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-expanded="${WSM.open}">${wsDot(cur)}<span class="name">${esc(cur.name)}</span><span class="sel">${SELECT}</span></button>`;
   if (WSM.open) {
-    h += `<div class="wsmenu" role="menu"><div class="mh">Workspaces</div>`;
+    h += '<div class="wsmenu" role="menu">';
     h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
     h += '<div class="sep"></div>';
     if (WSM.edit) {
@@ -401,109 +401,21 @@ function ordered(list, p) {
   out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
   return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
 }
-// The rail picks which list shows beside it: Tasks, Connections or Apps. It follows the page shown
-// (a connection's page shows Connections), and a click on the rail shows that list without leaving
-// the page. Settings is a page of its own.
-const RAIL = { sec: 'tasks', src: '' };
-function secOf(src) {
-  if (!src || src === 'settings') return '';
-  if (src === 'allapps' || src.startsWith('app:')) return 'apps';
-  const c = S.conns.find((x) => x.id === src);
-  if (c) return c.kind === 'app' ? 'apps' : 'conns';
-  return src === 'loose' ? 'conns' : 'tasks';
-}
-function renderRail() {
-  if (S.src !== RAIL.src) { RAIL.src = S.src; RAIL.sec = secOf(S.src) || RAIL.sec; }
-  for (const b of document.querySelectorAll('.rbtn[data-sec]')) {
-    const on = b.dataset.sec === RAIL.sec && S.src !== 'settings';
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', String(on));
-  }
-  $('railSet').classList.toggle('on', S.src === 'settings');
-  const needs = (S.tasks || []).filter((t) => t.status === 'needs').length;
-  const badge = (sec, n, dot, title) => {
-    const el = document.querySelector(`.rbtn[data-sec="${sec}"] .rbadge`);
-    el.hidden = !n && !dot;
-    el.className = 'rbadge' + (n ? '' : ' dot');
-    el.textContent = n ? String(n) : '';
-    el.title = title || '';
-  };
-  badge('tasks', needs, false, needs ? `${needs} need${needs === 1 ? 's' : ''} you` : '');
-  const cn = S.conns.filter((x) => x.kind !== 'app');
-  badge('conns', 0, cn.some((x) => x.state === 'needs' || x.ask), 'Needs you');
-  badge('apps', 0, S.conns.some((x) => x.kind === 'app' && x.state === 'needs'), 'Needs you');
-  $('listTitle').textContent = { tasks: 'Tasks', conns: 'Connections', apps: 'Apps' }[RAIL.sec];
-  for (const x of document.querySelectorAll('.lpane')) x.hidden = x.dataset.pane !== RAIL.sec;
-  for (const x of document.querySelectorAll('.lhead .heads')) x.hidden = x.dataset.for !== RAIL.sec;
-}
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
-  renderRail();
-  $('homeNav').innerHTML = `<button class="${rowCls('home')}" id="newTaskSide" title="New task (⌘N)"><span class="ico">${ICON.pen}</span><span class="name">New task</span></button>`;
-  const p = S.prefs || {}, closed = {}; // the lists don't close: each has the rail to itself
-  // Apps: the pinned ones (an app off the sidebar still shows while it's open), then All apps.
+  // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
+  // own is shown. A dot when one needs you; a cursor while a task uses a connection.
   const appsAll = S.conns.filter((x) => x.kind === 'app');
-  const off = new Set(p.unpinned || []);
-  let appsShown = appsAll.filter((x) => !off.has(x.id));
-  const curApp = appsAll.find((x) => x.id === S.src);
-  if (curApp && !appsShown.includes(curApp)) appsShown = appsShown.concat([curApp]);
-  const secHead = (sec, n, needs) => {
-    const b = document.querySelector(`.sectog[data-sec="${sec}"]`);
-    if (!b) return;
-    b.setAttribute('aria-expanded', String(!closed[sec]));
-    b.querySelector('.secn').textContent = closed[sec] ? String(n) : '';
-    b.querySelector('.cue').hidden = !(closed[sec] && needs);
-  };
-  secHead('apps', appsAll.length, appsAll.some((x) => x.state === 'needs'));
-  $('apps').hidden = !!closed.apps;
-  $('apps').innerHTML = closed.apps ? '' : appsShown.map((x) => connRow(x)).join('')
-    + `<button class="${rowCls('allapps')} dim more" data-src="allapps"><span class="ico">${ICON.more}</span><span class="name">All apps</span><span class="count">${appsAll.length}</span></button>`;
-  const c = ordered(S.conns.filter((x) => x.kind !== 'app'), p);
-  secHead('conns', c.length, c.some((x) => x.state === 'needs' || x.ask));
-  $('conns').hidden = !!closed.conns;
-  const grouped = (S.prefs || {}).sideGroup && S.prefs.sideGroup !== 'none';
-  // A website and its APIs are one service: one row that opens to show them, APIs first (not when
-  // grouped by kind, which keeps websites and APIs apart).
-  const svcs = p.sideGroup === 'kind' ? {} : S.svcs || {};
-  const units = [], seen = new Set();
-  for (const x of c) {
-    if (!svcs[x.svc]) { units.push(x); continue; }
-    if (seen.has(x.svc)) continue;
-    seen.add(x.svc);
-    const m = c.filter((y) => y.svc === x.svc);
-    units.push({ svc: x.svc, name: svcs[x.svc], grp: x.grp, members: m.filter((y) => y.kind === 'api').concat(m.filter((y) => y.kind !== 'api')) });
-  }
-  let shown = SHOW.conns || grouped ? units : units.slice(0, CONN_CAP); // grouped, every one shows: a group cut short reads as all there is
-  const cur = c.find((x) => x.id === S.src);
-  const curUnit = cur && units.find((u) => u === cur || (u.members && u.members.includes(cur)));
-  if (curUnit && !shown.includes(curUnit)) shown = shown.concat([curUnit]);
-  const sortBtn = $('sortConns');
-  if (sortBtn) sortBtn.classList.toggle('open', RM.kind === 'sort');
-  let lastGrp = null;
-  $('conns').innerHTML = closed.conns ? '' : c.length ? shown.map((x) => {
-    const head = grouped && x.grp !== lastGrp ? `<div class="sidegrp">${esc(x.grp)}</div>` : '';
-    lastGrp = x.grp;
-    return head + (x.members ? svcRows(x) : connRow(x));
-  }).join('') + (!grouped && units.length > CONN_CAP ? moreRow('moreConns', SHOW.conns ? 'Show fewer' : 'All connections', SHOW.conns ? '' : String(units.length)) : '')
-    : '<div class="empty-side">No connections yet. <button id="emptyAdd">Add</button></div>';
-  function connRow(x, sub) {
-    const off = !x.state && x.kind === 'ssh';
-    const lead = sub ? `<span class="kglyph" title="${x.kind === 'api' ? 'API' : 'Website'}">${ICON[x.kind] || ''}</span>` : chip(x);
-    if (RN.kind === 'conn' && RN.id === x.id) return renameRow(rowCls(x.id) + (sub ? ' sub' : ''), lead);
-    return `<button class="${rowCls(x.id)} ${sub ? 'sub' : ''} ${off ? 'off' : ''} ${menuOn('conn', x.id) ? 'menu' : ''} ${SEL.has(x.id) ? 'picked' : ''}" data-src="${esc(x.id)}" title="${esc(x.stateNote || x.name)}">${lead}<span class="name">${esc(x.name)}</span>${x.state === 'needs' ? cue('needs', x.stateNote || 'Needs you to sign in') : x.ask ? cue('needs', 'Waiting for you') : x.working ? cue('running', 'In use by a task') : ''}${dots('conn', x.id)}</button>`;
-  }
-  // A service: its row (the website's icon, its name), then its connections when it's open. Closed,
-  // it says when one of them needs the user, and the one open in the window still shows.
-  function svcRows(g) {
-    const isOpen = !!(p.svcOpen || {})[g.svc];
-    const lead = chip(g.members.find((m) => m.kind === 'web') || g.members[0]);
-    const needs = g.members.find((m) => m.state === 'needs' || m.ask), busy = g.members.some((m) => m.working);
-    const chev = `<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>`;
-    const row = RN.kind === 'svc' && RN.id === g.svc ? renameRow('row svc', lead)
-      : `<button class="row svc ${menuOn('svc', g.svc) ? 'menu' : ''} ${g.members.every((m) => SEL.has(m.id)) ? 'picked' : ''}" data-svc="${esc(g.svc)}" aria-expanded="${isOpen}" title="${esc(g.members.map((m) => m.name).join(', '))}">${lead}<span class="name">${esc(g.name)}</span>${!isOpen && needs ? cue('needs', needs.stateNote || 'Waiting for you') : !isOpen && busy ? cue('running', 'In use by a task') : `<span class="count">${g.members.length}</span>`}${chev}</button>`; // no ⋯: rename is in its right-click menu
-    const list = isOpen ? g.members : g.members.filter((m) => m.id === S.src);
-    return row + list.map((m) => connRow(m, true)).join('');
-  }
+  const cs = S.conns.filter((x) => x.kind !== 'app');
+  const srcConn = S.conns.find((x) => x.id === S.src);
+  const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
+  const onConns = S.src === 'allconns' || !!(srcConn && srcConn.kind !== 'app');
+  const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
+  const cNeeds = cs.find((x) => x.state === 'needs' || x.ask);
+  $('homeNav').innerHTML = navRow('home', S.src === 'home', ICON.house, 'Home')
+    + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length, appsAll.some((x) => x.state === 'needs') ? cue('needs', 'An app needs you') : '')
+    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length, cNeeds ? cue('needs', cNeeds.stateNote || 'Needs you') : cs.some((x) => x.working) ? cue('running', 'In use by a task') : '');
+  const p = S.prefs || {};
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;
   let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);
@@ -520,8 +432,8 @@ function renderSide() {
   // the user's terminal can then use Pylon).
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '');
-  $('setNav').closest('.foot').hidden = !$('setNav').innerHTML;
+    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
+    + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -617,7 +529,6 @@ function endEdit() {
 function render() {
   if (!S) return;
   document.body.classList.toggle('dark', !!S.prefs.dark);
-  document.body.classList.toggle('nolist', S.src === 'settings'); // Settings lists its own sections
   document.body.classList.toggle('nostrip', !!(S.cur && ['home', 'task', 'calendar', 'files', 'settings'].includes(S.cur.kind)));
   document.body.classList.toggle('small', S.prefs.uiText === 'small');
   document.body.classList.toggle('large', S.prefs.uiText === 'large');
@@ -812,7 +723,6 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
   if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
   if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
-  if ((el = q('.rbtn[data-sec]'))) { RAIL.sec = el.dataset.sec; closeMenu(); renderSide(); return; }
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }

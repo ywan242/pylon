@@ -1,12 +1,13 @@
 'use strict';
 // Home: your apps as a launcher, new apps to get, and your connections in a table (status, when
-// last used). With ?view=apps it's All apps: search, yours (on the sidebar or not), more to get.
+// last used). With ?view=apps it's All apps: search, yours (on the sidebar or not), more to get;
+// with ?view=conns, Connections: all of them in the table.
 let S = null, X = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
 const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd'; };
 
-const VIEW = new URLSearchParams(location.search).get('view') === 'apps' ? 'apps' : 'home';
+const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
 // All apps' Building tab is App Builder's list (builder.js, loaded after this file).
 window.EMBED_BUILDS = VIEW === 'apps' ? () => render() : false;
 const H = { filter: 'all', connsAll: false, tab: new URLSearchParams(location.search).get('tab') === 'building' ? 'building' : 'yours', cat: '', q: '' };
@@ -38,6 +39,7 @@ const sectionHead = (id, title, count, right) => `<div class="ui-section-head"><
 function render() {
   if (!S) return;
   if (VIEW === 'apps') return renderApps();
+  if (VIEW === 'conns') { $('main').innerHTML = head('Connections', `<button class="ui-button primary" data-act="add">${PLUS}Add</button>`) + `<div class="hbody">${connsSection(true)}</div>`; return; }
   let h = head('', newTask) + '<div class="hbody">';
 
   // Your apps: a launcher. An app that needs you has a dot and says why.
@@ -52,16 +54,23 @@ function render() {
       <div class="agrid">${X.apps.slice(0, 3).map((a) => card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)).join('')}</div></section>`;
   }
 
+  h += connsSection(false) + '</div>';
+  $('main').innerHTML = h;
+}
+// The connections table: on Home the first few under a heading; on Connections, all of them.
+function connsSection(page) {
+  let h = '';
   const conns = S.conns.filter((c) => c.kind !== 'app');
   const needs = conns.filter((c) => c.state === 'needs');
   const row = (id) => (X ? X.rows.find((r) => r.id === id) : null);
   const kinds = [['all', 'All'], ['web', 'Web'], ['api', 'API'], ['ssh', 'SSH']].filter(([k]) => k === 'all' || conns.some((c) => c.kind === k));
   if (!kinds.some(([k]) => k === H.filter)) H.filter = 'all';
   const shown = conns.filter((c) => H.filter === 'all' || c.kind === H.filter);
-  const cut = H.connsAll ? shown : shown.slice(0, CONN_ROWS);
-  h += `<section class="ui-section" aria-labelledby="h-conn">${sectionHead('h-conn', 'Connections', conns.length ? `${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}` : '',
-    `${kinds.length > 2 ? `<div class="ui-seg sm" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" aria-pressed="${H.filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>` : ''}
-    <button class="ui-button" data-act="add">${PLUS}Add</button>`)}`;
+  const cut = H.connsAll || page ? shown : shown.slice(0, CONN_ROWS);
+  const seg = kinds.length > 2 ? `<div class="ui-seg sm" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" aria-pressed="${H.filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>` : '';
+  const count = conns.length ? `${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}` : '';
+  h += `<section class="ui-section" aria-labelledby="h-conn">${page ? (seg || count ? `<div class="ui-section-head"><span class="ui-count">${count}</span><span class="ui-spacer"></span>${seg}</div>` : '')
+    : sectionHead('h-conn', 'Connections', count, `${seg}<button class="ui-button" data-act="add">${PLUS}Add</button>`)}`;
   h += conns.length ? `<div class="ui-rows conns">
       ${cut.map((c) => {
         const r = row(c.id);
@@ -70,10 +79,9 @@ function render() {
         return `<div class="crow${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
           ${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
           <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
-      }).join('')}</div>${shown.length > CONN_ROWS ? `<button class="ui-button quiet showall" data-act="conns-all">${H.connsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}`
+      }).join('')}</div>${!page && shown.length > CONN_ROWS ? `<button class="ui-button quiet showall" data-act="allconns">Show all ${shown.length}</button>` : ''}`
     : '<p class="ui-hint">No connections yet.</p>';
-  h += '</section></div>';
-  $('main').innerHTML = h;
+  return h + '</section>';
 }
 
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
@@ -141,6 +149,7 @@ document.addEventListener('click', (e) => {
   // 'new' (Build one) is builder.js's: it listens on this page too.
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'allapps') call('show-src', 'allapps');
+  if (act === 'allconns') call('show-src', 'allconns');
   if (act === 'conns-all') { H.connsAll = !H.connsAll; render(); }
 });
 let soon = null, lastX = 0;

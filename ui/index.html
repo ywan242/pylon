@@ -7,28 +7,19 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- Left: a dark rail (the workspace; Tasks, Connections, Apps; Settings at the bottom), and beside it
-     the list of the section picked there. Choosing a row shows that source's tabs. -->
-<nav id="rail" aria-label="Sections">
-  <div class="rtop" aria-hidden="true"></div>
-  <div id="wsNav"></div>
-  <button class="rbtn" data-sec="tasks" aria-label="Tasks"><span class="ri"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3v-3A2.5 2.5 0 0 1 4 10.5z"/></svg><span class="rbadge" hidden></span></span><span class="rl">Tasks</span></button>
-  <button class="rbtn" data-sec="conns" aria-label="Connections"><span class="ri"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7 3v4M13 3v4M5 7h10v2.5a5 5 0 0 1-10 0zM10 14.5V17"/></svg><span class="rbadge" hidden></span></span><span class="rl">Connect</span></button>
-  <button class="rbtn" data-sec="apps" aria-label="Apps"><span class="ri"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="3.5" width="5" height="5" rx="1.5"/><rect x="11.5" y="3.5" width="5" height="5" rx="1.5"/><rect x="3.5" y="11.5" width="5" height="5" rx="1.5"/><rect x="11.5" y="11.5" width="5" height="5" rx="1.5"/></svg><span class="rbadge" hidden></span></span><span class="rl">Apps</span></button>
-  <span class="grow"></span>
-  <button class="rbtn" id="railSet" data-src="settings" aria-label="Settings" title="Settings (⌘,)"><span class="ri"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></button>
-</nav>
+<!-- Left: where tabs come from. Choosing a row shows that source's tabs. Home, Apps and Connections
+     (each a page of its own), then the tasks, which have the rest of the panel. -->
 <aside id="side">
-  <div class="lhead"><span class="lt" id="listTitle">Tasks</span>
-    <span class="heads" data-for="conns"><button class="plus" id="sortConns" data-rmenu="sort" data-rid="conns" aria-label="Sort and group" title="Sort and group"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M11.5 13.5v-11M9 5l2.5-2.5L14 5"/></svg></button><button class="plus" id="addConn" aria-label="Add a connection" title="Add a connection (⇧⌘N)"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button></span>
-    <span class="heads" data-for="apps"><button class="plus" id="addApp" aria-label="Get an app" title="All apps"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button></span>
-  </div>
+  <div class="lights" aria-hidden="true"></div>
+  <div id="wsNav"></div>
+  <nav id="homeNav" class="list" aria-label="Home"></nav>
   <div class="mid">
-    <div class="lpane" data-pane="tasks"><nav id="homeNav" class="list" aria-label="New task"></nav><nav id="tasks" class="tlist" aria-label="Tasks"></nav></div>
-    <div class="lpane" data-pane="conns"><nav id="conns" class="list" aria-label="Connections"></nav><div id="elseHead" class="sechead gap" hidden><span>Elsewhere</span></div><nav id="loose" class="list" aria-label="Pages not connected"></nav></div>
-    <div class="lpane" data-pane="apps"><nav id="apps" class="list" aria-label="Apps"></nav></div>
+    <div class="sechead gap"><span>Tasks</span><button class="plus" id="newTaskSide" aria-label="New task" title="New task (⌘N)"><svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button></div>
+    <nav id="tasks" class="tlist" aria-label="Tasks"></nav>
+    <div id="elseHead" class="sechead gap" hidden><span>Elsewhere</span></div>
+    <nav id="loose" class="list" aria-label="Pages not connected"></nav>
   </div>
-  <div class="foot"><nav id="setNav" class="list" aria-label="Pylon"></nav></div>
+  <div class="foot"><nav id="setNav" class="list" aria-label="Settings"></nav></div>
 </aside>
 
 <!-- Right: the chosen source's tabs, over a card that holds the page -->
