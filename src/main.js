@@ -2997,6 +2997,29 @@ function sendQueued(id, upTo) {
   runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files })));
   return true;
 }
+// A message to a task, from its page or an agent (pyl tasks reply). Written while a card waits (a
+// sign-in, a key, a payment, an approval): the card is answered Not now (No for an approval), and
+// the message goes once the agent has that; while it works, once this step is done.
+function replyTask(task, text, files) {
+  files = files || [];
+  const sw = signWaits.get(task.id), kw = keyWaits.get(task.id), pw = payWaits.get(task.id), aq = asks.get(task.id);
+  if (sw) answer(sw.id, 'stop');
+  if (kw) answer(kw.id, 'stop');
+  if (pw) answer(pw.id, 'stop');
+  if (aq && aq.type !== 'question') answer(aq.id, 'deny');
+  if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
+  if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
+  else runTask(task, text, false);
+  return true;
+}
+// A new task started by an agent (pyl tasks new): as if the user had typed it, on their agent and
+// mode, in the workspace the command came from.
+function agentNewTask(prompt, connId, ws) {
+  const c = conns.get(connId || '');
+  const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
+  runTask(task, prompt, true);
+  return task;
+}
 function runTask(task, text, first, shown) {
   let r = taskRunners.get(task.id);
   if (!r) {
@@ -5301,17 +5324,7 @@ async function pageCommand(t, cmd, arg) {
       const files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
       if (!text && !files.length) return false;
-      // Written while a card waits (a sign-in, a key, a payment, an approval): the card is answered
-      // Not now (No for an approval), and the message goes once the agent has that.
-      const sw = signWaits.get(task.id), kw = keyWaits.get(task.id), pw = payWaits.get(task.id), aq = asks.get(task.id);
-      if (sw) answer(sw.id, 'stop');
-      if (kw) answer(kw.id, 'stop');
-      if (pw) answer(pw.id, 'stop');
-      if (aq && aq.type !== 'question') answer(aq.id, 'deny');
-      if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
-      if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
-      else runTask(task, text, false);
-      return true;
+      return replyTask(task, text, files);
     }
     case 'tab-manual': return tabManual(a);
     // Files for a task's message: dropped or pasted (a path, or the bytes), or picked.
@@ -6459,6 +6472,7 @@ async function start() {
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
     // show is opened only when that workspace is the one shown.

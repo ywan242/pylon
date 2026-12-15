@@ -559,13 +559,17 @@ task the user started.
   From a page: pyl web <conn> download … --for <conn> (a key file), pyl web <conn> save-secret <ref>
   --for <conn> (a secret it shows). pyl web help has both.`,
 
-  tasks: `pyl tasks — earlier tasks in this workspace, to build on what they did.
+  tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
   pyl tasks [list] [<words>]                 newest first: id, when, status, name, its answer's first line;
                                              with words, the ones whose prompt or answer has them
   pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
                                              and what came back
+  pyl tasks status                           what's working, waiting for the user, or just done, a
+                                             line each, with where it's at
+  pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
+  pyl tasks reply <id> "<text>"              write to a task, as the user would from its page
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
   triggers: `pyl triggers — "when this happens, do that", on any connection or app. Adding one asks
@@ -2386,7 +2390,7 @@ function makePylon(o) {
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | pyl tasks show [<id>] [--steps] (no id: this task)';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | reply <id> "<text>"';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
@@ -2399,6 +2403,42 @@ function makePylon(o) {
     const mine = seen.filter((t) => t.id !== ctx.task);
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
+    // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
+    const atNow = (t) => {
+      if (t.status === 'needs') return t.waiting === 'sign-in' ? 'waiting for the user to sign in' : t.waiting === 'approval' ? 'waiting for the user to approve a step' : 'waiting for the user';
+      if (t.status === 'running') {
+        const last = [...(t.steps || [])].reverse().find((x) => !x.sub && (x.kind === 'text' || x.kind === 'cmd'));
+        return last ? (last.kind === 'text' ? firstLine(last.text) : 'running: ' + String(last.cmd)).slice(0, 160) : 'starting';
+      }
+      return t.answer ? firstLine(t.answer).slice(0, 160) : t.error ? 'failed: ' + firstLine(t.error).slice(0, 140) : '';
+    };
+    if (sub === 'status') {
+      const since = Date.now() - 24 * 3600 * 1000;
+      const live = mine.filter((t) => !t.hidden && (t.status === 'running' || t.status === 'needs' || (t.updated || 0) > since))
+        .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || 0) - (a.updated || 0)).slice(0, 15);
+      if (!live.length) return { out: `Nothing running${where}, and nothing done in the last day.`, code: 0 };
+      return { out: live.map((t) => `${t.id} · ${t.name || firstLine(t.prompt).slice(0, 50)} · ${t.status === 'needs' ? 'needs the user' : t.status}${(t.updated || 0) > 0 ? ' · ' + day(t.updated) : ''}\n    ${atNow(t)}`).join('\n'), code: 0 };
+    }
+    if (sub === 'new' || sub === 'start') {
+      const conn = valueOf(argv, '--conn');
+      const prompt = argv.slice(1).filter((a, i, l) => a !== '--conn' && l[i - 1] !== '--conn').join(' ').trim();
+      if (!prompt) return { out: 'Say what the task is: pyl tasks new "<prompt>" [--conn <conn>]', code: 64 };
+      if (conn && !conns.get(conn)) return { out: `No connection “${conn}”. pyl list shows them.`, code: 64 };
+      if (!o.newTask) return { out: 'Starting tasks isn’t available here.', code: 3 };
+      const t = o.newTask(prompt, conn || '', ws);
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}. Its progress: pyl tasks status, or pyl tasks show ${t.id}.`, code: 0 };
+    }
+    if (sub === 'reply' || sub === 'say') {
+      const t = seen.find((x) => x.id === argv[1]);
+      const text = argv.slice(2).join(' ').trim();
+      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks reply <id> "<text>"', code: 64 };
+      if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
+      if (!text) return { out: `Say what to write: pyl tasks reply ${t.id} "<text>"`, code: 64 };
+      if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
+      const busy = t.status === 'running';
+      o.replyTask(t, text);
+      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${busy ? ': it reads it when this step is done' : ''}.`, code: 0 };
+    }
     if (sub === 'show' || sub === 'view') {
       // No id (or only --steps): the task asking.
       if (!argv[1] || argv[1].startsWith('--')) argv = [sub, ctx.task || '', ...argv.slice(1)];
