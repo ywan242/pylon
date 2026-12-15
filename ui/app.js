@@ -22,6 +22,7 @@ ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="
 ICON.more = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
+ICON.pen = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V11"/><path d="M14.5 3.5l2 2L10 12H8v-2z"/></svg>';
 ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 // A connection's mark: its site's icon when it has one, else its letter on its color.
 const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
@@ -42,7 +43,7 @@ function taskRow(t) {
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : { running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[t.status] || '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   if (RN.kind === 'task' && RN.id === t.id) return renameRow('trow' + (on ? ' on' : ''), '');
-  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)} ${menuOn('task', t.id) ? 'menu' : ''}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('task', t.id)}</button>`;
+  return `<button class="trow ${on ? 'on' : ''} ${esc(t.status)} ${menuOn('task', t.id) ? 'menu' : ''}" data-task="${esc(t.id)}" title="${esc(title + (t.prompt ? ' · ' + t.prompt : ''))}"><span class="name">${esc(t.title)}</span>${t.on ? `<span class="tconn">${esc(t.on)}</span>` : ''}${cue(k, title)}${dots('task', t.id)}</button>`;
 }
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
@@ -333,9 +334,10 @@ const SELECT = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stro
 function renderWs() {
   if (!S.ws) { $('wsNav').innerHTML = ''; return; }
   const cur = S.ws.list.find((w) => w.id === S.ws.cur) || S.ws.list[0];
-  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-expanded="${WSM.open}">${wsDot(cur)}<span class="name">${esc(cur.name)}</span><span class="sel">${SELECT}</span></button>`;
+  // On the rail: the workspace's letter on its color; its name in the tooltip and the menu.
+  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-label="Workspace: ${esc(cur.name)}" aria-expanded="${WSM.open}">${wsDot(cur)}</button>`;
   if (WSM.open) {
-    h += '<div class="wsmenu" role="menu">';
+    h += `<div class="wsmenu" role="menu"><div class="mh">Workspaces</div>`;
     h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
     h += '<div class="sep"></div>';
     if (WSM.edit) {
@@ -399,10 +401,46 @@ function ordered(list, p) {
   out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
   return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
 }
+// The rail picks which list shows beside it: Tasks, Connections or Apps. It follows the page shown
+// (a connection's page shows Connections), and a click on the rail shows that list without leaving
+// the page. Settings is a page of its own.
+const RAIL = { sec: 'tasks', src: '' };
+function secOf(src) {
+  if (!src || src === 'settings') return '';
+  if (src === 'allapps' || src.startsWith('app:')) return 'apps';
+  const c = S.conns.find((x) => x.id === src);
+  if (c) return c.kind === 'app' ? 'apps' : 'conns';
+  return src === 'loose' ? 'conns' : 'tasks';
+}
+function renderRail() {
+  if (S.src !== RAIL.src) { RAIL.src = S.src; RAIL.sec = secOf(S.src) || RAIL.sec; }
+  for (const b of document.querySelectorAll('.rbtn[data-sec]')) {
+    const on = b.dataset.sec === RAIL.sec && S.src !== 'settings';
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  $('railSet').classList.toggle('on', S.src === 'settings');
+  const needs = (S.tasks || []).filter((t) => t.status === 'needs').length;
+  const badge = (sec, n, dot, title) => {
+    const el = document.querySelector(`.rbtn[data-sec="${sec}"] .rbadge`);
+    el.hidden = !n && !dot;
+    el.className = 'rbadge' + (n ? '' : ' dot');
+    el.textContent = n ? String(n) : '';
+    el.title = title || '';
+  };
+  badge('tasks', needs, false, needs ? `${needs} need${needs === 1 ? 's' : ''} you` : '');
+  const cn = S.conns.filter((x) => x.kind !== 'app');
+  badge('conns', 0, cn.some((x) => x.state === 'needs' || x.ask), 'Needs you');
+  badge('apps', 0, S.conns.some((x) => x.kind === 'app' && x.state === 'needs'), 'Needs you');
+  $('listTitle').textContent = { tasks: 'Tasks', conns: 'Connections', apps: 'Apps' }[RAIL.sec];
+  for (const x of document.querySelectorAll('.lpane')) x.hidden = x.dataset.pane !== RAIL.sec;
+  for (const x of document.querySelectorAll('.lhead .heads')) x.hidden = x.dataset.for !== RAIL.sec;
+}
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
-  $('homeNav').innerHTML = `<button class="${rowCls('home')}" data-src="home"><span class="ico">${ICON.house}</span><span class="name">Home</span></button>`;
-  const p = S.prefs || {}, closed = p.sideClosed || {};
+  renderRail();
+  $('homeNav').innerHTML = `<button class="${rowCls('home')}" id="newTaskSide" title="New task (⌘N)"><span class="ico">${ICON.pen}</span><span class="name">New task</span></button>`;
+  const p = S.prefs || {}, closed = {}; // the lists don't close: each has the rail to itself
   // Apps: the pinned ones (an app off the sidebar still shows while it's open), then All apps.
   const appsAll = S.conns.filter((x) => x.kind === 'app');
   const off = new Set(p.unpinned || []);
@@ -482,8 +520,8 @@ function renderSide() {
   // the user's terminal can then use Pylon).
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
-    + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
+    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '');
+  $('setNav').closest('.foot').hidden = !$('setNav').innerHTML;
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -773,6 +811,7 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
   if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
   if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
+  if ((el = q('.rbtn[data-sec]'))) { RAIL.sec = el.dataset.sec; closeMenu(); renderSide(); return; }
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }

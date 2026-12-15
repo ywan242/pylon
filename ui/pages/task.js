@@ -351,6 +351,7 @@ function buildTask() {
       <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
       <div class="plandock" id="plandock"></div>
+      <div class="islrow" id="isl" hidden></div>
       <div class="dock" id="dock"></div>
     </div>
     <button class="ui-button ui-icon-button ptoggle" id="ptoggle" data-act="show" aria-label="Show the panel" hidden>${ICONS.split}</button>
@@ -717,6 +718,58 @@ function renderDock(t, cur, busy, working, w, signPage) {
     markQ();
   }
 }
+// Above the reply box: what this turn uses, in one dark pill (docs/DESIGN-SYSTEM.md, In use). While
+// it works: the icons it used (the one in use now last, with a live dot) and, in words, what it's
+// doing. After the turn: the icons, quiet, and what it used. Nodes are kept, so only what changed
+// moves: a new icon pops in, the words fade to the new ones.
+const ISL_MAX = 5;
+function renderIsland(t) {
+  const el = $('isl');
+  if (!el) return;
+  const uses = (t && t.uses) || [];
+  const busy = !!t && t.status === 'running';
+  const after = !!t && ['done', 'failed', 'stopped'].includes(t.status);
+  if (!uses.length || !(busy || after)) { el.hidden = true; el.innerHTML = ''; T.isl = ''; return; }
+  el.hidden = false;
+  const mode = busy ? 'busy' : 'done';
+  let pill = el.firstElementChild;
+  if (!pill || T.isl !== mode) {
+    el.innerHTML = `<button class="isl ${mode}" data-act="isl"><span class="stk"></span><span class="tx"></span></button>`;
+    pill = el.firstElementChild;
+    T.isl = mode;
+  }
+  const cur = uses[uses.length - 1];
+  const shown = uses.slice(-ISL_MAX);
+  const stk = pill.firstElementChild;
+  const want = shown.map((u) => u.id);
+  for (const n of [...stk.children]) if (!want.includes(n.dataset.id)) n.remove();
+  shown.forEach((u, i) => {
+    let n = [...stk.children].find((x) => x.dataset.id === u.id);
+    if (!n) { n = document.createElement('span'); n.className = 'ic new'; n.dataset.id = u.id; n.innerHTML = chipOf(small(u), 20); }
+    if (stk.children[i] !== n) stk.insertBefore(n, stk.children[i] || null);
+    n.classList.toggle('cur', busy && u === cur);
+    n.classList.toggle('old', busy && u !== cur);
+    n.title = u.name;
+  });
+  const extra = uses.length - shown.length;
+  stk.dataset.more = extra > 0 ? '+' + extra : '';
+  let text;
+  if (busy) {
+    const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
+    const d = run ? describe(run.cmd, run.out, run.desc).text : '';
+    // Its words, and which one, when they don't say.
+    const about = run && /(?:^|[\s/;&|(])pyl /.test(run.cmd); // a pyl step is about the one in use
+    text = !d ? `Working with <b>${esc(cur.name)}</b>` : d.toLowerCase().includes(cur.name.toLowerCase()) ? esc(d).replace(esc(cur.name), `<b>${esc(cur.name)}</b>`) : about ? `${esc(d)} · <b>${esc(cur.name)}</b>` : esc(d);
+  } else text = 'Used ' + andList(uses.map((u) => `<b>${esc(u.name)}</b>`));
+  const tx = pill.lastElementChild;
+  if (tx.dataset.h !== text) {
+    tx.innerHTML = text;
+    tx.dataset.h = text;
+    tx.className = 'tx' + (busy ? ' shim' : '');
+    if (tx.animate) tx.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+  pill.title = busy ? 'Show it beside the task' : uses.map((u) => u.name).join(', ');
+}
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
 // the plan and the dock. It opens by itself when the task needs you. It tells main its size.
 function renderFloat() {
@@ -991,6 +1044,7 @@ function renderTask() {
   put($('plandock'), working && !member ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
+  renderIsland(member ? null : t);
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
@@ -1186,6 +1240,15 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
+  if (act === 'isl') {
+    // The page of the one in use (or used last) beside the task.
+    const uses = (T.task && T.task.uses) || [];
+    for (let i = uses.length - 1; i >= 0; i--) {
+      const p = (T.task.pages || []).find((x) => x.conn === uses[i].id);
+      if (p) { T.pane.pick = p.tab; T.pane.open = true; renderTask(); return; }
+    }
+    return;
+  }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);

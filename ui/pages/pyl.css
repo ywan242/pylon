@@ -526,3 +526,25 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .mname { font-weight: 600; font-size: var(--t-lg); }
 .msub { color: var(--text-dim); font-size: var(--t-sm); }
 .mlog { display: flex; flex-direction: column; gap: var(--s-4); }
+
+/* In use: one dark pill above the reply box, with what the turn uses (renderIsland in task.js). */
+.islrow { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 var(--s-6) var(--s-2); flex: none; display: flex; }
+.isl { display: inline-flex; align-items: center; gap: 9px; height: 32px; max-width: 100%; padding: 0 14px 0 9px; border-radius: 16px; background: var(--ask); color: var(--ask-text); box-shadow: 0 0 0 1px var(--ask-ring), 0 1px 2px rgba(16,17,20,0.10), 0 6px 18px -6px rgba(16,17,20,0.35); white-space: nowrap; font: inherit; font-size: var(--t-sm); animation: isl-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; cursor: default; }
+.isl.done { background: none; box-shadow: none; color: var(--text-faint); padding-left: 2px; animation: none; }
+.isl .stk { display: flex; align-items: center; gap: 4px; flex: none; }
+.isl .stk[data-more]:not([data-more=""])::after { content: attr(data-more); color: var(--ask-dim); font-size: var(--t-xs); margin-left: 2px; }
+.isl .ic { position: relative; display: grid; transition: transform 300ms var(--ease-out), filter 300ms var(--ease-out), margin 300ms var(--ease-out); }
+.isl .ic .chip { border-radius: 6px; }
+.isl .ic.new { animation: isl-pop 500ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.isl .ic.old { transform: scale(0.8); margin: 0 -2px; filter: saturate(0.4) brightness(0.8); }
+.isl .ic.cur::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--ask); animation: isl-live 1.6s ease-in-out infinite; }
+.isl .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ask-dim); }
+.isl .tx b { font-weight: 500; color: var(--ask-text); }
+.isl.done .tx, .isl.done .tx b { color: var(--text-faint); }
+.isl .tx.shim { background: linear-gradient(90deg, var(--ask-dim) 0%, var(--ask-dim) 35%, var(--ask-text) 50%, var(--ask-dim) 65%, var(--ask-dim) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: isl-shim 2.4s linear infinite; }
+.isl .tx.shim b { color: transparent; }
+@keyframes isl-rise { from { opacity: 0; transform: translateY(8px) scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes isl-pop { from { opacity: 0; transform: translateX(8px) scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes isl-live { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.6; } }
+@keyframes isl-shim { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .isl, .isl .ic.new, .isl .ic.cur::after, .isl .tx.shim { animation: none; } .isl .tx.shim { background: none; color: var(--ask-dim); } }

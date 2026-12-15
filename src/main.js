@@ -71,7 +71,7 @@ const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
 // with rounded corners, GAP from the window's right and bottom edges.
-const SIDE = 224, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
+const SIDE = 72 + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
 const DEFAULT_PORT = 47821;
 const DEV = process.env.PYLON_DEV === '1';
 const ROOT = path.join(__dirname, '..');
@@ -712,6 +712,27 @@ const ACTIVE = new Set(['running', 'needs']);
 const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
 // The connections a task uses. since: only its commands from then on (a running task's current
 // turn, so a connection it touched hours ago doesn't show as in use now).
+// What this turn used, in the order it last used each (the last one is the one in use now): the
+// connections of its pyl commands, and the apps it worked in. Shown above the reply box.
+function turnUses(task) {
+  const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
+  const out = [];
+  const add = (c, at) => {
+    if (!c) return;
+    const i = out.findIndex((x) => x.id === c.id);
+    if (i >= 0) out.splice(i, 1);
+    out.push(Object.assign({ id: c.id, name: c.name, kind: c.kind, at: at || 0 }, look(c)));
+  };
+  for (const s of task.steps) {
+    if (s.kind !== 'cmd' || (s.at || 0) < (task.turnAt || 0)) continue;
+    // Every pyl call in it, in order (one shell line may run several).
+    for (const m of s.cmd.matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) {
+      if (m[1]) add(conns.find(m[2]), s.at);
+      else { try { add(apps[m[3]](), s.at); } catch (e) { /* no such app */ } }
+    }
+  }
+  return out;
+}
 function taskUses(task, since) {
   const out = new Set([task.connId, ...(task.mentions || [])].filter((id) => id && conns.get(id)));
   const steps = since ? task.steps.filter((s) => (s.at || 0) >= since) : task.steps;
@@ -925,7 +946,13 @@ function taskList(keep) {
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated, on: taskOn(t) }));
+}
+// What a task is about, in a word beside its name: its connection, else the last one it used.
+function taskOn(t) {
+  let c = t.connId && conns.get(t.connId);
+  for (let i = t.steps.length - 1; !c && i >= 0; i--) { const m = t.steps[i].kind === 'cmd' && t.steps[i].cmd.match(PYL_CMD); if (m) c = conns.find(m[2]); }
+  return c ? c.name : '';
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -5166,7 +5193,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        uses: turnUses(task), files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -6287,7 +6314,7 @@ async function start() {
 
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 },
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 10, y: 20 }, // centred on the 72px rail
   });
   const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
   ui = layer();
