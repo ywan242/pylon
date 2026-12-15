@@ -1007,7 +1007,8 @@ function renderTask() {
   if (paneOpen) {
     const busy = t.status === 'running' ? t.focus : '';
     const on = cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}${esc(p.name)}${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
+    { const on = $('ptabs').querySelector('.ptab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // the one in front stays in view
   }
 
   // The conversation

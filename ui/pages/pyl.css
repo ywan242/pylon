@@ -276,6 +276,13 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .ptab .pclose { width: 16px; height: 16px; margin: 0 -4px 0 -2px; border-radius: var(--r-sm); display: none; place-items: center; color: var(--text-faint); flex: none; }
 .ptab:hover .pclose { display: grid; }
 .ptab .pclose:hover { background: var(--pressed); color: var(--text); }
+/* Many tabs: each name shortens (never the ×, shown on the one in front and on hover), and the row
+   scrolls sideways past a tab's smallest width. */
+.ptab { min-width: 64px; flex-shrink: 1; }
+.ptab .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ptab.on .pclose { display: grid; }
+.ptablist { overflow-x: auto; scrollbar-width: none; }
+.ptablist::-webkit-scrollbar { display: none; }
 .ptab .pclose svg { width: 12px; height: 12px; }
 .ptab .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); }
 .ptab .fic { display: inline-flex; color: var(--text-faint); }
@@ -556,3 +563,4 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 @keyframes isl-live { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.6; } }
 @keyframes isl-shim { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @media (prefers-reduced-motion: reduce) { .isl, .isl .ic.new, .isl .ic.cur::after, .isl .tx.shim { animation: none; } .isl .tx.shim { background: none; color: var(--ask-dim); } }
+.ptab.on { flex-shrink: 0; max-width: 200px; }
