@@ -34,6 +34,7 @@ body { min-height: 100vh; }
 .crow:only-child { border-radius: var(--r-lg); }
 .crow:focus-visible { outline-offset: -2px; }
 .crow .nm { font-weight: 500; white-space: nowrap; }
+.crow .lico { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--text-dim); }
 .crow .ckind, .crow .used { color: var(--text-faint); white-space: nowrap; }
 .crow .where { color: var(--text-faint); font: var(--t-sm) var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crow .used { font-size: var(--t-sm); font-variant-numeric: tabular-nums; }

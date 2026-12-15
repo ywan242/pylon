@@ -19,7 +19,6 @@ const ICON = {
 ICON.house = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H9.6V10H6.4v3.5H3a.5.5 0 0 1-.5-.5z"/></svg>';
 ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></svg>';
 ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
-ICON.loose = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2 1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
 ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
 ICON.more = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
@@ -409,7 +408,7 @@ function renderSide() {
   const cs = S.conns.filter((x) => x.kind !== 'app');
   const srcConn = S.conns.find((x) => x.id === S.src);
   const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
-  const onConns = S.src === 'allconns' || !!(srcConn && srcConn.kind !== 'app');
+  const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   $('homeNav').innerHTML = navRow('home', S.src === 'home', ICON.house, 'Home')
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
@@ -424,9 +423,6 @@ function renderSide() {
   if (open && !list.includes(open)) list = list.concat([open]);
   $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Show fewer' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
     + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
-  const loose = S.looseCount || S.src === 'loose';
-  $('elseHead').hidden = !loose;
-  $('loose').innerHTML = loose ? `<button class="${rowCls('loose')} dim" data-src="loose"><span class="ico">${ICON.loose}</span><span class="name">Not connected</span><span class="count">${S.looseCount || ''}</span></button>` : '';
   // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
   // the user's terminal can then use Pylon).
   // A newer Pylon, downloaded and waiting: one click restarts into it.

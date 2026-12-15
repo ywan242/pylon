@@ -115,6 +115,7 @@ function ordered(list, p) {
   out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
   return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
 }
+const LOOSE = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2 1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
 const CHEV = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>';
 const SORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M11.5 13.5v-11M9 5l2.5-2.5L14 5"/></svg>';
 function connRowHtml(c, sub) {
@@ -157,7 +158,10 @@ function renderConns() {
   const count = c.length ? `${c.length}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
   paint(head('Connections', `<button class="ui-button" data-act="order" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and group">${SORT}Sort and group</button><button class="ui-button primary" data-act="add">${PLUS}Add</button>`)
     + `<div class="hbody"><section class="ui-section">${count ? `<div class="ui-section-head"><span class="ui-count">${count}</span></div>` : ''}`
-    + (c.length ? `<div class="ui-rows conns">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section></div>');
+    + (c.length ? `<div class="ui-rows conns">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section>'
+    // Tabs on sites with no connection: one row, below the connections, that opens them.
+    + (S.looseCount ? `<section class="ui-section"><div class="ui-rows conns"><div class="crow" data-act="loose" role="button" tabindex="0"><span class="lico">${LOOSE}</span><span class="nm">Not connected</span><span class="ckind">Pages on sites with no connection</span><span class="ui-spacer"></span><span class="ccount">${S.looseCount}</span></div></div></section>` : '')
+    + '</div>');
 }
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
 const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
@@ -227,6 +231,7 @@ document.addEventListener('click', (e) => {
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'allconns') call('show-src', 'allconns');
+  if (act === 'loose') call('show-src', 'loose');
   if (act === 'order') {
     const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
     popMenu(b, [['sort:added', 'Date added'], ['sort:name', 'Name'], ['sort:newest', 'Newest first'], ['sort:used', 'Recently used']].map(([id, l]) => ({ id, label: 'Sort by ' + l.toLowerCase(), hint: sort === id.slice(5) ? '✓' : '' }))
