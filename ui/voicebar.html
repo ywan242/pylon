@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Pylon</title>
+<link rel="stylesheet" href="voicebar.css">
+</head>
+<body>
+<div id="bar" class="vbar" role="status" aria-live="polite" hidden>
+  <span id="lv" class="lv" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
+  <span id="line" class="line"></span>
+  <button id="chip" class="chip" hidden></button>
+  <button id="open" class="open" hidden>Open</button>
+  <button id="stop" class="stop" aria-label="Stop talking to Pylon" title="Stop (⌥Space)"><i></i></button>
+</div>
+<script src="voicebar.js"></script>
+</body>
+</html>

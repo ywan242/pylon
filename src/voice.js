@@ -114,10 +114,12 @@ function setUp({ findCodex, run, screen, onEvent, log }) {
       return await answer;
     } catch (e) { setState('error', { message: e.message }); throw e; }
   }
-  async function stop() {
-    if (threadId && proc) { try { await call('thread/realtime/stop', { threadId }); } catch (e) { /* closed already */ } }
+  // reason: requested (the user stopped it), idle (nobody spoke for a while).
+  async function stop(reason) {
+    const id = threadId;
     threadId = '';
-    if (state !== 'off') setState('off', { reason: 'requested' });
+    if (state !== 'off') setState('off', { reason: reason || 'requested' });
+    if (id && proc) { try { await call('thread/realtime/stop', { threadId: id }); } catch (e) { /* closed already */ } }
   }
   // Something the user should hear (a task done, or waiting for them): said as it is.
   async function tell(text) {

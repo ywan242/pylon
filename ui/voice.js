@@ -4,13 +4,29 @@
 // the microphone and talks through the speaker; its events come over the 'oai-events' channel.
 // Voice.start() with the microphone; Voice.start({ wav: <base64> }) plays that instead (for tests).
 (() => {
-  const V = { pc: null, audio: null, mic: null, ctx: null, state: 'off', said: [] };
+  const V = { pc: null, audio: null, mic: null, ctx: null, meter: null, state: 'off', said: [] };
+  // How loud the user (me) and Pylon (it) are, 0 to 1, a few times a second: for the bar's level
+  // and the mic's Speaking…; and so voice knows someone is still talking.
+  function meter(mine, theirs) {
+    const ctx = new AudioContext();
+    const an = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
+    const A = { me: mine ? an(mine) : null, it: null, ctx, timer: null };
+    const lvl = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
+    A.listen = (stream) => { A.it = an(stream); };
+    A.timer = setInterval(() => {
+      const l = { me: lvl(A.me), it: lvl(A.it) };
+      document.dispatchEvent(new CustomEvent('pylon-voice-level', { detail: l }));
+      api.invoke('voice-level', l);
+    }, 150);
+    return A;
+  }
   const stopMedia = () => {
     if (V.pc) { try { V.pc.close(); } catch (e) { /* closed */ } }
     if (V.mic) for (const t of V.mic.getTracks()) t.stop();
     if (V.ctx) { V.ctx.close().catch(() => {}); }
     if (V.audio) { V.audio.srcObject = null; V.audio.remove(); }
-    Object.assign(V, { pc: null, mic: null, ctx: null, audio: null });
+    if (V.meter) { clearInterval(V.meter.timer); V.meter.ctx.close().catch(() => {}); }
+    Object.assign(V, { pc: null, mic: null, ctx: null, audio: null, meter: null });
   };
   async function input(o) {
     if (!o || !o.wav) { V.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); return V.mic; }
@@ -28,11 +44,12 @@
     const pc = V.pc = new RTCPeerConnection();
     const stream = await input(o);
     pc.addTrack(stream.getAudioTracks()[0], stream);
+    V.meter = meter(stream);
     pc.createDataChannel('oai-events');
-    pc.ontrack = (e) => { V.audio = document.createElement('audio'); V.audio.autoplay = true; V.audio.srcObject = e.streams[0]; document.body.appendChild(V.audio); V.audio.hidden = true; };
+    pc.ontrack = (e) => { V.audio = document.createElement('audio'); V.audio.autoplay = true; V.audio.srcObject = e.streams[0]; document.body.appendChild(V.audio); V.audio.hidden = true; if (V.meter) V.meter.listen(e.streams[0]); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && V.pc === pc) stop(); };
     await pc.setLocalDescription(await pc.createOffer());
-    const sdp = await api.invoke('voice-start', { sdp: pc.localDescription.sdp });
+    const sdp = await api.invoke('voice-start', { sdp: pc.localDescription.sdp, test: !!(o && o.wav) });
     if (!sdp || V.pc !== pc) return false;
     await pc.setRemoteDescription({ type: 'answer', sdp });
     return true;

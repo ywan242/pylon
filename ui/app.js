@@ -415,7 +415,7 @@ function renderSide() {
     + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
+    + micRow();
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -508,12 +508,37 @@ function endEdit() {
   if (S) renderBar();
 }
 
+/* ---------- Talk to Pylon: the mic at the bottom of the side panel (ui/voice.js does the call) ---------- */
+const MIC = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></svg>';
+const VS = { state: 'off', speaking: false, error: '' };
+function micRow() {
+  const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';
+  const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
+  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Codex/.test(VS.error) ? 'Needs Codex' : /Plus/.test(VS.error) ? 'Needs Plus' : 'Didn’t start'}</span>`
+    : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
+  return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
+}
+function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
+function talk(o) {
+  if (!window.Voice) return;
+  if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) { VS.state = 'starting'; VS.error = ''; renderMic(); Voice.start().catch((e) => { VS.state = 'error'; VS.error = e.message; renderMic(); }); }
+  else if (VS.state !== 'off') Voice.stop();
+}
+api.on('voice-toggle', (o) => talk(o));
+document.addEventListener('pylon-voice', (ev) => {
+  const e = ev.detail || {};
+  if (e.type === 'state') { VS.state = e.state; if (e.state === 'error') VS.error = e.message || 'Voice didn’t start.'; if (e.state !== 'live') VS.speaking = false; renderMic(); }
+});
+document.addEventListener('pylon-voice-level', (ev) => { const sp = VS.state === 'live' && ev.detail.it > 0.03; if (sp !== VS.speaking) { VS.speaking = sp; renderMic(); } });
+
 function render() {
   if (!S) return;
   document.body.classList.toggle('dark', !!S.prefs.dark);
   document.body.classList.toggle('nostrip', !!(S.cur && ['home', 'task', 'calendar', 'files', 'settings'].includes(S.cur.kind)));
   document.body.classList.toggle('small', S.prefs.uiText === 'small');
   document.body.classList.toggle('large', S.prefs.uiText === 'large');
+  document.body.classList.toggle('sidehid', !!S.prefs.panelHidden);
+  $('setBtn').classList.toggle('on', S.src === 'settings');
   renderSide();
   renderTabs();
   renderBar();
@@ -708,6 +733,9 @@ document.addEventListener('click', async (e) => {
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
+  if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
+  if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
+  if (q('#micRow')) { talk(); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }

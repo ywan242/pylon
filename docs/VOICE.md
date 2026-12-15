@@ -33,6 +33,18 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   `thread/realtime/appendSpeech`.
 - Transcripts come as `thread/realtime/transcript/done` (role user or assistant).
 
+## Using it
+
+- **Talk to Pylon**, at the bottom of the side panel, or ⌥Space from anywhere on the Mac (a
+  global shortcut; another app may hold it): starts, and again stops. The row says Starting…,
+  Listening… (green) or Speaking… (blue, while Pylon talks; talk over it to interrupt), or what's
+  missing when it can't start (its tooltip has the whole message).
+- The voice bar (ui/voicebar.html, its own view over the page, placed by `placeVbar`): how loud
+  (green: you, blue: Pylon), the last thing said, the task it went to (click to open), Open when a
+  task needs you, and stop. Over a task's conversation when a page is open beside it.
+- Nobody speaking and nothing said for two minutes: it turns off and the bar says so.
+- The window asks macOS for the microphone the first time.
+
 ## What it needs
 
 - Codex installed and signed in with ChatGPT **Plus or more**. On ChatGPT Go, ChatGPT's server

@@ -504,11 +504,6 @@ document.addEventListener('click', async (e) => {
       renderAgents();
       break;
     }
-    case 'tabs-mode':
-      if (d.mode === 'hidden') S.s = await call('settings-set', { key: 'sideHidden', value: true });
-      else { await call('settings-set', { key: 'tabs', value: d.mode }); S.s = await call('settings-set', { key: 'sideHidden', value: false }); }
-      renderAll();
-      break;
     case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;

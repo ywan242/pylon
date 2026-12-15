@@ -13,7 +13,6 @@ const DEFAULTS = {
   pylonSuggestions: [],   // changes to Pylon agents suggested (pyl pylon suggest), for Improve Pylon
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
   tabs: 'names',          // names | icons: the tab column
-  sideHidden: false,      // the tab column hidden (⌘\ or the button) for more room
   newTab: 'start',        // start | blank
   search: 'google',
   restoreTabs: true,
@@ -37,6 +36,7 @@ const DEFAULTS = {
   sideSort: 'added',       // the sidebar's connections: added (as they were added) | name | newest | used
   sideGroup: 'none',       // none | provider | kind
   sideClosed: {},          // the sidebar's sections closed: { apps: true, conns: true }
+  panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
   unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }

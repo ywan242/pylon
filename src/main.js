@@ -2,7 +2,7 @@
 // Pylon: coding agents use websites, APIs and SSH hosts through the `pyl` command, and the
 // Pylon keeps the sign-ins. One window: connections on the left, tabs on the right (websites,
 // a connection's page, tasks, SSH terminals, settings).
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -108,6 +108,7 @@ let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
 const NOTE_W = 320, NOTE_ASK_W = 440, NOTE_PAD = 16, NOTE_INSET = 12;
 let noteBox = { visible: false, height: 0, mode: 'modal' };
+let vbar = null, vbarBox = { visible: false, w: 0, h: 0 }; // the voice bar, over the page while voice is on (ui/voicebar.html)
 
 const file = (name) => path.join(app.getPath('userData'), name);
 function readJson(name, fallback) { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return fallback; } }
@@ -1020,11 +1021,16 @@ function pushState() {
 }
 
 /* ---------- Layout ---------- */
+const sideHidden = () => !!settings.get('panelHidden');
+function setSideHidden(on) { settings.set('panelHidden', !!on); layout(); pushState(); send('prefs', prefs()); return prefs(); }
 function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
-  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
-  return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
+  // With the side panel hidden, every page starts under the row with the window's buttons.
+  const hid = sideHidden();
+  const top = (t && !hid && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  const x = hid ? 0 : SIDE;
+  return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
@@ -1039,6 +1045,7 @@ function layout() {
   placePane();
   placeFloat();
   placeNote();
+  placeVbar();
 }
 // A task's page shows the page it works in beside the conversation: the task's page says where
 // (its own coordinates) and which tab, and that tab's view is laid over that spot while the task
@@ -1189,13 +1196,43 @@ function placeNote() {
   }
   note.setBounds({ x: Math.round((w - bw) / 2), y: h - bh - 8, width: bw, height: bh });
 }
+// The voice bar: at the bottom of the page in the middle, above a task's reply box.
+function placeVbar() {
+  if (!vbar || !win || win.isDestroyed() || !vbarBox.visible) return;
+  const a = tabs && tabs.active;
+  const [w, h] = win.getContentSize();
+  const b = a ? pageBounds(a) : { x: 0, y: 0, width: w, height: h };
+  // A task with a page open beside it: over the conversation, not across both.
+  if (a && isTask(a) && pane && pane.open && pane.owner === a.id && pane.rect) {
+    const z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
+    const col = Math.round(pane.rect.x * z);
+    if (col > vbarBox.w + 24) b.width = col; // too narrow for it: across both, as before
+  }
+  const bw = Math.min(vbarBox.w, b.width - 24), lift = a && isTask(a) ? 92 : 24;
+  setBounds(vbar, { x: Math.round(b.x + (b.width - bw) / 2), y: Math.max(b.y, b.y + b.height - vbarBox.h - lift), width: bw, height: vbarBox.h });
+}
+function sendVbar(channel, data) { if (vbar && !vbar.webContents.isDestroyed()) vbar.webContents.send(channel, data); }
+async function vbarCommand(cmd, arg) {
+  switch (cmd) {
+    case 'vbar-size':
+      vbarBox = { visible: !!(arg && arg.w > 0 && arg.h > 0), w: Math.round(Number(arg && arg.w) || 0), h: Math.round(Number(arg && arg.h) || 0) };
+      placeVbar(); stack(); return true;
+    case 'voice-stop': send('voice-toggle', { stop: true }); return true;
+    case 'open-task': openTask(String(arg)); return true;
+    case 'prefs': return prefs();
+    default: return null;
+  }
+}
 // The window's own layer sits under the page, except while something is open over it (adding a
 // connection). The note, when it shows, is always on top.
 function stack() {
   placeFloat(); // shown only over its own task page, expanded
+  placeVbar();
   const cv = win.contentView, act = tabs.active, pv = paneNow();
   const fv = floatOwner() && floatView;
   const want = (overlay ? [act && act.view, pv && pv.view, fv, ui] : [ui, act && act.view, pv && pv.view, fv]).filter(Boolean);
+  if (vbarBox.visible && vbar) want.push(vbar);
+  else if (vbar && cv.children.includes(vbar)) cv.removeChildView(vbar);
   if (noteBox.visible) want.push(note);
   else if (cv.children.includes(note)) cv.removeChildView(note);
   // Re-adding a view moves it to the top and repaints it: only do it when the order is wrong.
@@ -1220,7 +1257,7 @@ function appPin(a) {
   if (id && !(a && a.on)) off.push(id);
   settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
 }
-function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')] }; }
+function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -3023,6 +3060,7 @@ function voiceTasks() {
     voiceSeen.set(t.id, t.status);
     if (t.hidden || was === t.status || wsOfTask(t) !== wsNow()) continue;
     const name = taskName(t);
+    if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') sendVbar('voice', { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' });
     if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
     else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
@@ -3053,6 +3091,23 @@ async function onScreen(text) {
     if (String(s).trim()) lines.push(`${label}:\n${String(s).replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000)}`);
   }
   return lines.join('\n');
+}
+// What voice does, to the window (the mic) and the bar: a tool's task by its name.
+let voiceLast = 0, voiceIdle = null;
+function voiceEvent(e) {
+  voiceLast = Date.now();
+  if (e.type === 'tool') {
+    const a = e.args || {};
+    const t = a.id ? conns.task(String(a.id)) : null;
+    if (t) e.task = { id: t.id, name: taskName(t) };
+    else if (e.tool === 'new_task') e.task = { id: '', name: 'New: ' + String(a.prompt || '').trim().split('\n')[0].slice(0, 60) };
+  }
+  if (e.type === 'state' && e.state === 'live' && !voiceIdle) {
+    // Quiet for two minutes (nobody spoke, nothing said): voice turns itself off.
+    voiceIdle = setInterval(() => { if (voice.state() === 'live' && Date.now() - voiceLast > 120000) voice.stop('idle'); }, 10000);
+  }
+  if (e.type === 'state' && e.state !== 'live' && e.state !== 'starting' && voiceIdle) { clearInterval(voiceIdle); voiceIdle = null; }
+  send('voice', e); sendVbar('voice', e);
 }
 // While voice is on, a change of page is a note for it, so “this” means what's in front.
 let voiceView = '', voiceViewTimer = null;
@@ -5981,7 +6036,9 @@ async function command(cmd, arg) {
   switch (cmd) {
     case 'state': return pylState();
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
+    case 'voice-level': sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
+      if (systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
       voiceView = await onScreen(false);
@@ -6007,6 +6064,7 @@ async function command(cmd, arg) {
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
     case 'side-closed': return sideClosed(arg);
+    case 'side-hidden': return setSideHidden(arg && arg.hidden);
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((arg || {}).svc || ''); if (arg && arg.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     case 'svc-rename': {
       const k = String((arg || {}).svc || ''), name = String((arg || {}).name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -6074,6 +6132,9 @@ function buildMenu() {
       { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => command('back') },
       { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => command('forward') },
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => command('reload') },
+      { type: 'separator' },
+      { label: 'Hide or Show Side Panel', accelerator: 'CmdOrCtrl+\\', click: () => setSideHidden(!sideHidden()) },
+      { label: 'Talk to Pylon', accelerator: 'Alt+Space', registerAccelerator: false, click: () => send('voice-toggle', {}) },
       { label: 'Expand Panel', accelerator: 'Shift+CmdOrCtrl+\\', click: () => { const a = tabs.active; if (a && isTask(a) && !a.wc.isDestroyed()) a.wc.send('page:pane', { act: 'expand' }); } },
       { type: 'separator' },
       { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: zoomBy(0.5) },
@@ -6422,6 +6483,13 @@ async function start() {
   note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'));
   note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   note.webContents.on('will-navigate', (e) => e.preventDefault());
+  vbar = layer();
+  vbar.setBackgroundColor('#00000000');
+  vbar.setBounds({ x: 0, y: 0, width: 900, height: 120 }); // room to measure itself before it shows
+  vbar.webContents.on('dom-ready', () => designShell(vbar.webContents));
+  vbar.webContents.loadFile(path.join(ROOT, 'ui', 'voicebar.html'));
+  vbar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  vbar.webContents.on('will-navigate', (e) => e.preventDefault());
 
   const touchID = setUpPasskeys();
   setUpPasskeyPicker(touchID);
@@ -6604,8 +6672,10 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: (e) => send('voice', e), screen: () => onScreen(true),
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, screen: () => onScreen(true),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
+  // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
+  try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
@@ -6694,7 +6764,7 @@ async function start() {
   }
 
   ipcMain.handle('app', (e, op, arg) => (apps ? apps.ipc(e, op, arg) : null));
-  ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : null));
+  ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null));
   // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
   ipcMain.handle('page', async (e, cmd, arg) => {
     // The floating conversation speaks for the task page it floats over.
@@ -6735,6 +6805,7 @@ app.on('second-instance', () => { if (win) win.focus(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
   if (voice) voice.quit();
+  try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
   for (const r of taskRunners.values()) r.stop();
   for (const s of Object.values(signIns)) s.cancel();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
