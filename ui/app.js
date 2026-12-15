@@ -20,7 +20,6 @@ ICON.house = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke
 ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></svg>';
 ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
 ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
-ICON.more = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
 ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
@@ -28,10 +27,7 @@ ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="c
 const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
 
 /* ---------- Left ---------- */
-// Connections: the first ten, the rest behind "Show more". Tasks: their own section, those that
-// need you first; the ones from the last day (or the latest few when none are), the rest behind "All tasks".
-const SHOW = { conns: false, tasks: false };
-const CONN_CAP = 5, TASK_CAP = 8, TASK_RECENT = 4;
+// Home, Apps and Connections as rows that open their pages; then every task, none hidden.
 const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
@@ -322,7 +318,6 @@ document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest
 window.addEventListener('blur', () => { if (RM.kind) closeMenu(); });
 $('side').addEventListener('scroll', () => { if (RM.kind) closeMenu(); }, true);
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
-const moreRow = (id, label, count) => `<button class="row dim more" id="${id}"><span class="ico">${ICON.more}</span><span class="name">${esc(label)}</span>${count ? `<span class="count">${esc(count)}</span>` : ''}</button>`;
 // The workspace switcher: the one shown; its pop-up switches, adds one (a name, then it's made and
 // shown), or opens Settings › Workspaces (rename, remove). Each has its own color, by its place.
 const WS_COLORS = ['#3B6FD8', '#1F8A5B', '#7A4E9C', '#B5602B', '#2C6E91', '#9C4E6A', '#5A6B2F', '#4E5A9C'];
@@ -413,15 +408,9 @@ function renderSide() {
   $('homeNav').innerHTML = navRow('home', S.src === 'home', ICON.house, 'Home')
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
     + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length);
-  const p = S.prefs || {};
   const all = S.tasks || [];
-  const day = Date.now() - 24 * 3600 * 1000;
-  let list = SHOW.tasks ? all : all.filter((t) => t.status === 'running' || t.status === 'needs' || t.updated > day).slice(0, TASK_CAP);
-  // Nothing recent: the latest few, so the section never reads as empty.
-  if (!list.length) list = all.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, TASK_RECENT);
-  const open = all.find((t) => t.id === S.activeTask);
-  if (open && !list.includes(open)) list = list.concat([open]);
-  $('tasks').innerHTML = list.map(taskRow).join('') + (all.length > list.length || SHOW.tasks ? moreRow('moreTasks', SHOW.tasks ? 'Show fewer' : 'All tasks', SHOW.tasks ? '' : String(all.length)) : '')
+  // Every task, newest first: none hidden behind a Show more; the list scrolls.
+  $('tasks').innerHTML = all.map(taskRow).join('')
     + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
   // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
   // the user's terminal can then use Pylon).
@@ -720,8 +709,6 @@ document.addEventListener('click', async (e) => {
   if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
-  if (q('#moreConns')) { SHOW.conns = !SHOW.conns; renderSide(); return; }
-  if (q('#moreTasks')) { SHOW.tasks = !SHOW.tasks; renderSide(); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
   if (q('#pylPath')) { api.invoke('cli-quick'); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }

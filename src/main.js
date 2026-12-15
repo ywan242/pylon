@@ -946,7 +946,7 @@ function taskList(keep) {
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
-  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created).slice(0, 60)
+  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
     .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
 }
 function tabView(t) {
