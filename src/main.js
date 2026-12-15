@@ -3102,6 +3102,18 @@ async function onScreen(text) {
   }
   return lines.join('\n');
 }
+// Voice's show: a connection, a task or one of Pylon's pages to the front, the window too.
+function voiceShow(what) {
+  const w = String(what || '').trim(), k = w.toLowerCase();
+  const page = { apps: 'allapps', connections: 'allconns', setup: 'home', 'set up': 'home' }[k];
+  if (page) showSource(page);
+  else if (k === 'settings') openSettings('');
+  else if (conns.task(w)) openTask(w);
+  else if (conns.get(w)) showSource(w);
+  else return `Nothing called “${w}”: use a connection's id (connections), a task's id, or apps, connections, settings, setup.`;
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+  return `Showing ${conns.task(w) ? 'the task ' + taskName(conns.task(w)) : conns.get(w) ? conns.get(w).name : k}.`;
+}
 // What voice does, to the window (the mic) and the bar: a tool's task by its name.
 let voiceLast = 0, voiceIdle = null;
 function voiceEvent(e) {
@@ -6699,7 +6711,7 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, screen: () => onScreen(true),
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, screen: () => onScreen(true), show: voiceShow,
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }
