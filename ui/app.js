@@ -404,17 +404,16 @@ function ordered(list, p) {
 function renderSide() {
   if (!WSM.edit) renderWs(); // not while a name is being typed
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
-  // own is shown. A dot when one needs you; a cursor while a task uses a connection.
+  // own is shown, with how many there are.
   const appsAll = S.conns.filter((x) => x.kind === 'app');
   const cs = S.conns.filter((x) => x.kind !== 'app');
   const srcConn = S.conns.find((x) => x.id === S.src);
   const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
   const onConns = S.src === 'allconns' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
-  const cNeeds = cs.find((x) => x.state === 'needs' || x.ask);
   $('homeNav').innerHTML = navRow('home', S.src === 'home', ICON.house, 'Home')
-    + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length, appsAll.some((x) => x.state === 'needs') ? cue('needs', 'An app needs you') : '')
-    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length, cNeeds ? cue('needs', cNeeds.stateNote || 'Needs you') : cs.some((x) => x.working) ? cue('running', 'In use by a task') : '');
+    + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
+    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length);
   const p = S.prefs || {};
   const all = S.tasks || [];
   const day = Date.now() - 24 * 3600 * 1000;

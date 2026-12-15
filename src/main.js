@@ -4976,6 +4976,10 @@ async function pageCommand(t, cmd, arg) {
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'copy': clipboard.writeText(String(a || '')); return true;
     case 'home': return pylState();
+    // The Connections page's order and grouping (the same settings the side panel's list had), and
+    // which services (a website and its APIs) are open.
+    case 'conns-order': { const o = a || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
+    case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     case 'app-pin': return appPin(a);
     case 'show-src': showSource(String(a)); return true;
     // Home's table and panels: per connection what its memo knows, what agents must ask about,

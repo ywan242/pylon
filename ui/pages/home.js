@@ -39,7 +39,7 @@ const sectionHead = (id, title, count, right) => `<div class="ui-section-head"><
 function render() {
   if (!S) return;
   if (VIEW === 'apps') return renderApps();
-  if (VIEW === 'conns') { $('main').innerHTML = head('Connections', `<button class="ui-button primary" data-act="add">${PLUS}Add</button>`) + `<div class="hbody">${connsSection(true)}</div>`; return; }
+  if (VIEW === 'conns') return renderConns();
   let h = head('', newTask) + '<div class="hbody">';
 
   // Your apps: a launcher. An app that needs you has a dot and says why.
@@ -84,6 +84,81 @@ function connsSection(page) {
   return h + '</section>';
 }
 
+/* ---------- Connections (?view=conns) ----------
+   Every connection, as the side panel used to list them: a website and its APIs are one service, a
+   row that opens to show them; in the order picked (Sort and group), grouped by provider or kind. */
+const PROVIDERS = [[/(^|\.)(aws\.amazon\.com|amazonaws\.com)$/, 'AWS'], [/(^|\.)(google\.com|googleapis\.com|gmail\.com)$/, 'Google'], [/(^|\.)(github\.com|githubusercontent\.com)$/, 'GitHub'], [/(^|\.)(microsoft\.com|live\.com|office\.com|azure\.com)$/, 'Microsoft']];
+function providerOf(x) {
+  if (x.kind === 'ssh') return 'Servers';
+  const h = x.site || '';
+  for (const [re, name] of PROVIDERS) if (re.test(h)) return name;
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/.test(h) || /\.localhost$/.test(h)) return 'On this Mac';
+  if (/^\d+(\.\d+){3}$/.test(h)) return h;
+  const parts = h.split('.');
+  const base = parts.length > 2 && /^(co|com|org|net|gov|ac)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2] || h;
+  return base ? base[0].toUpperCase() + base.slice(1) : 'Other';
+}
+const KIND_GROUP = { web: 'Websites', api: 'APIs', ssh: 'Servers' };
+function ordered(list, p) {
+  const by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }), newest: (a, b) => (b.created || 0) - (a.created || 0), used: (a, b) => (b.usedAt || 0) - (a.usedAt || 0) || (b.created || 0) - (a.created || 0) }[p.sideSort];
+  let out = list.map((x, i) => Object.assign({}, x, { i }));
+  if (by) out.sort((a, b) => by(a, b) || a.i - b.i);
+  if (!p.sideGroup || p.sideGroup === 'none') return out;
+  for (const x of out) x.grp = p.sideGroup === 'kind' ? KIND_GROUP[x.kind] || 'Other' : providerOf(x);
+  // A provider with only one connection goes under Other; groups in the order of their first member.
+  if (p.sideGroup === 'provider') {
+    const n = {};
+    for (const x of out) n[x.grp] = (n[x.grp] || 0) + 1;
+    for (const x of out) if (n[x.grp] === 1 && x.kind !== 'ssh') x.grp = 'Other';
+  }
+  const rank = {};
+  out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
+  return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
+}
+const CHEV = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>';
+const SORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M11.5 13.5v-11M9 5l2.5-2.5L14 5"/></svg>';
+function connRowHtml(c, sub) {
+  const r = X ? X.rows.find((x) => x.id === c.id) : null;
+  const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
+  const where = r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
+  return `<div class="crow${sub ? ' sub' : ''}${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
+    ${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
+    <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
+}
+function renderConns() {
+  const p = S.prefs || {};
+  const c = ordered(S.conns.filter((x) => x.kind !== 'app'), p);
+  const grouped = p.sideGroup && p.sideGroup !== 'none';
+  // A website and its APIs: one unit (not when grouped by kind, which keeps them apart).
+  const svcs = p.sideGroup === 'kind' ? {} : S.svcs || {};
+  const units = [], seen = new Set();
+  for (const x of c) {
+    if (!svcs[x.svc]) { units.push(x); continue; }
+    if (seen.has(x.svc)) continue;
+    seen.add(x.svc);
+    const m = c.filter((y) => y.svc === x.svc);
+    units.push({ svc: x.svc, name: svcs[x.svc], grp: x.grp, members: m.filter((y) => y.kind === 'api').concat(m.filter((y) => y.kind !== 'api')) });
+  }
+  let last = null;
+  const rows = units.map((u) => {
+    const gh = grouped && u.grp !== last ? `<div class="cgrp">${esc(u.grp)}</div>` : '';
+    last = u.grp;
+    if (!u.members) return gh + connRowHtml(u);
+    const isOpen = !!(p.svcOpen || {})[u.svc];
+    const lead = u.members.find((m) => m.kind === 'web') || u.members[0];
+    const needs = u.members.find((m) => m.state === 'needs');
+    const st = needs ? 'agent' : u.members.every((m) => m.state === 'ok') ? 'ok' : 'off';
+    const kinds = [...new Set(u.members.map((m) => KIND_WORD[m.kind] || m.kind))].join(' + ');
+    return gh + `<div class="crow svc" data-svc="${esc(u.svc)}" role="button" tabindex="0" aria-expanded="${isOpen}">${iconOf(lead, 18)}<span class="nm">${esc(u.name)}</span>${u.members.some((m) => m.working) ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(kinds)}</span><span class="ccount">${u.members.length}</span>${CHEV}`
+      + `<span class="ui-spacer"></span><span class="stt"><span class="ui-dot ${st}"></span>${esc(needs ? STATE_WORD(needs) : st === 'ok' ? 'Ready' : '')}</span></div>`
+      + (isOpen ? u.members.map((m) => connRowHtml(m, true)).join('') : '');
+  }).join('');
+  const needs = c.filter((x) => x.state === 'needs').length;
+  const count = c.length ? `${c.length}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
+  paint(head('Connections', `<button class="ui-button" data-act="order" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and group">${SORT}Sort and group</button><button class="ui-button primary" data-act="add">${PLUS}Add</button>`)
+    + `<div class="hbody"><section class="ui-section">${count ? `<div class="ui-section-head"><span class="ui-count">${count}</span></div>` : ''}`
+    + (c.length ? `<div class="ui-rows conns">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section></div>');
+}
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
 const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
 // All apps: yours (pin each to the sidebar or not, and tools), what's being built, and more to get.
@@ -139,6 +214,8 @@ document.addEventListener('click', (e) => {
   if (ct) { H.cat = ct.dataset.cat; render(); return; }
   const f = e.target.closest('[data-filter]');
   if (f) { H.filter = f.dataset.filter; render(); return; }
+  const sv = e.target.closest('[data-svc]');
+  if (sv) { call('svc-open', { svc: sv.dataset.svc, open: sv.getAttribute('aria-expanded') !== 'true' }).then((pr) => { S.prefs = pr; render(); }); return; }
   const c = e.target.closest('[data-conn]');
   if (c) { call('open-conn', c.dataset.conn); return; }
   const b = e.target.closest('[data-act]');
@@ -150,6 +227,12 @@ document.addEventListener('click', (e) => {
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'allconns') call('show-src', 'allconns');
+  if (act === 'order') {
+    const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
+    popMenu(b, [['sort:added', 'Date added'], ['sort:name', 'Name'], ['sort:newest', 'Newest first'], ['sort:used', 'Recently used']].map(([id, l]) => ({ id, label: 'Sort by ' + l.toLowerCase(), hint: sort === id.slice(5) ? '✓' : '' }))
+      .concat([{ sep: true }], [['group:none', 'No groups'], ['group:provider', 'Group by provider'], ['group:kind', 'Group by kind']].map(([id, l]) => ({ id, label: l, hint: group === id.slice(6) ? '✓' : '' }))),
+    (id) => { const [k, v] = id.split(':'); call('conns-order', { [k]: v }).then((pr) => { S.prefs = pr; render(); }); });
+  }
   if (act === 'conns-all') { H.connsAll = !H.connsAll; render(); }
 });
 let soon = null, lastX = 0;

@@ -39,6 +39,14 @@ body { min-height: 100vh; }
 .crow .used { font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .crow .stt { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .crow.dimrow .nm { color: var(--text-dim); }
+/* Connections page: a service (a website and its APIs) opens to show them, indented; group headings. */
+.crow.sub { padding-left: 40px; background: color-mix(in srgb, var(--bg-soft) 60%, transparent); }
+.crow.sub:hover { background: var(--hover); }
+.crow.svc .ccount { color: var(--text-faint); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.crow.svc .chev { color: var(--text-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
+.crow.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.cgrp { padding: 14px var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); font-weight: 500; }
+.cgrp:first-child { padding-top: 8px; }
 
 /* App cards (New apps, All apps). */
 .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s-3); }
