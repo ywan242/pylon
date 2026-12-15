@@ -11,7 +11,7 @@
   --main: var(--bg-soft); --page: var(--bg); --dim: var(--text-dim); --faint: var(--text-faint);
   --soft: var(--pressed); --field: var(--bg); --card: var(--bg-soft);
   --ember: var(--agent); --ember-hi: var(--agent); --blue-cue: var(--accent); --line2: var(--line-strong);
-  --railw: 72px; --listw: 248px; --sidew: calc(var(--railw) + var(--listw)); --strip: 52px; --bar: 52px; --gap: 0px;
+  --railw: 84px; --listw: 248px; --sidew: calc(var(--railw) + var(--listw)); --strip: 52px; --bar: 52px; --gap: 0px;
 }
 
 

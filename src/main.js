@@ -71,7 +71,7 @@ const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
 // with rounded corners, GAP from the window's right and bottom edges.
-const RAIL = 72, SIDE = RAIL + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
+const RAIL = 84, SIDE = RAIL + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
 const DEFAULT_PORT = 47821;
 const DEV = process.env.PYLON_DEV === '1';
 const ROOT = path.join(__dirname, '..');
@@ -6316,7 +6316,7 @@ async function start() {
 
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 7, y: 20 }, // centred on the 72px rail (the three are about 59px wide)
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 20 }, // centred on the 84px rail, 12px each side (the three are about 60px wide)
   });
   const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
   ui = layer();
