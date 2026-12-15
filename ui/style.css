@@ -40,9 +40,8 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 #sideShow { display: none; margin-right: 6px; }
 body.sidehid { --sidew: 0px; }
 body.sidehid #side { display: none; }
-body.sidehid #strip, body.sidehid.nostrip #strip { visibility: visible; padding-left: 84px; }
+body.sidehid #strip { padding-left: 84px; }
 body.sidehid #sideShow { display: grid; }
-body.sidehid.nostrip #tabs, body.sidehid.nostrip #newTab { display: none; }
 .row.mic .kbd { margin-left: auto; font-size: calc(var(--fs) - 2.5px); color: var(--side-faint); box-shadow: inset 0 0 0 1px var(--side-line); border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .row.mic.v-starting { color: var(--side-faint); }
 .row.mic.v-live, .row.mic.v-live .ico { color: #2E8B4E; }

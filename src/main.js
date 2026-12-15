@@ -1036,9 +1036,10 @@ function setSideHidden(on) { settings.set('panelHidden', !!on); layout(); pushSt
 function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
-  // With the side panel hidden, every page starts under the row with the window's buttons.
+  // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
+  // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
   const hid = sideHidden();
-  const top = (t && !hid && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
   const x = hid ? 0 : SIDE;
   return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
 }
@@ -5205,6 +5206,7 @@ async function pageCommand(t, cmd, arg) {
   if (/^builds?-/.test(cmd)) return buildCommand(cmd, a);
   switch (cmd) {
     case 'prefs': return prefs();
+    case 'side-hidden': return setSideHidden(a && a.hidden);
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'copy': clipboard.writeText(String(a || '')); return true;

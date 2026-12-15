@@ -104,3 +104,11 @@ select.field { padding-right: 6px; }
 .sp-off { color: var(--faint); }
 .sbadge { margin-left: 6px; font-size: 11.5px; font-weight: 400; color: var(--faint); }
 .sbadge.mine { padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--dim); }
+
+/* The side panel hidden (common.js): the window's buttons sit over the page's top left, so its
+   header starts after them and the show-panel button. */
+.pyl-side-show { position: fixed; left: 84px; top: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); display: grid; place-items: center; z-index: 1000; -webkit-app-region: no-drag; }
+.pyl-side-show:hover { background: var(--hover); color: var(--text); }
+.pyl-side-show[hidden] { display: none; }
+body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid .shd, body.sidehid .bhd { padding-left: 124px; }
+body.sidehid .navhead { padding-top: 40px; }
