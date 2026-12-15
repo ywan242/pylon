@@ -1,7 +1,7 @@
 'use strict';
 // A task. With ?conn= (or nothing) it's a new one: the connections to use in the middle, checked,
 // and the box to say what to do at the bottom. With ?id= it's one that's running or done: the
-// conversation, as in Claude Code, with an approval in place of the reply box when it asks, and
+// conversation, as in Claude Code, with an approval above the reply box when it asks, and
 // the page it works in beside it.
 const T = {
   member: null, // the crew member whose view is open (its name), or null for the task
@@ -638,13 +638,18 @@ function renderDock(t, cur, busy, working, w, signPage) {
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
+  // The card (a key, a payment, a sign-in, an approval) sits above the reply box; the box is always
+  // there, so the user can write instead (that answers the card with Not now, and the message goes).
+  const dock = $('dock');
+  if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.keyFor = ''; }
+  const card = $('dcard');
   if (!qq && !q && t.key) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
     if (T.keyFor !== k.title) {
       T.keyFor = k.title;
-      put($('dock'), `<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
+      put(card, `<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
         + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
         + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
@@ -662,7 +667,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const field = (f) => (f.options
         ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
         : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-      put($('dock'), `<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
+      put(card, `<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
         + `<div class="askq">${esc(p.title)}</div>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
         + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
@@ -680,7 +685,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
     const si = t.signin;
     const say = (si.title || `Sign in${w ? ` to ${w.name}` : ''}`) + (si.watching ? `. ${si.watching}.` : '');
-    put($('dock'), `<div class="ask" role="dialog" aria-label="Sign in">`
+    put(card, `<div class="ask" role="dialog" aria-label="Sign in">`
       + `<div class="askq wait"><span class="ui-spinner sm"></span><span>${esc(say)}</span></div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
       + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
   } else if (q) {
@@ -690,21 +695,25 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.opt >= opts.length) T.opt = 0;
     // The same card as the one in the corner of the window: who asks, the question, the one thing
     // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
-    put($('dock'), `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
+    put(card, `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
       + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
       + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
   } else {
     T.keyFor = '';
     T.opts = null;
     T.opt = 0;
+    put(card, '');
+  }
+  T.waitCard = qq ? '' : q ? 'approve' : t.key ? 'key' : t.pay ? 'pay' : t.signin ? 'signin' : '';
+  {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText';
     // Replying to a change: the box says which; it goes to that change, even while the task works.
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dock'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
+    put($('dbox'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.

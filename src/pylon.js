@@ -6,7 +6,6 @@ const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
 const path = require('path');
-const HINT = require('./signin-hint');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs } = require('./connections');
 const SV = require('./services');
@@ -753,14 +752,13 @@ function makePylon(o) {
         showTab(tab);
         const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab });
         const started = Date.now();
-        const seen = { pages: [], steps: [] }; // for the memo: the sign-in's pages and steps
-        const add = (list, x) => { if (x && !list.includes(x)) list.push(x); };
-        // On the page: what to do, and where. Drawn again on each check, since every step of a
-        // sign-in is a new page.
+        // For the memo: the sign-in's pages. Nothing is drawn on the page: the user signs in their
+        // own way (email, Google, a passkey…), and a guess at which field comes next misleads.
+        const seen = { pages: [] };
         const pointOut = () => {
-          if (tab.wc.isDestroyed() || tab.manual) return; // the user drives it: nothing drawn on the page
-          add(seen.pages, bare(tab.wc.getURL()));
-          tab.evalIsolated(HINT.show({ site: conn.name, who: who || 'An agent' }), 'pylon-hint').then((say) => add(seen.steps, step(say))).catch(() => {});
+          if (tab.wc.isDestroyed()) return;
+          const u = bare(tab.wc.getURL());
+          if (u && !seen.pages.includes(u)) seen.pages.push(u);
         };
         pointOut();
         const until = Date.now() + waitMs();
@@ -773,13 +771,12 @@ function makePylon(o) {
           if (yes >= 2) { ok = true; break; }
           if (!yes) pointOut();
         }
-        if (!tab.wc.isDestroyed() && !tab.manual) tab.evalIsolated(HINT.hide(), 'pylon-hint').catch(() => {});
         card.close(ok);
         if (ok) freshSignIn.set(conn.id, Date.now());
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         try {
-          rememberSignIn(conn, { opened, pages: seen.pages, steps: seen.steps, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
+          rememberSignIn(conn, { opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
         } catch (e) { /* the memo is a help, not a must */ }
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
@@ -836,10 +833,6 @@ function makePylon(o) {
   // which address leads to it, its steps, and where you land once in. Kept as one line the
   // Pylon rewrites each time (and a pitfall when it asked for a passkey), not a new one each time.
   function bare(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin + x.pathname.replace(/\/+$/, '') : ''; } catch (e) { return ''; } }
-  function step(say) {
-    const s = String(say || '').replace(/^Enter your /, '').replace(/^Press /, 'press ');
-    return /^Finish signing in/.test(s) ? '' : s;
-  }
   function rememberSignIn(conn, s) {
     const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const start = s.opened ? bare(s.opened) : '';
@@ -847,7 +840,6 @@ function makePylon(o) {
     if (s.ok) {
       const bits = [
         start && signin && signin !== start ? `opening ${start} goes to the sign-in page ${signin}` : signin ? `the sign-in page is ${signin}` : '',
-        s.steps.length ? `the user fills in: ${s.steps.join(', then ')}` : '',
         s.passkey ? 'it asks for a passkey' : '',
         s.landed ? `once signed in it lands on ${s.landed}: open that directly next time` : '',
       ].filter(Boolean);

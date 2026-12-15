@@ -5289,6 +5289,13 @@ async function pageCommand(t, cmd, arg) {
       const files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
       if (!text && !files.length) return false;
+      // Written while a card waits (a sign-in, a key, a payment, an approval): the card is answered
+      // Not now (No for an approval), and the message goes once the agent has that.
+      const sw = signWaits.get(task.id), kw = keyWaits.get(task.id), pw = payWaits.get(task.id), aq = asks.get(task.id);
+      if (sw) answer(sw.id, 'stop');
+      if (kw) answer(kw.id, 'stop');
+      if (pw) answer(pw.id, 'stop');
+      if (aq && aq.type !== 'question') answer(aq.id, 'deny');
       if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
       if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
       else runTask(task, text, false);
