@@ -116,11 +116,10 @@ The same names, a second set of values under `prefers-color-scheme: dark`:
 `--agent #FF6B3D`, `--ok #6CCB84`, `--warn #E0A447`, `--bad #FF8A75`,
 `--scrim rgba(0,0,0,0.5)`. Shadows get darker and the 1px ring lighter (below).
 
-**Something that needs you** (a question, an approval, a key, a payment, a sign-in; in a task's
-dock or at the bottom of the page outside one) is one card, a step brighter than the conversation:
+**Something for you to act on** has its own colors, a step brighter than the conversation:
 `--ask` (light `#1C1D21`, dark `#2A2B31`), `--ask-text`, `--ask-dim` (who asks, as a muted prefix),
 `--ask-soft` (a lit answer row, secondary buttons), `--ask-well` (a command, a field), `--ask-ring`
-(the faint edge, dark only). The primary button is `--ask-text` on `--ask`.
+(the faint edge, dark only). They're for the action card only (Components).
 
 ### Type
 
@@ -238,6 +237,26 @@ sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 **Popover** `ui-popover`: the menu's surface with 12 to 16px padding, for small forms (Share,
 pickers, a confirm under its button). A confirm says what will happen and has the danger button on
 the right.
+
+**Action card** `ask`: the one form for anything that asks the person to decide or do something:
+an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.
+A new kind of ask uses this card; it never gets a card, banner or box of its own.
+- *Look:* `--ask` with `--ask-text`, `--r-xl`, 12px 14px padding, `--e-2` plus the `--ask-ring`.
+  Light and dark both: one step brighter than what's around it.
+- *Words:* who asks as a muted `--ask-dim` prefix, then one sentence ("Claude Code · Run this on
+  pylon-server?"). No title, no badge, no header row. Detail only when it's the thing acted on.
+- *The thing acted on:* a command or a field sits in an `--ask-well` (`--r-lg`, mono for code).
+- *Answers:* a choice is rows with quiet digits (keys 1–9 pick, the lit row `--ask-soft`); an action
+  is buttons, 30px high, 10px apart: primary `--ask-text` on `--ask`, the rest `--ask-soft`, a
+  dangerous one `--bad`. A verb on each ("Run it", "Not now"), never OK/Cancel.
+- *Dismiss:* a card that can be skipped has a 24px X in its top right (Esc does the same).
+- *Width:* as wide as it needs, at most 560px, on the left like the agent's words; never stretched
+  to the reply box or the page.
+- *Where:* in a task, a blocking ask sits above the reply box; one that doesn't block (a command to
+  run) sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
+  nothing dimmed.
+- *After:* once acted on, the card says so in its prefix ("Ran in Terminal") and stays as it was
+  said; a blocking one goes, and the answer shows as the person's message.
 
 **Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
 title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`
