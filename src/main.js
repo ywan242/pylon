@@ -63,6 +63,7 @@ const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.j
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
 const { makePylon, signInUrl, commandList, AREA_HELP } = require('./pylon');
+const VOICE = require('./voice');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
@@ -97,6 +98,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standar
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 let cards;
+let voice = null; // src/voice.js: talking to Pylon (GPT-Live through Codex)
 let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
 const signIns = {};
 // A task's own model and effort, as a page sent them: names only ('' is the default).
@@ -3011,6 +3013,20 @@ function replyTask(task, text, files) {
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
   return true;
+}
+// While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
+let voiceSeen = new Map();
+function voiceTasks() {
+  if (!voice || voice.state() !== 'live') return;
+  for (const t of conns.tasks) {
+    const was = voiceSeen.get(t.id);
+    voiceSeen.set(t.id, t.status);
+    if (t.hidden || was === t.status || wsOfTask(t) !== wsNow()) continue;
+    const name = taskName(t);
+    if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
+    else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
+    else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
+  }
 }
 // A new task started by an agent (pyl tasks new): as if the user had typed it, on their agent and
 // mode, in the workspace the command came from.
@@ -5928,6 +5944,13 @@ async function command(cmd, arg) {
   const t = tabs.active;
   switch (cmd) {
     case 'state': return pylState();
+    // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
+    case 'voice-start': {
+      const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
+      voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
+      return voice.start(String((arg || {}).sdp || ''), r.out);
+    }
+    case 'voice-stop': return voice.stop();
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
     case 'back': if (t && t.history().canGoBack()) t.history().goBack(); return true;
     case 'forward': if (t && t.history().canGoForward()) t.history().goForward(); return true;
@@ -6544,6 +6567,8 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: (e) => send('voice', e),
+    run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
@@ -6570,7 +6595,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); pushState(); sendPages('tasks', null); });
   setInterval(dashTick, 20000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
@@ -6672,6 +6697,7 @@ async function start() {
 app.on('second-instance', () => { if (win) win.focus(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
+  if (voice) voice.quit();
   for (const r of taskRunners.values()) r.stop();
   for (const s of Object.values(signIns)) s.cancel();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');

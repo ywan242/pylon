@@ -1,0 +1,128 @@
+'use strict';
+// Voice: talking to Pylon. GPT-Live listens and speaks, through the user's own Codex sign-in
+// (ChatGPT Plus or more); behind it, a Codex conversation, the desk, routes what's asked to tasks
+// with Pylon's tools (pyl tasks status, show, new, reply). The audio is WebRTC in the window's page
+// (ui/voice.js): it makes the offer, this side starts the session with it and hands back the answer.
+// Codex marks this part of its protocol experimental: see docs/VOICE.md for what was tested.
+const { spawn } = require('child_process');
+const os = require('os');
+
+const DESK = [
+  "You are Pylon's desk. The user talks to Pylon by voice; what they ask comes to you. Pylon runs tasks: each is an agent working on something the user asked, with their connections (websites, APIs, servers).",
+  'Use your tools: tasks_status to see what is working, waiting or just done; task_show for one task\'s question, answer and files; new_task to start a task; reply_task to tell a task something (an answer, a change, more to do).',
+  'When the user asks for something new, start a task with their words made clear (say what, which account or site if they said, where to put the result); when it is about a task already going, reply to that one.',
+  'Never do a task or answer it yourself, even when it looks easy: you only start tasks, pass messages to them and report on them. After starting one, say that it has started and that Pylon will say when it is done.',
+  'Answer in one or two short spoken sentences: what you did, or what you found. No lists, no ids, no markdown. Say a task by its name.',
+].join(' ');
+const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it.';
+
+function setUp({ findCodex, run, onEvent, log }) {
+  let proc = null, buf = '', id = 0, threadId = '', state = 'off', answerFor = null;
+  const waits = new Map();
+  const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
+  const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
+  const send = (m) => { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(m) + '\n'); };
+  const call = (method, params) => new Promise((res, rej) => {
+    if (!proc) { rej(new Error('Codex isn’t running.')); return; }
+    const i = ++id; waits.set(i, { res, rej }); send({ jsonrpc: '2.0', id: i, method, params });
+  });
+  const tool = (name, description, props, required) => ({ type: 'function', name, description, inputSchema: { type: 'object', properties: props || {}, required: required || [], additionalProperties: false } });
+  const TOOLS = [
+    tool('tasks_status', "What's working, waiting for the user, or done in the last day: a line each, with where it's at."),
+    tool('task_show', "One task: what it was asked, its answer, and its files.", { id: { type: 'string' } }, ['id']),
+    tool('new_task', 'Start a task, as the user would. conn: a connection id from tasks_status or connections, when the user named one.', { prompt: { type: 'string' }, conn: { type: 'string' } }, ['prompt']),
+    tool('reply_task', 'Tell a task something, as the user would from its page.', { id: { type: 'string' }, text: { type: 'string' } }, ['id', 'text']),
+    tool('connections', "The user's connections (websites, APIs, servers) and apps, with what each is for. words: to find the ones that fit.", { words: { type: 'string' } }),
+  ];
+  const argvOf = (name, a) => (name === 'tasks_status' ? ['tasks', 'status']
+    : name === 'task_show' ? ['tasks', 'show', String(a.id || '')]
+      : name === 'new_task' ? ['tasks', 'new', String(a.prompt || '')].concat(a.conn ? ['--conn', String(a.conn)] : [])
+        : name === 'reply_task' ? ['tasks', 'reply', String(a.id || ''), String(a.text || '')]
+          : name === 'connections' ? ['list'].concat(a.words ? String(a.words).split(/\s+/) : []) : null);
+
+  async function onToolCall(m) {
+    const p = m.params || {};
+    const argv = argvOf(p.tool, p.arguments || {});
+    let out = '', ok = true;
+    if (!argv) { out = `No tool “${p.tool}”.`; ok = false; }
+    else {
+      say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
+      try { const r = await run(argv); out = String(r.out || ''); ok = !r.code; } catch (e) { out = e.message; ok = false; }
+    }
+    send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: out.slice(0, 12000) }], success: ok } });
+  }
+
+  function onLine(line) {
+    let m; try { m = JSON.parse(line); } catch (e) { return; }
+    if (m.id != null && !m.method) { const w = waits.get(m.id); if (w) { waits.delete(m.id); if (m.error) w.rej(new Error(m.error.message || 'Codex said no.')); else w.res(m.result); } return; }
+    if (m.method === 'item/tool/call') { onToolCall(m); return; }
+    // Anything else Codex asks (approvals: the desk has none to ask for): no.
+    if (m.id != null) { send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Not handled' } }); return; }
+    const p = m.params || {};
+    if (p.threadId && p.threadId !== threadId) return;
+    switch (m.method) {
+      case 'thread/realtime/sdp': if (answerFor) { answerFor.res(p.sdp); answerFor = null; } break;
+      case 'thread/realtime/started': setState('live'); break;
+      case 'thread/realtime/transcript/done': say({ type: 'said', role: p.role, text: String(p.text || '').trim() }); break;
+      case 'thread/realtime/error':
+        if (answerFor) { answerFor.rej(new Error(p.message)); answerFor = null; }
+        log('Voice:', p.message);
+        setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
+        break;
+      case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
+      case 'item/completed': if (p.item && p.item.type === 'agentMessage' && p.item.text) say({ type: 'desk', text: p.item.text }); break;
+      default:
+    }
+  }
+
+  async function ensure() {
+    if (proc) return;
+    const c = await findCodex();
+    if (!c || !c.ok) throw new Error('Voice needs Codex, signed in with ChatGPT.');
+    proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    proc.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });
+    proc.stderr.on('data', (d) => { const s = String(d); if (/ERROR/.test(s)) log('Voice (Codex):', s.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)); });
+    proc.on('exit', () => { proc = null; buf = ''; threadId = ''; for (const w of waits.values()) w.rej(new Error('Codex stopped.')); waits.clear(); if (state !== 'off') setState('off', { reason: 'codex' }); });
+    await call('initialize', { clientInfo: { name: 'pylon', title: 'Pylon', version: '1' }, capabilities: { experimentalApi: true } });
+    send({ jsonrpc: '2.0', method: 'initialized' });
+  }
+
+  // offer: the page's WebRTC offer; now: what's going on, for the voice to know from the start.
+  // Resolves to the answer for the page.
+  async function start(offer, now) {
+    if (state === 'live' || state === 'starting') await stop();
+    setState('starting');
+    try {
+      await ensure();
+      const ml = await call('model/list', {}).catch(() => ({}));
+      const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
+      const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
+        config: { model_reasoning_effort: 'low' }, developerInstructions: DESK, dynamicTools: TOOLS });
+      threadId = th.thread.id;
+      const answer = new Promise((res, rej) => { answerFor = { res, rej }; setTimeout(() => { if (answerFor) { answerFor.rej(new Error('Codex didn’t answer the call.')); answerFor = null; } }, 20000); });
+      await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE,
+        initialItems: now ? [{ role: 'developer', text: 'Where the user\'s tasks are now:\n' + String(now).slice(0, 6000) }] : null });
+      return await answer;
+    } catch (e) { setState('error', { message: e.message }); throw e; }
+  }
+  async function stop() {
+    if (threadId && proc) { try { await call('thread/realtime/stop', { threadId }); } catch (e) { /* closed already */ } }
+    threadId = '';
+    if (state !== 'off') setState('off', { reason: 'requested' });
+  }
+  // Something the user should hear (a task done, or waiting for them): said as it is.
+  async function tell(text) {
+    if (state !== 'live' || !threadId) return false;
+    say({ type: 'tell', text });
+    try { await call('thread/realtime/appendSpeech', { threadId, text: String(text).slice(0, 600) }); return true; } catch (e) { log('Voice tell:', e.message); return false; }
+  }
+  // Context for the voice and desk, not said aloud.
+  async function note(text) {
+    if (state !== 'live' || !threadId) return false;
+    try { await call('thread/realtime/appendText', { threadId, role: 'developer', text: String(text).slice(0, 2000) }); return true; } catch (e) { return false; }
+  }
+  const quit = () => { if (proc) { try { proc.kill(); } catch (e) { /* gone */ } } };
+  return { start, stop, tell, note, quit, state: () => state };
+}
+
+module.exports = { setUp };
