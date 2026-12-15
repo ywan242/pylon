@@ -518,10 +518,31 @@ function describe(cmd, out, desc) {
   if (verb === 'help') return { icon: 'read', text: 'Read the help' };
   return { icon: 'run', text: short(w.slice(1).join(' '), 60), mono: true };
 }
+// A command the agent suggested for the person to run (a ```sh block in what it said) is an action
+// card: Run runs it in the task's terminal beside the task, and the agent gets the result in a new turn.
+const unesc = (h) => { const d = document.createElement('textarea'); d.innerHTML = h; return d.value; };
+function runnable(text) {
+  let lines = text.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  if (lines.some((l) => /^\$ /.test(l))) lines = lines.filter((l) => /^\$ /.test(l)).map((l) => l.slice(2).trim()); // a console block: its commands, not its output
+  return lines.join(' && ');
+}
+function sayHtml(text, t) {
+  return md(text).replace(/<pre class="mdpre" data-sh>([\s\S]*?)<\/pre>/g, (all, code) => {
+    const shown = unesc(code).trim();
+    const cmd = runnable(shown);
+    if (!cmd) return all;
+    const r = (t.ran || {})[cmd];
+    const head = r && r.state === 'running' ? `<div class="askq wait"><span class="ui-spinner sm"></span><span>Running in Terminal…</span></div>`
+      : r ? `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>Ran in Terminal${r.code ? ` · exit ${esc(r.code)}` : ''}</div>`
+      : `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>Run this in your terminal?</div>`;
+    const go = r && r.state === 'running' ? `<button class="ui-button primary" data-runshow>Show</button>` : `<button class="ui-button primary" data-runcmd>${r ? 'Run again' : 'Run'}</button>`;
+    return `<div class="ask runcard" data-run="${esc(cmd)}" data-copy="${esc(shown)}">${head}<div class="askcmd">${code}</div><div class="opts">${go}<button class="ui-button" data-runcopy>Copy</button></div></div>`;
+  });
+}
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 function stepHtml(s, i, t, n, showWhere) {
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
-  if (s.kind === 'text') return `<div class="say">${md(s.text)}</div>`;
+  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
   // What a turn made, under its answer (the ones still there).
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
@@ -1101,6 +1122,17 @@ document.addEventListener('click', async (e) => {
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }
   if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
+  if ((b = el('[data-runcmd]'))) {
+    b.disabled = true;
+    call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run }).then((r) => {
+      if (r && r.busy) toast('The terminal is still running a command.');
+      if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; }
+      reload();
+    }).catch(() => { b.disabled = false; });
+    return;
+  }
+  if ((b = el('[data-runshow]'))) { const p = (T.task.pages || []).find((x) => x.key === 'term'); if (p) { T.pane.pick = p.tab; T.pane.open = true; renderTask(); } return; }
+  if ((b = el('[data-runcopy]'))) { call('copy', b.closest('[data-run]').dataset.copy); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); return; }
   if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }

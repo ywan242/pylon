@@ -15,10 +15,25 @@ function makeTerm() {
   term.open($('term'));
   fit.fit();
   term.onData((d) => api.invoke('term-input', { id: ID, data: d }));
+  if (String(ID).startsWith('local:')) term.onResize(({ cols, rows }) => api.invoke('term-resize', { id: ID, cols, rows }));
   new ResizeObserver(() => { try { fit.fit(); } catch (e) { /* hidden */ } }).observe($('term'));
 }
 
+// A task's own terminal (id local:<task>): the user's shell in the task's folder, where the Run button
+// on a command the agent suggested runs it.
+const LOCAL = String(ID).startsWith('local:');
+function showLocal() {
+  document.title = 'Terminal';
+  $('dot').className = 'ui-dot ' + (info.busy ? 'agent' : info.running ? 'ok' : 'off');
+  $('state').textContent = 'Terminal';
+  $('hint').textContent = info.cwd + (info.running ? '' : ' · ended');
+  $('signin').hidden = true; $('close').hidden = true; $('idle').hidden = true; $('term').hidden = false;
+  Frame.set({ title: 'Terminal', meta: info.running ? info.cwd : 'Ended', actions: info.running ? [] : [{ id: 'restart', label: 'Start again' }] });
+  makeTerm();
+}
+
 function show() {
+  if (LOCAL) return showLocal();
   const c = info.conn;
   document.title = c.name;
   const open = info.open;
@@ -44,20 +59,22 @@ async function load(connect) {
   const fresh = !term;
   show();
   if (fresh && term && info.buf) term.write(info.buf);
+  if (LOCAL && term) api.invoke('term-resize', { id: ID, cols: term.cols, rows: term.rows });
   if (term && (connect || info.running)) term.focus();
 }
 
 $('signin').addEventListener('click', () => load(true));
-Frame.on((id) => { if (id === 'signin' || id === 'close') $(id).click(); });
+Frame.on((id) => { if (id === 'signin' || id === 'close') $(id).click(); if (id === 'restart') { term && term.reset(); load(true); } });
 $('idleGo').addEventListener('click', () => load(true));
 $('close').addEventListener('click', async () => { await call('term-close', ID); await load(false); });
 api.on('term', (m) => {
   if (!m || m.id !== ID) return;
   if (m.data !== undefined) { if (!term) { info.running = true; show(); } term.write(m.data); }
   if (m.exit !== undefined) setTimeout(() => load(false), 300);
+  if (LOCAL && m.data !== undefined && info && !info.running) load(false); // started again from the task
 });
 // Signed in: Pylon's state says so.
-api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (info && c && (c.state === 'ok') !== info.open) load(false); });
+api.on('pyl', (st) => { if (LOCAL) return; const c = st.conns.find((x) => x.id === ID); if (info && c && (c.state === 'ok') !== info.open) load(false); });
 // While signing in, check now and then whether the session is up.
-setInterval(() => { if (info && info.running && !info.open) load(false); }, 2000);
+setInterval(() => { if (!LOCAL && info && info.running && !info.open) load(false); }, 2000);
 load(true); // opening the terminal means signing in: no second button to press

@@ -446,7 +446,7 @@ function srcOf(t) {
   return 'loose';
 }
 function srcTabs(src) {
-  const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && srcOf(t) === src);
+  const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && !String(param(t, 'id') || '').startsWith('local:') && srcOf(t) === src);
   return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
 }
 const lastTab = {}; // source → the tab last shown in it (never a task)
@@ -775,6 +775,12 @@ function taskPages(task) {
       const host = hostOf(x.url).replace(/^www\./, '') || 'New tab';
       pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id, key: 'tab:' + x.id }));
     }
+  }
+  // Its own terminal, where the person ran a command it suggested.
+  {
+    const x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === localTermUrl(task.id));
+    const ran = Object.values(task.ran || {}).reduce((m, r) => Math.max(m, r.at || 0), 0);
+    if (x && !shut('term', ran)) pages.push({ key: 'term', tab: x.id, kind: 'term', conn: '', name: 'Terminal', title: 'Terminal' });
   }
   // Notes it wrote or opened, from its pyl notes commands (so they're found again after a restart),
   // each in its tab, opened quietly when it isn't.
@@ -2353,6 +2359,126 @@ function openTermTab(conn, quiet) {
   if (quiet) showTab(t); else tabs.select(t.id);
 }
 
+/* ---------- A task's own terminal ---------- */
+// A command the agent suggested, run by the person with the Run button on its card: in a terminal of
+// the task's own (the user's login shell, in the task's folder) beside the task. When it finishes,
+// the agent gets the exit code and output in a new turn. The shell's prompt hook prints a marker
+// with the last exit code (OSC 7770), so Pylon knows when a command is done.
+const localTermId = (taskId) => 'local:' + taskId;
+const localTermUrl = (taskId) => `browser://term/?id=${encodeURIComponent(localTermId(taskId))}`;
+const DONE_MARK = /\x1b\]7770;(\d+)\x07/;
+function localTermStart(taskId, cols, rows) {
+  const id = localTermId(taskId);
+  const have = terms.get(id) || { buf: '', queue: [], taskId };
+  if (have.proc) return have;
+  const tm = have;
+  tm.cols = Math.max(20, cols | 0) || tm.cols || 100;
+  tm.rows = Math.max(5, rows | 0) || tm.rows || 30;
+  let sh = process.env.SHELL || (os.userInfo().shell) || '/bin/zsh';
+  if (!/\/(zsh|bash)$/.test(sh)) sh = '/bin/zsh';
+  const hook = /zsh$/.test(sh)
+    ? `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions)`
+    : `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`;
+  const cmd = `stty cols ${tm.cols} rows ${tm.rows} 2>/dev/null; exec ${shq(sh)} -l`;
+  const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
+    { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  tm.proc = proc;
+  tm.ready = false;
+  tm.pending = null;
+  tm.write = (d) => { if (!proc.stdin.destroyed) proc.stdin.write(String(d)); };
+  let tail = '';
+  const out = (d) => {
+    let s = d.toString('utf8');
+    // Until the hook is in, nothing shows: the shell's start and the line that set the hook.
+    if (!tm.ready) {
+      tail = (tail + s).slice(-4000);
+      const m = DONE_MARK.exec(tail);
+      if (!m) return;
+      const tty = /\x1b\]7771;(\/dev\/[\w.]+)\x07/.exec(tail);
+      if (tty) { tm.tty = tty[1]; localTermSize(tm, tm.cols, tm.rows); }
+      tm.ready = true;
+      s = tail.slice(m.index + m[0].length);
+      tail = '';
+      tm.buf = (tm.buf + s).slice(-200000);
+      sendPages('term', { id, data: s });
+      const c = tm.queue.shift();
+      tm.queue = [];
+      if (c) localTermSend(tm, c);
+      return;
+    }
+    tm.buf = (tm.buf + s).slice(-200000);
+    sendPages('term', { id, data: s });
+    if (!tm.pending) return;
+    tm.pending.out = (tm.pending.out + s).slice(-40000);
+    const m = DONE_MARK.exec(tm.pending.out);
+    if (m) localTermDone(tm, Number(m[1]), tm.pending.out.slice(0, m.index));
+  };
+  proc.stdout.on('data', out);
+  proc.stderr.on('data', out);
+  proc.stdin.on('error', () => {});
+  proc.on('exit', (code) => {
+    tm.proc = null;
+    proc.stdin.end();
+    if (tm.pending) localTermDone(tm, code == null ? 1 : code, tm.pending.out);
+    sendPages('term', { id, exit: code });
+  });
+  // Its terminal's name, so a resize of the page can reach it (stty -f).
+  tm.write(` printf '\\033]7771;%s\\007' "$(tty)"; ${hook}\r`);
+  terms.set(id, tm);
+  return tm;
+}
+function localTermSize(tm, cols, rows) {
+  tm.cols = Math.max(20, cols | 0) || tm.cols;
+  tm.rows = Math.max(5, rows | 0) || tm.rows;
+  if (tm.tty && tm.proc) execFile('/bin/stty', ['-f', tm.tty, 'cols', String(tm.cols), 'rows', String(tm.rows)], () => {});
+}
+function localTermSend(tm, cmd) {
+  tm.pending = { cmd, out: '', at: Date.now() };
+  tm.write(cmd + '\r');
+}
+const plainOut = (s) => String(s).replace(ANSI, '').replace(/\x1b[()][A-Z0-9]|\x1b[=>]/g, '').replace(/\r\n/g, '\n').split('\n')
+  .map((l) => l.replace(/^.*\r(?!$)/, '').replace(/\r/g, '').replace(/[^\n]\x08/g, '').trimEnd()).join('\n');
+// A command finished: its card says so, and the agent gets the result in a new turn (or after the
+// one it's in).
+function localTermDone(tm, code, raw) {
+  const p = tm.pending;
+  tm.pending = null;
+  const task = conns.task(tm.taskId);
+  if (!task || !p) return;
+  // The shell's echo of the command is the first line; the output is what follows.
+  let text = plainOut(raw).replace(/^[^\n]*\n?/, '').replace(/\n%\s*$/, '').trim();
+  const lines = text.split('\n');
+  if (lines.length > 80) text = '…\n' + lines.slice(-80).join('\n');
+  if (text.length > 6000) text = '…' + text.slice(-6000);
+  conns.updateTask(task.id, { ran: Object.assign({}, task.ran, { [p.cmd]: { state: 'done', code, at: Date.now() } }) });
+  pushState();
+  const full = `[From Pylon, not the user] The user ran a command you suggested, in a terminal beside this task (in the task's folder):\n$ ${p.cmd}\nIt ended with exit code ${code}. ${text ? `Its output${lines.length > 80 || text.startsWith('…') ? ' (the end of it)' : ''}:\n${text}` : 'It printed nothing.'}\nCarry on from here: say what the result means, and what comes next if anything.`;
+  const shown = `Ran in Terminal: ${p.cmd}${code ? ` (exit ${code})` : ''}`;
+  const r = taskRunners.get(task.id);
+  try {
+    if (r && r.busy) { const q = (conns.task(task.id) || task).queue || []; conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text: shown, full, at: Date.now() }]) }); }
+    else runTask(conns.task(task.id), full, false, { text: shown });
+  } catch (e) { console.error('command result:', e.message); }
+  pushState();
+}
+// The Run button: runs it in the task's terminal, which opens beside the task.
+function runInTaskTerm(task, cmd) {
+  const tm = terms.get(localTermId(task.id));
+  if (tm && tm.pending) return { busy: true };
+  const url = localTermUrl(task.id);
+  let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
+  if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
+  if (task.closedPanes && task.closedPanes.term) { const cp = Object.assign({}, task.closedPanes); delete cp.term; conns.updateTask(task.id, { closedPanes: cp }); }
+  conns.updateTask(task.id, { ran: Object.assign({}, task.ran, { [cmd]: { state: 'running', at: Date.now() } }) });
+  const t = terms.get(localTermId(task.id));
+  if (t && t.proc && t.ready) localTermSend(t, cmd);
+  else if (t && t.proc) t.queue.push(cmd);
+  else if (t) { t.queue.push(cmd); localTermStart(task.id, t.cols, t.rows); } // ended: start it again
+  else terms.set(localTermId(task.id), { buf: '', queue: [cmd], taskId: task.id }); // the page starts it, at its size
+  pushState();
+  return { tab: x.id };
+}
+
 /* ---------- Tasks ---------- */
 // A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
 const TASK_SYSTEM = [
@@ -2388,6 +2514,9 @@ const TASK_SYSTEM = [
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
+  'Run commands yourself when you can. When the user has to run one (it needs their own terminal: a sudo password, an interactive sign-in, a',
+  'prompt to answer), put it alone in a ```sh block: Pylon shows it with a Run button that runs it in a terminal beside the task, in the',
+  'task\'s folder, and sends you its exit code and output in a new turn.',
   'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"`, and change one with `pyl image edit <picture> "<the change>"` (pyl image help):',
   'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
   'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
@@ -2845,7 +2974,7 @@ function sendQueued(id, upTo) {
   if (!t || n <= 0) return false;
   const take = q.slice(0, n);
   conns.updateTask(id, { queue: q.slice(n) });
-  const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text)).join('\n\n');
+  const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
   runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files })));
   return true;
 }
@@ -5036,6 +5165,7 @@ async function pageCommand(t, cmd, arg) {
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
+        ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
         files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
@@ -5486,6 +5616,12 @@ async function pageCommand(t, cmd, arg) {
     }
     // Closing a page in a task's panel: the task's own copies (its Calendar, Files, sheets, notes it
     // opened, popups) close; a connection's tab stays among that connection's tabs, out of the panel.
+    case 'task-run-cmd': {
+      const task = conns.task(String(a.id || ''));
+      const cmd = String(a.cmd || '').trim();
+      if (!task || !cmd) return false;
+      return runInTaskTerm(task, cmd);
+    }
     case 'task-pane-close': {
       const task = conns.task(String(a.task || ''));
       const x = tabs.get(String(a.tab || ''));
@@ -5550,6 +5686,15 @@ async function pageCommand(t, cmd, arg) {
     }
     // Terminals
     case 'term-start': {
+      // A task's own terminal: started by its page, at the page's size.
+      if (String(a.id).startsWith('local:')) {
+        const task = conns.task(String(a.id).slice(6));
+        if (!task) throw new Error('No such task');
+        const have = terms.get(a.id);
+        if (a.connect && !(have && have.proc)) localTermStart(task.id, a.cols, a.rows);
+        const tm = terms.get(a.id) || {};
+        return { local: true, cwd: pylon.taskDir(task.id).replace(os.homedir(), '~'), running: !!tm.proc, busy: !!tm.pending, buf: tm.buf || '' };
+      }
       const c = conns.get(a.id);
       if (!c) throw new Error('No such connection');
       const open = await pylon.sessionOpen(c);
@@ -5558,8 +5703,10 @@ async function pageCommand(t, cmd, arg) {
       if (open) conns.setState(c.id, { state: 'ok', note: 'Session open' });
       return { conn: Object.assign({}, c, look(c)), open, running: !!(terms.get(c.id) && terms.get(c.id).proc), buf: (terms.get(c.id) || {}).buf || '', target: pylon.target(c) };
     }
+    case 'term-resize': { const tm = terms.get(String(a.id)); if (tm && String(a.id).startsWith('local:')) localTermSize(tm, a.cols, a.rows); return true; }
     case 'term-input': { const tm = terms.get(a.id); if (tm && tm.proc) tm.write(a.data); return true; }
     case 'term-close': {
+      if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill('SIGHUP'); return true; }
       const c = conns.get(String(a));
       await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], () => r()));
       const tm = terms.get(c.id);
