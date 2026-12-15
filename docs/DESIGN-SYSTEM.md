@@ -1,7 +1,7 @@
 # Design system
 
 One look for Pylon and every app in it: the shell (sidebar, tabs, menus, task lines), Pylon's own
-pages (Home, a task, a connection, Settings), the built-in apps (Calendar, Sheets, Files, Notes,
+pages (Set up, a task, a connection, Settings), the built-in apps (Calendar, Sheets, Files, Notes,
 Designs, Dashboards, App Builder, Inspiration) and apps people build.
 
 It is ours. We read other systems to learn what works (Apple's HIG, Radix Colors, Vercel Geist,
@@ -338,7 +338,7 @@ cube), Inspiration (a picture in front of another), Cards (a card).
   so the sidebar stays sharp.
 - The glyph fills 62% of the tile (78% at 16 to 20px). The tile's corner is 24% of its size, with a
   0.5px darker edge.
-- Sizes: 16px in the sidebar and tabs, 40px on Home, 64px and up on the app's own page and in the
+- Sizes: 16px in the sidebar and tabs, 40px on Apps, 64px and up on the app's own page and in the
   Dock.
 - Weight checked against open icon sets for reference only: Lucide's 2px line looks heavy on a
   colored tile, and Phosphor's Light weight reads cleanest. Our drawings are our own.
@@ -442,7 +442,7 @@ matches the app. A value can also be changed by hand in its list; it's checked t
 1. Add `ui/system/tokens.json`, the merge with `Design/tokens.json` into `system.css`, and its
    serving; add base and components; alias the old variables to it.
 2. The shell: sidebar rows, tabs, menus, toasts, the add-connection dialog.
-3. Pylon's pages: Home, a task, a connection, Settings.
+3. Pylon’s pages: Set up, a task, a connection, Settings.
 4. The apps, one at a time: page header, search, buttons, menus, empty states, then their own
    parts (Calendar's grid, Sheets' cells, Files' list, Notes' editor, Designs' board, Dashboards'
    tiles, App Builder, Inspiration).

@@ -16,7 +16,7 @@ const ICON = {
   home: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg>',
   x: '<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
 };
-ICON.house = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H9.6V10H6.4v3.5H3a.5.5 0 0 1-.5-.5z"/></svg>';
+ICON.setup = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6"/></svg>';
 ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></svg>';
 ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
 ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
@@ -405,18 +405,16 @@ function renderSide() {
   const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
-  $('homeNav').innerHTML = navRow('home', S.src === 'home', ICON.house, 'Home')
+  // Set up: only while something Pylon needs is missing (or its page is open), with a dot.
+  $('homeNav').innerHTML = (S.setupNeeds || S.src === 'home' ? navRow('home', S.src === 'home', ICON.setup, 'Set up', 0, S.setupNeeds ? '<span class="cue needs"></span>' : '') : '')
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
     + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length);
   const all = S.tasks || [];
   // Every task, newest first: none hidden behind a Show more; the list scrolls.
   $('tasks').innerHTML = all.map(taskRow).join('')
     + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
-  // Until pyl is on the PATH, one click above Settings puts it there (in plain words: agents in
-  // the user's terminal can then use Pylon).
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + (S.pylOnPath === false ? `<button class="row" id="pylPath" title="Let agents in Terminal use Pylon"><span class="ico">${ICON.ssh}</span><span class="name">Connect your terminal</span><span class="cue needs"></span></button>` : '')
     + `<button class="${rowCls('settings')}" data-src="settings"><span class="ico">${ICON.cog}</span><span class="name">Settings</span></button>`;
   renderRowMenu();
   const i = $('rnInput');
@@ -710,7 +708,6 @@ document.addEventListener('click', async (e) => {
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
-  if (q('#pylPath')) { api.invoke('cli-quick'); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }

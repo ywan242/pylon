@@ -1,6 +1,6 @@
 'use strict';
-// Home: your apps as a launcher, new apps to get, and your connections in a table (status, when
-// last used). With ?view=apps it's All apps: search, yours (on the sidebar or not), more to get;
+// Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
+// missing). With ?view=apps it's All apps: search, yours (on the sidebar or not), more to get;
 // with ?view=conns, Connections: all of them in the table.
 let S = null, X = null;
 
@@ -10,8 +10,7 @@ const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; ret
 const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
 // All apps' Building tab is App Builder's list (builder.js, loaded after this file).
 window.EMBED_BUILDS = VIEW === 'apps' ? () => render() : false;
-const H = { filter: 'all', connsAll: false, tab: new URLSearchParams(location.search).get('tab') === 'building' ? 'building' : 'yours', cat: '', q: '' };
-const CONN_ROWS = 8, LAUNCH = 16;
+const H = { tab: new URLSearchParams(location.search).get('tab') === 'building' ? 'building' : 'yours', cat: '', q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 // Pinned apps first (as the sidebar has them), then the rest.
 const appsOrdered = () => { const off = new Set((S.prefs || {}).unpinned || []); const a = apps(); return a.filter((x) => !off.has(x.id)).concat(a.filter((x) => off.has(x.id))); };
@@ -25,7 +24,6 @@ const head = (title, extra) => {
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 const PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/></svg>';
-const newTask = `<button class="ui-button primary" data-act="task">${PLUS}New task<span class="ui-kbd">⌘N</span></button>`;
 // A connection's or app's icon: the small drawing at 16 to 20px, the full one from 28px.
 const iconOf = (c, size) => chipOf(c && size < 28 && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c, size);
 const waitNote = (a) => (a.state === 'needs' ? a.stateNote || 'Needs you' : '');
@@ -34,54 +32,45 @@ function card(a, action) {
   const note = waitNote(a);
   return `<div class="ui-card appc${a.kind === 'app' ? ' open' : ''}" ${a.kind === 'app' ? `data-conn="${esc(a.id)}"` : ''}>${iconOf(a, 40)}<div class="appcol"><span class="an">${esc(a.name)}</span>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait"><span class="ui-dot agent"></span>${esc(note)}</span>` : ''}</div>${action}</div>`;
 }
-const sectionHead = (id, title, count, right) => `<div class="ui-section-head"><h2 id="${id}">${title}</h2>${count !== '' ? `<span class="ui-count">${count}</span>` : ''}<span class="ui-spacer"></span>${right || ''}</div>`;
 
 function render() {
   if (!S) return;
   if (VIEW === 'apps') return renderApps();
   if (VIEW === 'conns') return renderConns();
-  let h = head('', newTask) + '<div class="hbody">';
-
-  // Your apps: a launcher. An app that needs you has a dot and says why.
-  const mine = appsOrdered();
-  if (mine.length) {
-    h += `<section class="ui-section" aria-labelledby="h-apps">${sectionHead('h-apps', 'Apps', mine.length, '<button class="ui-button quiet" data-act="allapps">All apps</button>')}
-      <div class="launch">${mine.slice(0, LAUNCH).map((a) => { const note = waitNote(a); return `<button class="lapp" data-conn="${esc(a.id)}" title="${esc(note || a.about || a.name)}"><span class="lic">${iconOf(a, 40)}${note ? '<span class="ui-dot agent ldot" aria-label="Needs you"></span>' : ''}</span><span class="lnm">${esc(a.name.replace(/ · .*$/, ''))}</span>${!note && / · /.test(a.name) ? `<span class="lfrom">${esc(a.name.split(' · ').pop())}</span>` : ''}${note ? `<span class="lfrom">${esc(note)}</span>` : ''}</button>`; }).join('')}</div></section>`;
-  }
-  // New apps: Pylon's apps not added yet.
-  if (X && X.apps && X.apps.length) {
-    h += `<section class="ui-section" aria-labelledby="h-new">${sectionHead('h-new', 'New apps', '', X.apps.length > 3 ? '<button class="ui-button quiet" data-act="allapps">See all</button>' : '')}
-      <div class="agrid">${X.apps.slice(0, 3).map((a) => card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)).join('')}</div></section>`;
-  }
-
-  h += connsSection(false) + '</div>';
-  $('main').innerHTML = h;
+  renderSetup();
 }
-// The connections table: on Home the first few under a heading; on Connections, all of them.
-function connsSection(page) {
-  let h = '';
-  const conns = S.conns.filter((c) => c.kind !== 'app');
-  const needs = conns.filter((c) => c.state === 'needs');
-  const row = (id) => (X ? X.rows.find((r) => r.id === id) : null);
-  const kinds = [['all', 'All'], ['web', 'Web'], ['api', 'API'], ['ssh', 'SSH']].filter(([k]) => k === 'all' || conns.some((c) => c.kind === k));
-  if (!kinds.some(([k]) => k === H.filter)) H.filter = 'all';
-  const shown = conns.filter((c) => H.filter === 'all' || c.kind === H.filter);
-  const cut = H.connsAll || page ? shown : shown.slice(0, CONN_ROWS);
-  const seg = kinds.length > 2 ? `<div class="ui-seg sm" role="group" aria-label="Show">${kinds.map(([k, l]) => `<button class="${H.filter === k ? 'on' : ''}" aria-pressed="${H.filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>` : '';
-  const count = conns.length ? `${conns.length}${needs.length ? ` · ${needs.length} need${needs.length === 1 ? 's' : ''} you` : ''}` : '';
-  h += `<section class="ui-section" aria-labelledby="h-conn">${page ? (seg || count ? `<div class="ui-section-head"><span class="ui-count">${count}</span><span class="ui-spacer"></span>${seg}</div>` : '')
-    : sectionHead('h-conn', 'Connections', count, `${seg}<button class="ui-button" data-act="add">${PLUS}Add</button>`)}`;
-  h += conns.length ? `<div class="ui-rows conns">
-      ${cut.map((c) => {
-        const r = row(c.id);
-        const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
-        const where = r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
-        return `<div class="crow${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
-          ${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
-          <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
-      }).join('')}</div>${!page && shown.length > CONN_ROWS ? `<button class="ui-button quiet showall" data-act="allconns">Show all ${shown.length}</button>` : ''}`
-    : '<p class="ui-hint">No connections yet.</p>';
-  return h + '</section>';
+// Set up: what Pylon needs on this Mac, each with its state and one button. The side panel shows
+// it only while something's missing (main's setupState); the details stay in Settings.
+let U = null;
+const SICON = {
+  agent: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7L14.2 8l-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>',
+  terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.2l2 1.8-2 1.8M8.6 10h2.6"/></svg>',
+  images: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>',
+  chrome: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.4"/><path d="M8 5.6h5.4M5.9 9.2L3.2 4.6M10.1 9.2L7.4 13.9"/></svg>',
+  tools: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.8 2.3a3.2 3.2 0 0 0-3.9 4.1L2.3 10a1.3 1.3 0 0 0 1.8 1.8L7.7 8.2a3.2 3.2 0 0 0 4.1-3.9L10 6.1 8.6 5.7 8.2 4.3z"/></svg>',
+};
+function renderSetup() {
+  let h = head('Set up', '') + '<div class="hbody setup">';
+  if (!U) { $('main').innerHTML = h + '<p class="ui-hint">Checking…</p></div>'; return; }
+  const st = (ok, words, cls) => `<div class="sust"><span class="ui-dot ${cls || (ok ? 'ok' : 'agent')}"></span>${esc(words)}</div>`;
+  const btn = (act, label, primary) => `<button class="ui-button${primary ? ' primary' : ' quiet'} sm" data-act="${act}">${esc(label)}</button>`;
+  const item = (k, title, about, body, act) => `<div class="suitem"><span class="suic">${SICON[k]}</span><div class="sutx"><div class="sut">${title}</div><div class="sud">${about}</div>${body}</div><div class="suact">${act || ''}</div></div>`;
+  const a = U.agent, def = a.agents.find((x) => x.isDefault) || a.agents[0];
+  const agents = '<div class="subs">' + a.agents.map((x) => `<div class="sub"><span class="ui-dot ${x.signedIn ? 'ok' : x.found ? 'agent' : 'off'}"></span>${esc(x.name)}<span>${x.signedIn ? ' · signed in' : x.found ? ' · not signed in' : ' · not installed'}${x.isDefault ? ' · runs new tasks' : ''}</span></div>`).join('') + '</div>';
+  const im = U.images, via = im.openai.signedIn ? 'OpenAI, through Codex' : im.nanobanana.signedIn ? 'Nano Banana, through Antigravity' : '';
+  const t = U.tools;
+  const done = 5 - U.needs - (U.chrome.ok ? 0 : 1);
+  h += `<p class="lead">${U.needs ? 'What Pylon needs on this Mac.' : 'Everything Pylon needs is set up.'}</p>`
+    + `<div class="suprog"><div class="subar"><i style="width:${Math.round(done / 5 * 100)}%"></i></div>${done} of 5 done</div>`
+    + '<div class="sugroup">'
+    + item('agent', 'Coding agent', 'The agent that runs your tasks.', agents + (a.ok ? '' : st(false, `${def.name} ${def.found ? 'isn’t signed in' : 'isn’t installed'}`)), btn('agent', a.ok ? 'Settings' : def.found ? 'Sign in' : 'Install', !a.ok))
+    + item('terminal', 'Your terminal', 'Lets agents in Terminal, Claude Code or Codex use Pylon with <code>pyl</code>.', st(U.terminal.ok, U.terminal.ok ? 'Connected' : U.terminal.taken ? 'Another pyl is on your PATH' : 'Not connected'), U.terminal.ok ? '' : btn('terminal', U.terminal.taken ? 'Settings' : 'Connect', true))
+    + item('images', 'Images', 'Agents make pictures through your Codex or Antigravity sign-in. No keys.', st(im.ok, via || 'Needs Codex or Antigravity, signed in'), btn('images', im.ok ? 'Settings' : 'Set up', !im.ok))
+    + item('chrome', 'Sign in with Chrome', 'For sites that refuse Pylon’s browser: you sign in in Chrome, Pylon brings it over.', st(U.chrome.ok, U.chrome.ok ? `${U.chrome.name} found` : 'No Chrome found: sign-ins happen in Pylon', U.chrome.ok ? 'ok' : 'off'), '')
+    + item('tools', 'Tools', 'Commands agents use on this Mac. Agents add the ones they install.', st(t.ok, t.busy ? 'Installing…' : t.ok ? `${t.installed} installed` : `${t.missing.length} missing: ${t.missing.join(', ')}`), (t.ok || t.busy ? '' : btn('tools', 'Install all', true)) + btn('tools-show', 'Show'))
+    + '</div>'
+    + '<p class="ui-hint sumore">Models, approval and the rest are in <a href="#" data-act="settings">Settings</a>.</p></div>';
+  $('main').innerHTML = h;
 }
 
 /* ---------- Connections (?view=conns) ----------
@@ -216,8 +205,6 @@ document.addEventListener('click', (e) => {
   if (tb) { H.tab = tb.dataset.tab; H.cat = ''; render(); return; }
   const ct = e.target.closest('[data-cat]');
   if (ct) { H.cat = ct.dataset.cat; render(); return; }
-  const f = e.target.closest('[data-filter]');
-  if (f) { H.filter = f.dataset.filter; render(); return; }
   const sv = e.target.closest('[data-svc]');
   if (sv) { call('svc-open', { svc: sv.dataset.svc, open: sv.getAttribute('aria-expanded') !== 'true' }).then((pr) => { S.prefs = pr; render(); }); return; }
   const c = e.target.closest('[data-conn]');
@@ -226,9 +213,14 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
-  if (act === 'task') call('task-new', '');
   // 'new' (Build one) is builder.js's: it listens on this page too.
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
+  if (act === 'agent') call('settings', 'agents');
+  if (act === 'terminal') { if (U && U.terminal.taken) call('settings', 'cli'); else { b.disabled = true; call('cli-install').then((i) => { if (!i || !i.onPath) call('settings', 'cli'); }).catch(() => call('settings', 'cli')); } }
+  if (act === 'images') call('settings', 'images');
+  if (act === 'tools') { b.disabled = true; call('setup-install-all'); }
+  if (act === 'tools-show') call('settings', 'setup');
+  if (act === 'settings') { e.preventDefault(); call('settings', ''); }
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'allconns') call('show-src', 'allconns');
   if (act === 'loose') call('show-src', 'loose');
@@ -238,7 +230,6 @@ document.addEventListener('click', (e) => {
       .concat([{ sep: true }], [['group:none', 'No groups'], ['group:provider', 'Group by provider'], ['group:kind', 'Group by kind']].map(([id, l]) => ({ id, label: l, hint: group === id.slice(6) ? '✓' : '' }))),
     (id) => { const [k, v] = id.split(':'); call('conns-order', { [k]: v }).then((pr) => { S.prefs = pr; render(); }); });
   }
-  if (act === 'conns-all') { H.connsAll = !H.connsAll; render(); }
 });
 let soon = null, lastX = 0;
 // The table's extra facts, again after changes: at most every few seconds while agents work.
@@ -246,4 +237,6 @@ const refresh = () => { clearTimeout(soon); soon = setTimeout(async () => { last
 api.on('pyl', (st) => { S = st; render(); refresh(); });
 api.on('memo', refresh);
 api.on('tasks', refresh);
+api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
 (async () => { S = await call('home'); render(); X = await call('home-extra'); render(); })();
+if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

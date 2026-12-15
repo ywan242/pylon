@@ -481,7 +481,7 @@ function showSource(src) {
   if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps&tab=building'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
-  else if (src === 'home') openPage(HOME);
+  else if (src === 'home') { if (setupNeeds) openPage(HOME); else newTask(''); }
   else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'allconns') openPage(HOME + '?view=conns');
   else if (src === 'settings') openSettings('');
@@ -526,7 +526,7 @@ function stripTabs() {
   const list = srcTabs(src).map(tabView);
   const c = conns.get(src);
   if (c && !list.some((v) => v.kind === 'connection' || APP_PAGES.has(v.kind))) list.unshift(Object.assign({ id: 'pin:' + c.id, kind: 'connection', title: c.name, conn: c.id }, look(c)));
-  if (src === 'home' && !list.some((v) => v.kind === 'home')) list.unshift({ id: 'pin:home', kind: 'home', title: 'Home' });
+  if (src === 'home' && !list.some((v) => v.kind === 'home')) list.unshift({ id: 'pin:home', kind: 'home', title: 'Set up' });
   for (const v of list) v.pinned = PINNED.has(v.kind);
   return list;
 }
@@ -976,7 +976,7 @@ function tabView(t) {
     Object.assign(v, look({ id: 'app:' + cmd, name: v.title, icon: cm && cm.icon }));
     v.frame = t.wc.appFrame || null;
   }
-  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Home';
+  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Set up';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : 'New task';
@@ -1005,7 +1005,7 @@ function pylState() {
     conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
-    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
     svcs: Object.fromEntries([...SV.services(conns.list().filter(inNow), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
@@ -1883,6 +1883,7 @@ function onSignInDone(id, r) {
   sendPages('login', Object.assign({ id, state: 'done' }, r));
   const name = AGENT_LABEL[id];
   agentStatus().then((st) => sendPages('status', st)).catch(() => {});
+  checkSetup();
 }
 
 /* ---------- Pylon ---------- */
@@ -3300,24 +3301,39 @@ async function cliInstall() {
   fs.symlinkSync(i.bin, i.link);
   return checkPath();
 }
-// Whether pyl is on the PATH: the left panel offers to put it there while it isn't. Looked at when
-// Pylon starts, when its window comes to the front (it may have been changed in a terminal), and
-// after installing. True until known, so the offer doesn't flash on.
+// Whether pyl is on the PATH (Set up offers to put it there while it isn't). Looked at when Pylon
+// starts, when its window comes to the front (it may have been changed in a terminal), and after
+// installing. True until known.
 let pylOnPath = true;
 async function checkPath() {
   const i = await cliInfo();
-  if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); }
+  if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); if (setupAt) checkSetup(); }
   return i;
 }
-// The left panel's one-click version of Settings › Command line: Settings opens if it can't.
-async function cliQuick() {
-  try {
-    const i = await cliInstall();
-    if (!i.onPath) throw new Error(`${path.dirname(i.link)} isn't on your PATH.`);
-    prompt({ type: 'ack', tone: 'done', from: 'Pylon', state: '', title: 'Your terminal is connected', detail: 'Agents in Terminal can use Pylon now.', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
-  } catch (e) { openSettings('cli'); }
-  return true;
+// Set up: what Pylon needs on this Mac (the coding agent for new tasks signed in, pyl on the PATH,
+// images, the tools agents use), in one place for the Set up page and the side panel, which shows
+// Set up only while something is missing. 0 until known, so it doesn't flash on.
+let setupNeeds = 0, setupAt = 0;
+async function setupState() {
+  const [st, img, br, cli] = await Promise.all([agentStatus(), images.ready(), CHROME.pick().catch(() => null), cliInfo()]);
+  const tools = (setup ? setup.list() : []).filter((t) => t.kind === 'tool');
+  const def = settings.get('agent');
+  const agents = Object.keys(AGENT_LABEL).map((id) => { const a = st[id] || {}; return { id, name: AGENT_LABEL[id], found: !!a.found, signedIn: !!(a.found && a.auth && a.auth.signedIn), isDefault: id === def }; });
+  const d = agents.find((x) => x.isDefault);
+  const missing = tools.filter((t) => !t.ok && !t.onDemand);
+  const s = {
+    agent: { ok: !!(d && d.signedIn), agents },
+    terminal: { ok: !!cli.onPath, taken: cli.taken || '' },
+    images: { ok: img.openai.signedIn || img.nanobanana.signedIn, openai: img.openai, nanobanana: img.nanobanana },
+    chrome: { ok: !!br, name: br ? br.name : '' },
+    tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
+  };
+  s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
+  setupAt = Date.now();
+  if (s.needs !== setupNeeds) { setupNeeds = s.needs; pushState(); }
+  return s;
 }
+const checkSetup = () => setupState().then((s) => { sendPages('setupstate', s); return s; }).catch((e) => { console.error('Set up:', e.message); return null; });
 
 /* ---------- Pylon's pages ---------- */
 function openPage(url, opts) {
@@ -5746,7 +5762,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': return settings.set(a.key, a.value);
+    case 'settings-set': { const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
@@ -5766,7 +5782,8 @@ async function pageCommand(t, cmd, arg) {
       return agentStatus();
     }
     case 'cli-info': return cliInfo();
-    case 'cli-install': return cliInstall();
+    case 'cli-install': { const r = await cliInstall(); checkSetup(); return r; }
+    case 'setup-state': return setupState();
     case 'activity': return pylon.activity(Number(a) || 200).map((e) => Object.assign(e, { connName: (conns.get(e.conn) || {}).name || e.conn }));
     case 'memos': return conns.list().map((c) => { const m = conns.memoParts(c.id); return Object.assign({ id: c.id, name: c.name, kind: c.kind, before: m.before.length, functions: m.functions.length, pitfalls: m.pitfalls.length }, look(c)); });
     case 'open-conn': showSource(String(a)); return true;
@@ -5909,7 +5926,6 @@ async function command(cmd, arg) {
     case 'conns-ws': return connsWs(arg || {});
     case 'tab-manual': return tabManual(arg);
     case 'conns-ws-check': return connsWsCheck(arg || {});
-    case 'cli-quick': return cliQuick();
     case 'update-now': return updater ? updater.updateNow() : { ok: false };
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
@@ -6567,6 +6583,7 @@ async function start() {
   setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
     const l = setup.list();
     sendPages('setup', l);
+    checkSetup();
     const now = l.filter((t) => t.kind === 'agent').map((t) => t.id + t.ok).join();
     if (now !== agentsWere) { agentsWere = now; agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   } });
@@ -6624,10 +6641,11 @@ async function start() {
     for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
     const pick = tabs.all()[Math.min(saved.active || 0, tabs.all().length - 1)];
     if (pick) tabs.select(pick.id);
-  } else tabs.open(HOME);
+  } else newTask('');
 
   win.on('resize', layout);
-  win.on('focus', () => { checkPath().catch(() => {}); seenTask(); });
+  win.on('focus', () => { checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); seenTask(); });
+  setTimeout(checkSetup, 3000);
   checkPath().catch(() => {});
   win.on('closed', () => app.quit());
   layout();
