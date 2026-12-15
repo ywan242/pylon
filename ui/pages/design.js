@@ -246,6 +246,10 @@ function place() {
   S.py = Math.min(canvas.clientHeight - ky, Math.max(ky - h, S.py));
   stage.style.transform = `translate(${S.px}px, ${S.py}px) scale(${S.zoom})`;
   stage.style.setProperty('--iz', String(1 / S.zoom));
+  const g = 16 * S.zoom < 8 ? 64 : 16; // dots never crowd when zoomed far out
+  canvas.style.setProperty('--gs', g * S.zoom + 'px');
+  canvas.style.setProperty('--gx', S.px + 'px');
+  canvas.style.setProperty('--gy', S.py + 'px');
   placeThread();
 }
 function setZoom(z, at) {
