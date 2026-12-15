@@ -2510,17 +2510,13 @@ const TASK_SYSTEM = [
   'Before using a connection, read its memo: `pyl memo <connection>`. It has what to know first, a map of where things are,',
   'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
   'to the pages it names (its Sign-in line says where the site lands once signed in) rather than exploring from the home page.',
-  'When you find the page you actually needed, add its address to the map. Adding a function with a name already there replaces it.',
-  'When no function in the memo does what the task needs, work out how (read the pages, try it), and once it works add it as a',
-  'new function with --tested, so the next task can just use it. When a function fails (the site changed), find what works now and',
-  'add it under the same name, which replaces the old one; if you could not fix it, add a pitfall saying it is broken.',
-  'Write what you learn into the memo as you go, not at the end, so the next task starts from it:',
-  '`pyl memo <connection> add function <short_name> "<how: the pyl commands or steps>" --tested` (or --untested if you could not try it),',
-  '`pyl memo <connection> add where "<where something is>"`, `pyl memo <connection> add pitfall "<what went wrong and how to avoid it>"`,',
-  'and facts worth knowing first with `pyl memo <connection> add tip "<text>"`.',
-  'Keep the memo true: when something in it turns out wrong or out of date, fix it rather than adding beside it, with',
-  '`pyl memo <connection> add … --replaces "<a few words from the old line>"` or `pyl memo <connection> remove "<a few words from it>"`.',
-  'When pyl says the memo already has a line close to yours, remove the one that is now repeated or wrong.',
+  'The memo is a file in the connection\'s folder (pyl memo prints its path): edit it directly, as you would any file.',
+  'Write what you learn into it as you go, not at the end, so the next task starts from it: the page you actually needed goes in',
+  'the map; a way of doing something that worked goes under Functions as `- `name`: how (the pyl commands or steps) (tested <date>)`;',
+  'what went wrong and how to avoid it under Pitfalls; facts worth knowing first under the first section. When no function does what',
+  'the task needs, work out how and, once it works, add it. Keep the memo short and true: when a line turns out wrong or out of date',
+  '(a function that no longer works, a number that has changed), fix it or delete it rather than adding beside it, and merge repeats.',
+  '(`pyl memo <connection> add …` and `remove …` still work as shortcuts for one line.)',
   'When the user refers to earlier work ("like last week", "the export you did"), find that task with `pyl tasks <words>` and read it with',
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
@@ -2697,7 +2693,7 @@ function setupPrompt(c) {
     `2. ${reach} Never ask for passwords, tokens or codes.`,
     `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
     '4. Work out the functions those uses need and test each one with reads only. Do not try anything that changes data (create, edit, cancel, delete, send, pay) unless the user says yes here: ask first, and say what you would test it on.',
-    `5. Write what you learn into the memo as you go, not at the end: pyl memo ${id} add tip|where|pitfall "<text>", and pyl memo ${id} add function <name> "<how>" --tested (or --untested).`,
+    `5. Write what you learn into the memo as you go, not at the end: it is a file (pyl memo ${id} prints its path), so edit it directly: tips, where things are, functions (how, and whether tested) and pitfalls.`,
     '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
     `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
     ...(c.kind === 'web' ? [
@@ -6309,7 +6305,8 @@ async function start() {
   cards = new Cards({ vault, dir: app.getPath('userData') });
   cards.onChange = () => sendPages('cards', null);
   memory = new Memory(app.getPath('userData'));
-  conns = new Connections(app.getPath('userData'));
+  // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
+  conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
   // status says when a session has ended rather than what it was hours ago.
   const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };

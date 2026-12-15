@@ -92,14 +92,30 @@ function tidy(md) {
 }
 
 class Connections extends EventEmitter {
-  constructor(dir) {
+  // connsDir: the connections' own folders (~/Pylon/Connections), where each memo is a file, MEMO.md,
+  // that agents read and edit directly.
+  constructor(dir, connsDir) {
     super();
     this.dir = dir;
+    this.connsDir = connsDir || path.join(dir, 'Connections');
     this.file = path.join(dir, 'connections.json');
     this.tasksFile = path.join(dir, 'tasks.json');
-    this.memoDir = path.join(dir, 'memos');
-    fs.mkdirSync(this.memoDir, { recursive: true });
     try { this.items = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.items = []; }
+    // A memo edited as a file (by an agent, or the user): its pages show it.
+    try {
+      fs.mkdirSync(this.connsDir, { recursive: true });
+      fs.watch(this.connsDir, { recursive: true }, (ev, f) => {
+        const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
+        if (m && this.get(m[1])) this.emit('memo', m[1]);
+      });
+    } catch (e) { /* no watching: pages show it when opened */ }
+    // Memos from before, in the data folder: moved into their connection's folder.
+    const old = path.join(dir, 'memos');
+    for (const c of this.items) {
+      const from = path.join(old, slug(c.id) + '.md'), to = this.memoPath(c.id);
+      if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+      try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); fs.renameSync(from, from + '.moved'); } catch (e) { console.error('Moving the memo of', c.id, e.message); }
+    }
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; }
     try { this.tasks = JSON.parse(fs.readFileSync(this.tasksFile, 'utf8')); } catch (e) { this.tasks = []; }
@@ -219,7 +235,7 @@ class Connections extends EventEmitter {
     if (isEssential(this.get(id))) return false;
     this.items = this.items.filter((c) => c.id !== id);
     this.save();
-    try { fs.renameSync(this.memoPath(id), this.memoPath(id) + '.removed'); } catch (e) { /* none */ }
+    try { fs.renameSync(this.memoPath(id), this.memoPath(id).replace(/\.md$/, '.removed.md')); } catch (e) { /* none */ }
   }
 
   // State Pylon learns as it works: signed in or not, when last used, by which agents.
@@ -244,17 +260,18 @@ class Connections extends EventEmitter {
   }
 
   /* ---------- Memos ---------- */
-  memoPath(id) { return path.join(this.memoDir, slug(id) + '.md'); }
+  memoPath(id) { return path.join(this.connsDir, String(id), 'MEMO.md'); }
   memo(id) {
     const c = this.get(id);
     const p = this.memoPath(id);
+    if (!fs.existsSync(p)) fs.mkdirSync(path.dirname(p), { recursive: true });
     if (!fs.existsSync(p)) fs.writeFileSync(p, `# ${c ? c.name : id}\n\n` + ORDER.map((k) => `## ${SECTIONS[k]}\n`).join('\n'));
     const md = fs.readFileSync(p, 'utf8');
     const now = OLD_HEADS.reduce((t, [a, b]) => t.replace(new RegExp(`^${a}[ \\t]*$`, 'm'), b), md);
     if (now !== md) fs.writeFileSync(p, now);
     return now;
   }
-  setMemo(id, text) { fs.writeFileSync(this.memoPath(id), String(text || '')); this.emit('memo', id); }
+  setMemo(id, text) { fs.mkdirSync(path.dirname(this.memoPath(id)), { recursive: true }); fs.writeFileSync(this.memoPath(id), String(text || '')); this.emit('memo', id); }
   // The memo with its repeats gone (a memo from before tidying, or edited by hand), saved that way.
   tidyMemo(id) {
     const md = this.memo(id), t = tidy(md);

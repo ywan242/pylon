@@ -371,8 +371,9 @@ Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refu
   pyl look reset                           back to Pylon's own look`,
 
   memo: `pyl memo — what's known about a connection. Read it before you start; add to it as you learn.
+The memo is a file, MEMO.md in the connection's folder: edit it directly. The commands below are shortcuts.
 
-  pyl memo <conn>                            read it (it also prints the connection's folder)
+  pyl memo <conn>                            read it (it also prints its file and the folder)
   pyl memo <conn> add tip "<text>"           something to know before you start (a rule, a quirk)
   pyl memo <conn> add where "<text>"         where something is: a page, a menu, an endpoint
   pyl memo <conn> add function <name> "<how>" [--tested|--untested]
@@ -3057,7 +3058,7 @@ function makePylon(o) {
     if (argv[0] !== 'add') {
       const fns = fnList(conn);
       const code = fns.length ? `\n\nFunctions kept as code (run one: pyl run ${conn.id} <name> [args]):\n${fns.map((f) => `  ${f.name}${f.about ? ' — ' + f.about : ''}`).join('\n')}` : '';
-      return { out: conns.tidyMemo(conn.id) + code + `\n\n(Folder for ${conn.name}'s scripts and files, kept between tasks: ${connDir(conn.id)}. Functions kept as code go in its functions/ folder.)`, code: 0 };
+      return { out: conns.tidyMemo(conn.id) + code + `\n\n(This memo is the file ${conns.memoPath(conn.id)}: edit it directly to add, fix or remove lines. ${conn.name}'s folder, kept between tasks, is ${connDir(conn.id)}; functions kept as code go in its functions/ folder.)`, code: 0 };
     }
     // --tested / --untested on a function: whether it was tried, and when.
     const tried = argv.includes('--tested') ? 'tested' : argv.includes('--untested') ? 'untested' : '';
