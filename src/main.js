@@ -1016,7 +1016,7 @@ function pylState() {
 let stateTimer = null;
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); layout(); } }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); layout(); voiceScreen(); } }, 30);
 }
 
 /* ---------- Layout ---------- */
@@ -3027,6 +3027,42 @@ function voiceTasks() {
     else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
   }
+}
+// What the user is looking at in Pylon: the page in front, and with a task, the page beside it.
+// text: also what those pages say (the desk's on_screen tool); without it, a line for each.
+function viewLine(t) {
+  const v = tabView(t);
+  const k = v.kind;
+  const what = k === 'task' ? (v.task ? `the task “${v.title}” (id ${v.task}, ${v.status === 'needs' ? 'waiting for the user' : v.status})` : 'a new task, not started yet')
+    : k === 'web' ? `the web page “${v.title}” (${t.url})${v.connName ? ' of the ' + v.connName + ' connection' : ''}`
+      : k === 'home' ? `Pylon's ${v.title} page` : `${v.connName && v.connName !== v.title ? v.connName + ': ' : ''}“${v.title}” (a ${k} page in Pylon)`;
+  return what + (v.ask ? '; it has a card waiting for the user' : '');
+}
+async function onScreen(text) {
+  const t = tabs && tabs.active;
+  if (!t) return 'Nothing is open in Pylon.';
+  const w = workspaces.list().find((x) => x.id === wsNow());
+  const lines = [`Workspace: ${w ? w.name : wsNow()}.`, `In front: ${viewLine(t)}.`];
+  const side = isTask(t) && pane && pane.open && pane.owner === t.id ? tabs.get(pane.tab) : null;
+  if (side && !side.wc.isDestroyed()) lines.push(`Beside it: ${viewLine(side)}.`);
+  if (!text) return lines.join('\n');
+  // A task's own words come from task_show; any other page, from the page.
+  for (const [label, x] of [['The page in front says', isTask(t) ? null : t], ['The page beside it says', side]]) {
+    if (!x || x.wc.isDestroyed()) continue;
+    const s = await x.wc.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
+    if (String(s).trim()) lines.push(`${label}:\n${String(s).replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000)}`);
+  }
+  return lines.join('\n');
+}
+// While voice is on, a change of page is a note for it, so “this” means what's in front.
+let voiceView = '', voiceViewTimer = null;
+function voiceScreen() {
+  if (!voice || voice.state() !== 'live' || voiceViewTimer) return;
+  voiceViewTimer = setTimeout(async () => {
+    voiceViewTimer = null;
+    const s = await onScreen(false);
+    if (s !== voiceView) { voiceView = s; voice.note('The user is now looking at:\n' + s); }
+  }, 800);
 }
 // A new task started by an agent (pyl tasks new): as if the user had typed it, on their agent and
 // mode, in the workspace the command came from.
@@ -5948,7 +5984,8 @@ async function command(cmd, arg) {
     case 'voice-start': {
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
-      return voice.start(String((arg || {}).sdp || ''), r.out);
+      voiceView = await onScreen(false);
+      return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nWhat they are looking at in Pylon:\n${voiceView}`);
     }
     case 'voice-stop': return voice.stop();
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
@@ -6567,7 +6604,7 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: (e) => send('voice', e),
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: (e) => send('voice', e), screen: () => onScreen(true),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),

@@ -13,7 +13,8 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
                          the desk: a Codex thread (codex app-server)
                                         │ its tools, answered by Pylon
                                         ▼
-                  pyl tasks status | <words> | show [--steps] | new | reply, pyl list
+                  pyl tasks status | <words> | show [--steps] | new | reply, pyl list,
+                  on_screen (what's in front in Pylon)
 ```
 
 - `thread/start` makes the desk: ephemeral, read-only sandbox, no approvals, the first model
@@ -21,7 +22,13 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   sends each tool call as an `item/tool/call` request; Pylon runs the pyl command and answers.
 - `thread/realtime/start` with `version: "v3"`, `outputModality: "audio"` and
   `transport: { type: "webrtc", sdp }` starts the voice on the desk; the answer comes back as
-  `thread/realtime/sdp`. `initialItems` gives it where tasks are when it starts.
+  `thread/realtime/sdp`. `initialItems` gives it where tasks are and what's on screen when it
+  starts.
+- What's on screen: the page in front (a task, with its id; a web page, with its address and
+  connection; a note…), the page beside a task, and whether a card waits there. The desk's
+  `on_screen` tool also gives what those pages say (a task's own words come from `task_show`),
+  for "this", "that" or "here". While voice is on, a change of page is a note to it
+  (`thread/realtime/appendText`, developer), sent when the description changes.
 - When a task finishes or starts waiting for the user, Pylon says so with
   `thread/realtime/appendSpeech`.
 - Transcripts come as `thread/realtime/transcript/done` (role user or assistant).
@@ -45,5 +52,9 @@ In the test copy, with a recorded question played in as the microphone
 - "When I asked Pylon to open the GitHub profile page for GH Test, why did it not open?": desk
   called `find_tasks` and `task_show` with steps, answered from them (it needed a sign-in; the
   last try stopped when Pylon restarted), and started nothing.
+- (15 Dec) "What is this page I am looking at about?" with GitHub's sign-in page in front: desk
+  called `on_screen`, answered that it's GitHub's sign-in page.
+- (15 Dec) Voice started on that page, the GH Test task opened during the call, then "Why did
+  this one stop?": desk called `on_screen`, then `task_show` on that task, and answered.
 
 Codex marks all of this protocol experimental: a Codex update may change it.

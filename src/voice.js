@@ -13,11 +13,12 @@ const DESK = [
   'When the user asks about something a task did or found, find that task and answer from its answer, and its steps when the answer does not say. A question is answered, never acted on: do not start or retry anything unless the user asks you to; offer it instead ("want me to try again?").',
   'When the user asks for something new, start a task with their words made clear (say what, which account or site if they said, where to put the result); when it is about a task already going, reply to that one.',
   'Never do a task or answer it yourself, even when it looks easy: you only start tasks, pass messages to them and report on them. After starting one, say that it has started and that Pylon will say when it is done.',
+  'The user may be looking at something in Pylon as they speak (a task, a web page, a note): when they say this, that, here or it without naming what, call on_screen first and take it to mean what is in front of them.',
   'Answer in one or two short spoken sentences: what you did, or what you found. No lists, no ids, no markdown. Say a task by its name.',
 ].join(' ');
 const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it.';
 
-function setUp({ findCodex, run, onEvent, log }) {
+function setUp({ findCodex, run, screen, onEvent, log }) {
   let proc = null, buf = '', id = 0, threadId = '', state = 'off', answerFor = null;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
@@ -34,6 +35,7 @@ function setUp({ findCodex, run, onEvent, log }) {
     tool('task_show', "One task: what it was asked, its answer, and its files. steps: also the commands it ran and what came back, and what was said along the way.", { id: { type: 'string' }, steps: { type: 'boolean' } }, ['id']),
     tool('new_task', 'Start a task, as the user would. conn: a connection id from tasks_status or connections, when the user named one.', { prompt: { type: 'string' }, conn: { type: 'string' } }, ['prompt']),
     tool('reply_task', 'Tell a task something, as the user would from its page.', { id: { type: 'string' }, text: { type: 'string' } }, ['id', 'text']),
+    tool('on_screen', 'What the user is looking at in Pylon right now: the page in front (a task, with its id, or a web page, a note…), the page beside a task, and what those pages say.'),
     tool('connections', "The user's connections (websites, APIs, servers) and apps, with what each is for. words: to find the ones that fit.", { words: { type: 'string' } }),
   ];
   const argvOf = (name, a) => (name === 'tasks_status' ? ['tasks', 'status']
@@ -47,7 +49,10 @@ function setUp({ findCodex, run, onEvent, log }) {
     const p = m.params || {};
     const argv = argvOf(p.tool, p.arguments || {});
     let out = '', ok = true;
-    if (!argv) { out = `No tool “${p.tool}”.`; ok = false; }
+    if (p.tool === 'on_screen') {
+      say({ type: 'tool', tool: p.tool, args: {} });
+      try { out = String(await screen()); } catch (e) { out = e.message; ok = false; }
+    } else if (!argv) { out = `No tool “${p.tool}”.`; ok = false; }
     else {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
       try { const r = await run(argv); out = String(r.out || ''); ok = !r.code; } catch (e) { out = e.message; ok = false; }
@@ -91,7 +96,7 @@ function setUp({ findCodex, run, onEvent, log }) {
     send({ jsonrpc: '2.0', method: 'initialized' });
   }
 
-  // offer: the page's WebRTC offer; now: what's going on, for the voice to know from the start.
+  // offer: the page's WebRTC offer; now: what's going on (tasks, what's on screen), for the voice to know from the start.
   // Resolves to the answer for the page.
   async function start(offer, now) {
     if (state === 'live' || state === 'starting') await stop();
@@ -105,7 +110,7 @@ function setUp({ findCodex, run, onEvent, log }) {
       threadId = th.thread.id;
       const answer = new Promise((res, rej) => { answerFor = { res, rej }; setTimeout(() => { if (answerFor) { answerFor.rej(new Error('Codex didn’t answer the call.')); answerFor = null; } }, 20000); });
       await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE,
-        initialItems: now ? [{ role: 'developer', text: 'Where the user\'s tasks are now:\n' + String(now).slice(0, 6000) }] : null });
+        initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null });
       return await answer;
     } catch (e) { setState('error', { message: e.message }); throw e; }
   }
