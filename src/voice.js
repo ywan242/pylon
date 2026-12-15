@@ -9,7 +9,8 @@ const os = require('os');
 
 const DESK = [
   "You are Pylon's desk. The user talks to Pylon by voice; what they ask comes to you. Pylon runs tasks: each is an agent working on something the user asked, with their connections (websites, APIs, servers).",
-  'Use your tools: tasks_status to see what is working, waiting or just done; task_show for one task\'s question, answer and files; new_task to start a task; reply_task to tell a task something (an answer, a change, more to do).',
+  'Use your tools: tasks_status to see what is working, waiting or just done; find_tasks to find any task, however old, by words; task_show for one task\'s question, answer and files (with steps: what it did along the way); new_task to start a task; reply_task to tell a task something (an answer, a change, more to do).',
+  'When the user asks about something a task did or found, find that task and answer from its answer, and its steps when the answer does not say. A question is answered, never acted on: do not start or retry anything unless the user asks you to; offer it instead ("want me to try again?").',
   'When the user asks for something new, start a task with their words made clear (say what, which account or site if they said, where to put the result); when it is about a task already going, reply to that one.',
   'Never do a task or answer it yourself, even when it looks easy: you only start tasks, pass messages to them and report on them. After starting one, say that it has started and that Pylon will say when it is done.',
   'Answer in one or two short spoken sentences: what you did, or what you found. No lists, no ids, no markdown. Say a task by its name.',
@@ -29,13 +30,15 @@ function setUp({ findCodex, run, onEvent, log }) {
   const tool = (name, description, props, required) => ({ type: 'function', name, description, inputSchema: { type: 'object', properties: props || {}, required: required || [], additionalProperties: false } });
   const TOOLS = [
     tool('tasks_status', "What's working, waiting for the user, or done in the last day: a line each, with where it's at."),
-    tool('task_show', "One task: what it was asked, its answer, and its files.", { id: { type: 'string' } }, ['id']),
+    tool('find_tasks', 'Search all tasks (not only recent ones) by words in their name, question or answer; newest first, with the first line of each answer.', { words: { type: 'string' } }, ['words']),
+    tool('task_show', "One task: what it was asked, its answer, and its files. steps: also the commands it ran and what came back, and what was said along the way.", { id: { type: 'string' }, steps: { type: 'boolean' } }, ['id']),
     tool('new_task', 'Start a task, as the user would. conn: a connection id from tasks_status or connections, when the user named one.', { prompt: { type: 'string' }, conn: { type: 'string' } }, ['prompt']),
     tool('reply_task', 'Tell a task something, as the user would from its page.', { id: { type: 'string' }, text: { type: 'string' } }, ['id', 'text']),
     tool('connections', "The user's connections (websites, APIs, servers) and apps, with what each is for. words: to find the ones that fit.", { words: { type: 'string' } }),
   ];
   const argvOf = (name, a) => (name === 'tasks_status' ? ['tasks', 'status']
-    : name === 'task_show' ? ['tasks', 'show', String(a.id || '')]
+    : name === 'find_tasks' ? ['tasks'].concat(String(a.words || '').split(/\s+/).filter(Boolean))
+    : name === 'task_show' ? ['tasks', 'show', String(a.id || '')].concat(a.steps ? ['--steps'] : [])
       : name === 'new_task' ? ['tasks', 'new', String(a.prompt || '')].concat(a.conn ? ['--conn', String(a.conn)] : [])
         : name === 'reply_task' ? ['tasks', 'reply', String(a.id || ''), String(a.text || '')]
           : name === 'connections' ? ['list'].concat(a.words ? String(a.words).split(/\s+/) : []) : null);
@@ -77,7 +80,8 @@ function setUp({ findCodex, run, onEvent, log }) {
 
   async function ensure() {
     if (proc) return;
-    const c = await findCodex();
+    let c = await findCodex();
+    if (!c || !c.ok) c = await findCodex(true); // just started: look again rather than say it's missing
     if (!c || !c.ok) throw new Error('Voice needs Codex, signed in with ChatGPT.');
     proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
     proc.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });

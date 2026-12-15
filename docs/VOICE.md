@@ -13,7 +13,7 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
                          the desk: a Codex thread (codex app-server)
                                         │ its tools, answered by Pylon
                                         ▼
-                  pyl tasks status | show | new | reply, pyl list
+                  pyl tasks status | <words> | show [--steps] | new | reply, pyl list
 ```
 
 - `thread/start` makes the desk: ephemeral, read-only sandbox, no approvals, the first model
@@ -42,5 +42,8 @@ In the test copy, with a recorded question played in as the microphone
 - "What tasks are running right now": desk called `tasks_status`, voice answered.
 - "Start a new task: reply with just the word PONG": desk called `new_task`, the task ran,
   Pylon said it was done, the voice said its answer.
+- "When I asked Pylon to open the GitHub profile page for GH Test, why did it not open?": desk
+  called `find_tasks` and `task_show` with steps, answered from them (it needed a sign-in; the
+  last try stopped when Pylon restarted), and started nothing.
 
 Codex marks all of this protocol experimental: a Codex update may change it.
