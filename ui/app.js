@@ -617,6 +617,7 @@ function endEdit() {
 function render() {
   if (!S) return;
   document.body.classList.toggle('dark', !!S.prefs.dark);
+  document.body.classList.toggle('nolist', S.src === 'settings'); // Settings lists its own sections
   document.body.classList.toggle('nostrip', !!(S.cur && ['home', 'task', 'calendar', 'files', 'settings'].includes(S.cur.kind)));
   document.body.classList.toggle('small', S.prefs.uiText === 'small');
   document.body.classList.toggle('large', S.prefs.uiText === 'large');

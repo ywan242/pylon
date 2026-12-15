@@ -300,3 +300,7 @@ body.nostrip #strip { visibility: hidden; }
 @media (prefers-color-scheme: dark) {
   .chip.fav { background: transparent; }
 }
+
+/* Settings: its own list of sections; the page runs from the rail. */
+body.nolist { --sidew: var(--railw); }
+body.nolist #side { display: none; }

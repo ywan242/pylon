@@ -71,7 +71,7 @@ const { makeKeeper } = require('./vault-keep');
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
 // with rounded corners, GAP from the window's right and bottom edges.
-const SIDE = 72 + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
+const RAIL = 72, SIDE = RAIL + 248, STRIP = 52, BAR = 52, GAP = 0, RADIUS = 0;
 const DEFAULT_PORT = 47821;
 const DEV = process.env.PYLON_DEV === '1';
 const ROOT = path.join(__dirname, '..');
@@ -1027,7 +1027,9 @@ function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
-  return { x: SIDE, y: top, width: Math.max(0, w - SIDE - GAP), height: Math.max(0, h - top - GAP) };
+  // Settings has its own list of sections: it runs from the rail, without the list beside it.
+  const x = t && srcOf(t) === 'settings' ? RAIL : SIDE;
+  return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
@@ -6314,7 +6316,7 @@ async function start() {
 
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 10, y: 20 }, // centred on the 72px rail
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 7, y: 20 }, // centred on the 72px rail (the three are about 59px wide)
   });
   const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
   ui = layer();
