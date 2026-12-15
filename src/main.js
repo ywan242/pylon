@@ -3093,6 +3093,9 @@ async function onScreen(text) {
   const lines = [`Workspace: ${w ? w.name : wsNow()}.`, `In front: ${viewLine(t)}.`];
   const side = isTask(t) && pane && pane.open && pane.owner === t.id ? tabs.get(pane.tab) : null;
   if (side && !side.wc.isDestroyed()) lines.push(`Beside it: ${viewLine(side)}.`);
+  const ft = isTask(t) ? conns.task(param(t, 'id')) : null;
+  const pgs = ft ? taskPages(ft).pages : [];
+  if (pgs.length) lines.push(`The task's pages (shown one at a time beside it${pane && pane.owner === t.id && !pane.open ? '; the panel is hidden now' : ''}): ${pgs.map((p) => `${p.name}${p.title ? ' – ' + p.title : ''}`).join('; ')}.`);
   if (!text) return lines.join('\n');
   // A task's own words come from task_show; any other page, from the page.
   for (const [label, x] of [['The page in front says', isTask(t) ? null : t], ['The page beside it says', side]]) {
@@ -3102,6 +3105,56 @@ async function onScreen(text) {
   }
   return lines.join('\n');
 }
+// Voice does what the user would with the mouse: these answer the desk's tools of the same names.
+const frontTask = () => { const a = tabs && tabs.active; return a && isTask(a) ? conns.task(param(a, 'id')) : null; };
+const taskTab = (id) => tabs.all().find((x) => isTask(x) && param(x, 'id') === id && !x.wc.isDestroyed());
+const VOICE_ACTS = {
+  on_screen: () => onScreen(true),
+  show: (a) => voiceShow(a.what),
+  stop_task: (a) => {
+    const task = conns.task(String(a.id || '')) || frontTask();
+    if (!task) return 'No such task.';
+    if (task.status !== 'running' && task.status !== 'needs') return `${taskName(task)} isn't running (${task.status}).`;
+    const r = taskRunners.get(task.id);
+    if (r && r.busy) r.stop(); else conns.updateTask(task.id, { status: 'stopped' });
+    return `Stopped ${taskName(task)}.`;
+  },
+  continue_task: (a) => {
+    const task = conns.task(String(a.id || '')) || frontTask();
+    if (!task) return 'No such task.';
+    if (task.status === 'running') return `${taskName(task)} is already running.`;
+    replyTask(task, String(a.text || '').trim() || 'Continue where you left off.');
+    return `${taskName(task)} is going again.`;
+  },
+  // One of a task's pages, in the panel beside it (the task comes to the front first).
+  beside: (a) => {
+    const task = conns.task(String(a.id || '')) || frontTask();
+    if (!task) return 'No task in front: say which.';
+    const pages = taskPages(task).pages;
+    const w = String(a.page || '').toLowerCase().trim();
+    const p = pages.find((x) => [x.name, x.title, x.url, x.conn].some((v) => v && String(v).toLowerCase().includes(w))) || (!w && pages[0]);
+    if (!p) return pages.length ? `No page like “${a.page}”. Its pages: ${pages.map((x) => x.name + (x.title ? ' – ' + x.title : '')).join('; ')}.` : `${taskName(task)} has no pages.`;
+    const go = () => { const t = taskTab(task.id); if (t) t.wc.send('page:pane', { tab: p.tab, open: true }); };
+    if (!frontTask() || frontTask().id !== task.id) { openTask(task.id); setTimeout(go, 900); } else go();
+    return `Showing ${p.name}${p.title ? ' – ' + p.title : ''} beside ${taskName(task)}.`;
+  },
+  panel: (a) => {
+    const what = String(a.what || '');
+    if (what === 'hide_side' || what === 'show_side') { setSideHidden(what === 'hide_side'); return 'Done.'; }
+    const t = tabs.active;
+    if (!t || !isTask(t)) return 'No task in front.';
+    t.wc.send('page:pane', { act: { hide_beside: 'hide', show_beside: 'show', expand_beside: 'expand', unexpand_beside: 'expand-off' }[what] || 'show' });
+    return 'Done.';
+  },
+  workspace: (a) => {
+    const w = String(a.name || '').toLowerCase().trim();
+    const ws = workspaces.list().find((x) => x.id === w || x.name.toLowerCase() === w) || workspaces.list().find((x) => x.name.toLowerCase().includes(w));
+    if (!ws) return `No workspace like “${a.name}”. There are: ${workspaces.list().map((x) => x.name).join(', ')}.`;
+    switchWs(ws.id);
+    return `In ${ws.name} now.`;
+  },
+  close_tab: () => { const t = tabs.active; if (!t) return 'Nothing open.'; const v = tabView(t); closeTab(t.id); return `Closed ${v.title}.`; },
+};
 // Voice's show: a connection, a task or one of Pylon's pages to the front, the window too.
 function voiceShow(what) {
   const w = String(what || '').trim(), k = w.toLowerCase();
@@ -6711,7 +6764,7 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, screen: () => onScreen(true), show: voiceShow,
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: VOICE_ACTS,
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }

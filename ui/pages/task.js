@@ -1438,8 +1438,10 @@ api.on('pane', (p) => {
   if (p && p.act === 'expand-off') { setExpand(false); return; }
   if (p && p.act === 'window') { if (T.cur) call('pane-away', T.cur.tab); return; }
   if (p && p.act === 'tab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); return; }
+  if (p && p.act === 'hide') { T.pane.open = false; T.expand = false; const tp = $('main').querySelector('.tp'); if (tp) tp.classList.remove('expand'); renderTask(); return; }
+  if (p && p.act === 'show') { T.pane.open = true; renderTask(); return; }
   if (p && p.again) { T.pane.sent = ''; sendPane(); return; }
-  if (T.task && p && p.tab) { T.pane.pick = p.tab; reload(); }
+  if (T.task && p && p.tab) { T.pane.pick = p.tab; if (p.open) T.pane.open = true; reload(); }
 });
 window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
 

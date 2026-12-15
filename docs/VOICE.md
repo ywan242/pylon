@@ -47,6 +47,11 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   request in their words, without guesses about Pylon's parts. What they name to open may be an
   earlier task ("the Google Maps session"): the desk looks in tasks and connections, and asks when
   it can't tell.
+- What the user would do with the mouse, the desk does itself (not as tasks): `stop_task`,
+  `continue_task`, `beside` (a task's page in the panel beside it; `on_screen` lists them),
+  `panel` (hide or show the side panel, or the one beside a task), `workspace`, `close_tab`.
+  Tested (15 Dec): "Hide the side panel", "Now hide the page on the right", "Bring the GitHub page
+  back beside it", in one call.
 - Nobody speaking and nothing said for two minutes: it turns off and the bar says so.
 - The window asks macOS for the microphone the first time.
 
