@@ -44,7 +44,9 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   task needs you, and stop. Over a task's conversation when a page is open beside it.
 - "Show me…" or "open…" is not a task: the desk's `show` brings a connection, a task, Apps,
   Connections, Settings or Set up to the front (and the window). A task's prompt is the user's
-  request in their words, without guesses about Pylon's parts.
+  request in their words, without guesses about Pylon's parts. What they name to open may be an
+  earlier task ("the Google Maps session"): the desk looks in tasks and connections, and asks when
+  it can't tell.
 - Nobody speaking and nothing said for two minutes: it turns off and the bar says so.
 - The window asks macOS for the microphone the first time.
 
