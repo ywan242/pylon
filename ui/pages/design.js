@@ -1,4 +1,6 @@
 'use strict';
+// A design of another workspace than the one shown (beside its task): its artboards come from there.
+const WSQ = params.get('ws') ? '&amp;ws=' + encodeURIComponent(params.get('ws')) : '';
 // A design in its tab: its artboards on a canvas, to look at and ask changes of. Agents draw the
 // artboards (pyl designs write). A person points at a part, or drags over an area, and says what to
 // change; each change runs as its own task and is a thread with the agent working on it. Nothing
@@ -146,7 +148,7 @@ function boards() {
   if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState('No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
-    <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}"></iframe>
+    <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}${WSQ}"></iframe>
     <div class="ov"><div class="mk"></div></div></div></section>`).join('');
   for (const b of d.boards) {
     const f = boardEl(b.id).querySelector('iframe');
@@ -207,7 +209,7 @@ function drawDraft() {
   f.setAttribute('sandbox', 'allow-same-origin');
   f.tabIndex = -1;
   f.className = 'dlive';
-  f.src = `board?d=${encodeURIComponent(ITEM)}&b=__draft&n=${n}`;
+  f.src = `board?d=${encodeURIComponent(ITEM)}&b=__draft&n=${n}${WSQ.replace('&amp;', '&')}`;
   f.addEventListener('load', () => {
     S.draftLoading = false;
     if (!f.isConnected) { drawDraft(); return; }

@@ -27,6 +27,7 @@ class Workspaces extends EventEmitter {
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
     this.items = this.scan();
+    this.hidden = [];
     // The list as it was kept before: each gets its file in its folder.
     if (!this.items.length && saved && Array.isArray(saved.items) && saved.items.length) { this.items = saved.items.map((w) => Object.assign({}, w)); this.writeMeta(); }
     if (!this.items.length) { this.items = [{ id: FIRST, name: 'Personal', folder: 'Personal', created: Date.now() }]; this.writeMeta(); }
@@ -71,11 +72,15 @@ class Workspaces extends EventEmitter {
   saveCurrent() { fs.writeFileSync(this.file, JSON.stringify({ current: this.current }, null, 2)); }
   save() { this.writeMeta(); this.saveCurrent(); this.emit('change'); }
   list() { return this.items.slice(); }
-  get(id) { return this.items.find((w) => w.id === id) || null; }
+  // A workspace of Pylon's own, not in the list and never the one shown: Improve Pylon's, in
+  // ~/Pylon/.Improve Pylon (its mockups, notes and task folder stay out of the user's).
+  addHidden(w) { if (!this.hidden.some((x) => x.id === w.id)) this.hidden.push(Object.assign({ hidden: true, created: 0 }, w)); fs.mkdirSync(path.join(this.root, w.folder), { recursive: true }); }
+  isHidden(id) { return this.hidden.some((w) => w.id === id); }
+  get(id) { return this.items.find((w) => w.id === id) || this.hidden.find((w) => w.id === id) || null; }
   // The workspace a task or connection names, or the first one (for those from before workspaces).
   of(id) { return this.get(id) || this.items[0]; }
   dir(id) { return path.join(this.root, this.of(id).folder); }
-  setCurrent(id) { if (!this.get(id) || id === this.current) return false; this.current = id; this.saveCurrent(); return true; }
+  setCurrent(id) { if (!this.items.some((w) => w.id === id) || id === this.current) return false; this.current = id; this.saveCurrent(); return true; }
 
   add(name) {
     const n = cleanName(name);

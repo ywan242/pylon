@@ -285,6 +285,7 @@ More:
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
   pyl tasks message improve "<what and why>" ask for a change to Pylon itself (Improve Pylon answers)
+  pyl pylon …                                Improve Pylon's own commands (in Improve Pylon only)
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
@@ -1897,7 +1898,8 @@ function makePylon(o) {
       if (sub === 'open' || sub === 'show') {
         const rel = find();
         if (!(await read())) return no;
-        if (o.notesUi) o.notesUi.open(rel, ctx);
+        const tab = o.notesUi ? o.notesUi.open(rel, ctx) : null;
+        if (!tab) return { out: `${rel} couldn't be shown in Pylon. It's saved; the user finds it in Notes.`, code: 1 };
         return { out: ctx.task ? `${rel} is open beside the task.` : `${rel} is open in Pylon.`, code: 0 };
       }
       if (sub === 'shot' || sub === 'screenshot') {
@@ -2116,7 +2118,7 @@ function makePylon(o) {
       if (sub === 'open' || sub === 'show') {
         const it = find();
         if (!(await read())) return no;
-        D.open(it, ctx);
+        if (!D.open(it, ctx)) return { out: `${store.meta(it).title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
         return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
@@ -2296,7 +2298,7 @@ function makePylon(o) {
       if (sub === 'open' || sub === 'show') {
         const it = find();
         if (!(await read())) return no;
-        D.open(it, ctx);
+        if (!D.open(it, ctx)) return { out: `${store.meta(it).title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
         return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {

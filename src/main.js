@@ -563,6 +563,35 @@ function newTab() {
 // task uses its own workspace's, whichever is shown.
 let workspaces = null;
 const WS = new Map(); // workspace id → its apps' stores
+// Improve Pylon's place (a workspace not in the list, in ~/Pylon/.Improve Pylon). It was in the
+// first workspace before: its conversation's folder, and the designs and notes it made there, move.
+const IMPROVE_WS = 'improve';
+function moveImprove() {
+  if (!workspaces.get(IMPROVE_WS)) return;
+  const to = workspaces.dir(IMPROVE_WS);
+  for (const t of conns.tasks.filter((x) => x.improve && x.ws !== IMPROVE_WS)) {
+    const from = workspaces.dir(wsOfTask(t));
+    const mv = (a, b) => { try { if (fs.existsSync(a) && !fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b); return true; } } catch (e) { console.error('Improve Pylon: move', a, e.message); } return false; };
+    mv(path.join(from, 'Tasks', t.id), path.join(to, 'Tasks', t.id));
+    // Designs it made (each says its task).
+    let names = [];
+    try { names = fs.readdirSync(path.join(from, 'Designs')); } catch (e) { /* none */ }
+    for (const n of names) {
+      let m = null;
+      try { m = JSON.parse(fs.readFileSync(path.join(from, 'Designs', n, 'design.json'), 'utf8')); } catch (e) { continue; }
+      if (m && m.task === t.id) mv(path.join(from, 'Designs', n), path.join(to, 'Designs', n));
+    }
+    // Notes it made or wrote (named in its pyl notes commands).
+    for (const st of t.steps || []) {
+      if (st.kind !== 'cmd') continue;
+      for (const x of String(st.cmd).matchAll(/pyl notes (?:new|add|edit|append)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g)) {
+        const n = String(x[1] || x[2] || x[3]).replace(/\.md$/i, '') + '.md';
+        if (!/[\\/]/.test(n)) mv(path.join(from, 'Notes', n), path.join(to, 'Notes', n));
+      }
+    }
+    conns.updateTask(t.id, { ws: IMPROVE_WS });
+  }
+}
 const wsNow = () => workspaces.current;
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
 function wsFor(ctx) { const t = ctx && ctx.task && conns.task(ctx.task); return t ? wsOfTask(t) : wsNow(); }
@@ -574,8 +603,10 @@ function bundle(id) {
   const B = { id: w.id, dir };
   const here = () => B.id === wsNow();
   WS.set(B.id, B);
+  // Its pages may be open while another workspace is shown (beside a task of this one).
+  const open = () => here() || (!!tabs && tabs.all().some((t) => pageWs(t) === B.id));
   B.notes = new Notes(path.join(dir, 'Notes'));
-  B.notes.on('change', (rel) => { if (here()) { sendPages('notes', { rel }); pushState(); } if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
+  B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
   B.notes.lockOf = (rel) => (share ? share.lockOf('notes', B.id, rel) : '');
   // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
   // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
@@ -591,7 +622,7 @@ function bundle(id) {
   const sheetEvt = new Map();
   B.sheets.lockOf = (file) => (share ? share.lockOf('sheets', B.id, sheetItem(B, file)) : '');
   B.sheets.on('change', (ev) => {
-    if (here()) sendPages('sheet', ev);
+    if (open()) sendPages('sheet', ev);
     if (share && !ev.error && sheetItem(B, ev.file)) share.changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
     // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
     const c = sheetsConn();
@@ -605,7 +636,8 @@ function bundle(id) {
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
   B.designs.on('change', (ev) => {
-    if (here()) { sendPages('designs', ev); if (ev.what !== 'change') pushState(); }
+    if (open()) sendPages('designs', ev);
+    if (here() && ev.what !== 'change') pushState();
     if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
     if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) changeEdited(B.designs, ev);
     if (ev.shared) pumpChanges(B.designs, ev.item);
@@ -615,7 +647,7 @@ function bundle(id) {
   // What the user kept is recorded in Pylon's data folder, where agents can't write.
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
   B.dashboards.watch();
-  B.dashboards.on('change', (ev) => { if (here()) { sendPages('dashboards', ev); if (ev.what !== 'data') pushState(); } });
+  B.dashboards.on('change', (ev) => { if (open()) sendPages('dashboards', ev); if (here() && ev.what !== 'data') pushState(); });
   B.apps = new Apps(path.join(dir, 'Apps'));
   B.apps.watch();
   B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
@@ -638,16 +670,22 @@ function bundle(id) {
 function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; dashboards = B.dashboards; }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
+// A page of one workspace's apps (a note, a sheet, a design, a dashboard) opened for a task of a
+// workspace that isn't the one shown: its address says which (…&ws=<id>), and what it asks of
+// Pylon is answered from there. Without it, a page is the shown workspace's.
+const wsq = (ws) => (ws && ws !== wsNow() ? `&ws=${encodeURIComponent(ws)}` : '');
+const pageWs = (t) => { const w = t && param(t, 'ws'); return w && workspaces.get(w) ? w : ''; };
+const sameWs = (t, ws) => (pageWs(t) || wsNow()) === (ws || wsNow());
 const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'builder']);
 function switchWs(id) {
-  if (!workspaces.get(id) || id === wsNow()) return false;
+  if (!workspaces.get(id) || workspaces.isHidden(id) || id === wsNow()) return false;
   workspaces.setCurrent(id);
   useWs(id);
   sendPages('ws', null);
   watchDesign();
   designChanged();
   for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
-  for (const t of tabs.all()) if (WS_PAGES.has(kindOf(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
+  for (const t of tabs.all()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   showSource('home');
   pushState();
@@ -765,6 +803,8 @@ function cleanFrame(a) {
   };
 }
 function taskPages(task) {
+  // Its workspace's notes, sheets, designs and dashboards, whichever workspace is shown.
+  const TB = bundle(wsOfTask(task)), tw = TB.id;
   if (task.build && buildOfTask(task.id)) return { pages: [], focus: '' }; // its window shows them
   const order = [];
   let last = null;
@@ -811,19 +851,19 @@ function taskPages(task) {
   // each in its tab, opened quietly when it isn't.
   const rels = [];
   const noteAt = {};
-  if (notes) {
+  if (TB.notes) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       const re = /pyl notes (?:new|add|edit|append|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
       let m;
-      while ((m = re.exec(st.cmd))) { const r = notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
+      while ((m = re.exec(st.cmd))) { const r = TB.notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
     }
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
   }
   for (const rel of rels) {
     if (shut('note:' + rel, noteAt[rel])) continue;
-    let x = noteTab(rel);
-    if (!x) { x = tabs.open(noteUrl(rel), { activate: false }); x.taskOf = task.id; }
+    let x = noteTab(rel, tw);
+    if (!x) { x = tabs.open(noteUrl(rel, tw), { activate: false }); x.taskOf = task.id; }
     pages.push(Object.assign({ key: 'note:' + rel, tab: x.id, kind: 'note', conn: '', name: x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: x.title || '' }, look(notesConn())));
   }
   // Calendar, when it used pyl calendar: a copy of Calendar's page of its own, beside it.
@@ -850,58 +890,58 @@ function taskPages(task) {
     pages.push(Object.assign({ key: 'files', tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
   }
   // Sheets it made, read or changed (from its pyl sheet commands), each in a tab of its own.
-  if (sheets) {
+  if (TB.sheets) {
     const seen = [];
     const sheetAt = {};
     const re = /pyl sheets? (?:new|info|read|set|append|clear|insert|delete|fill|sort|format|tab|tabs|find|calc|undo|redo|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const p = sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
+      while ((m = re.exec(st.cmd))) { const p = TB.sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
     for (const p of seen) {
       if (shut('sheet:' + p, sheetAt[p])) continue;
-      let x = sheetTab(p);
-      if (!x) { x = tabs.open(sheetUrl(p), { activate: false }); x.taskOf = task.id; }
+      let x = sheetTab(p, tw);
+      if (!x) { x = tabs.open(sheetUrl(p, tw), { activate: false }); x.taskOf = task.id; }
       const sc = sheetsConn();
       pages.push(Object.assign({ key: 'sheet:' + p, tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
     }
   }
   // Designs it made or worked on (from its pyl designs commands), each in a tab of its own.
-  if (designs) {
+  if (TB.designs) {
     const seen = [], at = {};
     const re = /pyl designs (?:new|add|write|board|open|show|shot|read|changes|notes|done|reply)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const it = designs.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+      while ((m = re.exec(st.cmd))) { const it = TB.designs.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
     }
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === task.id && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
     for (const it of seen) {
-      if (!designs.exists(it) || shut('design:' + it, at[it])) continue;
-      let x = designTab(it);
-      if (!x) { x = tabs.open(designUrl(it), { activate: false }); x.taskOf = task.id; }
+      if (!TB.designs.exists(it) || shut('design:' + it, at[it])) continue;
+      let x = designTab(it, tw);
+      if (!x) { x = tabs.open(designUrl(it, tw), { activate: false }); x.taskOf = task.id; }
       const dc = designsConn();
-      pages.push(Object.assign({ key: 'design:' + it, tab: x.id, kind: 'design', conn: '', name: (() => { try { return designs.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
+      pages.push(Object.assign({ key: 'design:' + it, tab: x.id, kind: 'design', conn: '', name: (() => { try { return TB.designs.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
     }
   }
   // Dashboards it made tiles on, each in a tab of its own.
-  if (dashboards) {
+  if (TB.dashboards) {
     const seen = [], at = {};
     const re = /pyl dashboards? (?:new|add|tile|open|show|read|info|run|test|remove|rm)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const it = dashboards.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+      while ((m = re.exec(st.cmd))) { const it = TB.dashboards.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
     }
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'dashboard' && x.taskOf === task.id && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'dashboard' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
     for (const it of seen) {
-      if (!dashboards.exists(it) || shut('dashboard:' + it, at[it])) continue;
-      let x = dashTab(it);
-      if (!x) { x = tabs.open(dashUrl(it), { activate: false }); x.taskOf = task.id; }
+      if (!TB.dashboards.exists(it) || shut('dashboard:' + it, at[it])) continue;
+      let x = dashTab(it, tw);
+      if (!x) { x = tabs.open(dashUrl(it, tw), { activate: false }); x.taskOf = task.id; }
       const dc = dashboardsConn();
-      pages.push(Object.assign({ key: 'dashboard:' + it, tab: x.id, kind: 'dashboard', conn: '', name: (() => { try { return dashboards.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
+      pages.push(Object.assign({ key: 'dashboard:' + it, tab: x.id, kind: 'dashboard', conn: '', name: (() => { try { return TB.dashboards.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
     }
   }
   // Apps it made or opened (pyl apps new|open|check <cmd>, pyl <cmd> …), each in its tab: the app
@@ -2708,6 +2748,8 @@ function newRunner(agent, task) {
   const dir = old ? path.join(app.getPath('userData'), 'workspace') : pylon.taskDir(task.id), cdir = path.join(pylon.filesRoot, 'Connections');
   const mine = workspaces.dir(wsOfTask(conns.task(task.id) || task));
   const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
+  // Improve Pylon (a place of its own) reads every workspace, to see what tasks did; writes in none.
+  const readAll = !!(conns.task(task.id) || task).improve;
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
   // Improve Pylon: the agent works in its copy of Pylon's source, and may write there (and in the
@@ -2724,7 +2766,7 @@ function newRunner(agent, task) {
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
-    ...others.flatMap((d) => [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`]),
+    ...others.flatMap((d) => (readAll ? [`Write(/${d}/**)`, `Edit(/${d}/**)`] : [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`])),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)'];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
@@ -2735,8 +2777,8 @@ function newRunner(agent, task) {
   // run any command; closed are Pylon's data, its SSH sessions and other workspaces, and writing
   // in ~/.ssh or the Keychain.
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
-  const closed = [data, pylon.sshDir, ...others].map(real);
-  const noWrite = closed.concat([path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real));
+  const closed = [data, pylon.sshDir, ...(readAll ? [] : others)].map(real);
+  const noWrite = closed.concat((readAll ? others : []).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real));
   const settingsJson = {
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
@@ -4213,13 +4255,13 @@ function sheetPath(p) {
   if (!(roots.some((r) => p.startsWith(r + path.sep)) || sheets.known(p))) return '';
   return fs.existsSync(p) && fs.statSync(p).isFile() ? p : '';
 }
-const sheetUrl = (p) => `browser://file/?sheet=${encodeURIComponent(p)}`;
-const sheetTab = (p) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'sheet') === p);
+const sheetUrl = (p, ws) => `browser://file/?sheet=${encodeURIComponent(p)}${wsq(ws)}`;
+const sheetTab = (p, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'sheet') === p && sameWs(x, ws));
 // Shown: beside a task (its panel finds it from the task's pyl sheet commands), or in a tab.
 function openSheet(p, o) {
   o = o || {};
-  sheets.remember(p, { opened: Date.now() });
-  if (o.task) { let t = sheetTab(p); if (!t) { t = tabs.open(sheetUrl(p), { activate: false }); } t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); return t; }
+  (o.ws ? bundle(o.ws).sheets : sheets).remember(p, { opened: Date.now() });
+  if (o.task) { let t = sheetTab(p, o.ws); if (!t) { t = tabs.open(sheetUrl(p, o.ws), { activate: false }); } t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); return t; }
   const owner = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'sheets');
   if (owner && !o.tab) { tabs.select(owner.id); owner.wc.send('page:sheets', { open: p }); return owner; }
   let t = sheetTab(p);
@@ -4335,12 +4377,12 @@ function calTickIn(calendar) {
 // connection's), and each note opens in a tab of its own (browser://note/?f=<path>). A note an
 // agent writes in a task is shown beside that task.
 const notesConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'notes') || null;
-const noteUrl = (rel) => `browser://note/?f=${encodeURIComponent(rel)}`;
-const noteTab = (rel) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'note' && param(x, 'f') === rel);
+const noteUrl = (rel, ws) => `browser://note/?f=${encodeURIComponent(rel)}${wsq(ws)}`;
+const noteTab = (rel, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'note' && param(x, 'f') === rel && sameWs(x, ws));
 function openNote(rel, o) {
   o = o || {};
-  let t = noteTab(rel);
-  if (!t) t = tabs.open(noteUrl(rel), { activate: !o.quiet && !o.task });
+  let t = noteTab(rel, o.ws);
+  if (!t) t = tabs.open(noteUrl(rel, o.ws), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
@@ -4349,8 +4391,8 @@ function openNote(rel, o) {
 // A design opens in a tab of its own (browser://design/?d=<folder>); its artboards are served at
 // browser://design/board?d=…&b=… with no scripts and nothing from the network.
 const designsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'designs') || null;
-const designUrl = (item) => `browser://design/?d=${encodeURIComponent(item)}`;
-const designTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item);
+const designUrl = (item, ws) => `browser://design/?d=${encodeURIComponent(item)}${wsq(ws)}`;
+const designTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item && sameWs(x, ws));
 function openDesign(item, o) {
   o = o || {};
   // A change's run (hidden under the design's task) writing to it: it stays beside that task.
@@ -4358,8 +4400,8 @@ function openDesign(item, o) {
   if (under) { const t = designTab(item); if (t) { t.taskOf = under; pushState(); return t; } o = Object.assign({}, o, { task: under }); }
   const bd = o.task && buildOfTask(o.task);
   if (bd) { try { bundle(wsNow()).builds.edit(bd.id, (x) => { x.design = item; }); } catch (e) { /* gone */ } showBuild(bd.id, 'design'); const W = buildWins.get(bd.id); if (W && W.views.design) return W.views.design; }
-  let t = designTab(item);
-  if (!t) t = tabs.open(designUrl(item), { activate: !o.quiet && !o.task });
+  let t = designTab(item, o.ws);
+  if (!t) t = tabs.open(designUrl(item, o.ws), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
@@ -4410,12 +4452,12 @@ function connsWsCheck(a) {
   return { breaks: out };
 }
 const dashboardsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'dashboards') || null;
-const dashUrl = (item) => `browser://dashboard/?d=${encodeURIComponent(item)}`;
-const dashTab = (item) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'dashboard' && param(x, 'd') === item);
+const dashUrl = (item, ws) => `browser://dashboard/?d=${encodeURIComponent(item)}${wsq(ws)}`;
+const dashTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'dashboard' && param(x, 'd') === item && sameWs(x, ws));
 function openDashboard(item, o) {
   o = o || {};
-  let t = dashTab(item);
-  if (!t) t = tabs.open(dashUrl(item), { activate: !o.quiet && !o.task });
+  let t = dashTab(item, o.ws);
+  if (!t) t = tabs.open(dashUrl(item, o.ws), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
   // A change's run (hidden under the dashboard's task) leaves it beside that task.
   const under = o.task && (conns.task(o.task) || {}).under;
@@ -5451,7 +5493,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
       if (how.model || how.effort) conns.updateTask(task.id, how);
       // Improve Pylon: there's one, and this is it from now on.
-      if (a.improve) { conns.updateTask(task.id, { improve: true, name: 'Improve Pylon' }); settings.set('improveTask', task.id); }
+      if (a.improve) { conns.updateTask(task.id, Object.assign({ improve: true, name: 'Improve Pylon' }, workspaces.get(IMPROVE_WS) ? { ws: IMPROVE_WS } : {})); settings.set('improveTask', task.id); }
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
       const files = attachMove(task, a.files);
       if (files.length) conns.updateTask(task.id, { attached: files });
@@ -6570,7 +6612,7 @@ function serveInternal() {
     }
     // A design's artboard: same origin as the design's page (which reads it to place notes), with
     // no scripts and nothing from the network.
-    if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
+    if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(u.searchParams.get('ws') && workspaces.get(u.searchParams.get('ws')) ? bundle(u.searchParams.get('ws')).designs : designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
     const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
     if (name === 'system.css') return new Response(designCss(), { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' } });
     if (name === 'ui.js') return net.fetch(pathToFileURL(path.join(ROOT, 'ui', 'system', 'ui.js')).toString());
@@ -6741,6 +6783,8 @@ async function start() {
   setTimeout(improveAfterStart, 20000);
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
+  // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.
+  if (improve.available()) { workspaces.addHidden({ id: IMPROVE_WS, name: 'Improve Pylon', folder: '.Improve Pylon' }); try { moveImprove(); } catch (e) { console.error('Improve Pylon: move', e); } }
   // A workspace's .pylon/workspace.json edited (its name), or a workspace's folder gone.
   workspaces.on('change', () => { if (tabs) { pushState(); sendPages('ws', null); } });
   watchDesign();
@@ -6755,23 +6799,23 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
-    // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
-    // show is opened only when that workspace is the one shown.
+    // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
+    // that workspace's, beside its task even while another workspace is shown.
     notes: (ctx) => bundle(wsFor(ctx)).notes, triggers: (ctx) => bundle(wsFor(ctx)).triggers, browser: PYLON_API,
     sheets: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return sheetsConn() ? { store: B.sheets, conn: sheetsConn(),
-      open: (p, c) => (here ? openSheet(p, { task: c.task || '' }) : null),
+      open: (p, c) => openSheet(p, { task: c.task || '', ws: B.id }),
       // Changed or made in a task: shown beside it (its panel finds it from the command).
       shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
       made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
-    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => (here ? openDesign(item, { task: c.task || '' }) : null), shot: (item, id) => shotDesign(item, id, B.designs),
+    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => openDesign(item, { task: c.task || '', ws: B.id }), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       image: (prompt, out, o) => images.make(prompt, out, o),
       reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },
-    dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => (here ? openDashboard(item, { task: c.task || '' }) : null),
+    dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id }),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
-    notesUi: { open: (rel, ctx) => (wsFor(ctx) === wsNow() ? openNote(rel, { task: ctx.task || '', quiet: !ctx.task }) : null), shot: shotNote, exportTo: exportNote },
+    notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx) }), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
@@ -6934,7 +6978,11 @@ async function start() {
     // The floating conversation speaks for the task page it floats over.
     const t = tabs.all().find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
     if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
-    return pageCommand(t, cmd, arg);
+    // A page of another workspace: its apps for the part of the command that runs now.
+    const w = pageWs(t);
+    if (!w || w === wsNow()) return pageCommand(t, cmd, arg);
+    useWs(w);
+    try { return pageCommand(t, cmd, arg); } finally { useWs(wsNow()); }
   });
   settings.on('change', (key) => {
     if (['theme', 'uiText'].includes(key)) applyAppearance();
