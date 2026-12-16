@@ -111,8 +111,8 @@ function connRowHtml(c, sub) {
   const r = X ? X.rows.find((x) => x.id === c.id) : null;
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
   const where = r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
-  return `<div class="crow${sub ? ' sub' : ''}${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
-    ${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
+  return `<div class="crow${sub ? ' sub' : ''}${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}${SEL.has(c.id) ? ' picked' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
+    ${pickBox([c.id], c.name)}${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
     <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
 }
 function renderConns() {
@@ -139,19 +139,84 @@ function renderConns() {
     const needs = u.members.find((m) => m.state === 'needs');
     const st = needs ? 'agent' : u.members.every((m) => m.state === 'ok') ? 'ok' : 'off';
     const kinds = [...new Set(u.members.map((m) => KIND_WORD[m.kind] || m.kind))].join(' + ');
-    return gh + `<div class="crow svc" data-svc="${esc(u.svc)}" role="button" tabindex="0" aria-expanded="${isOpen}">${iconOf(lead, 18)}<span class="nm">${esc(u.name)}</span>${u.members.some((m) => m.working) ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(kinds)}</span><span class="ccount">${u.members.length}</span>${CHEV}`
+    const ids = u.members.map((m) => m.id);
+    return gh + `<div class="crow svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}" data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" role="button" tabindex="0" aria-expanded="${isOpen}">${pickBox(ids, u.name)}${iconOf(lead, 18)}<span class="nm">${esc(u.name)}</span>${u.members.some((m) => m.working) ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(kinds)}</span><span class="ccount">${u.members.length}</span>${CHEV}`
       + `<span class="ui-spacer"></span><span class="stt"><span class="ui-dot ${st}"></span>${esc(needs ? STATE_WORD(needs) : st === 'ok' ? 'Ready' : '')}</span></div>`
       + (isOpen ? u.members.map((m) => connRowHtml(m, true)).join('') : '');
   }).join('');
   const needs = c.filter((x) => x.state === 'needs').length;
   const count = c.length ? `${c.length}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
+  ORDER = c.map((x) => x.id);
+  for (const id of [...SEL]) if (!ORDER.includes(id)) SEL.delete(id);
+  const bar = SEL.size ? `<div class="pickbar"><b>${SEL.size} selected</b><button class="ui-button sm" data-act="pick-add" data-align="start" aria-haspopup="menu" aria-expanded="false">Add to${CHEVRON}</button><button class="ui-button sm" data-act="pick-move" data-align="start" aria-haspopup="menu" aria-expanded="false">Move to${CHEVRON}</button><span class="ui-spacer"></span>${SEL.size < ORDER.length ? '<button class="ui-button quiet sm" data-act="pick-all">Select all</button>' : ''}<button class="ui-button quiet sm" data-act="pick-done">Done</button></div>`
+    : count ? `<div class="ui-section-head"><span class="ui-count">${count}</span></div>` : '';
   paint(head('Connections', `<button class="ui-button" data-act="order" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and group">${SORT}Sort and group</button><button class="ui-button primary" data-act="add">${PLUS}Add</button>`)
-    + `<div class="hbody"><section class="ui-section">${count ? `<div class="ui-section-head"><span class="ui-count">${count}</span></div>` : ''}`
-    + (c.length ? `<div class="ui-rows conns">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section>'
+    + `<div class="hbody"><section class="ui-section">${bar}`
+    + (c.length ? `<div class="ui-rows conns${SEL.size ? ' picking' : ''}">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section>'
     // Tabs on sites with no connection: one row, below the connections, that opens them.
     + (S.looseCount ? `<section class="ui-section"><div class="ui-rows conns"><div class="crow" data-act="loose" role="button" tabindex="0"><span class="lico">${LOOSE}</span><span class="nm">Not connected</span><span class="ckind">Pages on sites with no connection</span><span class="ui-spacer"></span><span class="ccount">${S.looseCount}</span></div></div></section>` : '')
     + '</div>');
 }
+// Picking connections (a box on each row, ⌘- and ⇧-click, or right-click) to add or move them to
+// another workspace, as the side panel did.
+const SEL = new Set();
+let ORDER = [], anchor = '';
+const pickBox = (ids, name) => `<input type="checkbox" class="ui-check cpick" data-pick="${esc(ids.join(' '))}"${ids.every((id) => SEL.has(id)) ? ' checked' : ''} aria-label="Select ${esc(name)}" tabindex="-1">`;
+function pick(ids, e) {
+  if (e && e.shiftKey && anchor && ORDER.includes(anchor)) {
+    const at = ORDER.indexOf(anchor), to = Math.max(...ids.map((id) => ORDER.indexOf(id))), from = Math.min(...ids.map((id) => ORDER.indexOf(id)));
+    ORDER.slice(Math.min(at, from), Math.max(at, to) + 1).forEach((id) => SEL.add(id));
+  } else if (ids.every((id) => SEL.has(id))) ids.forEach((id) => SEL.delete(id));
+  else ids.forEach((id) => SEL.add(id));
+  anchor = ids[0];
+  render();
+}
+const wsName = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: id }).name;
+const pickedLabel = (ids) => (ids.length === 1 ? (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name : `${ids.length} connections`);
+// The other workspaces, for Add to and Move to; with none, a way to make one.
+function wsItems(add) {
+  const ids = [...SEL], here = S.ws ? S.ws.cur : '';
+  const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
+  if (!others.length) return [{ id: 'new', label: 'New workspace…' }];
+  return others.map((w) => {
+    const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
+    return { id: w.id, label: w.name, hint: there ? 'Already there' : '', disabled: there };
+  });
+}
+async function addTo(to) {
+  const ids = [...SEL];
+  const r = await call('conns-ws', { ids, add: [to] });
+  SEL.clear(); render();
+  if (!r.added.length) { toast(`${ids.length === 1 ? pickedLabel(ids) + ' is' : 'They’re'} already in ${wsName(to)}.`); return; }
+  toast(`Added ${pickedLabel(r.added)} to ${wsName(to)}`, { action: 'Undo', run: () => call('conns-ws', { ids: r.added, remove: [to] }) });
+}
+async function moveTo(to) {
+  const ids = [...SEL], from = S.ws.cur, label = pickedLabel(ids), one = ids.length === 1;
+  const check = await call('conns-ws-check', { ids, from }).catch(() => ({ breaks: [] }));
+  if (check.breaks.length && !await ui.confirm(`Move ${label} to ${wsName(to)}?`,
+    `${one ? 'It leaves' : 'They leave'} ${wsName(from)}. There, these stop working until you add ${one ? 'it' : 'them'} back: ${check.breaks.map((b) => `${b.name} (${b.what})`).join('; ')}.`, 'Move')) return;
+  const r = await call('conns-ws', { ids, add: [to], remove: [from] });
+  SEL.clear(); render();
+  toast(`Moved ${label} to ${wsName(to)}`, { action: 'Undo', run: async () => { await call('conns-ws', { ids: r.removed, add: [from] }); await call('conns-ws', { ids: r.added, remove: [to] }); } });
+}
+function wsMenu(anchorEl, add) {
+  popMenu(anchorEl, wsItems(add), (id) => { if (id === 'new') call('settings', 'workspaces'); else if (add) addTo(id); else moveTo(id); });
+}
+const rowIds = (row) => (row.dataset.ids ? row.dataset.ids.split(' ') : [row.dataset.conn]);
+document.addEventListener('contextmenu', (e) => {
+  const row = VIEW === 'conns' && e.target.closest('.conns [data-conn], .conns [data-ids]');
+  if (!row) return;
+  e.preventDefault();
+  const ids = rowIds(row);
+  if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); anchor = ids[0]; render(); }
+  const el = document.querySelector(`.conns [data-conn="${CSS.escape(ids[0])}"], .conns [data-ids="${CSS.escape(ids.join(' '))}"]`);
+  const items = wsItems(true);
+  if (items[0].id === 'new') { popMenu(el, items, () => call('settings', 'workspaces')); return; }
+  popMenu(el, items.map((x) => Object.assign({}, x, { id: 'add:' + x.id, label: 'Add to ' + x.label })).concat([{ sep: true }], wsItems(false).map((x) => ({ id: 'move:' + x.id, label: 'Move to ' + x.label }))),
+    (id) => { const [k, w] = id.split(':'); if (k === 'add') addTo(w); else moveTo(w); });
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SEL.size && VIEW === 'conns') { SEL.clear(); render(); } });
+
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
 const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
 // All apps: yours (pin each to the sidebar or not, and tools), what's being built, and more to get.
@@ -205,6 +270,21 @@ document.addEventListener('click', (e) => {
   if (tb) { H.tab = tb.dataset.tab; H.cat = ''; render(); return; }
   const ct = e.target.closest('[data-cat]');
   if (ct) { H.cat = ct.dataset.cat; render(); return; }
+  const pb = e.target.closest('[data-pick]');
+  if (pb) { e.preventDefault(); pick(pb.dataset.pick.split(' '), e); return; }
+  // While picking (or with ⌘ or ⇧), a click on a row picks it rather than opening it.
+  const pr = VIEW === 'conns' && (SEL.size || e.metaKey || e.shiftKey) && e.target.closest('.conns [data-conn], .conns [data-ids]');
+  if (pr) { pick(rowIds(pr), e); return; }
+  if (VIEW === 'conns') {
+    const pa = e.target.closest('[data-act^="pick-"]');
+    if (pa) {
+      const a = pa.dataset.act;
+      if (a === 'pick-add' || a === 'pick-move') wsMenu(pa, a === 'pick-add');
+      else if (a === 'pick-all') { ORDER.forEach((id) => SEL.add(id)); render(); }
+      else { SEL.clear(); render(); }
+      return;
+    }
+  }
   const sv = e.target.closest('[data-svc]');
   if (sv) { call('svc-open', { svc: sv.dataset.svc, open: sv.getAttribute('aria-expanded') !== 'true' }).then((pr) => { S.prefs = pr; render(); }); return; }
   const c = e.target.closest('[data-conn]');

@@ -33,6 +33,12 @@ body { min-height: 100vh; }
 .crow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .crow:only-child { border-radius: var(--r-lg); }
 .crow:focus-visible { outline-offset: -2px; }
+/* Picking connections: a box that shows on hover, and on every row once one is picked. */
+.crow .cpick { flex: none; margin: 0 -2px 0 0; opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
+.crow:hover .cpick, .conns.picking .cpick, .crow .cpick:focus-visible { opacity: 1; }
+.crow.picked, .crow.picked:hover, .crow.sub.picked { background: var(--accent-soft); }
+.pickbar { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 4px var(--s-2) 4px var(--s-3); border-radius: var(--r-lg); background: var(--accent-soft); }
+.pickbar b { font-weight: 600; color: var(--accent-text); margin-right: var(--s-1); }
 .crow .nm { font-weight: 500; white-space: nowrap; }
 .crow .lico { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--text-dim); }
 .crow .ckind, .crow .used { color: var(--text-faint); white-space: nowrap; }
@@ -80,19 +86,19 @@ body.sidehid .wrap.conn { padding-top: 52px; }
 .cgroup h2 { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: 600; }
 .cgroup h2 .aside { font-weight: 400; font-size: var(--t-sm); color: var(--text-faint); }
 .cbox { background: var(--bg); box-shadow: var(--e-0); border-radius: var(--r-lg); }
-.crow { display: flex; align-items: center; gap: var(--s-4); min-height: 52px; padding: var(--s-2) var(--s-4); width: 100%; text-align: left; color: var(--text); background: none; border: 0; }
+.setrow { display: flex; align-items: center; gap: var(--s-4); min-height: 52px; padding: var(--s-2) var(--s-4); width: 100%; text-align: left; color: var(--text); background: none; border: 0; }
 .cbox > * + * { border-top: 1px solid var(--line); }
 .cbox > :first-child { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .cbox > :last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .cbox > :only-child { border-radius: var(--r-lg); }
-.crow .l { flex: 1; min-width: 0; }
-.crow .t { font-weight: 500; }
-.crow .d { color: var(--text-faint); font-size: var(--t-sm); line-height: 16px; margin-top: 2px; overflow-wrap: anywhere; }
-.crow .d .mono { color: var(--text-dim); }
-.crow .r { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
-.crow .r > .ui-field { width: 220px; }
-.crow .r > .ui-field.wide { width: 300px; }
-.crow .r > select.ui-field { width: auto; min-width: 140px; }
+.setrow .l { flex: 1; min-width: 0; }
+.setrow .t { font-weight: 500; }
+.setrow .d { color: var(--text-faint); font-size: var(--t-sm); line-height: 16px; margin-top: 2px; overflow-wrap: anywhere; }
+.setrow .d .mono { color: var(--text-dim); }
+.setrow .r { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
+.setrow .r > .ui-field { width: 220px; }
+.setrow .r > .ui-field.wide { width: 300px; }
+.setrow .r > select.ui-field { width: auto; min-width: 140px; }
 .wchip.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
 .wchip.on:hover:not(:disabled) { background: var(--accent-soft); }
 .addrform { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
@@ -101,22 +107,22 @@ body.sidehid .wrap.conn { padding-top: 52px; }
 .xform { gap: 6px; }
 .xform .ui-field { flex: 1; min-width: 0; }
 /* A task or a schedule: one line, the whole row opens it. */
-.crow.item { gap: 10px; min-height: 44px; }
-button.crow.item { transition: background-color var(--d-fast) var(--ease-out); }
-button.crow.item:hover { background: var(--hover); }
-.crow .ttl { flex: 1; min-width: 0; }
-.crow .sub { color: var(--text-dim); font-size: var(--t-sm); max-width: 40%; }
-.crow .w { width: 84px; flex: none; text-align: right; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
-.crow .st { font-size: var(--t-sm); color: var(--text-dim); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
-.crow .st.needs { color: var(--text); } .crow .st.failed { color: var(--bad); }
-.crow .ic { color: var(--text-dim); display: grid; place-items: center; flex: none; }
-.crow .ic svg { width: 16px; height: 16px; }
-.crow .ui-dot, .crow .ui-caret { margin: 0 5px; }
-.crow.trig.off .ttl, .crow.trig.off .sub { color: var(--text-faint); }
-.crow .rd { margin-right: -6px; }
-.crow.more { justify-content: center; color: var(--text-dim); font-size: var(--t-sm); min-height: 36px; }
-.crow.none { color: var(--text-faint); }
-@media (max-width: 700px) { .wrap.conn { padding: var(--s-4) var(--s-4) 80px; } .crow:not(.item) { flex-wrap: wrap; } .crow .r { max-width: none; } }
+.setrow.item { gap: 10px; min-height: 44px; }
+button.setrow.item { transition: background-color var(--d-fast) var(--ease-out); }
+button.setrow.item:hover { background: var(--hover); }
+.setrow .ttl { flex: 1; min-width: 0; }
+.setrow .sub { color: var(--text-dim); font-size: var(--t-sm); max-width: 40%; }
+.setrow .w { width: 84px; flex: none; text-align: right; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
+.setrow .st { font-size: var(--t-sm); color: var(--text-dim); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.setrow .st.needs { color: var(--text); } .setrow .st.failed { color: var(--bad); }
+.setrow .ic { color: var(--text-dim); display: grid; place-items: center; flex: none; }
+.setrow .ic svg { width: 16px; height: 16px; }
+.setrow .ui-dot, .setrow .ui-caret { margin: 0 5px; }
+.setrow.trig.off .ttl, .setrow.trig.off .sub { color: var(--text-faint); }
+.setrow .rd { margin-right: -6px; }
+.setrow.more { justify-content: center; color: var(--text-dim); font-size: var(--t-sm); min-height: 36px; }
+.setrow.none { color: var(--text-faint); }
+@media (max-width: 700px) { .wrap.conn { padding: var(--s-4) var(--s-4) 80px; } .setrow:not(.item) { flex-wrap: wrap; } .setrow .r { max-width: none; } }
 
 /* ---------- A task, and a new one: the page fills the card; the box sits at the bottom */
 body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }

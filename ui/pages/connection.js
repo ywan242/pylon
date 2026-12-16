@@ -14,7 +14,7 @@ const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><c
 // A group: its title (and a count or a button), then its rows in a card.
 const group = (title, rows, aside, right) => `<section class="cgroup">${title ? `<h2>${title}${aside ? `<span class="aside">${aside}</span>` : ''}${right ? '<span class="ui-spacer"></span>' + right : ''}</h2>` : ''}<div class="cbox">${rows}</div></section>`;
 // A setting: what it is and a line on it, then its control.
-const row = (t, d, r) => `<div class="crow"><div class="l"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${r ? `<div class="r">${r}</div>` : ''}</div>`;
+const row = (t, d, r) => `<div class="setrow"><div class="l"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${r ? `<div class="r">${r}</div>` : ''}</div>`;
 // A task's state as a mark: the caret while an agent works, a dot otherwise.
 const MARK = (st) => (st === 'running' ? '<span class="ui-caret"></span>' : `<span class="ui-dot${st === 'needs' ? ' agent' : st === 'done' ? ' ok' : st === 'failed' ? ' bad' : ''}"></span>`);
 const btn = (act, label, primary) => `<button class="ui-button sm${primary ? ' primary' : ''}" data-act="${act}">${label}</button>`;
@@ -26,7 +26,7 @@ function generalGroup(c) {
   let h = c.kind === 'app' ? '' : row('Name', `How you and agents call it. Its pyl name stays <span class="mono">${esc(c.id)}</span>.`, `<input class="ui-field" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name">`);
   // What it's for, in a line: how tasks find it among many (pyl list <words>).
   h += row('What it’s for', 'Agents read this to pick the right connection.', `<input class="ui-field wide" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="Say what it’s for" spellcheck="true" aria-label="What it’s for">`);
-  if (c.kind === 'api' || c.kind === 'ssh') h += V.addr ? `<div class="crow">${addrForm(c)}</div>` : row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('edit-addr', 'Edit'));
+  if (c.kind === 'api' || c.kind === 'ssh') h += V.addr ? `<div class="setrow">${addrForm(c)}</div>` : row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('edit-addr', 'Edit'));
   else if (c.kind === 'web') h += row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('open', 'Open tab'));
   // The workspaces it's in (one sign-in and one memo, shared by all of them): shown once there are two.
   if (V.d.ws && V.d.ws.length > 1) h += row('Workspaces', 'Tasks in these workspaces can use it.', V.d.ws.map((w) => `<button class="ui-button sm wchip ${w.on ? 'on' : ''}" data-wsx="${esc(w.id)}" aria-pressed="${w.on}" title="${w.on ? `Remove from ${esc(w.name)}` : `Add to ${esc(w.name)}`}">${w.on ? '✓ ' : '+ '}${esc(w.name)}</button>`).join(''));
@@ -48,8 +48,8 @@ function signGroup(c) {
     else if (V.replacing) {
       const two = { aws: ['Access key ID', 'Secret access key'], client: ['Client ID', 'Client secret'], basic: ['Username', 'Password'] }[t];
       rows = two
-        ? `<form class="crow xform" id="secretForm"><input class="ui-field${t !== 'basic' ? ' mono' : ''}" name="username" placeholder="${two[0]}" aria-label="${two[0]}" autocomplete="off" spellcheck="false"><input class="ui-field${t !== 'basic' ? ' mono' : ''}" name="password" type="password" placeholder="${two[1]}" aria-label="${two[1]}" autocomplete="off"><button class="ui-button sm primary">Save</button>${cancel}</form>`
-        : `<form class="crow xform" id="secretForm"><input class="ui-field mono" name="token" type="password" placeholder="New ${what.toLowerCase()}" aria-label="New ${what.toLowerCase()}" autocomplete="off" spellcheck="false"><button class="ui-button sm primary">Save</button>${cancel}</form>`;
+        ? `<form class="setrow xform" id="secretForm"><input class="ui-field${t !== 'basic' ? ' mono' : ''}" name="username" placeholder="${two[0]}" aria-label="${two[0]}" autocomplete="off" spellcheck="false"><input class="ui-field${t !== 'basic' ? ' mono' : ''}" name="password" type="password" placeholder="${two[1]}" aria-label="${two[1]}" autocomplete="off"><button class="ui-button sm primary">Save</button>${cancel}</form>`
+        : `<form class="setrow xform" id="secretForm"><input class="ui-field mono" name="token" type="password" placeholder="New ${what.toLowerCase()}" aria-label="New ${what.toLowerCase()}" autocomplete="off" spellcheck="false"><button class="ui-button sm primary">Save</button>${cancel}</form>`;
     } else {
       rows = row(what, s ? `${esc(s.title)} · in your vault. Agents never see it.` : t === 'aws' ? 'None yet. Use an IAM user with only the access agents need.' : 'None yet.', btn('replace', s ? 'Replace' : 'Add', !s));
       // A client ID's token: Pylon gets it, and a new one when it runs out.
@@ -63,7 +63,7 @@ function signGroup(c) {
   const open = c.state === 'ok', k = V.d.sshKey, pw = V.d.sshPassword;
   rows = row('Session', open ? 'Open.' : 'Closed.', open ? btn('close-session', 'Close') : `<button class="ui-button sm primary" data-act="open" ${V.connecting ? 'disabled' : ''}>${V.connecting ? 'Signing in…' : 'Sign in'}</button>`)
     + row('Key', k ? `<span title="${esc(k.fingerprint || '')}">${esc(k.title)}</span> · in your vault${k.passphrase ? ' · has a passphrase' : ''}` : 'None yet.', btn('key', k ? 'Change' : 'Choose file'))
-    + (V.pwForm ? `<form class="crow xform" id="pwForm"><input class="ui-field" name="username" value="${esc(c.user || '')}" placeholder="Username" aria-label="Username" autocomplete="off" spellcheck="false"><input class="ui-field" name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="off"><button class="ui-button sm primary">Save</button>${cancel}</form>`
+    + (V.pwForm ? `<form class="setrow xform" id="pwForm"><input class="ui-field" name="username" value="${esc(c.user || '')}" placeholder="Username" aria-label="Username" autocomplete="off" spellcheck="false"><input class="ui-field" name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="off"><button class="ui-button sm primary">Save</button>${cancel}</form>`
       : row('Password', pw ? `${esc(pw.title)} · in your vault` : 'None.', pw ? btn('pw', 'Change') + btn('pw-remove', 'Remove') : btn('pw', 'Add')));
   return group('Sign-in', rows + test);
 }
@@ -98,11 +98,11 @@ function tasksGroup() {
   const count = (st) => T.filter((t) => t.status === st).length;
   const bits = [count('needs') && `${count('needs')} need${count('needs') === 1 ? 's' : ''} you`, count('running') && `${count('running')} running`, count('done') && `${count('done')} done`, R.length && `${R.length} scheduled`].filter(Boolean);
   const when = (t) => (!t.on ? 'Off' : t.last && !t.last.ok ? '<span class="bad">Failed</span>' : t.next ? 'next ' + esc(new Date(t.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : t.last ? esc(ago(t.last.at)) : '');
-  const trig = (t) => `<div class="crow item trig${t.on ? '' : ' off'}"><span class="ic">${CLOCK}</span><span class="ttl ell" title="${esc(cap(t.doWords))}">${esc(cap(t.name || t.doWords))}</span><span class="sub ell">${esc(cap(t.whenWords))}${t.ifWords ? `, if ${esc(t.ifWords)}` : ''}</span><span class="w">${when(t)}</span><button class="ui-button ui-icon-button sm rd" data-trigmenu="${esc(t.id)}" aria-label="More" aria-haspopup="menu">${DOTS}</button></div>`;
-  const task = (t) => `<button class="crow item" data-task="${esc(t.id)}">${MARK(t.status)}<span class="ttl ell">${esc(t.title)}</span><span class="st ${esc(t.status)}">${esc(STATUS[t.status] || t.status)}${t.status === 'needs' && t.waiting ? ' · ' + esc(t.waiting) : ''}</span><span class="w">${esc(ago(t.created))}</span></button>`;
+  const trig = (t) => `<div class="setrow item trig${t.on ? '' : ' off'}"><span class="ic">${CLOCK}</span><span class="ttl ell" title="${esc(cap(t.doWords))}">${esc(cap(t.name || t.doWords))}</span><span class="sub ell">${esc(cap(t.whenWords))}${t.ifWords ? `, if ${esc(t.ifWords)}` : ''}</span><span class="w">${when(t)}</span><button class="ui-button ui-icon-button sm rd" data-trigmenu="${esc(t.id)}" aria-label="More" aria-haspopup="menu">${DOTS}</button></div>`;
+  const task = (t) => `<button class="setrow item" data-task="${esc(t.id)}">${MARK(t.status)}<span class="ttl ell">${esc(t.title)}</span><span class="st ${esc(t.status)}">${esc(STATUS[t.status] || t.status)}${t.status === 'needs' && t.waiting ? ' · ' + esc(t.waiting) : ''}</span><span class="w">${esc(ago(t.created))}</span></button>`;
   const shown = V.allTasks ? T : T.slice(0, 8);
-  const body = R.map(trig).join('') + shown.map(task).join('') + (T.length > shown.length ? `<button class="crow item more" data-act="all-tasks">Show all ${T.length}</button>` : '');
-  return group('Tasks', body || '<div class="crow item none">No tasks yet.</div>', bits.join(' · '));
+  const body = R.map(trig).join('') + shown.map(task).join('') + (T.length > shown.length ? `<button class="setrow item more" data-act="all-tasks">Show all ${T.length}</button>` : '');
+  return group('Tasks', body || '<div class="setrow item none">No tasks yet.</div>', bits.join(' · '));
 }
 
 function render() {

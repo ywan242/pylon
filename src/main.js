@@ -5316,6 +5316,9 @@ async function pageCommand(t, cmd, arg) {
     case 'ws-add': { const w = workspaces.add(String(a || '')); bundle(w.id); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-rename': { workspaces.rename(String(a.id || ''), String(a.name || '')); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-switch': switchWs(String(a || '')); return wsList();
+    // Connections picked on the Connections page, added or moved to another workspace.
+    case 'conns-ws': return connsWs(a);
+    case 'conns-ws-check': return connsWsCheck(a);
     case 'ws-remove': return removeWs(String(a || ''));
     case 'ws-reveal': { const w = workspaces.get(String(a || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
     // Which workspaces a connection is in: at least one.
