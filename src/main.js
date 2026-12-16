@@ -822,7 +822,12 @@ function taskPages(task) {
     used[c.id] = Math.max(used[c.id] || 0, s.at || 0);
     last = c;
   }
-  const tabOf = (c) => (c.kind === 'web' ? tabs.all().find((x) => x.conn === c.id && x.agentTab && !x.wc.isDestroyed())
+  // A site it's waiting on the user for (a sign-in), even before its steps say so.
+  for (const x of tabs.all()) {
+    const c = x.paneFor === task.id && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
+    if (c && c.kind === 'web' && !order.includes(c)) { order.push(c); used[c.id] = Date.now(); }
+  }
+  const tabOf = (c) => (c.kind === 'web' ? tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed())
     : tabs.all().find((x) => (x.wc.getURL() || x.wanted) === `browser://term/?id=${encodeURIComponent(c.id)}`));
   const pages = [];
   const page = (t, c, extra) => {
@@ -1217,7 +1222,18 @@ function reveal(t) {
   stack();
   return true;
 }
-const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
+// A page an agent needs the user on (a sign-in): for a task, beside that task (the panel opening),
+// never a tab somewhere else; the task's own card points to it when another page is on screen.
+function showTab(t, taskId) {
+  if (taskId && conns.task(taskId)) {
+    t.paneFor = taskId;
+    pushState();
+    const a = tabs.active;
+    if (a && isTask(a) && param(a, 'id') === taskId) { if (!reveal(t) && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.id, open: true }); }
+    return;
+  }
+  if (!reveal(t)) tabs.select(t.id);
+}
 // What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
 // panel opening if it was closed, while that task is what's on screen.
 function beside(t, taskId) {

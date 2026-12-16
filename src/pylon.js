@@ -783,7 +783,7 @@ function makePylon(o) {
     if (!w) {
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
-        showTab(tab);
+        showTab(tab, ctx.task || '');
         const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab });
         const started = Date.now();
         // For the memo: the sign-in's pages. Nothing is drawn on the page: the user signs in their
@@ -830,7 +830,7 @@ function makePylon(o) {
   const manualTold = (conn) => `${conn.name}'s tab is in manual mode now: the user drives it and Pylon keeps out of the page, so the site sees a person, not an agent. You can't read or use the page until they hand it back. Pylon tells them to sign in on the page. If there's more to it than a plain sign-in (an account or company to pick, a page to get to), write them those steps first, numbered. Don't use pyl web guide, which draws on the page. Then run pyl web ${conn.id} text: it waits until they're signed in or hand the tab back, and then reads the page.`;
   function manualOn(conn, tab, ctx) {
     tab.setManual(true);
-    showTab(tab);
+    showTab(tab, (ctx && ctx.task) || '');
     if (!conn.manual) {
       conns.update(conn.id, { manual: true });
       const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -844,7 +844,7 @@ function makePylon(o) {
     if (!w) {
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'You’re driving its tab' });
-        showTab(tab);
+        showTab(tab, (ctx && ctx.task) || '');
         const until = Date.now() + waitMs();
         let ok = false, out = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
@@ -1012,7 +1012,7 @@ function makePylon(o) {
         return !r.isError;
       } catch (e) { return false; }
     } : null;
-    showTab(tab);
+    showTab(tab, (ctx && ctx.task) || '');
     return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press });
   }
 
@@ -1026,7 +1026,7 @@ function makePylon(o) {
     const tab = await ensureWebTab(conn);
     const steps = [];
     for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
-    showTab(tab);
+    showTab(tab, (ctx && ctx.task) || '');
     // The tab itself draws the note and its own steps' rings; a frame from another site holding a
     // step draws that step's rings (a part). Pylon reads every part and tells each what's done.
     const parts = await tools.guideParts(tab, steps.map((s) => s.ref));
