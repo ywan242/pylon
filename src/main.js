@@ -2577,6 +2577,7 @@ const TASK_SYSTEM = [
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
   'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl tasks message <id> "<job>"`',
   'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
+  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message improve "<what and why>"` (Improve Pylon, where the user changes Pylon). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
   'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
   'read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
@@ -2846,7 +2847,7 @@ function taskFiles(task) {
 // changes Pylon itself with the person. Its first message carries this.
 function improvePrompt() {
   return `[This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
-1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately), pyl pylon suggestions (what other agents suggested).
+1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
 4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
@@ -2869,12 +2870,11 @@ function improveAfterStart() {
     : `[Pylon reopened with the update “${m.summary}” (${id})${m.pushed ? '' : ', not pushed to GitHub'}. Check it started right (pyl pylon errors, pyl pylon state), then tell the user in a line or two.]`;
   try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.` }); } catch (e) { console.error('Improve Pylon: note', e); }
 }
-// pyl pylon: Improve Pylon's own commands (any agent may suggest).
+// pyl pylon: Improve Pylon's own commands. Other tasks ask it for changes with pyl tasks message improve.
 const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon.
 
   pyl pylon state                            the status of everything
   pyl pylon errors [--n 80]                  what Pylon printed as errors lately
-  pyl pylon suggestions [--clear]            what agents suggested
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
@@ -2887,8 +2887,7 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon
                                              (real mouse and keys, as a person; window: where it lands)
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
-  pyl pylon undo <id>                        take one back (asks the user)
-  pyl pylon suggest "<what and why>"         from any task: a change Pylon should make`;
+  pyl pylon undo <id>                        take one back (asks the user)`;
 function pylonState() {
   const out = [];
   const head = (h) => out.push('', h);
@@ -2917,28 +2916,14 @@ async function pylonCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
   const words = (skip) => rest.filter((a, i) => !a.startsWith('--') && !skip.includes(rest[i - 1])).join(' ').trim();
-  if (sub === 'suggest') {
-    const text = words([]).slice(0, 1500);
-    if (!text) return { out: 'pyl pylon suggest "<what Pylon should change, and why>"', code: 64 };
-    const t = ctx.task && conns.task(ctx.task);
-    const list = (settings.get('pylonSuggestions') || []).concat([{ text, from: agentName(who), task: ctx.task || '', taskName: t ? t.name || '' : '', at: Date.now() }]).slice(-100);
-    settings.set('pylonSuggestions', list);
-    sendPages('tasks', null);
-    return { out: 'Saved for Improve Pylon (its button beside Settings, at the top of the side panel). Go on with your task.', code: 0 };
-  }
   const t = ctx.task && conns.task(ctx.task);
-  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings). From here you can suggest a change: pyl pylon suggest "<what and why>"', code: 3 };
+  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings). To ask for a change to Pylon: pyl tasks message improve "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
   if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the Improve Pylon agent itself asks to update.', code: 3 };
   if (!improve || !improve.available()) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
   try {
     if (sub === 'state' || sub === 'status') return { out: pylonState(), code: 0 };
     if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
-    if (sub === 'suggestions') {
-      const list = settings.get('pylonSuggestions') || [];
-      if (rest.includes('--clear')) { settings.set('pylonSuggestions', []); sendPages('tasks', null); return { out: `Cleared ${list.length}.`, code: 0 }; }
-      return { out: list.length ? list.map((x, i) => `${i + 1}. ${x.text}\n   ${x.from}${x.taskName ? ` in “${x.taskName}”` : ''}${x.task ? ` (${x.task})` : ''} · ${new Date(x.at).toLocaleString()}`).join('\n') + '\n\nDone with them: pyl pylon suggestions --clear' : 'No suggestions.', code: 0 };
-    }
     if (sub === 'sync') return await improve.sync();
     if (sub === 'versions') return { out: await improve.versions(), code: 0 };
     if (sub === 'update') return await improve.update(words([]), ctx, who);
@@ -5441,7 +5426,7 @@ async function pageCommand(t, cmd, arg) {
     case 'improve-suggest': suggestChange(); return true;
     case 'improve-info': {
       const t = conns.task(settings.get('improveTask') || '');
-      return { available: !!(improve && improve.available()), root: improve ? improve.root.replace(os.homedir(), '~') : '', status: t ? t.status : '', updated: t ? t.updated : 0, suggestions: (settings.get('pylonSuggestions') || []).length };
+      return { available: !!(improve && improve.available()), root: improve ? improve.root.replace(os.homedir(), '~') : '', status: t ? t.status : '', updated: t ? t.updated : 0 };
     }
     case 'task-run': {
       const hasFiles = (Array.isArray(a.files) ? a.files : []).some(staged);

@@ -284,7 +284,7 @@ More:
                                              work; you moderate (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
-  pyl pylon suggest "<what and why>"         a change Pylon itself should make, for the user
+  pyl tasks message improve "<what and why>" ask for a change to Pylon itself (Improve Pylon answers)
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
@@ -2436,7 +2436,9 @@ function makePylon(o) {
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl tasks message). reply: the old name.
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
-      const t = seen.find((x) => x.id === argv[1]);
+      // Improve Pylon, from any workspace: by "improve" (or its id, to answer it).
+      const imp = conns.tasks.find((x) => x.improve);
+      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? imp : seen.find((x) => x.id === argv[1]) || (imp && imp.id === argv[1] ? imp : null);
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
