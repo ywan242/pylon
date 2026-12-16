@@ -13,6 +13,8 @@ const { makeHandover } = require('./handover');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
+// How messages that came while it works are put to the agent.
+const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from tasks as they say):]\n${text}`;
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
 
@@ -2483,6 +2485,14 @@ function makePylon(o) {
       const t = o.newTask(prompt, conn || '', ws, from);
       return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to this task as a message when it’s done.' : ''} Its progress: pyl tasks status, or pyl tasks show ${t.id}.`, code: 0 };
     }
+    // Messages that came while this task works, handed to its agent between steps (Claude Code's
+    // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
+    // you type while it works: they no longer wait for the end of a turn that may take an hour.
+    if (sub === 'inbox') {
+      const text = ctx.task && o.takeInbox ? o.takeInbox(ctx.task) : '';
+      if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0 };
+      return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
+    }
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl tasks message). reply: the old name.
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
@@ -3509,6 +3519,11 @@ function makePylon(o) {
     }
     // Not after an app's own check: that has just said the same.
     const t = ctx.task && !['check-edits', 'ask'].includes(argv[0]) && argv[1] !== 'check' && conns.task(ctx.task);
+    // Agents without hooks (Codex, Antigravity) get new messages with their next pyl command's answer.
+    if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && argv[0] !== 'tasks' && o.takeInbox) {
+      const inbox = o.takeInbox(t.id);
+      if (inbox) r = Object.assign({}, r, { out: `${r.out}${r.out && !r.out.endsWith('\n') ? '\n' : ''}\n${inboxWords(inbox)}` });
+    }
     if (!t || t.agent === 'claude' || !r || typeof r.out !== 'string' || r.run) return r;
     let c;
     try { c = await checkEdits([], ctx.who || 'An agent', ctx); } catch (e) { return r; }

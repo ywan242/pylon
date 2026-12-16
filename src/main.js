@@ -2847,7 +2847,9 @@ function newRunner(agent, task) {
     hooks: {
       // PreToolUse marks when a command starts, so only files changed while it ran are its own.
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
-      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 60 }] }],
+      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 60 }] },
+        // What the user (or another task) sent while it works: handed over after each step.
+        { matcher: '*', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 10 }] }],
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
@@ -3183,6 +3185,16 @@ function sendQueued(id, upTo) {
   const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
   runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from })));
   return true;
+}
+// Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
+// they were taken, and gone from the queue. Only while its agent is working.
+function takeInbox(id) {
+  const t = conns.task(id);
+  const q = (t && t.queue) || [];
+  if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
+  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.from ? { from: m.from } : {}))) });
+  trace('inbox ' + id, { messages: q.length });
+  return q.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
 }
 // A message from one task to another (pyl tasks message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
@@ -6913,7 +6925,7 @@ async function start() {
   for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
-    conns, vault, settings, approve, approveWhy, askUser, trace, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
