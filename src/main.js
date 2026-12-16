@@ -7114,8 +7114,8 @@ async function start() {
   if (urls.length) urls.forEach((u) => tabs.open(u));
   else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
     for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
-    const pick = tabs.all()[Math.min(saved.active || 0, tabs.all().length - 1)];
-    if (pick) tabs.select(pick.id);
+    // The tabs come back behind; Pylon opens to a new task, never to the page last on show (Settings).
+    newTask('');
   } else newTask('');
 
   win.on('resize', layout);
