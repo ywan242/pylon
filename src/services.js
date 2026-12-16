@@ -38,4 +38,4 @@ function services(list, names) {
   return out;
 }
 
-module.exports = { siteOf, serviceOf, services };
+module.exports = { siteOf, serviceOf, services, defaultName };

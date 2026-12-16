@@ -122,6 +122,13 @@ button.setrow.item:hover { background: var(--hover); }
 .setrow .rd { margin-right: -6px; }
 .setrow.more { justify-content: center; color: var(--text-dim); font-size: var(--t-sm); min-height: 36px; }
 .setrow.none { color: var(--text-faint); }
+/* Keys handed over: the places they may go (a chip each, ✕ to ask again), then each key. */
+.hochip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px 0 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--t-sm); }
+.hochip .ui-button { width: 22px; height: 22px; color: inherit; }
+.hochip svg { width: 12px; height: 12px; }
+.setrow.gone .t, .setrow.gone .d, .setrow.gone .mono { color: var(--text-faint); }
+.setrow .linkish { all: unset; cursor: pointer; color: var(--text-dim); }
+.setrow .linkish:hover { text-decoration: underline; }
 @media (max-width: 700px) { .wrap.conn { padding: var(--s-4) var(--s-4) 80px; } .setrow:not(.item) { flex-wrap: wrap; } .setrow .r { max-width: none; } }
 
 /* ---------- A task, and a new one: the page fills the card; the box sits at the bottom */

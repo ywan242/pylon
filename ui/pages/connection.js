@@ -10,6 +10,7 @@ const ASK_BEFORE = [['', 'Task’s mode'], ['risky', 'Risky steps'], ['changes',
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>';
+const XMARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 // A group: its title (and a count or a button), then its rows in a card.
 const group = (title, rows, aside, right) => `<section class="cgroup">${title ? `<h2>${title}${aside ? `<span class="aside">${aside}</span>` : ''}${right ? '<span class="ui-spacer"></span>' + right : ''}</h2>` : ''}<div class="cbox">${rows}</div></section>`;
@@ -82,6 +83,24 @@ function agentsGroup(c) {
   return group('Agents', h, '', '<button class="ui-button quiet sm" data-act="approval-settings">Approval settings</button>');
 }
 
+// Keys handed over: where agents may send keys from here without asking, and each temporary key
+// they sent (to a Runpod pod, a server), which can be taken back until it ends.
+function handoverGroup() {
+  const H = V.d.handover;
+  if (!H) return '';
+  const now = Date.now();
+  const left = (t) => { const h = Math.round((t - now) / 3600000); return h >= 48 ? `${Math.round(h / 24)} days` : h >= 1 ? `${h} h` : `${Math.max(1, Math.round((t - now) / 60000))} min`; };
+  const live = H.handed.filter((r) => !r.taken && r.until > now);
+  const ended = H.handed.filter((r) => r.taken || r.until <= now).slice(0, 5);
+  const chips = H.to.map((t) => `<span class="hochip">${esc(t.name)}<button class="ui-button ui-icon-button sm" data-forget="${esc(t.site)}" aria-label="Ask again before keys go to ${esc(t.name)}">${XMARK}</button></span>`).join('');
+  let h = row('Can receive keys', H.to.length ? 'Agents may send keys from here to these without asking. Anywhere else asks you first.' : 'Nowhere yet. Agents ask you the first time keys from here go somewhere.', chips);
+  const rec = (r, on) => `<div class="setrow${on ? '' : ' gone'}"><div class="l"><div class="t">${esc(r.toName)} <span class="mono">${esc(r.via)}</span></div>`
+    + `<div class="d">Temporary · ${esc(r.what)}${r.taskName ? ` · by <button class="linkish" data-task="${esc(r.task)}">${esc(r.taskName)}</button>` : ''}, ${esc(ago(r.at))} · ${on ? 'ends in ' + left(r.until) : r.taken ? 'taken back' : 'ended'}</div></div>`
+    + (on ? `<div class="r"><button class="ui-button sm" data-takeback="${esc(r.id)}">Take back</button></div>` : '') + '</div>';
+  h += live.map((r) => rec(r, true)).join('') + ended.map((r) => rec(r, false)).join('');
+  return group('Keys handed over', h, live.length ? `${live.length} active` : '');
+}
+
 // The memo is the agents' own notes: here only what's in it, and a way in.
 function memoGroup() {
   const m = V.d.memo, n = (k) => (m[k] && m[k].length) || 0;
@@ -113,7 +132,7 @@ function render() {
   let h = `<header class="chead">${chipOf(c, 40)}<div class="who"><div class="nm"><h1 class="ell">${esc(c.name)}</h1><span class="ui-badge">${KIND[c.kind] || esc(c.kind)}</span>${c.production ? '<span class="ui-badge bad">Production</span>' : ''}</div>`
     + `<div class="sub"><span class="ui-dot ${st}"></span><span class="ell">${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}${c.checkedAt ? ` · checked ${esc(ago(c.checkedAt))}` : ''}</span></div></div>`
     + `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}<button class="ui-button primary" data-act="new-task">New task</button></div></header>`;
-  h += generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + agentsGroup(c) + memoGroup() + tasksGroup();
+  h += generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
   h += group('', row('Remove connection', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
   $('main').innerHTML = h;
 }
@@ -172,6 +191,15 @@ document.addEventListener('click', async (e) => {
     });
     return;
   }
+  const tb = e.target.closest('[data-takeback]');
+  if (tb) {
+    if (!(await ui.confirm('Take this key back?', 'It stops working now, wherever it went. A job using it may fail.', 'Take back'))) return;
+    tb.disabled = true;
+    try { V.d = await call('conn-takeback', { id: ID, key: tb.dataset.takeback }); render(); toast('Taken back'); } catch (err) { tb.disabled = false; }
+    return;
+  }
+  const fg = e.target.closest('[data-forget]');
+  if (fg) { V.d = await call('conn-handover-forget', { id: ID, site: fg.dataset.forget }); render(); toast('It asks again next time'); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const c = V.d.conn;

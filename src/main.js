@@ -1613,6 +1613,7 @@ const WHY = {
   add: 'Adding a connection always asks',
   remove: 'Removing a connection always asks',
   'vault-keep': 'The vault always asks',
+  handover: 'Handing a key to a new place always asks',
 };
 // A task's open question, so its page can show it with the same buttons as the card.
 const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
@@ -1642,7 +1643,8 @@ function whyOf(kind, task, conn) {
 // it waits as long as Settings › Approval says.
 function approve(o) { return approveWhy(o).then((r) => r === 'allow'); }
 const approvalWait = () => { const m = (settings.get('gate') || {}).wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
-function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no }) {
+// `always`: a third answer, first and primary ("Always allow Runpod"), resolving to 'always'.
+function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel }) {
   return new Promise((resolve) => {
     const name = agentName(who);
     const risky = kind === 'danger' || kind === 'sudo';
@@ -1650,7 +1652,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     const p = { task: task || '',
       type: 'approve', tone: risky ? 'needs risky' : 'needs', from: `${name} asks${host && host !== 'Pylon' ? ' · ' + host : ''}`, state: risky ? 'Risky' : '',
       title: q, detail: what !== undefined ? what : detail || '', mono: !!mono,
-      buttons: [{ id: 'allow', label: yes || 'Allow', primary: true }, { id: 'deny', label: no || 'Don’t allow' }],
+      buttons: (alwaysLabel ? [{ id: 'always', label: alwaysLabel, primary: true }, { id: 'allow', label: yes || 'Allow' }] : [{ id: 'allow', label: yes || 'Allow', primary: true }]).concat([{ id: 'deny', label: no || 'Don’t allow' }]),
       why: whyOf(kind, task, conn),
     };
     const t0 = task && conns.task(task);
@@ -1660,13 +1662,13 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
       if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
       const now = task && conns.task(task);
       if (wasRunning && now && now.status === 'needs' && now.waiting === 'approval') conns.updateTask(task, { status: 'running', waiting: '' });
-      resolve(c === 'allow' ? 'allow' : c === 'deny' ? 'deny' : 'none');
+      resolve(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none');
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
       const cc = conn && conns.get(conn);
-      const always = cc && ALWAYS[kind] && cc.askBefore !== 'changes' ? `Always allow ${ALWAYS[kind]} here` : '';
-      asks.set(task, { id, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, from: p.from, risky });
+      const always = alwaysLabel || (cc && ALWAYS[kind] && cc.askBefore !== 'changes' ? `Always allow ${ALWAYS[kind]} here` : '');
+      asks.set(task, { id, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky });
       sendPages('tasks', null);
     }
   });
@@ -2624,6 +2626,7 @@ const TASK_SYSTEM = [
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
   'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl tasks message <id> "<job>"`',
   'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
+  'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
   'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message improve "<what and why>"` (Improve Pylon, where the user changes Pylon). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
   'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
@@ -5292,7 +5295,8 @@ function connView(id) {
   const first = c.partition ? conns.forUrl(c.url) : null;
   return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null, mode: settings.get('mode'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
-    pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })() };
+    pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })(),
+    handover: pylon && pylon.handover ? pylon.handover.view(c) : null };
 }
 
 async function pageCommand(t, cmd, arg) {
@@ -5419,6 +5423,9 @@ async function pageCommand(t, cmd, arg) {
       if (n.kind === 'ssh') checkSsh(n).catch(() => {}); else connCheck(n).catch(() => {});
       return connView(c.id);
     }
+    // Keys handed over from it: take one back, or stop letting a place get them without asking.
+    case 'conn-takeback': { await pylon.handover.takeBack(String(a.id), String(a.key)); pushState(); return connView(String(a.id)); }
+    case 'conn-handover-forget': { pylon.handover.forget(String(a.id), String(a.site)); return connView(String(a.id)); }
     case 'conn-production': { const c = conns.get(String(a.id)); if (!c || c.kind !== 'ssh') return null; conns.update(c.id, { production: !!a.on }); pushState(); return connView(c.id); }
     case 'conn-about': { const c = conns.get(String(a.id)); if (!c || c.kind === 'app') return false; conns.update(c.id, { about: String(a.about || '').replace(/\s+/g, ' ').trim().slice(0, 160) }); return true; }
     case 'conn-check': { const c = conns.get(String(a)); const test = await connCheck(c); return Object.assign(connView(c.id), { test }); }
@@ -6030,6 +6037,8 @@ async function pageCommand(t, cmd, arg) {
         return true;
       }
       if (!q || !['allow', 'deny', 'always'].includes(a.choice)) return true;
+      // Its own third answer (Always allow Runpod) is the caller's to keep; else Always allow changes here.
+      if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
       const c = a.choice === 'always' && q.always && conns.get(q.conn);
       if (c) conns.update(c.id, { always: Object.assign({}, c.always || {}, { [q.kind]: true }) });
       answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');

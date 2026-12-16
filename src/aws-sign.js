@@ -55,4 +55,22 @@ function sign({ method, url, headers, body, key, secret, token, region, service,
   return { headers: out, region, service };
 }
 
-module.exports = { sign, scopeOf };
+// A link anyone can use for one request until it ends (S3's presigned URL): the signature goes in
+// the address instead of a header. `seconds` up to 7 days; a temporary key's link ends with the key.
+function presign({ method, url, key, secret, token, region, seconds, now }) {
+  const u = new URL(url);
+  const t = (now || new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const day = t.slice(0, 8);
+  const scope = `${day}/${region}/s3/aws4_request`;
+  const q = { 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256', 'X-Amz-Credential': `${key}/${scope}`, 'X-Amz-Date': t, 'X-Amz-Expires': String(Math.max(1, Math.min(604800, Math.floor(seconds)))), 'X-Amz-SignedHeaders': 'host' };
+  if (token) q['X-Amz-Security-Token'] = token;
+  const path = u.pathname.split('/').map((s) => enc(decodeURIComponent(s))).join('/') || '/';
+  const query = Object.keys(q).sort().map((k) => `${enc(k)}=${enc(q[k])}`).join('&');
+  const canonical = [method.toUpperCase(), path, query, `host:${u.host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const toSign = ['AWS4-HMAC-SHA256', t, scope, sha256(canonical)].join('\n');
+  const kSigning = hmac(hmac(hmac(hmac('AWS4' + secret, day), region), 's3'), 'aws4_request');
+  const signature = crypto.createHmac('sha256', kSigning).update(toSign).digest('hex');
+  return `${u.protocol}//${u.host}${path}?${query}&X-Amz-Signature=${signature}`;
+}
+
+module.exports = { sign, scopeOf, presign };

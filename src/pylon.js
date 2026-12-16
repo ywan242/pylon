@@ -9,6 +9,7 @@ const path = require('path');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs } = require('./connections');
 const SV = require('./services');
+const { makeHandover } = require('./handover');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
@@ -459,13 +460,25 @@ are separate connections (stripe, stripe-web): pyl list shows both.`,
                                              An API's "slow down" (429, AWS throttling) is waited out
                                              and sent again by Pylon; don't add your own sleeps.
   AWS S3: GET / lists the buckets; GET /<bucket>?list-type=2 lists a bucket; /<bucket>/<key> is
-  one object. Many calls, or paging: pyl run a script.`,
+  one object. Many calls, or paging: pyl run a script.
+
+Keys for a machine elsewhere (a pod, a server) that needs its own: write a placeholder where the key
+goes, in a body (pyl api, pyl run) or an SSH command. Pylon makes a new temporary key, only for that
+bucket, and fills it in on the way out; you never see it, and replies have it masked.
+  {{key <s3 conn> --bucket <name> [--prefix <dir/>] [--read] [--hours 12] [--as env|json|id|secret|token]}}
+                                             --as env (SSH's default): AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+                                             AWS_SESSION_TOKEN=… AWS_DEFAULT_REGION=…; json (else): all of it.
+                                             Up to 36 hours. The same words in one request are one key
+  {{link <s3 conn> get|put <bucket>/<path> [--hours 12]}}   a link for one file (no key needed there)
+The first key from a connection to a place (Runpod, a server) asks the user once; each key is listed
+on the connection's page, where the user can take it back.`,
 
   ssh: `pyl ssh — a server, over the session the user signed in to.
 
   pyl ssh <conn> -- <command>                runs for up to 15 minutes
   pyl ssh <conn> put <local file> <remote path> [--sudo]   copy a file there (--sudo: with sudo, as root)
-  pyl ssh <conn> get <remote path> <local file>            copy a file here`,
+  pyl ssh <conn> get <remote path> <local file>            copy a file here
+  A key the server needs: {{key <s3 conn> --bucket <name> --as env}} in the command (pyl api help).`,
 
   run: `pyl run — code that uses a connection directly. Pylon signs every call; the script never
 sees a cookie, token or key.
@@ -693,6 +706,18 @@ function makePylon(o) {
     if (onActivity) onActivity(e);
   };
   const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
+  // A server by its address may be a pod of the user's own Runpod account (its list of pods says).
+  async function podSite(host) {
+    if (!host || !/^[\d.]+$/.test(host)) return '';
+    const all = conns.list();
+    for (const c of all.filter((x) => x.kind === 'api' && x.secretId && SV.serviceOf(x, all) === 'runpod.io')) {
+      const url = c.baseUrl.replace(/\/$/, '') + '/pods';
+      const h = {};
+      try { await signApi(c, 'GET', url, h, ''); const r = await fetch(url, { headers: h, signal: AbortSignal.timeout(15000) }); if (r.ok && (await r.text()).includes(`"${host}"`)) return 'runpod.io'; } catch (e) { /* not this one */ }
+    }
+    return '';
+  }
+  const handover = makeHandover({ conns, vault, approveWhy, waitMs, podSite });
 
   // What asks first: the task's mode (Settings › Approval for a new one, or for an agent that
   // isn't in a task), and a connection's own "Ask before", which is only ever stricter. "Always
@@ -1209,7 +1234,11 @@ function makePylon(o) {
       if (k) return k;
       conn = conns.get(conn.id);
     }
-    return send(conn, { method, url, headers, body, out, p }, who, ctx, true);
+    let masks = [];
+    if (handover.has(body)) {
+      try { const f = await handover.fill(body, conn, `${method} ${p.split('?')[0]}`, Object.assign({ who }, ctx)); body = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
+    }
+    return send(conn, { method, url, headers, body, out, p, masks }, who, ctx, true);
   }
   // The user's answer about a key: null once it's saved, else what to tell the agent.
   async function askKey(conn, who, ctx, refused) {
@@ -1373,6 +1402,7 @@ function makePylon(o) {
     if (/json/.test(ct)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
     // Never echo the secret back, even if the API does.
     if (secret) for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4) text = text.split(String(v)).join('••••');
+    if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
     if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.`;
@@ -1434,9 +1464,15 @@ function makePylon(o) {
       : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
         : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
+    // Keys handed over ({{key s3 …}}): filled in only in what's sent; logs and the agent see the placeholder.
+    let sent = cmd, masks = [];
+    if (!copy && handover.has(cmd)) {
+      try { const f = await handover.fill(cmd, conn, `${conn.name} over SSH`, Object.assign({ who }, ctx)); sent = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
+    }
     const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
     if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
-    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', cmd], SSH_MS, data, copy === 'get');
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', sent], SSH_MS, data, copy === 'get');
+    if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
     if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0, Object.assign(seen, { output: copy === 'get' ? '' : (r.stdout + r.stderr) }));
     if (copy) {
       if (r.code) return { out: (r.stderr.trim() || `Couldn't copy (exit ${r.code}).`) + `\n(exit ${r.code})`, code: 1 };
@@ -1758,7 +1794,11 @@ function makePylon(o) {
       if (k) return ans(401, { error: k.out });
       conn = conns.get(conn.id);
     }
-    const body = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body : undefined;
+    let body = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body : undefined;
+    let masks = [];
+    if (body && handover.has(body.toString('utf8'))) {
+      try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
+    }
     let secret = null;
     const send = async () => {
       const headers = {};
@@ -1781,6 +1821,7 @@ function makePylon(o) {
       for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4 && t.includes(String(v))) { t = t.split(String(v)).join('••••'); hit = true; }
       if (hit) buf = Buffer.from(t);
     }
+    if (masks.length && /json|text|xml|html/.test(ct)) buf = Buffer.from(handover.mask(buf.toString('utf8'), masks));
     const out = { 'content-type': ct || 'application/octet-stream' };
     for (const h of ['link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'etag', 'location']) if (r.res.headers.get(h)) out[h] = r.res.headers.get(h);
     return { status: r.status, headers: out, body: buf };
@@ -3738,7 +3779,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

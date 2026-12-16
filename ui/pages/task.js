@@ -692,7 +692,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
   } else if (q) {
     T.keyFor = '';
-    const opts = [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [], [{ v: 'deny', label: q.no || 'No' }]);
+    const opts = (q.alwaysFirst ? [{ v: 'always', label: q.always }, { v: 'allow', label: q.yes || 'Yes' }] : [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [])).concat([{ v: 'deny', label: q.no || 'No' }]);
     T.opts = opts;
     if (T.opt >= opts.length) T.opt = 0;
     // The same card as the one in the corner of the window: who asks, the question, the one thing
