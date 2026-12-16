@@ -13,8 +13,8 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
   'and use network or http_request to see data and test endpoints. The browser is signed in as the user: ' +
   'never type passwords, payment details or one-time codes, and do not send, buy, post or delete unless asked to. ' +
   'The user keeps a vault of sign-ins, cards, addresses and personal details: vault_list shows what is there (names only) and ' +
-  'vault_fill puts an item into the page without showing you the values. The browser also keeps a memory for the user, for ' +
-  'everything and per site, shared by every agent: read it with memory_read at the start of a task, and add durable facts ' +
+  'vault_fill puts an item into the page without showing you the values. The browser also keeps a memory for the user, one per ' +
+  'workspace (the shown one\'s), for everything and per site, shared by every agent: read it with memory_read at the start of a task, and add durable facts ' +
   'that would help next time with memory_add.';
 
 function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy }) {

@@ -22,7 +22,7 @@ const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { Cards, money, WORDS: CARD_WORDS } = require('./cards');
-const { Memory } = require('./memory');
+const MEM = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
@@ -2654,10 +2654,24 @@ const TASK_SYSTEM = [
   'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
   'not work and why, and never report it as done. Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');
-// The task's prompt: TASK_SYSTEM, then a line for each skill its workspace has (pylon.js).
+// Each workspace's memory: ~/Pylon/<Workspace>/Memory.md (src/memory.js).
+const memPath = (ws) => path.join(workspaces.dir(ws), 'Memory.md');
+const memOf = (ws) => new MEM.Memory(memPath(ws));
+// The task's prompt: TASK_SYSTEM, then its workspace's memory, then a line for each skill its
+// workspace has (pylon.js).
 function taskSystem(task) {
   let idx = ''; try { idx = pylon ? pylon.skillIndex({ task: task.id, who: 'Pylon' }) : ''; } catch (e) { /* without */ }
-  return idx ? `${TASK_SYSTEM}\n\n${idx}` : TASK_SYSTEM;
+  let mem = '';
+  try {
+    const m = memOf(wsOfTask(task));
+    m.ensure();
+    const body = m.read().trim().slice(0, 12000);
+    mem = `This workspace's memory is the file ${m.file}: what the user wants remembered here (preferences, how they like results, facts that help later tasks). Follow it. `
+      + 'When the user tells you something to remember, or you learn a durable fact or preference that isn\'t about one connection (that goes in its memo), edit the file directly: '
+      + 'add it in a line, fix or delete lines that are wrong or out of date, keep it short. Notes for one site go under a heading with its host. Never put a secret in it.\n'
+      + `It says now:\n${body}`;
+  } catch (e) { /* without */ }
+  return [TASK_SYSTEM, mem, idx].filter(Boolean).join('\n\n');
 }
 const taskRunners = new Map(); // task id → runner
 function newRunner(agent, task) {
@@ -6548,7 +6562,8 @@ async function start() {
   vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
   cards = new Cards({ vault, dir: app.getPath('userData') });
   cards.onChange = () => sendPages('cards', null);
-  memory = new Memory(app.getPath('userData'));
+  // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
+  memory = { text: (...x) => memOf(wsNow()).text(...x), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
@@ -6684,6 +6699,7 @@ async function start() {
   improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length });
   setTimeout(improveAfterStart, 20000);
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
+  MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
   watchDesign();
   designChanged();
   try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }
