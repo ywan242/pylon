@@ -2975,6 +2975,29 @@ function improveAfterStart() {
     : `[Pylon reopened with the update “${m.summary}” (${id})${m.pushed ? '' : ', not pushed to GitHub'}. Check it started right (pyl pylon errors, pyl pylon state), then tell the user in a line or two.]`;
   try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.` }); } catch (e) { console.error('Improve Pylon: note', e); }
 }
+// After a restart: tasks that were working when Pylon closed (an update, a quit) go on by
+// themselves, told what was cut off, so it's checked before it's done again. One waiting on the
+// user runs its command again, so the question shows again. Improve Pylon gets its own note
+// (above). A task cut off by three restarts within the hour waits for the user (Continue).
+function resumeInterrupted() {
+  const now = Date.now();
+  const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && now - t.cut.at < 10 * 60000 && !t.improve);
+  list.forEach((t, i) => setTimeout(() => {
+    const cur = conns.task(t.id);
+    if (!cur || cur.status !== 'stopped' || !cur.interrupted) return; // the user got there first
+    const recent = (cur.resumes || []).filter((x) => now - x < 3600000);
+    if (recent.length >= 3) { trace('resume ' + cur.id, 'not again: cut off by 3 restarts this hour'); return; }
+    conns.updateTask(cur.id, { resumes: recent.concat(now) });
+    const c = cur.cut || {};
+    const waited = { 'sign-in': 'for the user to sign in', approval: 'for the user to approve a step', question: 'for the user to answer a question', key: 'for the user to add a key', manual: 'for the user to sign in' }[c.waiting] || (c.waiting ? 'for the user' : '');
+    const note = ['[Pylon restarted while you were working (an update, or Pylon was quit), and you go on now by yourself.']
+      .concat(c.cmds && c.cmds.length ? [`Cut off midway (it may or may not have done its work: check before doing it again): ${c.cmds.map((x) => '`' + x + '`').join(', ')}.`] : [])
+      .concat(waited ? [`You were waiting ${waited}: run that command again, so the user sees it again.`] : [])
+      .concat(['Carry on where you left off.]']).join(' ');
+    trace('resume ' + cur.id, { cmds: (c.cmds || []).length, waiting: c.waiting || '' });
+    try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
+  }, 3000 + i * 2000));
+}
 // pyl pylon: Improve Pylon's own commands. Other tasks ask it for changes with pyl tasks message improve.
 const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon.
 
@@ -3354,7 +3377,7 @@ function runTask(task, text, first, shown) {
     const t = conns.task(task.id);
     const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
-    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, next: '' });
+    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
@@ -6874,6 +6897,7 @@ async function start() {
   fs.mkdirSync(filesRoot, { recursive: true });
   improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length });
   setTimeout(improveAfterStart, 20000);
+  setTimeout(resumeInterrupted, 8000);
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
   // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.

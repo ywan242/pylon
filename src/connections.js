@@ -128,6 +128,9 @@ class Connections extends EventEmitter {
     let cut = false;
     for (const t of this.tasks) {
       if (t.status !== 'running' && t.status !== 'needs') continue;
+      // For going on by itself (main's resumeInterrupted): what it was waiting on, and the
+      // commands cut off midway (they may or may not have done their work).
+      t.cut = { at: Date.now(), waiting: t.waiting || '', cmds: (t.steps || []).filter((st) => st.state === 'run' && st.cmd).map((st) => String(st.cmd).slice(0, 300)).slice(-3) };
       t.status = 'stopped';
       t.interrupted = true;
       delete t.waiting;
