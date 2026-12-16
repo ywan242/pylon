@@ -6735,7 +6735,7 @@ async function start() {
   cards = new Cards({ vault, dir: app.getPath('userData') });
   cards.onChange = () => sendPages('cards', null);
   // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
-  memory = { text: (...x) => memOf(wsNow()).text(...x), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
+  memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the

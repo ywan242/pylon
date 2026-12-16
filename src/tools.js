@@ -44,7 +44,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   const siteMemory = (t) => {
     if (!memory) return '';
     const host = hostOf(t.url);
-    const { site } = memory.forHost(host);
+    // A hint for the agent: never a reason for opening a page to fail.
+    let site = [];
+    try { site = memory.forHost(host).site || []; } catch (e) { console.error('Memory for', host, e.message); return ''; }
     return site.length ? `\n\nThe user's memory for ${host}:\n` + site.map((m) => '- ' + m.text).join('\n') : '';
   };
   const pick = (a) => {
