@@ -243,6 +243,8 @@ function outFiles(files, kb) {
     + '</div>';
 }
 // In the conversation: what a message carried. Click one to open it.
+// A message from another task (pyl tasks message, or a task it started): its name, which opens it.
+const fromLine = (f) => (f ? `<button class="youon youfrom" data-open="${esc(f.id)}" title="Open that task">From ${esc(f.name)}</button>` : '');
 function youFiles(list) {
   if (!list || !list.length) return '';
   return `<div class="youfiles">${list.map((p) => {
@@ -542,7 +544,7 @@ function sayHtml(text, t) {
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 function stepHtml(s, i, t, n, showWhere) {
-  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
+  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${fromLine(s.from)}${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
   // What a turn made, under its answer (the ones still there).
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
@@ -1023,7 +1025,7 @@ function renderTask() {
   // The conversation
   const scroller = $('scroller');
   const atEnd = T.atEnd;
-  let h = youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
+  let h = youFiles(t.attached) + `<div class="you">${fromLine(t.from)}${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
@@ -1037,7 +1039,7 @@ function renderTask() {
   else if (t.status === 'running') h += `<div class="cline"><span class="ui-caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${fromLine(m.from)}${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt) h += outFiles(t.files, kbOf);

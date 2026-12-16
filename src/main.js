@@ -2575,6 +2575,8 @@ const TASK_SYSTEM = [
   '(`pyl memo <connection> add …` and `remove …` still work as shortcuts for one line.)',
   'When the user refers to earlier work ("like last week", "the export you did"), find that task with `pyl tasks <words>` and read it with',
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
+  'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl tasks message <id> "<job>"`',
+  'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
   'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
   'read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
@@ -3064,10 +3066,28 @@ function sendQueued(id, upTo) {
   const take = q.slice(0, n);
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from })));
   return true;
 }
-// A message to a task, from its page or an agent (pyl tasks reply). Written while a card waits (a
+// A message from one task to another (pyl tasks message): the job asked of it, or the result
+// sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
+// the sender's name. While the task works it waits, as the person's messages do, and a task that
+// is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
+const fromOf = (t) => ({ id: t.id, name: taskName(t) });
+const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>". It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
+function messageTask(fromTask, task, text) {
+  const from = fromOf(fromTask);
+  const full = messageFor(from, text);
+  if ((taskRunners.get(task.id) || {}).busy) {
+    const q = (conns.task(task.id) || task).queue || [];
+    conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }]) });
+    pushState();
+    return 'queued';
+  }
+  runTask(task, full, false, { text, from });
+  return 'sent';
+}
+// A message to a task, from its page or a script (pyl tasks message). Written while a card waits (a
 // sign-in, a key, a payment, an approval): the card is answered Not now (No for an approval), and
 // the message goes once the agent has that; while it works, once this step is done.
 function replyTask(task, text, files) {
@@ -3216,11 +3236,14 @@ function voiceScreen() {
   }, 800);
 }
 // A new task started by an agent (pyl tasks new): as if the user had typed it, on their agent and
-// mode, in the workspace the command came from.
-function agentNewTask(prompt, connId, ws) {
+// mode, in the workspace the command came from. Started by a task: it's that task's job, and its
+// result goes back to it as a message.
+function agentNewTask(prompt, connId, ws, fromId) {
   const c = conns.get(connId || '');
+  const sender = fromId && conns.task(fromId);
   const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
-  runTask(task, prompt, true);
+  if (sender) conns.updateTask(task.id, { from: fromOf(sender) });
+  runTask(task, sender ? messageFor(fromOf(sender), prompt) : prompt, true);
   return task;
 }
 function runTask(task, text, first, shown) {
@@ -3237,7 +3260,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, next: '' });
   }
@@ -6738,7 +6761,7 @@ async function start() {
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text),
+    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens to
     // show is opened only when that workspace is the one shown.

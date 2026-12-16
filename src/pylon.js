@@ -569,7 +569,10 @@ task the user started.
   pyl tasks status                           what's working, waiting for the user, or just done, a
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
-  pyl tasks reply <id> "<text>"              write to a task, as the user would from its page
+  pyl tasks message <id> "<text>"            write to another task. From a task: it gets the message
+                                             with your task's name and sends its answer back the same
+                                             way (pyl tasks new from a task: its result comes back
+                                             too). Messages to you come in as a turn of your task
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
   triggers: `pyl triggers — "when this happens, do that", on any connection or app. Adding one asks
@@ -2390,7 +2393,7 @@ function makePylon(o) {
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | reply <id> "<text>"';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | message <id> "<text>"';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
@@ -2425,19 +2428,25 @@ function makePylon(o) {
       if (!prompt) return { out: 'Say what the task is: pyl tasks new "<prompt>" [--conn <conn>]', code: 64 };
       if (conn && !conns.get(conn)) return { out: `No connection “${conn}”. pyl list shows them.`, code: 64 };
       if (!o.newTask) return { out: 'Starting tasks isn’t available here.', code: 3 };
-      const t = o.newTask(prompt, conn || '', ws);
-      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}. Its progress: pyl tasks status, or pyl tasks show ${t.id}.`, code: 0 };
+      // Started by a task: the new one knows who asked, and sends its result back as a message.
+      const from = ctx.task && conns.task(ctx.task) ? ctx.task : '';
+      const t = o.newTask(prompt, conn || '', ws, from);
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to this task as a message when it’s done.' : ''} Its progress: pyl tasks status, or pyl tasks show ${t.id}.`, code: 0 };
     }
-    if (sub === 'reply' || sub === 'say') {
+    // A message to another task: the user's words from a script, or from a task, a job for it or
+    // the result of one (it's told who sent it and answers with pyl tasks message). reply: the old name.
+    if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
       const t = seen.find((x) => x.id === argv[1]);
       const text = argv.slice(2).join(' ').trim();
-      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks reply <id> "<text>"', code: 64 };
+      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
-      if (!text) return { out: `Say what to write: pyl tasks reply ${t.id} "<text>"`, code: 64 };
+      if (!text) return { out: `Say what to write: pyl tasks message ${t.id} "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
+      const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
-      o.replyTask(t, text);
-      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${busy ? ': it reads it when this step is done' : ''}.`, code: 0 };
+      if (sender && o.messageTask) o.messageTask(sender, t, text);
+      else o.replyTask(t, text);
+      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
     }
     if (sub === 'show' || sub === 'view') {
       // No id (or only --steps): the task asking.
