@@ -107,6 +107,9 @@ class Connections extends EventEmitter {
       fs.watch(this.connsDir, { recursive: true }, (ev, f) => {
         const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
         if (m && this.get(m[1])) this.emit('memo', m[1]);
+        // connection.json edited (its name, about, workspaces): Pylon applies it (main.js).
+        const j = /^([^/\\]+)[/\\]connection\.json$/.exec(String(f || ''));
+        if (j && this.get(j[1])) { const d = this.readInfo(j[1]); if (d && JSON.stringify(d) !== JSON.stringify(this.info(this.get(j[1])))) this.emit('info', j[1], d); }
       });
     } catch (e) { /* no watching: pages show it when opened */ }
     // Memos from before, in the data folder: moved into their connection's folder.
@@ -138,7 +141,23 @@ class Connections extends EventEmitter {
     if (fixed) fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 });
   }
 
-  save() { fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 }); this.emit('change'); }
+  save() { fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 }); this.writeInfos(); this.emit('change'); }
+
+  // What anyone may change about a connection by editing a file: ~/Pylon/Connections/<id>/
+  // connection.json, with its name, what it's for, and the workspaces it's in. Its address, keys
+  // and approval rules stay in Pylon's data folder (changed through pyl or its page), so an edit
+  // can't send a key somewhere else or take an approval away.
+  infoPath(id) { return path.join(this.connsDir, String(id), 'connection.json'); }
+  info(c) { return { name: c.name, about: c.about || '', workspaces: wsOf(c) }; }
+  readInfo(id) { try { const d = JSON.parse(fs.readFileSync(this.infoPath(id), 'utf8')); return d && typeof d === 'object' ? d : null; } catch (e) { return null; } }
+  writeInfos() {
+    for (const c of this.items) {
+      if (c.kind === 'app') continue;
+      const f = this.infoPath(c.id), body = JSON.stringify(this.info(c), null, 2) + '\n';
+      try { if (fs.readFileSync(f, 'utf8') === body) continue; } catch (e) { /* not yet */ }
+      try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); } catch (e) { console.error('connection.json of', c.id, e.message); }
+    }
+  }
   saveTasks() { fs.writeFileSync(this.tasksFile, JSON.stringify(this.tasks.slice(-500), null, 2), { mode: 0o600 }); this.emit('tasks'); }
 
   list() { return this.items.slice(); }

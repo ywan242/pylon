@@ -2562,6 +2562,7 @@ const TASK_SYSTEM = [
   'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
   'to the pages it names (its Sign-in line says where the site lands once signed in) rather than exploring from the home page.',
   'The memo is a file in the connection\'s folder (pyl memo prints its path): edit it directly, as you would any file.',
+  'Beside it, connection.json has the connection\'s name, what it\'s for (about) and the workspaces it\'s in (a workspace\'s name or id): edit it directly to rename one, say what it\'s for, or add it to another workspace (every connection has a folder there, beside this one\'s, also those not in this workspace). Its address and keys aren\'t there: those change through pyl.',
   'Write what you learn into it as you go, not at the end, so the next task starts from it: the page you actually needed goes in',
   'the map; a way of doing something that worked goes under Functions as `- `name`: how (the pyl commands or steps) (tested <date>)`;',
   'what went wrong and how to avoid it under Pitfalls; facts worth knowing first under the first section. When no function does what',
@@ -5110,6 +5111,22 @@ function keyCard({ conn, who, task, taskId, refused }) {
   });
 }
 // Renaming a connection: a name no other connection has. Its id (the pyl name) stays.
+// connection.json as edited: what's right is applied, the rest is put back as it was (the file is
+// written again from the connection), so what the file says is always what Pylon has.
+function applyConnInfo(id, d) {
+  const c = conns.get(id);
+  if (!c || c.kind === 'app' || !d) return;
+  try { if (typeof d.name === 'string' && d.name.trim() && d.name.trim() !== c.name) renameConn(c.id, d.name); } catch (e) { console.error('connection.json of', id + ':', e.message); }
+  const patch = {};
+  if (typeof d.about === 'string' && d.about.trim().slice(0, 300) !== (c.about || '')) patch.about = d.about.trim().slice(0, 300);
+  if (Array.isArray(d.workspaces)) {
+    const all = workspaces.list();
+    const ws = Array.from(new Set(d.workspaces.map((x) => { const v = String(x).trim().toLowerCase(); const w = all.find((y) => y.id === v || y.name.toLowerCase() === v); return w && w.id; }).filter(Boolean)));
+    if (ws.length && ws.join() !== wsOf(c).join()) patch.ws = ws;
+  }
+  if (Object.keys(patch).length) conns.update(c.id, patch); else conns.writeInfos();
+  pushState();
+}
 function renameConn(id, raw) {
   const c = conns.get(id);
   if (!c || c.kind === 'app') return null;
@@ -6826,6 +6843,10 @@ async function start() {
   // Hosts never checked (from before checks, or just moved over): once, so their state is true.
   for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message));
   conns.on('memo', (id) => sendPages('memo', id));
+  // A connection's connection.json, edited (by an agent, or the user): its name, about, workspaces.
+  conns.on('info', (id, d) => applyConnInfo(id, d));
+  for (const c of conns.list()) { const d = c.kind === 'app' ? null : conns.readInfo(c.id); if (d) applyConnInfo(c.id, d); }
+  conns.writeInfos();
   // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, triggers.
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
