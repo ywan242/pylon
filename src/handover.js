@@ -85,7 +85,14 @@ function makeHandover({ conns, vault, approveWhy, waitMs, podSite }) {
       const puts = g.links.filter((l) => l.method === 'put').map((l) => arn(l.object));
       if (gets.length) st.push({ Effect: 'Allow', Action: ['s3:GetObject'], Resource: gets });
       if (puts.length) st.push({ Effect: 'Allow', Action: ['s3:PutObject'], Resource: puts });
-      return { Version: '2012-10-17', Statement: st };
+      const pol = { Version: '2012-10-17', Statement: st };
+      // AWS takes a policy of about 2 KB at most: many links (32 inputs) name the folder they share
+      // instead, still only downloads where there were downloads and uploads where uploads.
+      if (JSON.stringify(pol).length <= 1500) return pol;
+      const dir = (objs) => { let c = objs[0] || ''; for (const o of objs) while (!o.startsWith(c)) c = c.slice(0, -1); return c.slice(0, c.lastIndexOf('/') + 1); };
+      const byDir = (m) => { const o = g.links.filter((l) => l.method === m).map((l) => l.object); return o.length ? [arn(dir(o) + '*')] : []; };
+      g.wide = true;
+      return { Version: '2012-10-17', Statement: [['get', 's3:GetObject'], ['put', 's3:PutObject']].map(([m, act]) => ({ m, act, r: byDir(m) })).filter((x) => x.r.length).map((x) => ({ Effect: 'Allow', Action: [x.act], Resource: x.r })) };
     }
     const objs = arn((g.prefix || '') + '*');
     const list = { Effect: 'Allow', Action: ['s3:ListBucket'], Resource: [arn()] };
@@ -135,7 +142,7 @@ function makeHandover({ conns, vault, approveWhy, waitMs, podSite }) {
 
   // What the key may do, in words: "read and write in shapex-training".
   const scopeWords = (g) => g.links
-    ? `${g.links.length} link${g.links.length === 1 ? '' : 's'} in ${g.bucket}: ${[['get', 'download'], ['put', 'upload']].map(([m, w]) => { const n = g.links.filter((l) => l.method === m).length; return n ? `${w} ${n}` : ''; }).filter(Boolean).join(', ')}`
+    ? `${g.links.length} link${g.links.length === 1 ? '' : 's'} in ${g.bucket}: ${[['get', 'download'], ['put', 'upload']].map(([m, w]) => { const n = g.links.filter((l) => l.method === m).length; return n ? `${w} ${n}` : ''; }).filter(Boolean).join(', ')}${g.wide ? ' (any file in their folders: too many to name)' : ''}`
     : `${g.read ? 'read only' : 'read and write'} in ${g.bucket}${g.prefix ? '/' + g.prefix : ''}`;
   const hoursWords = (h) => (h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`);
 
