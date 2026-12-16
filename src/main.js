@@ -2674,6 +2674,7 @@ const TASK_SYSTEM = [
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
   'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl tasks message <id> "<job>"`',
   'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
+  'Only pyl tasks reaches another task: never SendMessage to another session (its inbox is never delivered); SendMessage is only for your own subagents.',
   'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
   'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message improve "<what and why>"` (Improve Pylon, where the user changes Pylon). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
@@ -2818,7 +2819,10 @@ function newRunner(agent, task) {
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => (readAll ? [`Write(/${d}/**)`, `Edit(/${d}/**)`] : [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`])),
-    'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)'];
+    'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)',
+    // Claude Code's own list of its other sessions: a message sent there lands in an inbox Pylon
+    // never reads (a task that's done has no one reading it). Tasks reach each other with pyl tasks.
+    'ListAgents'];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
   // sessions, and writes only in the task's workspace, the connection folders and temp; so any
