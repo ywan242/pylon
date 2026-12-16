@@ -249,7 +249,8 @@ function renderCli() {
   h += '<div class="group">';
   if (C.onPath) h += `<div class="row agent"><div class="l"><span class="ui-dot ok"></span><div><div class="t"><code>pyl</code> is ready</div><div class="d mono" title="${esc(C.bin)}">${esc(C.onPath.replace(/^\/Users\/[^/]+/, '~'))}</div></div></div><div class="r">${btn('Copy path', 'copy', { text: C.bin }, 'small quiet')}</div></div>`;
   else {
-    h += row('Put <code>pyl</code> on your PATH', C.taken ? `Another <span class="mono">pyl</span> is at <span class="mono">${esc(C.taken)}</span>. Agents can use the full path.` : `Adds a link at <span class="mono">${esc(C.link)}</span>.${C.linkDirOnPath ? '' : ' Add that folder to your PATH.'}`,
+    if (C.other) h += row('Use this Pylon\'s <code>pyl</code>', `The <span class="mono">pyl</span> at <span class="mono">${esc(C.taken.replace(/^\/Users\/[^/]+/, '~'))}</span> is another Pylon's (<span class="mono">${esc(C.other)}</span>), so agents reach that one's commands. This puts this Pylon's in its place.`, btn('Use this Pylon', 'cli-install', { replace: true }, 'primary small'));
+    else h += row('Put <code>pyl</code> on your PATH', C.taken ? `Another <span class="mono">pyl</span> is at <span class="mono">${esc(C.taken)}</span>. Agents can use the full path.` : `Adds a link at <span class="mono">${esc(C.link)}</span>.${C.linkDirOnPath ? '' : ' Add that folder to your PATH.'}`,
       C.taken ? btn('Copy path', 'copy', { text: C.bin }, 'small quiet') : btn('Add link', 'cli-install', {}, 'primary small'));
   }
   h += row('Tell your agents', 'Lines for CLAUDE.md or AGENTS.md.', btn('Copy', 'copy', { text: C.snippet }, 'small'));
@@ -471,7 +472,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'login-tab': await call('login-tab', d.id); break;
     case 'login-cancel': await call('login-cancel', d.id); break;
-    case 'cli-install': { try { S.cli = await call('cli-install'); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
+    case 'cli-install': { try { S.cli = await call('cli-install', { replace: d.replace === 'true' || d.replace === true }); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
     case 'open-conn': call('open-conn', d.id); break;
     case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
     case 'connect-add': {

@@ -64,7 +64,7 @@ function renderSetup() {
     + `<div class="suprog"><div class="subar"><i style="width:${Math.round(done / 5 * 100)}%"></i></div>${done} of 5 done</div>`
     + '<div class="sugroup">'
     + item('agent', 'Coding agent', 'The agent that runs your tasks.', agents + (a.ok ? '' : st(false, `${def.name} ${def.found ? 'isn’t signed in' : 'isn’t installed'}`)), btn('agent', a.ok ? 'Settings' : def.found ? 'Sign in' : 'Install', !a.ok))
-    + item('terminal', 'Your terminal', 'Lets agents in Terminal, Claude Code or Codex use Pylon with <code>pyl</code>.', st(U.terminal.ok, U.terminal.ok ? 'Connected' : U.terminal.taken ? 'Another pyl is on your PATH' : 'Not connected'), U.terminal.ok ? '' : btn('terminal', U.terminal.taken ? 'Settings' : 'Connect', true))
+    + item('terminal', 'Your terminal', 'Lets agents in Terminal, Claude Code or Codex use Pylon with <code>pyl</code>.', st(U.terminal.ok, U.terminal.ok ? 'Connected' : U.terminal.other ? `pyl goes to another Pylon (${U.terminal.other})` : U.terminal.taken ? 'Another pyl is on your PATH' : 'Not connected'), U.terminal.ok ? '' : btn('terminal', U.terminal.other ? 'Use this Pylon' : U.terminal.taken ? 'Settings' : 'Connect', true))
     + item('images', 'Images', 'Agents make pictures through your Codex or Antigravity sign-in. No keys.', st(im.ok, via || 'Needs Codex or Antigravity, signed in'), btn('images', im.ok ? 'Settings' : 'Set up', !im.ok))
     + item('chrome', 'Sign in with Chrome', 'For sites that refuse Pylon’s browser: you sign in in Chrome, Pylon brings it over.', st(U.chrome.ok, U.chrome.ok ? `${U.chrome.name} found` : 'No Chrome found: sign-ins happen in Pylon', U.chrome.ok ? 'ok' : 'off'), '')
     + item('tools', 'Tools', 'Commands agents use on this Mac. Agents add the ones they install.', st(t.ok, t.busy ? 'Installing…' : t.ok ? `${t.installed} installed` : `${t.missing.length} missing: ${t.missing.join(', ')}`), (t.ok || t.busy ? '' : btn('tools', 'Install all', true)) + btn('tools-show', 'Show'))
@@ -216,7 +216,7 @@ document.addEventListener('click', (e) => {
   // 'new' (Build one) is builder.js's: it listens on this page too.
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'agent') call('settings', 'agents');
-  if (act === 'terminal') { if (U && U.terminal.taken) call('settings', 'cli'); else { b.disabled = true; call('cli-install').then((i) => { if (!i || !i.onPath) call('settings', 'cli'); }).catch(() => call('settings', 'cli')); } }
+  if (act === 'terminal') { if (U && U.terminal.taken && !U.terminal.other) call('settings', 'cli'); else { b.disabled = true; call('cli-install', { replace: !!(U && U.terminal.other) }).then((i) => { if (!i || !i.onPath) call('settings', 'cli'); }).catch(() => call('settings', 'cli')); } }
   if (act === 'images') call('settings', 'images');
   if (act === 'tools') { b.disabled = true; call('setup-install-all'); }
   if (act === 'tools-show') call('settings', 'setup');

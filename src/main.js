@@ -3430,11 +3430,27 @@ async function cliInfo() {
   let onPath = '';
   for (const d of pathDirs) { const f = path.join(d, 'pyl'); try { if (fs.realpathSync(f) === fs.realpathSync(target)) { onPath = f; break; } } catch (e) { /* none */ } }
   const taken = onPath ? '' : pathDirs.map((d) => path.join(d, 'pyl')).find((f) => fs.existsSync(f)) || '';
-  return { bin: target, onPath, link: path.join(linkDir, 'pyl'), linkDirOnPath: pathDirs.includes(linkDir), taken, snippet: AGENT_SNIPPET, data: app.getPath('userData'), commands: commandList() };
+  // The pyl in the way is another copy of Pylon's (an older app, or Pylon run from elsewhere): this
+  // Pylon may put its own there, when the person says so. Anything else stays theirs.
+  let other = '';
+  if (taken && writable(path.dirname(taken))) {
+    try {
+      const real = fs.realpathSync(taken);
+      const head = fs.readFileSync(real, 'utf8').slice(0, 400);
+      if (/^#!.*\n# pyl: Pylon's command line/.test(head)) other = real.replace(/\/(Contents\/Resources\/app\/)?bin\/pyl$/, '').replace(os.homedir(), '~');
+    } catch (e) { /* not readable: not ours */ }
+  }
+  return { bin: target, onPath, link: path.join(linkDir, 'pyl'), linkDirOnPath: pathDirs.includes(linkDir), taken, other, snippet: AGENT_SNIPPET, data: app.getPath('userData'), commands: commandList() };
 }
-async function cliInstall() {
+async function cliInstall(replace) {
   const i = await cliInfo();
   if (i.onPath) return checkPath();
+  // Another Pylon's pyl: this one's goes in its place, where it is on the PATH.
+  if (i.taken && i.other && replace) {
+    fs.unlinkSync(i.taken);
+    fs.symlinkSync(i.bin, i.taken);
+    return checkPath();
+  }
   if (i.taken) throw new Error(`There's already a different pyl at ${i.taken}. Use the full path instead, or remove that one first.`);
   fs.mkdirSync(path.dirname(i.link), { recursive: true });
   try { fs.unlinkSync(i.link); } catch (e) { /* none */ }
@@ -3463,7 +3479,7 @@ async function setupState() {
   const missing = tools.filter((t) => !t.ok && !t.onDemand);
   const s = {
     agent: { ok: !!(d && d.signedIn), agents },
-    terminal: { ok: !!cli.onPath, taken: cli.taken || '' },
+    terminal: { ok: !!cli.onPath, taken: cli.taken || '', other: cli.other || '' },
     images: { ok: img.openai.signedIn || img.nanobanana.signedIn, openai: img.openai, nanobanana: img.nanobanana },
     chrome: { ok: !!br, name: br ? br.name : '' },
     tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
@@ -5912,7 +5928,7 @@ async function pageCommand(t, cmd, arg) {
       return agentStatus();
     }
     case 'cli-info': return cliInfo();
-    case 'cli-install': { const r = await cliInstall(); checkSetup(); return r; }
+    case 'cli-install': { const r = await cliInstall(!!(a && a.replace)); checkSetup(); return r; }
     case 'setup-state': return setupState();
     case 'activity': return pylon.activity(Number(a) || 200).map((e) => Object.assign(e, { connName: (conns.get(e.conn) || {}).name || e.conn }));
     case 'memos': return conns.list().map((c) => { const m = conns.memoParts(c.id); return Object.assign({ id: c.id, name: c.name, kind: c.kind, before: m.before.length, functions: m.functions.length, pitfalls: m.pitfalls.length }, look(c)); });
