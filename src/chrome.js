@@ -117,26 +117,34 @@ const SAME = { 0: 'no_restriction', 1: 'lax', 2: 'strict' };
 // Chrome's time: microseconds since 1601. Electron's: seconds since 1970.
 const unix = (t) => (t ? t / 1e6 - 11644473600 : 0);
 
-// Copies the site's cookies into an Electron session. Returns how many.
+// Copies the site's cookies into an Electron session. Returns what happened, for the sign-in's
+// trace: how many rows, copied, ended, undecryptable or refused (names and hosts, never values).
 async function copy(b, site, ses) {
+  const st = { rows: 0, copied: 0, expired: 0, badDecrypt: 0, refused: [], hosts: {}, version: 0, keyMs: 0 };
   const { rows: list, version } = await rows(b, site);
-  if (!list.length) return 0;
+  st.rows = list.length; st.version = version;
+  if (!list.length) return st;
+  const t0 = Date.now();
   const k = list.some((x) => x.enc) ? await key(b) : null;
+  st.keyMs = Date.now() - t0;
   let n = 0;
   for (const x of list) {
     let value = x.value;
-    try { if (x.enc) value = decrypt(x.enc, k, version); } catch (e) { continue; }
+    try { if (x.enc) value = decrypt(x.enc, k, version); } catch (e) { st.badDecrypt++; continue; }
+    // A value that isn't text: the key or the format is wrong (counted, not copied as garbage).
+    if (/[\u0000-\u0008\uFFFD]/.test(value)) { st.badDecrypt++; continue; }
     const exp = unix(x.expires);
-    if (exp && exp < Date.now() / 1000) continue;
+    if (exp && exp < Date.now() / 1000) { st.expired++; continue; }
     const host = x.host.replace(/^\./, '');
     const c = { url: `http${x.secure ? 's' : ''}://${host}${x.path || '/'}`, name: x.name, value, path: x.path || '/', secure: x.secure, httpOnly: x.httpOnly };
     if (x.host.startsWith('.')) c.domain = x.host;
     if (exp) c.expirationDate = exp;
     const same = SAME[x.sameSite];
     if (same && (same !== 'no_restriction' || x.secure)) c.sameSite = same;
-    try { await ses.cookies.set(c); n++; } catch (e) { /* one the session won't take */ }
+    try { await ses.cookies.set(c); n++; st.hosts[x.host] = (st.hosts[x.host] || 0) + 1; } catch (e) { if (st.refused.length < 8) st.refused.push(`${x.host} ${x.name}: ${e.message}`); }
   }
-  return n;
+  st.copied = n;
+  return st;
 }
 
 // Whether macOS lets Pylon read the browser's sign-ins (Full Disk Access, on newer macOS).

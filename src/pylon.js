@@ -650,6 +650,7 @@ function classifyApi(method, p) {
 }
 
 function makePylon(o) {
+  const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
@@ -784,7 +785,10 @@ function makePylon(o) {
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
         showTab(tab, ctx.task || '');
-        const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab });
+        const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
+        const T = (...a) => trace('sign-in ' + conn.id, ...a);
+        T('waiting', { task: ctx.task || '', url: bare(tab.wc.getURL()), opened: bare(opened || '') });
+        let lastUrl = '';
         const started = Date.now();
         // For the memo: the sign-in's pages. Nothing is drawn on the page: the user signs in their
         // own way (email, Google, a passkey…), and a guess at which field comes next misleads.
@@ -799,13 +803,16 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
-          if (!card.open()) { signInStopped.set(conn.id, Date.now()); break; } // the user closed it: stop waiting
+          if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           yes = (await signedIn(tab)) ? yes + 1 : 0;
+          const u = tab.wc.isDestroyed() ? '' : bare(tab.wc.getURL());
+          if (u !== lastUrl) { lastUrl = u; T('page', { url: u, signedIn: !!yes, signInAddress: !!signInUrl(tab.wc.getURL()) }); }
           if (yes >= 2) { ok = true; break; }
           if (!yes) pointOut();
         }
         card.close(ok);
+        T('done', { ok, url: tab.wc.isDestroyed() ? 'closed' : bare(tab.wc.getURL()), waited: Math.round((Date.now() - started) / 1000) + ' s' });
         if (ok) freshSignIn.set(conn.id, Date.now());
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });

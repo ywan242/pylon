@@ -49,6 +49,12 @@ const RECENT_ERRORS = [];
     orig(...a);
   };
 }
+// What Pylon did lately, step by step, where things can go wrong out of sight (signing in with
+// Chrome, waiting for a sign-in): pyl pylon log. Never a value: names, hosts, counts, addresses.
+const TRACE = [];
+function trace(what, ...a) {
+  try { TRACE.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  [${what}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 2000)); if (TRACE.length > 500) TRACE.shift(); } catch (e) { /* */ }
+}
 const { Builds } = require('./builds');
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
@@ -1499,7 +1505,9 @@ const cmdScope = new (require('async_hooks').AsyncLocalStorage)();
 function prompt(p, onAnswer, ms) {
   const id = 'p' + crypto.randomBytes(4).toString('hex');
   const scope = cmdScope.getStore();
-  if (scope) scope.prompts.add(id);
+  // A sign-in outlives the command that asked for it (the agent's call ran out of time, or was
+  // stopped): the user may be halfway through, and the next command joins the same wait.
+  if (scope && p.type !== 'signin') scope.prompts.add(id);
   const entry = { onAnswer, timer: null };
   prompts.set(id, entry);
   // A note that fades closes itself in the note's own time; this is the backstop for when the
@@ -2077,7 +2085,9 @@ const signCards = new Map(); // tab id → its open sign-in card's { chrome(), b
 // name Pylon has there (its .app, or Electron when it runs from its source).
 const openPrivacy = () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles').catch(() => {});
 const privacyName = () => { const m = process.execPath.match(/([^/]+)\.app\//); return m ? m[1] : app.getName(); };
-function signInCard({ conn, who, task, taskId, terminal, tab }) {
+function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
+  const T = (...a) => trace('sign-in ' + conn.id, ...a);
+  T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
   let notice = null;
@@ -2107,9 +2117,21 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
   if (!terminal && tab && mode() !== 'pylon') CHROME.pick().then((b) => { if (b && open && !browser) { browser = b; const old = id; show(); answer(old, 'refresh'); } }).catch(() => {});
   const startUrl = () => (tab && !tab.wc.isDestroyed() && /^https?:/.test(tab.url) && !REFUSES.test(tab.url) ? tab.url : conn.home || conn.url || 'https://' + site());
   // Copies what Chrome has for the site into this tab's session, and loads the site again.
-  const bringOver = async () => {
-    const n = await CHROME.copy(browser, site(), tab.wc.session);
-    if (n && !tab.wc.isDestroyed()) { if (REFUSES.test(tab.wc.getURL())) tab.wc.loadURL(startUrl()).catch(() => {}); else tab.wc.reload(); }
+  // Then the page the agent asked for, not the sign-in page it was sent to (a sign-in address is
+  // often good once: reloaded, it shows the sign-in again).
+  const after = () => (want && /^https?:/.test(want) ? want : tab && !tab.wc.isDestroyed() && !signInUrl(tab.wc.getURL()) && !REFUSES.test(tab.wc.getURL()) ? tab.wc.getURL() : conn.home || conn.url || startUrl());
+  const bringOver = async (why) => {
+    T('bring over', why || '', { from: browser.name, site: site() });
+    let st;
+    try { st = await CHROME.copy(browser, site(), tab.wc.session); } catch (e) { T('bring over failed', e.message); throw e; }
+    T('copied', st);
+    const n = st.copied;
+    if (n && !tab.wc.isDestroyed()) {
+      const go = after();
+      T('load', go.split('?')[0]);
+      await tab.wc.loadURL(go).catch((e) => T('load failed', e.message));
+      T('landed', tab.wc.isDestroyed() ? 'closed' : tab.wc.getURL().split('?')[0]);
+    }
     return n;
   };
   const withChrome = async (reopen) => {
@@ -2117,16 +2139,17 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
     try {
       chrome = { state: 'waiting' }; show();
       const before = await CHROME.mark(browser, site());
+      T('with chrome', { browser: browser.name, site: site(), cookiesBefore: before ? before.split('\n').length : 0, reopen: !!reopen });
       // Signed in there already: that may be all it takes.
-      if (before && !reopen) await bringOver();
+      if (before && !reopen) await bringOver('already signed in there?');
       await CHROME.open(browser, startUrl());
       let last = before;
       while (open && chrome && chrome.state === 'waiting') {
         await sleep(2500);
         const now = await CHROME.mark(browser, site());
-        if (now !== last) { last = now; await sleep(1500); await bringOver(); }
+        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); await bringOver('chrome changed'); }
       }
-    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; show(); } }
+    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; show(); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {
@@ -2191,7 +2214,8 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       const item = saved();
       if (choice === 'chrome' && open) { withChrome(); return; }
       if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
-      if (choice === 'chrome-done' && open) { bringOver().catch((e) => { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; }).finally(() => { if (open) show(); }); return; }
+      if (choice !== 'refresh') T('choice', choice);
+      if (choice === 'chrome-done' && open) { bringOver('the user said signed in').catch((e) => { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; }).finally(() => { if (open) show(); }); return; }
       if (choice === 'privacy' && open) { openPrivacy(); show(); return; }
       if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
       if (choice === 'google' && open) {
@@ -2205,6 +2229,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
           .catch(() => {}).finally(() => { if (open) show(); });
         return;
       }
+      T('closed', choice || 'no answer');
       open = false;
   }
   show();
@@ -2951,6 +2976,7 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon
 
   pyl pylon state                            the status of everything
   pyl pylon errors [--n 80]                  what Pylon printed as errors lately
+  pyl pylon log [--n 120] [--grep <words>]   what Pylon did lately, step by step (sign-ins, Chrome)
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
@@ -3000,6 +3026,7 @@ async function pylonCmd(argv, who, ctx) {
   try {
     if (sub === 'state' || sub === 'status') return { out: pylonState(), code: 0 };
     if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
+    if (sub === 'log') { const g = flag('grep'); return { out: TRACE.filter((l) => !g || l.toLowerCase().includes(String(g).toLowerCase())).slice(-(Number(flag('n')) || 120)).join('\n') || 'Nothing traced since Pylon started.', code: 0 }; }
     if (sub === 'sync') return await improve.sync();
     if (sub === 'versions') return { out: await improve.versions(), code: 0 };
     if (sub === 'update') return await improve.update(words([]), ctx, who);
@@ -6858,7 +6885,7 @@ async function start() {
   for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
   pylon = makePylon({
-    conns, vault, settings, approve, approveWhy, askUser, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, trace, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
