@@ -12,7 +12,7 @@ const ICON = {
   web: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12"/></svg>',
   api: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5c-1.4 0-2 .7-2 1.9v1.8c0 .9-.5 1.6-1.5 1.8 1 .2 1.5.9 1.5 1.8v1.8c0 1.2.6 1.9 2 1.9M10 2.5c1.4 0 2 .7 2 1.9v1.8c0 .9.5 1.6 1.5 1.8-1 .2-1.5.9-1.5 1.8v1.8c0 1.2-.6 1.9-2 1.9"/></svg>',
   ssh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.3l2 1.7-2 1.7M8.6 10h2.8"/></svg>',
-  gear: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>',
+  gear: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 1.75h2.4l.35 1.75 1.05.6 1.7-.57 1.2 2.08-1.35 1.18v1.22l1.35 1.18-1.2 2.08-1.7-.57-1.05.6-.35 1.75H6.8l-.35-1.75-1.05-.6-1.7.57-1.2-2.08 1.35-1.18V7.39L2.5 6.21l1.2-2.08 1.7.57 1.05-.6z"/><circle cx="8" cy="8" r="2"/></svg>',
   home: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg>',
   x: '<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
 };
@@ -539,6 +539,16 @@ function render() {
   document.body.classList.toggle('large', S.prefs.uiText === 'large');
   document.body.classList.toggle('sidehid', !!S.prefs.panelHidden);
   $('setBtn').classList.toggle('on', S.src === 'settings');
+  // Improve Pylon beside Settings, with the cue its task row had.
+  const im = S.improve, ib = $('impBtn');
+  ib.hidden = !im;
+  if (im) {
+    const k = im.status === 'needs' ? 'needs' : im.status === 'running' ? 'run' : im.unseen && im.status === 'done' ? 'new' : im.unseen && im.status === 'failed' ? 'bad' : '';
+    const said = { needs: `Needs you${im.waiting ? ': ' + im.waiting : ''}`, run: 'Working', new: 'Done, not opened', bad: 'Failed, not opened' }[k];
+    ib.classList.toggle('on', !!im.on);
+    $('impCue').className = 'cue' + (k ? ' ' + k : '');
+    ib.title = 'Improve Pylon' + (said ? ' · ' + said : '');
+  }
   renderSide();
   renderTabs();
   renderBar();
@@ -735,6 +745,7 @@ document.addEventListener('click', async (e) => {
   if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
+  if (q('#impBtn')) { api.invoke('improve-open'); return; }
   if (q('#micRow')) { talk(); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }

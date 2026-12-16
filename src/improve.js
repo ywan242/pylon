@@ -1,5 +1,5 @@
 'use strict';
-// Improve Pylon (Settings › Improve Pylon): one task, a conversation that goes on, where an agent
+// Improve Pylon (its button beside Settings): one task, a conversation that goes on, where an agent
 // changes Pylon itself. It works in a copy of Pylon's source of its own (a git worktree on the
 // branch pylon-improve, in ~/Pylon/.Improve Pylon/source), runs that copy as a test Pylon with its
 // own data and looks at it through its debug port. Only the user puts a change into the Pylon

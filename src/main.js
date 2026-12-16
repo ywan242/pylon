@@ -949,8 +949,17 @@ function taskList(keep) {
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
-  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
+  // Improve Pylon's task has its own button beside Settings, with its cue there.
+  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
     .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
+}
+// Improve Pylon's button beside Settings: shown when this Pylon can change itself, with the same
+// cue a task row has (working, needs you, done or failed and not opened).
+function improveView(activeTask) {
+  if (!improve || !improve.available()) return null;
+  const t = conns.task(settings.get('improveTask') || '');
+  if (!t) return { on: false, status: '', unseen: false };
+  return { on: activeTask === t.id, status: t.status, unseen: !!t.unseen, waiting: t.waiting || '' };
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -1008,6 +1017,7 @@ function pylState() {
     conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
+    improve: improveView(activeTask),
     tasks: taskList(activeTask), looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -2809,7 +2819,7 @@ function taskFiles(task) {
   return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
-// Improve Pylon (Settings › Improve Pylon, src/improve.js): one task that goes on, where an agent
+// Improve Pylon (its button beside Settings, src/improve.js): one task that goes on, where an agent
 // changes Pylon itself with the person. Its first message carries this.
 function improvePrompt() {
   return `[This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
@@ -2891,10 +2901,10 @@ async function pylonCmd(argv, who, ctx) {
     const list = (settings.get('pylonSuggestions') || []).concat([{ text, from: agentName(who), task: ctx.task || '', taskName: t ? t.name || '' : '', at: Date.now() }]).slice(-100);
     settings.set('pylonSuggestions', list);
     sendPages('tasks', null);
-    return { out: 'Saved for Improve Pylon (Settings › Improve Pylon). Go on with your task.', code: 0 };
+    return { out: 'Saved for Improve Pylon (its button beside Settings, at the top of the side panel). Go on with your task.', code: 0 };
   }
   const t = ctx.task && conns.task(ctx.task);
-  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (Settings › Improve Pylon). From here you can suggest a change: pyl pylon suggest "<what and why>"', code: 3 };
+  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings). From here you can suggest a change: pyl pylon suggest "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
   if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the Improve Pylon agent itself asks to update.', code: 3 };
   if (!improve || !improve.available()) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
@@ -6052,6 +6062,7 @@ async function command(cmd, arg) {
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
     case 'show-src': showSource(String(arg)); return true;
+    case 'improve-open': improveOpen(); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
     case 'conns-ws': return connsWs(arg || {});
     case 'tab-manual': return tabManual(arg);
