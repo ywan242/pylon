@@ -1178,6 +1178,13 @@ function reveal(t) {
   return true;
 }
 const showTab = (t) => { if (!reveal(t)) tabs.select(t.id); };
+// What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
+// panel opening if it was closed, while that task is what's on screen.
+function beside(t, taskId) {
+  if (reveal(t)) return;
+  const a = tabs.active;
+  if (a && isTask(a) && param(a, 'id') === taskId && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.id, open: true });
+}
 // App-level cards (nothing a task asks: those wait on the task's own page). One that needs an
 // answer is the same card as a task's, at the bottom in the middle of the page, nothing dimmed;
 // one that only says how it went (Downloaded), or offers to save a password, is a toast there too.
@@ -4212,7 +4219,7 @@ const sheetTab = (p) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) 
 function openSheet(p, o) {
   o = o || {};
   sheets.remember(p, { opened: Date.now() });
-  if (o.task) { let t = sheetTab(p); if (!t) { t = tabs.open(sheetUrl(p), { activate: false }); } t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); return t; }
+  if (o.task) { let t = sheetTab(p); if (!t) { t = tabs.open(sheetUrl(p), { activate: false }); } t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); return t; }
   const owner = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'sheets');
   if (owner && !o.tab) { tabs.select(owner.id); owner.wc.send('page:sheets', { open: p }); return owner; }
   let t = sheetTab(p);
@@ -4335,7 +4342,7 @@ function openNote(rel, o) {
   let t = noteTab(rel);
   if (!t) t = tabs.open(noteUrl(rel), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
-  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
 }
 /* ---------- Designs ---------- */
@@ -4354,7 +4361,7 @@ function openDesign(item, o) {
   let t = designTab(item);
   if (!t) t = tabs.open(designUrl(item), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
-  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
 }
 /* ---------- Dashboards ---------- */
@@ -4413,7 +4420,7 @@ function openDashboard(item, o) {
   // A change's run (hidden under the dashboard's task) leaves it beside that task.
   const under = o.task && (conns.task(o.task) || {}).under;
   if (under) { t.taskOf = under; pushState(); return t; }
-  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => reveal(t), 300); }
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
 }
 let dashRunner = null;
