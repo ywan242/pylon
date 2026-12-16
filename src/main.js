@@ -2073,6 +2073,10 @@ async function pressGoogle(tab) {
 // Sites that refuse to sign in inside an app's browser, whatever it says it is: sent to Chrome.
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
+// macOS's Full Disk Access list, where the user lets Pylon read another browser's sign-ins; the
+// name Pylon has there (its .app, or Electron when it runs from its source).
+const openPrivacy = () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles').catch(() => {});
+const privacyName = () => { const m = process.execPath.match(/([^/]+)\.app\//); return m ? m[1] : app.getName(); };
 function signInCard({ conn, who, task, taskId, terminal, tab }) {
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
@@ -2122,7 +2126,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
         const now = await CHROME.mark(browser, site());
         if (now !== last) { last = now; await sleep(1500); await bringOver(); }
       }
-    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message }; show(); } }
+    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; show(); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {
@@ -2152,13 +2156,15 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
     const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
     if (viaChrome && chrome) {
       const failed = chrome.state === 'failed';
+      const blocked = failed && chrome.blocked;
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
-        detail: failed ? chrome.message : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
+        title: blocked ? `macOS doesn’t let Pylon read ${browser.name}’s sign-ins` : failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
+        detail: blocked ? `In Full Disk Access, turn on ${privacyName()} (or add it with +), then Try again. Or stop waiting and sign in here.` : failed ? chrome.message : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
         watching: failed ? '' : 'Brings it over once you’re in',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
+        buttons: blocked ? [{ id: 'privacy', label: 'Open Settings', primary: true }, { id: 'chrome', label: 'Try again' }, { id: 'stop', label: 'Stop waiting' }]
+          : failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
       }, onChoice);
       if (taskId) { signWaits.set(taskId, { id, card }); sendPages('tasks', null); }
@@ -2185,7 +2191,8 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       const item = saved();
       if (choice === 'chrome' && open) { withChrome(); return; }
       if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
-      if (choice === 'chrome-done' && open) { bringOver().catch((e) => { chrome = { state: 'failed', message: e.message }; }).finally(() => { if (open) show(); }); return; }
+      if (choice === 'chrome-done' && open) { bringOver().catch((e) => { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; }).finally(() => { if (open) show(); }); return; }
+      if (choice === 'privacy' && open) { openPrivacy(); show(); return; }
       if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -3644,7 +3651,7 @@ async function setupState() {
     agent: { ok: !!(d && d.signedIn), agents },
     terminal: { ok: !!cli.onPath, taken: cli.taken || '', other: cli.other || '' },
     images: { ok: img.openai.signedIn || img.nanobanana.signedIn, openai: img.openai, nanobanana: img.nanobanana },
-    chrome: { ok: !!br, name: br ? br.name : '' },
+    chrome: { ok: !!br && CHROME.readable(br), found: !!br, blocked: !!br && !CHROME.readable(br), name: br ? br.name : '', app: privacyName() },
     tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
   };
   s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
@@ -5441,6 +5448,7 @@ async function pageCommand(t, cmd, arg) {
       return connView(c.id);
     }
     // Keys handed over from it: take one back, or stop letting a place get them without asking.
+    case 'open-privacy': openPrivacy(); return true;
     case 'conn-takeback': { await pylon.handover.takeBack(String(a.id), String(a.key)); pushState(); return connView(String(a.id)); }
     case 'conn-handover-forget': { pylon.handover.forget(String(a.id), String(a.site)); return connView(String(a.id)); }
     case 'conn-production': { const c = conns.get(String(a.id)); if (!c || c.kind !== 'ssh') return null; conns.update(c.id, { production: !!a.on }); pushState(); return connView(c.id); }

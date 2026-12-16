@@ -69,7 +69,13 @@ async function rows(b, site) {
   if (!fs.existsSync(src)) return { rows: [], version: 0 };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
   try {
-    for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, path.join(dir, 'Cookies' + ext));
+    try {
+      for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, path.join(dir, 'Cookies' + ext));
+    } catch (e) {
+      // macOS's privacy protection: Pylon may not read another app's data until the user allows it.
+      if (e.code === 'EPERM' || e.code === 'EACCES') throw Object.assign(new Error(`macOS doesn’t let Pylon read ${b.name}’s sign-ins.`), { blocked: true });
+      throw e;
+    }
     const db = path.join(dir, 'Cookies');
     const cols = (await run('/usr/bin/sqlite3', [db, 'PRAGMA table_info(cookies);'])).out;
     const has = (c) => new RegExp(`\\|${c}\\|`).test(cols);
@@ -133,4 +139,10 @@ async function copy(b, site, ses) {
   return n;
 }
 
-module.exports = { pick, installed, open, mark, copy, siteOf, decrypt, BROWSERS };
+// Whether macOS lets Pylon read the browser's sign-ins (Full Disk Access, on newer macOS).
+function readable(b) {
+  const f = path.join(profileDir(b), 'Cookies');
+  try { fs.closeSync(fs.openSync(f, 'r')); return true; } catch (e) { return !(e.code === 'EPERM' || e.code === 'EACCES'); }
+}
+
+module.exports = { pick, installed, open, mark, copy, siteOf, decrypt, readable, BROWSERS };
