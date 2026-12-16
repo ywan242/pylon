@@ -2082,7 +2082,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       const { Notification } = require('electron');
       if (Notification.isSupported()) {
         notice = new Notification({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
-        notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab); });
+        notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab, taskId); });
         notice.show();
       }
     } catch (e) { /* no notifications */ }
@@ -2189,7 +2189,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab }) {
       if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
-        if (tab && tabs.get(tab.id) && !reveal(tab) && tabs.active !== tab) tabs.select(tab.id);
+        if (tab && tabs.get(tab.id) && tabs.active !== tab) showTab(tab, taskId);
         pressGoogle(tab).catch(() => false).then((ok) => { if (open) { if (!ok) google = false; show(); } });
         return;
       }
@@ -2919,6 +2919,7 @@ function improvePrompt() {
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
 4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
+   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task).
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -5123,7 +5124,7 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   // The page may have moved on while the card was up.
   const now = await cards.fieldsOn(tab.wc);
   if (!now.some((f) => f.g === 'cc-number')) return { out: 'The card boxes went from the page before Pylon could fill them in. Read the page, open the card step again, then pay again.', code: 4 };
-  showTab(tab);
+  showTab(tab, c.task || '');
   const addr = cards.billingOf(item.id);
   const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }), addr);
   vault.touch(item.id);
@@ -6202,6 +6203,34 @@ async function noteCommand(cmd, arg) {
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
 const viewsInOrder = () => win.contentView.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed());
 async function testCommand(cmd, arg) {
+  if (cmd === 'test-pane') {
+    // What's opened for a task (a page waiting on the user, a design, a note) must land beside it,
+    // its panel opening, wherever it was: run before an update (pyl pylon test eval index
+    // "api.invoke('command', 'test-pane', {task: '<id>'})"). Each: the panel hidden first.
+    const id = String((arg && arg.task) || '');
+    const task = conns.task(id);
+    if (!task) return { error: 'No task ' + id };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    openTask(id);
+    await wait(1200);
+    const a = tabs.active;
+    const out = [];
+    const check = async (name, open) => {
+      a.wc.send('page:pane', { act: 'hide' });
+      await wait(700);
+      let t = null;
+      try { t = await open(); } catch (e) { out.push({ name, ok: false, error: e.message }); return; }
+      if (!t) { out.push({ name, ok: false, error: 'nothing to open' }); return; }
+      await wait(1500);
+      const ok = !!(pane && pane.open && pane.owner === a.id && pane.tab === t.id && tabs.active === a);
+      out.push({ name, ok, pane: pane ? { open: pane.open, tab: pane.tab } : null, want: t.id, stayedOnTask: tabs.active === a });
+    };
+    const B = bundle(wsOfTask(task));
+    await check('page waiting on the user', async () => { const c = conns.list().find((x) => x.kind === 'web' && inWs(x, wsOfTask(task))); if (!c) return null; const t = await ensureWebTab(c); showTab(t, id); return t; });
+    await check('design', async () => { const d = B.designs && B.designs.list()[0]; return d ? openDesign(d.item, { task: id, ws: B.id }) : null; });
+    await check('note', async () => { const n = B.notes && B.notes.list()[0]; return n ? openNote(n.rel, { task: id, ws: B.id }) : null; });
+    return { ok: out.every((x) => x.ok), checks: out };
+  }
   if (cmd === 'test-window') {
     // The window's views, bottom to top, each with its place and a picture of it.
     if (arg && arg.w && arg.h) { win.setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
