@@ -2670,6 +2670,7 @@ function taskSystem(task) {
     mem = `This workspace's memory is the file ${m.file}: what the user wants remembered here (preferences, how they like results, facts that help later tasks). Follow it. `
       + 'When the user tells you something to remember, or you learn a durable fact or preference that isn\'t about one connection (that goes in its memo), edit the file directly: '
       + 'add it in a line, fix or delete lines that are wrong or out of date, keep it short. Notes for one site go under a heading with its host. Never put a secret in it.\n'
+      + `(The workspace's own name is in ${path.join(workspaces.dir(wsOfTask(task)), '.pylon', 'workspace.json')}.)\n`
       + `It says now:\n${body}`;
   } catch (e) { /* without */ }
   return [TASK_SYSTEM, mem, idx].filter(Boolean).join('\n\n');
@@ -6717,6 +6718,8 @@ async function start() {
   setTimeout(improveAfterStart, 20000);
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
+  // A workspace's .pylon/workspace.json edited (its name), or a workspace's folder gone.
+  workspaces.on('change', () => { if (tabs) { pushState(); sendPages('ws', null); } });
   watchDesign();
   designChanged();
   try { const moved = moveIntoFirst(filesRoot, workspaces, path.join(os.homedir(), '.claude', 'projects')); if (moved.length) console.log('Moved into', workspaces.dir(FIRST) + ':', moved.join(', ')); } catch (e) { console.error('Moving into the first workspace:', e.message); }

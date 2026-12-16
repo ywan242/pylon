@@ -15,25 +15,67 @@ const TAKEN = new Set(['connections', ...PARTS.map((p) => p.toLowerCase())]);
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'workspace';
 const cleanName = (s) => String(s || '').replace(/[\/:\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 40);
 
+// A workspace is a folder in ~/Pylon with .pylon/workspace.json in it ({ id, name }): the list is
+// those folders, and renaming one is editing its file. Which one is shown is Pylon's own (file).
+const META = (dir) => path.join(dir, '.pylon', 'workspace.json');
 class Workspaces extends EventEmitter {
-  // file: where the list is kept (Pylon's data folder); root: ~/Pylon.
+  // file: which one is shown (Pylon's data folder; it once had the list too); root: ~/Pylon.
   constructor(file, root) {
     super();
     this.file = file;
     this.root = root;
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
-    this.items = saved && Array.isArray(saved.items) && saved.items.length ? saved.items : [{ id: FIRST, name: 'Personal', folder: 'Personal', created: Date.now() }];
-    this.current = saved && this.items.some((w) => w.id === saved.current) ? saved.current : this.items[0].id;
-    if (!saved) this.save();
+    this.items = this.scan();
+    // The list as it was kept before: each gets its file in its folder.
+    if (!this.items.length && saved && Array.isArray(saved.items) && saved.items.length) { this.items = saved.items.map((w) => Object.assign({}, w)); this.writeMeta(); }
+    if (!this.items.length) { this.items = [{ id: FIRST, name: 'Personal', folder: 'Personal', created: Date.now() }]; this.writeMeta(); }
+    this.current = saved && this.items.some((w) => w.id === saved.current) ? saved.current : (this.get(FIRST) || this.items[0]).id;
+    this.saveCurrent();
+    // A workspace.json edited, or a workspace folder added or gone: the list again.
+    try { fs.watch(root, { recursive: true }, (ev, f) => { if (/(^|[/\\])\.pylon[/\\]workspace\.json$/.test(String(f || '')) || !/[/\\]/.test(String(f || ''))) this.rescan(); }); } catch (e) { /* read at start only */ }
   }
-  save() { fs.writeFileSync(this.file, JSON.stringify({ current: this.current, items: this.items }, null, 2)); this.emit('change'); }
+  // The folders in ~/Pylon that are workspaces, first the first, then by when they were made.
+  scan() {
+    const out = [];
+    let names = [];
+    try { names = fs.readdirSync(this.root); } catch (e) { return out; }
+    for (const folder of names) {
+      if (folder.startsWith('.') || TAKEN.has(folder.toLowerCase())) continue;
+      let m = null;
+      try { m = JSON.parse(fs.readFileSync(META(path.join(this.root, folder)), 'utf8')); } catch (e) { if (!fs.existsSync(META(path.join(this.root, folder)))) continue; m = {}; }
+      const id = slug(m.id || folder), name = cleanName(m.name) || folder;
+      if (out.some((w) => w.id === id)) continue;
+      out.push({ id, name, folder, created: Number(m.created) || 0 });
+    }
+    return out.sort((a, b) => (a.id === FIRST ? -1 : b.id === FIRST ? 1 : a.created - b.created));
+  }
+  rescan() {
+    clearTimeout(this.scanT);
+    this.scanT = setTimeout(() => {
+      const next = this.scan();
+      if (!next.length || JSON.stringify(next) === JSON.stringify(this.items)) return;
+      this.items = next;
+      if (!this.get(this.current)) { this.current = (this.get(FIRST) || this.items[0]).id; this.saveCurrent(); }
+      this.emit('change');
+    }, 300);
+  }
+  writeMeta() {
+    for (const w of this.items) {
+      const f = META(path.join(this.root, w.folder)), body = JSON.stringify({ id: w.id, name: w.name, created: w.created || 0 }, null, 2) + '\n';
+      try { if (fs.readFileSync(f, 'utf8') === body) continue; } catch (e) { /* not yet */ }
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, body);
+    }
+  }
+  saveCurrent() { fs.writeFileSync(this.file, JSON.stringify({ current: this.current }, null, 2)); }
+  save() { this.writeMeta(); this.saveCurrent(); this.emit('change'); }
   list() { return this.items.slice(); }
   get(id) { return this.items.find((w) => w.id === id) || null; }
   // The workspace a task or connection names, or the first one (for those from before workspaces).
   of(id) { return this.get(id) || this.items[0]; }
   dir(id) { return path.join(this.root, this.of(id).folder); }
-  setCurrent(id) { if (!this.get(id) || id === this.current) return false; this.current = id; this.save(); return true; }
+  setCurrent(id) { if (!this.get(id) || id === this.current) return false; this.current = id; this.saveCurrent(); return true; }
 
   add(name) {
     const n = cleanName(name);
@@ -52,10 +94,13 @@ class Workspaces extends EventEmitter {
   }
   // Out of the list (Pylon moves its folder to the Trash); the last one stays.
   remove(id) {
-    if (!this.get(id)) throw new Error('No such workspace.');
+    const w = this.get(id);
+    if (!w) throw new Error('No such workspace.');
     if (this.items.length < 2) throw new Error('Pylon keeps at least one workspace.');
-    this.items = this.items.filter((w) => w.id !== id);
+    this.items = this.items.filter((x) => x.id !== id);
     if (this.current === id) this.current = this.items[0].id;
+    // Its folder goes to the Trash (main.js); its file goes now, so it's no longer a workspace.
+    try { fs.rmSync(META(path.join(this.root, w.folder)), { force: true }); } catch (e) { /* trashed next */ }
     this.save();
   }
   // A new name only: the folder keeps its name, since tasks' conversations are kept by folder.
