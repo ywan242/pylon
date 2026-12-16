@@ -17,6 +17,8 @@
     }
     if (b) b.hidden = !on;
   }
-  api.invoke('prefs').then((p) => set(!!(p && p.panelHidden)));
-  api.on('pyl', (st) => { if (st && st.prefs) set(!!st.prefs.panelHidden); });
+  // Only while it has no tab row above it (a connection's page gets one when its site is open too).
+  const check = () => api.invoke('prefs').then((p) => set(!!(p && p.panelHidden && p.bare !== false)));
+  check();
+  api.on('pyl', check);
 })();

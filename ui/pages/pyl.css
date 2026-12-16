@@ -71,6 +71,10 @@ body { min-height: 100vh; }
 .chead h1 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; min-width: 0; }
 .chead .sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; color: var(--text-dim); font-size: var(--t-sm); }
 .hbtns { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+/* With no tab row above it, its header moves the window; with the side panel hidden too, it starts below the window's buttons. */
+body.conn-page .chead { -webkit-app-region: drag; }
+body.conn-page .chead .hbtns { -webkit-app-region: no-drag; }
+body.sidehid .wrap.conn { padding-top: 52px; }
 .cgroup { display: flex; flex-direction: column; gap: var(--s-3); }
 .cgroup + .cgroup { margin-top: var(--s-8); }
 .cgroup h2 { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: 600; }

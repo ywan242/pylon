@@ -1013,7 +1013,7 @@ function pylState() {
   const waiting = cardsWaiting();
   for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t, t.turnAt || 0)) working.add(id);
   return {
-    src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask,
+    src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask, bare: bare(act),
     conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
@@ -1033,13 +1033,17 @@ function pushState() {
 /* ---------- Layout ---------- */
 const sideHidden = () => !!settings.get('panelHidden');
 function setSideHidden(on) { settings.set('panelHidden', !!on); layout(); pushState(); send('prefs', prefs()); return prefs(); }
+// Pages with no tab row above them: those that are one page (Home, a task, Settings…), and a
+// connection's own page while nothing else of it is open (its site, memo or terminal bring the row).
+const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings']);
+const bare = (t) => !!t && (BARE.has(kindOf(t)) || (kindOf(t) === 'connection' && srcTabs(srcOf(t)).length <= 1));
 function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
   // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
   const hid = sideHidden();
-  const top = (t && ['home', 'task', 'calendar', 'files', 'sheets', 'settings'].includes(kindOf(t)) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  const top = (bare(t) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
   const x = hid ? 0 : SIDE;
   return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
 }
@@ -5238,7 +5242,7 @@ async function pageCommand(t, cmd, arg) {
   const a = arg || {};
   if (/^builds?-/.test(cmd)) return buildCommand(cmd, a);
   switch (cmd) {
-    case 'prefs': return prefs();
+    case 'prefs': return Object.assign(prefs(), { bare: bare(t) });
     case 'side-hidden': return setSideHidden(a && a.hidden);
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
