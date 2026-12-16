@@ -4954,7 +4954,8 @@ async function connAdd(spec) {
   if (s.kind === 'api') {
     if (s.authType === 'client' && !/^https?:\/\//i.test(String(s.tokenUrl || ''))) throw new Error('Give the token address, where tokens come from.');
     if (s.authType !== 'none' && !vault.available()) throw new Error('Keeping a token needs the macOS Keychain, which isn’t available.');
-    s.secretId = apiSecret(s, s.name);
+    // Its name, when none was given, is worked out as it's added: its address's host until then.
+    s.secretId = apiSecret(s, s.name || hostOf(s.baseUrl));
   }
   delete s.token; delete s.password; delete s.username;
   if (s.kind === 'ssh') adoptKey(s);
@@ -6846,6 +6847,13 @@ async function start() {
   // Hosts never checked (from before checks, or just moved over): once, so their state is true.
   for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message));
   conns.on('memo', (id) => sendPages('memo', id));
+  // Keys kept for an API added without a name were titled "undefined token": named after it now.
+  if (vault.available()) {
+    for (const c of conns.list()) {
+      if (c.kind !== 'api' || !c.secretId) continue;
+      try { const it = vault.get(c.secretId); if (/^undefined\b/.test(it.title || '')) vault.update(it.id, { title: String(it.title).replace(/^undefined/, c.name) }); } catch (e) { /* gone */ }
+    }
+  }
   // A connection's connection.json, edited (by an agent, or the user): its name, about, workspaces.
   conns.on('info', (id, d) => applyConnInfo(id, d));
   for (const c of conns.list()) { const d = c.kind === 'app' ? null : conns.readInfo(c.id); if (d) applyConnInfo(c.id, d); }
