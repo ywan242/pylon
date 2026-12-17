@@ -54,6 +54,11 @@ function weave(base, mine, theirs, clash) {
   return out.concat(base.slice(at));
 }
 
+// Whether B is in A as it is, whole lines or whole words of it ("milk" isn't in "milkshake").
+const has = (A, B) => { for (let i = 0; i + B.length <= A.length; i++) if (B.every((x, k) => x === A[i + k])) return true; return false; };
+// Words, the space between them, and a table's | (its cells may have no space around them).
+const words = (s) => s.match(/\s+|\||[^\s|]+/g) || [];
+
 function mergeText(base, mine, theirs) {
   if (mine === theirs || theirs === base) return { text: mine, over: false };
   if (mine === base) return { text: theirs, over: false };
@@ -61,21 +66,20 @@ function mergeText(base, mine, theirs) {
   const lines = (b, m, t) => {
     if (!m.length) return t; // taken out by one, changed by the other: the change stays
     if (!t.length) return m;
-    const B = b.join('\n'), M = m.join('\n'), T = t.join('\n');
-    if (M.includes(T)) return m;
-    if (T.includes(M)) return t;
+    if (has(m, t)) return m;
+    if (has(t, m)) return t;
     // New lines by both at the same place: one after the other.
     if (!b.length) return t.concat(m);
+    const M = m.join('\n'), T = t.join('\n');
     // The same words changed by both stay next to each other; when that's a lot of them, the lines
     // stay whole instead.
     let many = 0;
-    const words = (s) => s.match(/\s+|[^\s]+/g) || [];
-    const W = weave(words(B), words(M), words(T), (wb, wm, wt) => {
+    const W = weave(words(b.join('\n')), words(M), words(T), (wb, wm, wt) => {
       const m1 = wm.join(''), t1 = wt.join('');
       if (!m1.trim()) return wt;
       if (!t1.trim()) return wm;
-      if (m1.includes(t1)) return wm;
-      if (t1.includes(m1)) return wt;
+      if (has(wm, wt)) return wm;
+      if (has(wt, wm)) return wt;
       many += Math.max(1, Math.ceil(Math.min(wm.length, wt.length) / 8));
       return /\s$/.test(t1) || /^\s/.test(m1) ? wt.concat(wm) : wt.concat(' ', wm);
     });

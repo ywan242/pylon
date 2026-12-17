@@ -99,7 +99,17 @@ function into(page) {
       let to = (before < 0 ? -1 : stays.indexOf(before)) + (i - before);
       const last = neu.findIndex((n, j) => j >= to && stays[j] >= 0);
       to = Math.max(0, Math.min(to, (last >= 0 ? last : neu.length) - 1));
-      caret = { to: neu[to], was: old[i].textContent, at: r.toString().length };
+      // The new one that reads most like yours, also when another came in above it.
+      const was = old[i].textContent, like = (j) => {
+        const s = neu[j].textContent; let p = 0, q = 0;
+        while (p < was.length && p < s.length && was[p] === s[p]) p++;
+        while (q < was.length - p && q < s.length - p && was[was.length - 1 - q] === s[s.length - 1 - q]) q++;
+        return p + q;
+      };
+      const first = before < 0 ? 0 : stays.indexOf(before) + 1;
+      let best = stays[to] < 0 ? like(to) : -1;
+      for (let j = first; j < neu.length && stays[j] < 0; j++) { const l = like(j); if (l > best) { best = l; to = j; } }
+      caret = { to: neu[to], was, at: r.toString().length };
     }
   }
   const kept = new Set(stays.filter((i) => i >= 0));
