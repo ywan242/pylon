@@ -47,7 +47,10 @@ function mdTable(lines, inline) {
   const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
   const head = cells(lines[0]);
   const align = cells(lines[1]).map((c) => (/^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : ''));
-  const td = (tag, c, i) => `<${tag}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
+  // A short cell (a number, a name) stays on one line, a long one wraps at a readable width; what
+  // doesn't fit then scrolls sideways (pyl.css).
+  const size = (c) => { const n = c.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '').length; return n <= 24 ? ' class="short"' : n > 48 ? ' class="long"' : ''; };
+  const td = (tag, c, i) => `<${tag}${tag === 'td' ? size(c) : ''}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
   const rows = lines.slice(2).map(cells);
   const thead = head.some((c) => c) ? `<thead><tr>${head.map((c, i) => td('th', c, i)).join('')}</tr></thead>` : '';
   return `<div class="mdtable"><table>${thead}<tbody>${rows.map((r) => `<tr>${head.map((_, i) => td('td', r[i] || '', i)).join('')}</tr>`).join('')}</tbody></table></div>`;

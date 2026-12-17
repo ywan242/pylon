@@ -140,6 +140,9 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .say .mdtable { margin: 2px 0 10px; box-shadow: var(--e-0); border-radius: var(--r-lg); overflow-x: auto; }
 .say .mdtable table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .say .mdtable th, .say .mdtable td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.say .mdtable th, .say .mdtable td.short { overflow-wrap: normal; white-space: nowrap; } /* a number split in two can't be read */
+.say .mdtable td:not(.short) { min-width: 150px; }
+.say .mdtable td.long { min-width: 220px; }
 .say .mdtable tr:last-child td { border-bottom: 0; }
 .say .mdtable th { font-weight: 500; color: var(--text-dim); white-space: nowrap; }
 .say .mdtable table:not(:has(thead)) td:first-child { color: var(--text-dim); white-space: nowrap; }
