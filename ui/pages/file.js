@@ -54,6 +54,22 @@ function loadScript(src) {
   return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn’t load ' + src)); document.head.appendChild(s); });
 }
 
+// JSON laid out to read, each value as it's written in the file (parsed and written again, a long
+// number loses its last digits).
+function layJson(s) {
+  JSON.parse(s); // only when it is JSON
+  const out = [];
+  let d = 0, last = '';
+  const nl = () => '\n' + '  '.repeat(d);
+  for (const [t] of s.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]|[^\s{}[\],:"]+/g)) {
+    const opened = last === '{' || last === '[';
+    if (t === '}' || t === ']') { d--; if (!opened) out.push(nl()); } else if (opened) out.push(nl());
+    out.push(t === ',' ? ',' + nl() : t === ':' ? ': ' : t);
+    if (t === '{' || t === '[') d++;
+    last = t;
+  }
+  return out.join('');
+}
 async function render() {
   info = await call('file-info');
   if (!info) { $('fname').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
@@ -61,6 +77,7 @@ async function render() {
   $('fname').textContent = info.name;
   meta();
   const ext = info.ext;
+  if (!info.size && !SHEET_EXT.includes(ext)) { empty('This file is empty.'); return; }
   try {
     if (SHEET_EXT.includes(ext) && info.path) {
       // Edited here, live: the same editor as Sheets.
@@ -105,7 +122,7 @@ async function render() {
       view.replaceChildren(host);
       document.body.classList.add('pdfmode');
       await mountPdf(host, info.raw, { page: pg ? Number(pg[1]) : 0, onInfo: (v) => meta([v.pages === 1 ? '1 page' : `${v.pages} pages`, pg ? `page ${pg[1]}` : ''].filter(Boolean).join(' · ')) });
-    } else if (ff && (floc || !['docx', 'html', 'htm'].concat(TEXT).includes(ext))) {
+    } else if (ff && (floc || (!['docx', 'html', 'htm'].concat(TEXT).includes(ext) && ((await call('files-parts', ff)) || []).length))) {
       // Read as Files read it, part by part, with the part an answer cited marked and in view.
       await showParts();
     } else if (ext === 'html' || ext === 'htm') {
@@ -128,17 +145,20 @@ async function render() {
       const buf = await r.arrayBuffer();
       const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, MAX_TEXT));
       // Not text after all (zeros in the first few KB).
-      if (!TEXT.includes(ext) && bytes.slice(0, 8192).includes(0)) { empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`); return; }
-      let text = new TextDecoder().decode(bytes);
-      if (ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as it is */ } }
+      if (!TEXT.includes(ext) && !(bytes[0] === 0xff && bytes[1] === 0xfe) && !(bytes[0] === 0xfe && bytes[1] === 0xff) && bytes.slice(0, 8192).includes(0)) { empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`); return; }
+      // UTF-16 says so in its first two bytes.
+      let text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8').decode(bytes);
+      if (ext === 'json') { try { text = layJson(text); } catch (e) { /* as it is */ } }
       const pre = document.createElement('pre');
       pre.className = 'text';
       pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (first 4 MB only)' : '');
       view.replaceChildren(pre);
-      meta(`${text.split('\n').length.toLocaleString()} lines`);
+      const cut = buf.byteLength > MAX_TEXT, lines = text.replace(/\n$/, '').split('\n').length;
+      meta(`${cut ? 'first ' : ''}${lines.toLocaleString()} line${lines === 1 ? '' : 's'}`);
     } else empty(`No preview for ${ext ? '.' + ext + ' files' : 'this file'}.`);
   } catch (e) {
-    empty(`Couldn’t show this file: ${e.message || e}`);
+    console.error(e);
+    empty(['docx', 'pdf'].includes(ext) ? `This file is damaged, or isn’t really a ${ext === 'pdf' ? 'PDF' : 'Word document'}.` : `Couldn’t show this file: ${e.message || e}`);
   }
 }
 

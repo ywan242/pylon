@@ -121,18 +121,21 @@ function render() {
   if (d.folders.length) {
     h += `<div class="rhead"><span>Name</span><span>What’s in it</span><span class="num col-n">Files</span><span class="up col-up">Updated</span></div>`;
     for (const f of d.folders) {
-      h += `<div class="row" data-folder="${esc(f.rel)}" data-pinned="${f.pinned ? 1 : ''}"><span class="nm">${FOLDER}<span>${esc(f.name)}</span>${f.pinned ? PIN : ''}</span>`
+      h += `<div class="row" tabindex="0" role="button" data-folder="${esc(f.rel)}" data-pinned="${f.pinned ? 1 : ''}"><span class="nm">${FOLDER}<span>${esc(f.name)}</span>${f.pinned ? PIN : ''}</span>`
         + `<span class="what" data-about="${esc(f.about || '')}">${esc(f.about || '')}</span><span class="num col-n">${f.count}</span><span class="up col-up">${esc(when(f.updated))}</span></div>`;
     }
   }
   if (d.files.length) {
     h += d.folders.length ? `<div class="sect">${plural(d.files.length, 'file')}</div>` : `<div class="rhead"><span>Name</span><span>What it is</span><span class="num col-n">Size</span><span class="up col-up">Added</span></div>`;
     for (const f of d.files) {
-      h += `<div class="row${F.open && F.open.rel === f.rel ? ' sel' : ''}" data-file="${esc(f.rel)}"><span class="nm">${extTag(f.name)}<span title="${esc(f.name)}">${esc(f.name)}</span></span>`
-        + `<span class="what">${esc(f.summary || (f.read ? '' : 'Not read yet'))}</span><span class="num col-n">${esc(size(f.size))}</span><span class="up col-up">${esc(when(f.mtime))}</span></div>`;
+      h += `<div class="row${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}"><span class="nm">${extTag(f.name)}<span title="${esc(f.name)}">${esc(f.name)}</span></span>`
+        + `<span class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</span><span class="num col-n">${esc(size(f.size))}</span><span class="up col-up">${esc(when(f.mtime))}</span></div>`;
     }
   }
+  // Drawn again, the row the keyboard is on stays it.
+  const on = document.activeElement && document.activeElement.classList.contains('row') ? document.activeElement.dataset.file || document.activeElement.dataset.folder : '';
   body.innerHTML = h + '</div>';
+  if (on) { const r = [...body.querySelectorAll('.row')].find((x) => (x.dataset.file || x.dataset.folder) === on); if (r) r.focus({ preventScroll: true }); }
 }
 
 // The empty state: what's missing, what to do, and one button.
@@ -150,7 +153,7 @@ function historyHtml() {
   return '<div class="hlist">' + list.map((b) => {
     const placed = b.items.filter((it) => it.to);
     const folders = [...new Set(placed.map((it) => it.folder))];
-    const head = b.undone ? `Put ${plural(b.items.length, 'file')} back` : b.state === 'working' ? `Sorting ${plural(b.items.length, 'file')}` : `${plural(placed.length, 'file')} into ${plural(folders.length, 'folder')}`;
+    const head = b.undone ? `Put ${plural(b.items.filter((it) => it.state === 'undone').length, 'file')} back` : b.state === 'working' ? `Sorting ${plural(b.items.length, 'file')}` : `${plural(placed.length, 'file')} into ${plural(folders.length, 'folder')}`;
     const by = b.by && b.by !== 'You' ? ` · by ${esc(b.by)}` : '';
     const its = b.items.slice(0, 40).map((it) => `<div class="bit"><span class="was" title="${esc(it.src || '')}">${esc(it.was)}</span><span class="now">${it.to && !b.undone
       ? `<a data-file="${esc(it.to)}">${esc(it.name)}</a> <span class="f">in ${esc(crumb(it.folder))}</span>` : `<span class="f">${it.state === 'undone' ? 'put back' : it.state === 'failed' ? 'couldn’t be moved' : '…'}</span>`}</span></div>`).join('');
@@ -256,7 +259,9 @@ function showDone(b) {
   const el = $('done');
   const placed = b.items.filter((it) => it.to);
   const folders = [...new Set(placed.map((it) => it.folder))];
-  if (b.undone) {
+  if (b.undone && !b.items.some((it) => it.state === 'undone')) {
+    el.innerHTML = `${CROSS}<span class="t">Nothing to put back: ${b.items.length === 1 ? 'the file isn’t' : 'the files aren’t'} in Files any more</span>`;
+  } else if (b.undone) {
     el.innerHTML = `${CHECK}<span class="t">Put ${plural(b.items.filter((it) => it.state === 'undone').length, 'file')} back where ${b.items.length === 1 ? 'it was' : 'they were'}</span>`;
   } else if (!placed.length) {
     el.innerHTML = `${CROSS}<span class="t">${esc(b.error || 'Nothing could be added.')}</span><button data-act="history">History</button>`;
@@ -428,6 +433,14 @@ async function pick() {
 }
 $('askform').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask').value); $('ask').blur(); });
 document.addEventListener('keydown', (e) => {
+  // The list by keyboard: up and down its rows, Enter opens one.
+  const at = document.activeElement, row = at && at.classList && at.classList.contains('row') ? at : null;
+  if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); return; }
+  if (row && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const l = [...document.querySelectorAll('.row')], to = l[l.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (to) { e.preventDefault(); to.focus(); }
+    return;
+  }
   if (e.key === 'Escape') {
     if (document.activeElement === $('ask')) { $('ask').blur(); return; }
     if (F.open) closeSide();

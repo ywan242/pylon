@@ -2804,12 +2804,15 @@ function localTermStart(taskId, cols, rows) {
   let sh = process.env.SHELL || (os.userInfo().shell) || '/bin/zsh';
   if (!/\/(zsh|bash)$/.test(sh)) sh = '/bin/zsh';
   const hook = /zsh$/.test(sh)
-    ? `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions)`
+    ? `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions); __pylon_run(){ printf '\\033]7772;\\007'; }; preexec_functions+=(__pylon_run); setopt interactive_comments`
     : `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`;
   const cmd = `stty cols ${tm.cols} rows ${tm.rows} 2>/dev/null; exec ${shq(sh)} -l`;
   const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
     { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
   tm.proc = proc;
+  tm.zsh = /zsh$/.test(sh);
+  tm.running = false; // something runs in it now, the person's own too (zsh says when one starts)
+  tm.seen = '';
   tm.ready = false;
   tm.pending = null;
   tm.write = (d) => { if (!proc.stdin.destroyed) proc.stdin.write(String(d)); };
@@ -2835,6 +2838,10 @@ function localTermStart(taskId, cols, rows) {
     }
     tm.buf = (tm.buf + s).slice(-200000);
     sendPages('term', { id, data: s });
+    // The last mark says whether it's at its prompt (a mark can come in two pieces).
+    tm.seen = (tm.seen + s).slice(-Math.max(40, s.length + 20));
+    const ran = tm.seen.lastIndexOf('\x1b]7772;'), ended = tm.seen.lastIndexOf('\x1b]7770;');
+    if (ran >= 0 || ended >= 0) tm.running = ran > ended;
     if (!tm.pending) return;
     tm.pending.out = (tm.pending.out + s).slice(-40000);
     const m = DONE_MARK.exec(tm.pending.out);
@@ -2861,8 +2868,11 @@ function localTermSize(tm, cols, rows) {
   if (tm.tty && tm.proc) execFile('/bin/stty', ['-f', tm.tty, 'cols', String(tm.cols), 'rows', String(tm.rows)], () => {});
 }
 function localTermSend(tm, cmd) {
-  tm.pending = { cmd, out: '', at: Date.now() };
-  tm.write(cmd + '\r');
+  // Several lines go as one command, so it's over when the last one is, not the first. What was
+  // left typed at the prompt is cleared before.
+  const text = cmd.trim(), many = text.includes('\n'), whole = many ? `{\n${text}\n}` : text;
+  tm.pending = { cmd, out: '', at: Date.now(), lines: whole.split('\n').length };
+  tm.write(`\x15${many && tm.zsh ? `\x1b[200~${whole}\x1b[201~` : whole}\r`);
 }
 const plainOut = (s) => String(s).replace(ANSI, '').replace(/\x1b[()][A-Z0-9]|\x1b[=>]/g, '').replace(/\r\n/g, '\n').split('\n')
   .map((l) => l.replace(/^.*\r(?!$)/, '').replace(/\r/g, '').replace(/[^\n]\x08/g, '').trimEnd()).join('\n');
@@ -2874,7 +2884,7 @@ function localTermDone(tm, code, raw) {
   const task = conns.task(tm.taskId);
   if (!task || !p) return;
   // The shell's echo of the command is the first line; the output is what follows.
-  let text = plainOut(raw).replace(/^[^\n]*\n?/, '').replace(/\n%\s*$/, '').trim();
+  let text = plainOut(raw).split('\n').slice(p.lines || 1).join('\n').replace(/\n%\s*$/, '').trim();
   const lines = text.split('\n');
   if (lines.length > 80) text = '…\n' + lines.slice(-80).join('\n');
   if (text.length > 6000) text = '…' + text.slice(-6000);
@@ -2892,7 +2902,7 @@ function localTermDone(tm, code, raw) {
 // The Run button: runs it in the task's terminal, which opens beside the task.
 function runInTaskTerm(task, cmd) {
   const tm = terms.get(localTermId(task.id));
-  if (tm && tm.pending) return { busy: true };
+  if (tm && tm.proc && (tm.pending || tm.running)) return { busy: true };
   const url = localTermUrl(task.id);
   let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
   if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }

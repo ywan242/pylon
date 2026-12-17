@@ -914,6 +914,9 @@ function mountSheet(root, opt) {
 
   // Shared, or not any more: whether it can be changed here may have changed.
   api.on('share', async () => { const v = await call('sheet-open', { file: E.file }).catch(() => null); if (v && !!v.readOnly !== E.ro) open(); });
-  open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="ui-empty"><h2>Can’t open this sheet</h2><p>${esc(e.message || String(e))}</p></div>`; });
+  open().then(() => focusGrid()).catch((e) => { // A file that isn't what its name says: in words, not the reader's own.
+    const why = String(e.message || e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
+    root.innerHTML = `<div class="ui-empty"><h2>Can’t open this sheet</h2><p>${esc(/zip|central dir|unsupported|corrupt|password|encrypt|CFB|ECMA/i.test(why) ? (/password|encrypt/i.test(why) ? 'It has a password. Take it off in Excel or Numbers first.' : 'The file is damaged, or isn’t really a spreadsheet.') : why)}</p></div>`;
+  });
   return { focus: focusGrid, leave, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

@@ -55,6 +55,18 @@ function chunks(text, label) {
   if (out.length === 1) out[0].loc = '';
   return out;
 }
+// A folder the Mac shows as one file (an app, an older Pages document): its insides are never taken apart.
+const PACKAGE = /\.(app|bundle|framework|photoslibrary|aplibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|band|logicx|garageband|rtfd|pages|key|numbers|graffle|sketch|xcodeproj|xcworkspace|playground|workflow|sparsebundle|plugin|prefpane|kext|appex|download|scriv|bear|epub|ooutline|vbox|vmwarevm|pvm|utm)$/i;
+// Text as it was saved: UTF-8, or UTF-16 (what Windows' Notepad and Excel can write), from its first bytes.
+function readText(abs, max) {
+  const fd = fs.openSync(abs, 'r');
+  let b;
+  try { b = Buffer.alloc(Math.min(fs.fstatSync(fd).size, max)); b = b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)); } finally { fs.closeSync(fd); }
+  const as = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(as).decode(b);
+}
+const MAX_BOOK = 80e6; // bytes of one spreadsheet, Word file or slides opened whole to read it
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u; // written without spaces between words
 // Moved, also from another disk (a rename can't cross one).
 function move(from, to) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -189,11 +201,11 @@ class Files extends EventEmitter {
         const row = this.db.prepare('select size, mtime, summary, parts from files where rel = ?').get(r);
         let st = null;
         if (!row) try { st = fs.statSync(path.join(dir, e.name)); } catch (err) { continue; }
-        files.push({ name: e.name, rel: r, ext: extOf(e.name), size: row ? row.size : st.size, mtime: row ? row.mtime : st.mtimeMs, summary: row ? row.summary : '', read: !!(row && row.parts) });
+        files.push({ name: e.name, rel: r, ext: extOf(e.name), size: row ? row.size : st.size, mtime: row ? row.mtime : st.mtimeMs, summary: row ? row.summary : '', read: !!row, text: !!(row && row.parts) });
       }
     }
     // Inbox first (it needs you), then by name.
-    folders.sort((a, b) => (b.name === INBOX) - (a.name === INBOX) || a.name.localeCompare(b.name));
+    folders.sort((a, b) => (b.name === INBOX) - (a.name === INBOX) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     files.sort((a, b) => b.mtime - a.mtime);
     const tot = this.db.prepare('select count(*) n from files').get().n;
     return { rel, folders, files, pinned: !!this.pinnedIn(rel), about: rel ? this.folderRow(rel).about : '', total: tot, folderCount: this.countFolders() };
@@ -227,6 +239,8 @@ class Files extends EventEmitter {
   async extract(abs) {
     const ext = extOf(abs);
     try {
+      const size = fs.statSync(abs).size;
+      if (!size || (size > MAX_BOOK && (ext === 'docx' || ext === 'pptx' || SHEETS.has(ext)))) return [];
       if (IMAGES.has(ext)) {
         const [text] = await this.see([{ src: abs }]);
         return chunks(text || '', 'part');
@@ -267,6 +281,7 @@ class Files extends EventEmitter {
       if (SHEETS.has(ext) || ext === 'csv' || ext === 'tsv') {
         if (ext === 'numbers') return [];
         const XLSX = require('xlsx');
+        if (!SHEETS.has(ext) && size > MAX_TEXT) return chunks(readText(abs, MAX_TEXT), 'part'); // a very long list: its start, as text
         const book = XLSX.read(fs.readFileSync(abs), { type: 'buffer', dense: true });
         const out = [];
         for (const name of book.SheetNames) {
@@ -281,10 +296,12 @@ class Files extends EventEmitter {
         return chunks(out || '', 'part');
       }
       if (PLAIN.has(ext)) {
-        let text = fs.readFileSync(abs, 'utf8').slice(0, MAX_TEXT);
+        let text = readText(abs, MAX_TEXT);
         if (ext === 'html' || ext === 'htm') text = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
         return chunks(text, 'part');
       }
+      // Another type, or none (README, .env, code): read when it is text after all.
+      if (size < 1e6) { const text = readText(abs, size); if (!/[\u0000\ufffd]/.test(text.slice(0, 8192))) return chunks(text, 'part'); }
     } catch (e) { return []; }
     return [];
   }
@@ -333,12 +350,16 @@ class Files extends EventEmitter {
     const parts = (o && o.parts) || await this.extract(abs);
     const old = this.db.prepare('select summary, added from files where rel = ?').get(rel);
     const name = path.basename(abs);
+    this.db.exec('begin'); // all at once: a long file's parts one by one hold everything up
+    try {
     this.db.prepare('delete from parts where rel = ?').run(rel);
     const ins = this.db.prepare('insert into parts (rel, loc, name, text) values (?, ?, ?, ?)');
     ins.run(rel, '', name.replace(/[._-]+/g, ' '), '');
     for (const p of parts) ins.run(rel, p.loc, '', p.text);
     this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added) values (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || '', parts.length, (old && old.added) || now());
+    this.db.exec('commit');
+    } catch (e) { this.db.exec('rollback'); throw e; }
     return parts;
   }
   forget(rel) {
@@ -358,7 +379,7 @@ class Files extends EventEmitter {
         for (const e of list) {
           if (e.name.startsWith('.')) continue;
           const p = path.join(d, e.name);
-          if (e.isDirectory()) { walk(p); continue; }
+          if (e.isDirectory()) { if (!PACKAGE.test(e.name)) walk(p); continue; }
           if (!e.isFile()) continue;
           const rel = this.rel(p);
           seen.add(rel);
@@ -389,9 +410,11 @@ class Files extends EventEmitter {
     const b = { id: 'b' + id(), at: now(), by: o.by || 'You', task: o.task || '', trigger: o.trigger || '', into, state: 'working', items: [], made: [], error: '' };
     const stage = path.join(this.meta, 'incoming', b.id);
     const names = new Set();
+    const whole = [];
     const take = (src) => {
       const st = fs.statSync(src);
       if (st.isDirectory()) {
+        if (PACKAGE.test(src)) { whole.push(path.basename(src)); return; }
         for (const e of fs.readdirSync(src)) if (!e.startsWith('.')) take(path.join(src, e));
         return;
       }
@@ -403,11 +426,12 @@ class Files extends EventEmitter {
     };
     for (const p of paths || []) {
       const src = path.resolve(String(p));
-      if (src === this.dir || src.startsWith(this.meta) || src === require('os').homedir() || src.split(path.sep).length < 3) continue;
+      if (src === this.dir || src === this.meta || src.startsWith(this.meta + path.sep) || this.dir.startsWith(src + path.sep) || src === require('os').homedir() || src.split(path.sep).length < 3) continue;
       if (!fs.existsSync(src)) continue;
       try { take(src); } catch (e) { /* unreadable: skipped */ }
     }
-    if (!b.items.length) throw new Error('Nothing to add.');
+    if (!b.items.length) throw new Error(whole.length ? `${whole[0]} is a folder the Mac shows as one file, which Files can’t keep. It’s where it was.` : 'Nothing to add.');
+    if (whole.length) b.error = `${whole.length === 1 ? `${whole[0]} was` : `${whole.length} (${whole.slice(0, 3).join(', ')}) were`} left where ${whole.length === 1 ? 'it was' : 'they were'}: Files can’t keep a folder the Mac shows as one file`;
     fs.mkdirSync(stage, { recursive: true });
     // Moved now (so they're out of Downloads at once), placed when read.
     const dirs = new Set();
@@ -572,14 +596,25 @@ class Files extends EventEmitter {
   }
   // A file or folder moved (or renamed) inside Files.
   moveTo(rel, folder, name) {
+    rel = String(rel || '').replace(/^\/+|\/+$/g, '');
     const from = this.abs(rel);
     if (!from || !fs.existsSync(from)) throw new Error(`No file “${rel}”.`);
     const dir = this.abs(String(folder || '').replace(/^\/+|\/+$/g, ''));
     if (!dir) throw new Error('No such folder.');
+    if (dir === from || dir.startsWith(from + path.sep)) throw new Error('A folder can’t go inside itself.');
     fs.mkdirSync(dir, { recursive: true });
-    const to = path.join(dir, free(dir, clean(name) || path.basename(from)));
-    move(from, to);
+    // A new name without its type keeps it ("Lease 2026" for "scan.pdf").
+    let as = clean(name) || path.basename(from);
+    if (name && fs.statSync(from).isFile() && path.extname(from) && extOf(as) !== extOf(from)) as += path.extname(from);
+    // The same file under its own name, or with other capitals, isn't in its own way.
+    let to = path.join(dir, as);
+    try { const a = fs.statSync(to), f = fs.statSync(from); if (a.ino !== f.ino || a.dev !== f.dev) to = path.join(dir, free(dir, as)); } catch (e) { to = path.join(dir, free(dir, as)); }
+    if (to !== from) move(from, to);
     const nrel = this.rel(to);
+    // What's known of folders goes with them (what's in them, pinned), and the history finds its files.
+    for (const r of this.db.prepare("select rel from folders where rel = ? or rel like ? escape '\\'").all(rel, rel.replace(/[%_\\]/g, '\\$&') + '/%')) this.db.prepare('update or replace folders set rel = ? where rel = ?').run(nrel + r.rel.slice(rel.length), r.rel);
+    for (const b of this.history) for (const it of b.items || []) if (it.to === from || (it.to && it.to.startsWith(from + path.sep))) it.to = to + it.to.slice(from.length);
+    this.saveHistory();
     const rows = this.db.prepare("select rel from files where rel = ? or rel like ? escape '\\'").all(rel, rel.replace(/[%_\\]/g, '\\$&') + '/%');
     for (const r of rows) {
       const n = nrel + r.rel.slice(rel.length);
@@ -598,12 +633,21 @@ class Files extends EventEmitter {
   search(q, limit) {
     const words = this.terms(q);
     if (!words.length) return [];
+    // Chinese, Japanese, Thai… are indexed a whole run of characters at a time: looked for as they're written.
+    const runs = words.filter((w) => CJK.test(w));
     const match = words.map((w) => `"${w.replace(/"/g, '')}"*`).join(' OR ');
     let rows = [];
     try {
       rows = this.db.prepare(`select rel, loc, snippet(parts, 3, '«', '»', '…', 18) snip, snippet(parts, 2, '«', '»', '…', 12) nsnip, bm25(parts, 0, 0, 4, 1) score
         from parts where parts match ? order by score limit ?`).all(match, (limit || 20) * 3);
     } catch (e) { return []; }
+    if (runs.length) {
+      const like = (c) => runs.map(() => `${c} like ? escape '\\'`).join(' or '), args = runs.map((w) => `%${w.replace(/[%_\\]/g, '\\$&')}%`);
+      for (const r of this.db.prepare(`select rel, loc, text, name from parts where ${like('text')} or ${like('name')} limit 200`).all(...args, ...args)) {
+        const w = runs.find((x) => `${r.text}\n${r.name}`.toLowerCase().includes(x)), src = r.text.toLowerCase().includes(w) ? r.text : r.name, at = src.toLowerCase().indexOf(w);
+        rows.push({ rel: r.rel, loc: r.loc, snip: `${at > 30 ? '…' : ''}${src.slice(Math.max(0, at - 30), at)}«${src.slice(at, at + w.length)}»${src.slice(at + w.length, at + 60)}…` });
+      }
+    }
     const out = [], per = {}, seen = new Set();
     for (const r of rows) {
       // A file read whole is one part with no place, like the row its name is in: one hit.

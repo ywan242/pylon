@@ -125,7 +125,7 @@ function tasksGroup() {
 }
 
 function render() {
-  if (!V.d) { $('main').innerHTML = '<div class="ui-empty"><h2>Connection removed</h2><p>Its memo was set aside.</p></div>'; return; }
+  if (!V.d) { V.html = ''; $('main').innerHTML = '<div class="ui-empty"><h2>Connection removed</h2><p>Its memo was set aside.</p></div>'; return; }
   const c = V.d.conn;
   document.title = c.name;
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
@@ -134,6 +134,9 @@ function render() {
     + `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}<button class="ui-button primary" data-act="new-task">New task</button></div></header>`;
   h += generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
   h += group('', row('Remove connection', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
+  // Only when something's different: drawing it again closes an open list and drops a click halfway.
+  if (h === V.html) return;
+  V.html = h;
   $('main').innerHTML = h;
 }
 
