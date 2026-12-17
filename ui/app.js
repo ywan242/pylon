@@ -471,6 +471,14 @@ let tabShown = '';
 function showTab() { const t = document.querySelector('#tabs .tabw.on'); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 window.addEventListener('resize', showTab);
 $('tabs').addEventListener('wheel', (e) => { if (!e.deltaX && e.deltaY) $('tabs').scrollLeft += e.deltaY; }, { passive: true });
+// A site's icon that doesn't load (many name one they don't have): never a broken picture.
+const NOICON = new Set();
+const favOf = (t) => (t.favicon && !NOICON.has(t.favicon) ? t.favicon : '');
+document.addEventListener('error', (e) => {
+  const i = e.target;
+  if (!i || i.tagName !== 'IMG' || !i.closest('.chip.fav')) return;
+  NOICON.add(i.getAttribute('src')); renderTabs(); renderBar();
+}, true);
 function tabLead(t) {
   if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
   if (t.kind === 'settings') return `<span class="chip gearchip">${ICON.gear}</span>`;
@@ -481,7 +489,7 @@ function tabLead(t) {
   if (t.kind === 'connection') return chip(t);
   // A page of a connection shows the connection's icon, as in the left panel; others, their own.
   if ((t.conn || t.kind === 'app') && (t.icon || t.letter)) return chip(t);
-  if (t.favicon) return `<span class="chip fav"><img src="${esc(t.favicon)}" alt=""></span>`;
+  if (favOf(t)) return `<span class="chip fav"><img src="${esc(favOf(t))}" alt=""></span>`;
   return `<span class="chip gearchip">${ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`;
 }
 function renderTabs() {
@@ -509,7 +517,7 @@ function renderBar() {
   $('fwd').disabled = !t.fwd;
   const ch = $('addrChip');
   // The page's own icon; else its connection's; else the connection's letter.
-  const img = t.favicon || t.icon;
+  const img = favOf(t) || (NOICON.has(t.icon) ? '' : t.icon);
   if (img) { ch.className = 'chip fav'; ch.style.background = ''; ch.innerHTML = `<img src="${esc(img)}" alt="">`; }
   else if (t.letter) { ch.className = 'chip'; ch.style.background = t.color; ch.style.color = t.fg || '#fff'; ch.textContent = t.letter; }
   else { ch.className = 'chip gearchip'; ch.style.background = ''; ch.innerHTML = ICON.web.replace('width="16" height="16"', 'width="13" height="13"'); }
