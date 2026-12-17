@@ -404,7 +404,8 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
   pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>)
   pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
   pyl web <conn> scroll [down|up]
-  pyl web <conn> screenshot [--full]         saves a PNG and prints its path: read that file to see it
+  pyl web <conn> screenshot [--full] [--out <file>]
+                                             saves a PNG and prints its path: read that file to see it
   pyl web <conn> wait <seconds|"text">
   pyl web <conn> back | forward | reload
 
@@ -1212,7 +1213,9 @@ function makePylon(o) {
       fs.writeFileSync(p, out_body(out_text(r)));
       return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}`, code: 0, file: p };
     }
-    if (action === 'screenshot') { const m = out.match(/saved to (\S+\.(png|jpe?g))/i); if (m) file = m[1]; out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
+    if (action === 'screenshot') { const m = out.match(/saved to (\/.+?\.(png|jpe?g))/i); if (m) file = m[1]; // (its path has a space in it)
+      if (file && outFile) { const p = outPath(outFile, ctx); fs.copyFileSync(file, p); return { out: `Screenshot saved: ${p}\nRead that file to see it.`, code: 0, file: p }; }
+      out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
     return { out, code: r.isError ? 1 : 0, file };
   }
 

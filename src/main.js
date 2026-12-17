@@ -759,6 +759,7 @@ const ACTIVE = new Set(['running', 'needs']);
 // The connections a task uses: the one it was started from, the ones picked or @named, and the
 // ones its pyl commands went to.
 const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
+const pylCmds = (cmd) => [...String(cmd || '').matchAll(new RegExp(PYL_CMD, 'g'))]; // all of them: one line can run several
 // The connections a task uses. since: only its commands from then on (a running task's current
 // turn, so a connection it touched hours ago doesn't show as in use now).
 // What this turn used, in the order it last used each (the last one is the one in use now): the
@@ -785,7 +786,7 @@ function turnUses(task) {
 function taskUses(task, since) {
   const out = new Set([task.connId, ...(task.mentions || [])].filter((id) => id && conns.get(id)));
   const steps = since ? task.steps.filter((s) => (s.at || 0) >= since) : task.steps;
-  for (const s of steps) { const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD); const c = m && conns.find(m[2]); if (c) out.add(c.id); }
+  for (const s of steps) if (s.kind === 'cmd') for (const m of pylCmds(s.cmd)) { const c = conns.find(m[2]); if (c) out.add(c.id); }
   const nc = notesConn();
   if (nc && steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(s.cmd))) out.add(nc.id);
   return out;
@@ -821,13 +822,14 @@ function taskPages(task) {
   const lastAt = (re) => { let at = 0; for (const st of task.steps) if (st.kind === 'cmd' && re.test(st.cmd)) at = Math.max(at, st.at || 0); return at; };
   const used = {};
   for (const s of task.steps) {
-    const m = s.kind === 'cmd' && s.cmd.match(PYL_CMD);
-    if (!m || (m[1] !== 'web' && m[1] !== 'ssh')) continue;
-    const c = conns.find(m[2]);
-    if (!c || c.kind !== m[1]) continue;
-    if (!order.includes(c)) order.push(c);
-    used[c.id] = Math.max(used[c.id] || 0, s.at || 0);
-    last = c;
+    if (s.kind === 'cmd') for (const m of pylCmds(s.cmd)) {
+      if (m[1] !== 'web' && m[1] !== 'ssh') continue;
+      const c = conns.find(m[2]);
+      if (!c || c.kind !== m[1]) continue;
+      if (!order.includes(c)) order.push(c);
+      used[c.id] = Math.max(used[c.id] || 0, s.at || 0);
+      last = c;
+    }
   }
   // A site it's waiting on the user for (a sign-in), even before its steps say so.
   for (const x of tabs.all()) {
@@ -1229,6 +1231,45 @@ function reveal(t) {
   stack();
   return true;
 }
+// A page an agent is about to click in or take a picture of: it must be drawn. Beside its task, when
+// that's what is on screen; else behind what the user is looking at, where it draws and takes
+// clicks unseen. What's on screen never changes for it, nor where the keyboard is.
+const commandTask = () => { const s = cmdScope.getStore(); const t = s && s.task ? conns.task(s.task) : null; return t && t.under && conns.task(t.under) ? conns.task(t.under) : t; };
+async function onStage(t) {
+  const seen = () => t.away || tabs.active === t || paneNow() === t;
+  if (seen()) return;
+  const a = tabs.active, task = commandTask();
+  if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed()) {
+    // Its panel goes to this page, opening if the user hasn't closed it.
+    if (!reveal(t)) a.wc.send('page:pane', { tab: t.id });
+    for (let i = 0; i < 8 && !seen(); i++) await new Promise((r) => setTimeout(r, 50));
+    if (seen()) { await new Promise((r) => setTimeout(r, 120)); return; }
+  }
+  await behind(t);
+}
+const BEHIND_MS = 4000; // kept drawn this long after its last use: an agent's next step is soon
+async function behind(t) {
+  clearTimeout(t.behindTimer);
+  t.behindTimer = setTimeout(() => {
+    t.behindTimer = null;
+    if (t.wc.isDestroyed() || t.away || tabs.active === t || paneNow() === t) return;
+    t.view.setVisible(false);
+  }, BEHIND_MS);
+  const cv = win.contentView;
+  if (cv.children[0] !== t.view) cv.addChildView(t.view, 0);
+  if (!t.view.getVisible()) { t.view.setVisible(true); await new Promise((r) => setTimeout(r, 120)); }
+}
+// A page that isn't on screen never keeps the keyboard (loading one, or an agent's click in it, takes
+// it): it goes straight back to where the user was typing. Nor one beside a task while an agent is
+// at work in it (touched, tabs.js): the user may be writing in the reply box.
+let lastFocus = null; // the page the keyboard was on last, of those the user can see
+app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
+  const t = tabs && tabs.all().find((x) => x.wc === wc);
+  const agents = t && Date.now() - (t.touched || 0) < 2500;
+  if (!t || t.away || tabs.active === t || (paneNow() === t && !agents)) { lastFocus = wc; return; }
+  const a = tabs.active, w = lastFocus && !lastFocus.isDestroyed() && lastFocus !== wc ? lastFocus : a && a.wc;
+  if (w && !w.isDestroyed()) w.focus();
+}));
 // A page an agent needs the user on (a sign-in): for a task, beside that task (the panel opening),
 // never a tab somewhere else; the task's own card points to it when another page is on screen.
 function showTab(t, taskId) {
@@ -2981,7 +3022,7 @@ function improvePrompt() {
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
 4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in this task's files, where the user sees them: name them Before and After, so the user sees what changed.
-   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task).
+   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -6412,6 +6453,38 @@ async function testCommand(cmd, arg) {
     await check('note', async () => { const n = B.notes && B.notes.list()[0]; return n ? openNote(n.rel, { task: id, ws: B.id }) : null; });
     return { ok: out.every((x) => x.ok), checks: out };
   }
+  if (cmd === 'test-stay') {
+    // An agent's commands on a website (open, scroll, click, a picture) must leave what's on screen
+    // alone, whichever page that is, and still work. {task, conn}: a task, a web connection.
+    const id = String((arg && arg.task) || ''), c = conns.get(String((arg && arg.conn) || ''));
+    if (!conns.task(id) || !c || c.kind !== 'web') return { error: 'Give a task and a website.' };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const run = (...argv) => cmdScope.run({ prompts: new Set(), task: id }, () => pylon.command(['web', c.id, ...argv], Object.assign(pylContext({ agent: 'Claude Code', task: id }), { userTask: true })));
+    const out = [];
+    const before = conns.task(id).steps;
+    conns.updateTask(id, { steps: before.concat([{ kind: 'cmd', cmd: `pyl web ${c.id} open`, state: 'ok', at: Date.now() }]) }); // the site is one of its pages, as when its agent runs it
+    const places = [['the Apps page', () => showSource('allapps')], ['a new task', () => newTask('')], ['its task, panel closed', async () => { openTask(id); await wait(1200); tabs.active.wc.send('page:pane', { act: 'hide' }); }], ['its task, panel open', async () => { openTask(id); await wait(600); tabs.active.wc.send('page:pane', { act: 'show' }); }]];
+    for (const [name, go] of places) {
+      await go(); await wait(1200);
+      const on = tabs.active;
+      on.wc.focus(); await wait(200);
+      let moved = '', stole = 0, worked = true;
+      const t = await ensureWebTab(c);
+      const eye = setInterval(() => { if (tabs.active !== on) moved = moved || tabs.active.wc.getURL(); if (t.wc.isFocused()) stole++; }, 20);
+      const said = {};
+      for (const argv of [['open', c.url], ['scroll', 'down'], ['screenshot'], ['click', 'Opens a new tab']]) {
+        if (argv[0] === 'click') await t.wc.executeJavaScript("{ const a = document.createElement('a'); a.href = location.href; a.target = '_blank'; a.textContent = 'Opens a new tab'; a.style = 'position:fixed;left:40px;top:40px;background:#fff;z-index:99999'; document.body.append(a); } 0");
+        const r = await run(...argv); if (r.code) worked = false; said[argv[0]] = `${r.code} ${String(r.out).split('\n')[0].slice(0, 160)}`; if (argv[0] === 'screenshot') said.px = (() => { try { const i = nativeImage.createFromPath(r.file); const b = i.toBitmap(); return `${i.getSize().width}x${i.getSize().height}, ${new Set(Array.from({ length: 4000 }, (_, k) => b.readUInt32LE(4 * Math.floor(k * b.length / 16000)))).size} colors`; } catch (e) { worked = false; return e.message; } })(); }
+      const pop = tabs.all().find((x) => x.opener === t);
+      if (!pop) worked = false;
+      const pv = paneNow(), beside = !!pv && (pv === t || pv === pop);
+      if (pop) { tabs.close(pop.id); await wait(300); }
+      clearInterval(eye);
+      out.push({ name, ok: !moved && !stole && worked && beside === /panel open/.test(name), moved, stole, beside, newTab: !!pop, said });
+    }
+    conns.updateTask(id, { steps: before });
+    return { ok: out.every((x) => x.ok), checks: out };
+  }
   if (cmd === 'test-countdown') {
     // Update Pylon's card with its countdown, on a task, updating nothing: shows how it went.
     const id = String((arg && arg.task) || '');
@@ -6936,6 +7009,10 @@ async function start() {
     touchID,
     partitionOf: (id) => conns.partitionOf(id),
     onSession: readySession,
+    // An agent's command for a task (pyl) never changes the tab on show, whatever it opens: its
+    // pages land beside its task. Only the user does (or Pylon, when the one on show closes).
+    mayShow: (t) => { const s = cmdScope.getStore(); if (!s || !s.task) return true; trace('stay ' + s.task, 'kept the screen as it was', t ? t.url || t.wc.getURL() : ''); return false; },
+    onScreen: (t) => t.away || tabs.active === t || paneNow() === t,
     onChange: () => pushState(),
     onActivate: () => { onShown(); syncCards(); layout(); stack(); pushState(); },
     onNavigate: () => { saveSession(); layout(); },
@@ -7048,7 +7125,7 @@ async function start() {
   if (app.isPackaged && !process.env.PYLON_DATA_DIR) app.setAsDefaultProtocolClient('pylon');
   startSharing();
   for (const u of linksEarly.splice(0)) offerShare(u);
-  tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, reveal });
+  tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
@@ -7207,7 +7284,7 @@ async function start() {
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: (body, src, signal, note) => {
-      const scope = { prompts: new Set() };
+      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '' };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, null); });
       return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], Object.assign(pylContext(body, note), { signal })));
     },

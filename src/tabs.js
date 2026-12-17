@@ -411,7 +411,10 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession, mayShow, onScreen }) {
+    // Whether the tab on show may change now: not from an agent's command (the user is looking).
+    this.mayShow = mayShow || (() => true);
+    this.onScreen = onScreen || ((t) => t.id === this.activeId); // the user sees it now
     this.partitionOf = partitionOf || (() => '');
     this.onSession = onSession || (() => {});
     this.place = place || (() => false);
@@ -459,15 +462,18 @@ class TabManager {
     t.view.setVisible(false);
     if (!o.adopt) t.go(url || NEWTAB);
     if (placed) this.onPlaced(t);
-    else if (o.activate !== false || !this.active) this.select(t.id);
+    // (A page that isn't on screen doesn't bring what it opens on screen.)
+    else if (!this.active || (o.activate !== false && this.mayShow() && !(o.opener && !this.onScreen(o.opener)))) this.select(t.id);
     else this.onActivate();
     this.changed(true);
     return t;
   }
 
-  select(id) {
+  // `force`: the one on show closed, so another must take its place.
+  select(id, force) {
     const t = this.get(id);
     if (!t) return null;
+    if (!force && this.active && this.activeId !== id && !this.mayShow(t)) return t;
     // In a window of its own: that window shows it; this one keeps what it shows.
     if (t.away) { this.onAway(t); return t; }
     this.activeId = id;
@@ -487,7 +493,7 @@ class TabManager {
     try { if (t.wc.debugger.isAttached()) t.wc.debugger.detach(); } catch (e) { /* ignore */ }
     try { t.wc.close(); } catch (e) { /* ignore */ }
     if (!this.list.length) { this.activeId = null; this.open(NEWTAB); return; }
-    if (this.activeId === id) this.select(next && this.get(next) ? next : this.list[Math.min(i, this.list.length - 1)].id);
+    if (this.activeId === id) this.select(next && this.get(next) ? next : this.list[Math.min(i, this.list.length - 1)].id, true);
     this.changed(true);
   }
 

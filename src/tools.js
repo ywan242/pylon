@@ -27,7 +27,7 @@ const KEYS = {
 };
 const MODS = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, command: 4, meta: 4, shift: 8 };
 
-function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve, offerSave, reveal }) {
+function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve, offerSave, onStage }) {
   // Values the browser has put into pages from the vault this session. They are blanked out of
   // anything a tool sends back, whichever way an agent comes across them.
   const secrets = new Set();
@@ -57,9 +57,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     }
     return tabs.active || tabs.open();
   };
-  // Input and screenshots go to the tab on show, so the user sees what the agent does: beside the
-  // task it's for, when that's open (reveal), else as the tab on show.
-  const show = async (t) => { if (tabs.activeId !== t.id && !(reveal && reveal(t))) { tabs.select(t.id); await sleep(120); } };
+  // Input and screenshots need the page drawn: beside its task when that's on screen, else behind
+  // what the user is looking at (main's onStage). Never by changing what they look at.
+  const show = async (t) => { if (tabs.activeId !== t.id) await onStage(t); };
 
   const wrap = (call, base) => (base ? `window.__cbBase = ${base};\n` : '') + PAGE_LIB + `\n(async () => { try { return { ok: await (${call}) }; } catch (e) { return { err: String(e && e.message || e) }; } })()`;
   const answer = (r) => {
