@@ -328,6 +328,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
 }, true);
+// Pictures come in one by one: the page is drawn again once for those that came together.
+function drawSoon() { clearTimeout(T.drawT); T.drawT = setTimeout(renderTask, 60); }
 const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // What a task made, under its answer: pictures as pictures (click: large), other files as links
 // (click: open). Right-click either: Show in Finder.
@@ -337,7 +339,7 @@ function outFiles(files, kb) {
   const pic = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
     const src = T.thumbs[k];
-    if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; renderTask(); }).catch(() => { T.thumbs[k] = null; }); }
+    if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; drawSoon(); }).catch(() => { T.thumbs[k] = null; }); }
     return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(f.name)} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(f.name)}</span></button>`;
   };
   return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}`
@@ -353,7 +355,7 @@ function youFiles(list) {
     const name = p.split('/').pop();
     if (IS_IMG.test(p)) {
       const src = T.thumbs[p];
-      if (src === undefined) { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; renderTask(); }).catch(() => { T.thumbs[p] = null; }); }
+      if (src === undefined) { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; drawSoon(); }).catch(() => { T.thumbs[p] = null; }); }
       if (src !== null) return `<button class="yimg" data-attview="${esc(p)}" title="${esc(name)}" aria-label="Show ${esc(name)} large">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
     }
     return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
@@ -718,7 +720,7 @@ function stepHtml(s, i, t, n, one) {
     const conn = s.cmd.split(' ')[2];
     const pg = (t.pages || []).find((p) => p.conn === conn || p.name.toLowerCase() === conn.toLowerCase());
     const src = T.shots[shot[1]];
-    if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; renderTask(); }).catch(() => { T.shots[shot[1]] = null; }); }
+    if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; drawSoon(); }).catch(() => { T.shots[shot[1]] = null; }); }
     if (src !== null) extra = `<button class="thumb" ${pg ? `data-ptab="${esc(pg.tab)}" title="Show the page"` : 'title="Screenshot"'}>${src ? `<img src="${esc(src)}" alt="Screenshot">` : '<span class="ph"></span>'}</button>`;
   }
   const gist = err ? errLine : s.state === 'run' ? '' : gistOf(s, d);
@@ -1225,6 +1227,9 @@ function renderTask() {
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
+  // Only what came in glides: a picture arriving, or the page drawn again, just stays at the end.
+  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}`, grew = said !== T.said;
+  T.said = said;
   const tall = scroller.scrollHeight, was = T.liveWas;
   patch($('convo'), h);
   rowsMove(was);
@@ -1239,7 +1244,7 @@ function renderTask() {
   put($('pbar'), paneOpen ? barHtml(cur) : '');
   $('pbar').hidden = !paneOpen;
   T.cur = cur;
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce || !grew ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
   T.drawnOnce = true;
   sendPane();
   if (T.howOpen || T.modeOpen) fitMenu();
@@ -1255,6 +1260,8 @@ function glide(by) {
   const p = T.glide && T.glide.effect.getComputedTiming().progress;
   const left = p == null ? 0 : T.glideBy * (1 - p);
   if (T.glide) T.glide.cancel();
+  T.glide = null;
+  if (Math.abs(by + left) > 600) return; // too far to be one glide: it's simply there
   T.glideBy = by + left;
   T.glideAt = performance.now();
   T.glide = el.animate([{ transform: `translateY(${T.glideBy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
