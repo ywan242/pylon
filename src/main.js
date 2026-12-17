@@ -3144,6 +3144,14 @@ function attachLines(files) {
   return `[The user attached ${files.length === 1 ? 'a file' : `${files.length} files`} to this message. Open ${files.length === 1 ? 'it' : 'them'} to see what ${files.length === 1 ? 'it is' : 'they are'} (images: view them with your file-reading tool):\n${files.map((f) => `- ${f}`).join('\n')}]`;
 }
 function taskPrompt(task, text, first) {
+  // Switched to another agent: the new one starts its own conversation, with the old one's in brief.
+  const ho = !first && (conns.task(task.id) || task).handoff;
+  if (ho) {
+    conns.updateTask(task.id, { handoff: '' });
+    const said = (conns.task(task.id) || task).steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text).slice(0, -1).slice(-60)
+      .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
+    return taskPrompt(task, `[The user switched this task to you from ${ho}. What was said so far (its files are in your working folder):]\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n[Now the user says:]\n${text}`, true);
+  }
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
@@ -3396,6 +3404,9 @@ function runTask(task, text, first, shown) {
   conns.updateTask(task.id, { turnAt: Date.now() }); // the files this turn makes show under it
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
+  // Review on (or just turned off): the agent is told, once, with this turn.
+  const rv = now.review ? 'on' : 'off';
+  if (rv !== (now.reviewSaid || 'off')) { conns.updateTask(task.id, { reviewSaid: rv }); text = REVIEW_WORDS[rv] + '\n\n' + text; }
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
 }
@@ -3507,6 +3518,26 @@ function onLive(id, it, keepDraft) {
     designDrafts.set(draft.item, Object.assign(draft, { task: id, n }));
     sendPages('designlive', { item: draft.item, draft: { board: draft.board, title: draft.title, w: draft.w, n, exists: draft.exists, kb: kbs, body: /<body[\s>]/i.test(draft.html), who: AGENT_LABEL[(conns.task(id) || {}).agent] || 'The agent' } });
   }
+}
+// Review (the toggle under a task's box): what the agent is told, and Pylon's check that it did.
+const REVIEW_WORDS = {
+  on: '[Review is on for this task (the user\'s choice): a second agent checks your work. Before each costly step (a long or paid run, spending money, sending, anything hard to undo) and before you say you\'re done, bring in a reviewer: pyl crew add reviewer --role "checks the work and finds what\'s wrong" --brief "<what to check and how: read the files, run the tests, try to break it; report concrete problems with where they are; don\'t fix them>" --can work, then pyl crew say "<what to check now>" --to reviewer. It has your rights (connections too). Fix what it finds and ask it again until it finds nothing that matters, then pyl crew end "<what was checked and fixed>". Say in your answer what the review found. Every turn that makes or changes something gets reviewed, however small; only a turn that just reads or answers needs none.]',
+  off: '[Review is off now (the user\'s choice): no reviewer is needed from here on.]',
+};
+// A task with Review on that ends a turn of real work without a reviewer: sent back once to get one.
+function reviewCheck(id) {
+  const t = conns.task(id);
+  if (!t || !t.review || t.status !== 'done' || (t.queue || []).length || (taskRunners.get(id) || {}).busy) return;
+  const since = t.turnAt || 0;
+  const steps = t.steps.filter((x) => (x.at || 0) >= since);
+  const worked = steps.some((x) => x.kind === 'cmd' && !/^(pyl (tasks|memo|list|help|ask)\b|Read |Glob|Grep|ls |cat |sed -n|head |tail |grep )/.test(String(x.cmd || ''))) || steps.some((x) => x.kind === 'files');
+  if (!worked || t.steps.some((x) => x.kind === 'crew' && (x.at || 0) >= since)) return;
+  const lastYou = [...t.steps].reverse().find((x) => x.kind === 'you' && !/^Pylon: /.test(String(x.text || '')));
+  const asked = lastYou ? lastYou.at : t.created || 1; // the task's first prompt isn't a step
+  if (t.reviewNudged === asked) return; // once per request of the user's
+  conns.updateTask(id, { reviewNudged: asked });
+  trace('review ' + id, 'sent back: no reviewer this turn');
+  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Bring one in now (pyl crew, as the review note said), fix what it finds, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.' }); } catch (e) { /* busy */ }
 }
 // Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
 // Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong
@@ -3625,6 +3656,7 @@ function wireTask(id, r) {
       dropAutoDesign(id);
       pushState();
       endCheck(id);
+      setTimeout(() => reviewCheck(id), 600);
       suggestNext(id);
     }
   });
@@ -5590,6 +5622,8 @@ async function pageCommand(t, cmd, arg) {
       const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
       if (how.model || how.effort) conns.updateTask(task.id, how);
+      // Review: a second agent checks the work (the toggle under the box, kept for the next task).
+      if (typeof a.review === 'boolean') { settings.set('review', a.review); if (a.review) conns.updateTask(task.id, { review: true }); }
       // Improve Pylon: there's one, and this is it from now on.
       if (a.improve) { conns.updateTask(task.id, Object.assign({ improve: true, name: 'Improve Pylon' }, workspaces.get(IMPROVE_WS) ? { ws: IMPROVE_WS } : {})); settings.set('improveTask', task.id); }
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
@@ -5600,13 +5634,35 @@ async function pageCommand(t, cmd, arg) {
       return task;
     }
     // A task's mode, changed from its reply box: the next action it takes goes by it.
+    case 'task-review': {
+      const t = conns.task(String(a.id));
+      if (!t) return false;
+      const on = !!a.on;
+      settings.set('review', on);
+      conns.updateTask(t.id, { review: on });
+      // Working: told between steps (as a message is); else with its next turn (runTask).
+      if ((taskRunners.get(t.id) || {}).busy) {
+        const q = (conns.task(t.id).queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text: on ? 'Review on' : 'Review off', full: REVIEW_WORDS[on ? 'on' : 'off'], at: Date.now() }]);
+        conns.updateTask(t.id, { queue: q, reviewSaid: on ? 'on' : 'off' });
+      }
+      return true;
+    }
     case 'task-mode': {
       if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
       return true;
     }
     // A task's model and effort ('' for the agent's default), from its reply box: its next turn uses them.
     case 'task-how': {
-      if (conns.task(String(a.id))) conns.updateTask(String(a.id), taskHow(a));
+      const t = conns.task(String(a.id));
+      if (!t) return true;
+      // Another agent: its own conversation starts, handed what was said so far at its next turn.
+      if (AGENT_LABEL[a.agent] && a.agent !== (t.agent || 'claude')) {
+        if ((taskRunners.get(t.id) || {}).busy) throw new Error('Wait until this step is done to switch agents.');
+        taskRunners.delete(t.id);
+        conns.updateTask(t.id, Object.assign(taskHow(a), { agent: a.agent, session: '', handoff: AGENT_LABEL[t.agent || 'claude'] || 'another agent' }));
+        return true;
+      }
+      conns.updateTask(t.id, taskHow(a));
       return true;
     }
     case 'task-get': {
@@ -6137,7 +6193,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'agents-ready': {
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
-      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
+      return { agent: settings.get('agent'), mode: settings.get('mode'), review: !!settings.get('review'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
     }
     // Terminals
     case 'term-start': {
@@ -6554,15 +6610,14 @@ function designChanged() {
 // pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
 // says so, like the agent's own live line.
 let crew = null;
-// A work member's access: the task agent's own (its sandbox, folders and pyl), under its own name,
-// without subagents; pyl knows it's a member (PYL_CREW) and keeps outward commands from it.
+// A work member's access: exactly the task agent's own (its sandbox, folders, pyl with the user's
+// connections and keys, subagents), under its own name; only running a crew stays the moderator's.
 function memberAccess(taskId, name) {
   const task = conns.task(taskId);
   const r = newRunner('claude', task);
   const p = r.pyl;
   const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name });
-  const off = ['Task', 'Agent', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
-  return { cwd: r.cwd, env, allow: p.allow.filter((x) => !off.includes(x)), deny: p.deny.concat(off, ['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings };
+  return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings };
 }
 function crewOn() {
   if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,

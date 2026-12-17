@@ -268,6 +268,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .eff { color: var(--text-faint); margin-left: 2px; }
+.modebtn .agn { color: var(--text-dim); margin-right: 6px; }
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s-2); }
 .ask .ui-field { background: var(--ask-well); color: var(--ask-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask-text) 12%, transparent); }
 .ask .ui-field::placeholder { color: var(--ask-dim); }
@@ -601,3 +602,9 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .suact { display: flex; gap: var(--s-2); align-items: center; flex: none; }
 .sumore { margin-top: var(--s-4); }
 .sumore a { color: var(--text-dim); }
+/* Review under the box: a second agent checks the work. On: tinted, as a chosen chip. */
+.reviewbtn { gap: 5px !important; border: 0; background: none; padding: 3px 8px; margin-left: -4px; border-radius: var(--r-md); color: var(--text-dim); font-size: var(--t-sm); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.reviewbtn svg { width: 13px; height: 13px; }
+.reviewbtn:hover { color: var(--text); background: var(--hover); }
+.reviewbtn.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 500; }
+.rvb { margin-left: 6px; vertical-align: 1px; }

@@ -726,7 +726,6 @@ function makePylon(o) {
   // isn't in a task), and a connection's own "Ask before", which is only ever stricter. "Always
   // allow … here" on a card lets that kind of action go ahead on that connection.
   async function allowed(conn, cls, who, card, ctx) {
-    if (ctx.crew && cls === 'danger') return false; // never for a crew member: the moderator does it, or asks
     const t = ctx.task && conns.task(ctx.task);
     if (!asksFirst(t && t.mode, conn, cls)) return true;
     ctx.asked = true;
@@ -2489,7 +2488,8 @@ function makePylon(o) {
     // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
     // you type while it works: they no longer wait for the end of a turn that may take an hour.
     if (sub === 'inbox') {
-      const text = ctx.task && o.takeInbox ? o.takeInbox(ctx.task) : '';
+      // A crew member's steps never take the moderator's messages.
+      const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task) : '';
       if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0 };
       return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
     }
@@ -3469,7 +3469,9 @@ function makePylon(o) {
   }
 
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
-  const CREW_OFF = new Set(['web', 'api', 'ssh', 'run', 'call', 'call-start', 'run-start', 'add', 'remove', 'rm', 'vault', 'on', 'triggers', 'trigger', 'ask', 'look', 'crew', 'about', 'limit']);
+  // A crew member has the task agent's own rights (connections, keys, questions to the user), all
+  // but running a crew of its own: the moderator runs the table.
+  const CREW_OFF = new Set(['crew']);
   const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
@@ -3553,8 +3555,8 @@ function makePylon(o) {
     if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
     // A crew member: apps, pictures, public pages and earlier tasks, not the user's connections,
     // keys, schedules or the user (those go through the moderator, the task's own agent).
-    if (ctx.crew && (CREW_OFF.has(verb) || (verb === 'tools' && name) || (verb === 'apps' && ['use', 'files', 'reply'].includes(name)) || (verb === 'memo' && rest.length))) {
-      return { out: `pyl ${verb}${name ? ' ' + name : ''} isn't for crew members: the user's connections, keys, schedules and questions to the user go through the moderator. Ask it in your message ("To Moderator: …").`, code: 77 };
+    if (ctx.crew && CREW_OFF.has(verb)) {
+      return { out: `pyl ${verb} isn't for crew members: the moderator runs the crew. Ask it in your message ("To Moderator: …").`, code: 77 };
     }
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
     if (CONN_VERBS.has(verb) && name) {

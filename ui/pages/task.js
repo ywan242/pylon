@@ -67,8 +67,8 @@ function buildNew() {
       <div class="under">
         <span class="it" id="selLabel"></span>
         <span class="sp"></span>
-        <label class="it agentsel"><select id="agent" aria-label="Agent">${[['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']].map(([k, n]) => `<option value="${k}" ${k === agent ? 'selected' : ''} ${R[k] === false ? 'disabled' : ''}>${n}${R[k] === false ? ' (not installed)' : ''}</option>`).join('')}</select></label><span class="howwrap" id="howNew"></span>
-        <span class="modewrap" id="modeNew"></span>
+        <input type="hidden" id="agent" value="${esc(agent)}"><span class="howwrap" id="howNew"></span>
+        <span class="modewrap" id="modeNew"></span><span id="reviewNew"></span>
       </div>
     </div>
   </div>`;
@@ -77,10 +77,11 @@ function buildNew() {
   p.addEventListener('keydown', onKey);
   p.addEventListener('click', mentionMenu);
   $('run').addEventListener('click', run);
-  $('agent').addEventListener('change', () => { T.model = ''; T.effort = ''; T.howOpen = false; agentHow(); });
   T.mode = R.mode || 'risky';
   agentHow();
   put($('modeNew'), modePicker(T.mode));
+  T.review = !!R.review;
+  put($('reviewNew'), reviewBtn(T.review));
   renderPick();
   sendable();
   p.focus();
@@ -98,6 +99,8 @@ function howDefault(agent) {
   return { model: m ? named(m) : o.modelName || 'Default', effort: e ? EFFORT_NAME[e] || e : EFFORT_NAME[o.effortName] || 'Default',
     modelNote: m ? '' : o.modelNote || '', effortNote: e ? '' : o.effortName === 'auto' ? (agent === 'claude' ? 'Claude picks per step' : 'The agent picks') : '' };
 }
+const AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']];
+const AGENT_NAME = Object.fromEntries(AGENTS);
 function howPicker(agent, model, effort) {
   const o = ((T.ready || {}).options || {})[agent] || { models: [], efforts: [] };
   const d = howDefault(agent);
@@ -108,19 +111,33 @@ function howPicker(agent, model, effort) {
   // agent picking it per step, said as "Auto effort" so it isn't read as the approval mode.
   const eff = levels.length ? (effort ? EFFORT_NAME[effort] || effort : d.effort) : '';
   const label = `${esc(mName)}${eff ? `<span class="eff">${esc(eff === 'Auto' || eff === 'Default' ? eff + ' effort' : eff)}</span>` : ''}`;
-  const item = (kind, v, n, note, on) => `<button role="menuitemradio" aria-checked="${on}" data-how="${kind}" data-v="${esc(v)}"><span class="mt"><span>${esc(n)}</span>${note ? `<span class="md">${esc(note)}</span>` : ''}</span>${on ? ICONS.check : '<i class="nochk"></i>'}</button>`;
+  const item = (kind, v, n, note, on, ag) => `<button role="menuitemradio" aria-checked="${on}" data-how="${kind}" data-v="${esc(v)}"${ag ? ` data-agent="${esc(ag)}"` : ''}><span class="mt"><span>${esc(n)}</span>${note ? `<span class="md">${esc(note)}</span>` : ''}</span>${on ? ICONS.check : '<i class="nochk"></i>'}</button>`;
   const hd = (t) => `<div class="mhd">${t}</div>`;
-  const models = o.models.filter((x) => x.name !== d.model);
+  // Every coding agent that's ready, each with its models: picking another's switches the agent
+  // (a task carries on with it, handed the conversation so far).
+  const R = T.ready || {};
+  const ready = AGENTS.filter(([k]) => k === agent || R[k]);
+  const listOf = (k) => {
+    const ok = (R.options || {})[k] || { models: [] }, dd = howDefault(k), mine = k === agent;
+    return (ready.length > 1 ? hd(AGENT_NAME[k]) : hd('Model'))
+      + item('model', '', dd.model, ['Your default', dd.modelNote].filter(Boolean).join(' · '), mine && !model, k)
+      + ok.models.filter((x) => x.name !== dd.model).map((x) => item('model', x.id, x.name, x.note || '', mine && x.id === model, k)).join('');
+  };
   const menu = !T.howOpen ? '' : `<div class="modemenu howmenu boxmenu" role="menu">`
-    + hd('Model') + item('model', '', d.model, ['Your default', d.modelNote].filter(Boolean).join(' · '), !model)
-    + models.map((x) => item('model', x.id, x.name, x.note || '', x.id === model)).join('')
+    + ready.map(([k]) => listOf(k)).join('')
     + (levels.length ? hd('Effort') + item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)
       + levels.filter((l) => EFFORT_NAME[l] !== d.effort).map((l) => item('effort', l, EFFORT_NAME[l] || l, EFFORT_NOTE[l] || '', l === effort)).join('') : '')
     + `<div class="mfoot">Just this task. Defaults are in Settings › Agents.</div></div>`;
-  return `<button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen ? 'true' : 'false'}" title="Model and effort for this task">${label}${ICONS.chev}</button>` + menu;
+  return `<button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen ? 'true' : 'false'}" title="Agent, model and effort for this task"><span class="agn">${esc(AGENT_NAME[agent] || agent)}</span>${label}${ICONS.chev}</button>` + menu;
 }
-function setHow(kind, v) {
+function setHow(kind, v, ag) {
   T.howOpen = false;
+  // Another agent's model: the task (or the new one) moves to that agent.
+  if (kind === 'model' && ag && ag !== (T.task ? T.task.agent || 'claude' : $('agent').value)) {
+    if (T.task) { T.task.agent = ag; T.task.model = v; T.task.effort = ''; call('task-how', { id: T.task.id, agent: ag, model: v, effort: '' }); renderTask(); }
+    else { $('agent').value = ag; T.model = v; T.effort = ''; agentHow(); }
+    return;
+  }
   if (T.task) {
     T.task[kind] = v;
     call('task-how', { id: T.task.id, model: T.task.model || '', effort: T.task.effort || '' });
@@ -137,6 +154,16 @@ function toggleHow() {
 // The mode: what the agent asks you before. A new task starts in Settings › Approval's; each task
 // keeps its own, and its reply box can change it.
 const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before anything that clicks, writes or sends.']];
+// Review: a second agent (a crew member with the agent's own rights) checks the work before each
+// costly step and before the task says it's done. Kept as left for the next task.
+const REVIEW_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4l3 3M5.3 7.1l1.2 1.2 2.3-2.4"/></svg>';
+function reviewBtn(on) {
+  return `<button class="it reviewbtn${on ? ' on' : ''}" data-act="review" aria-pressed="${on}" data-tip="${on ? 'A second agent checks the work before costly steps and before it’s done. Click to turn off' : 'Have a second agent check the work'}">${REVIEW_ICON}Review</button>`;
+}
+function toggleReview() {
+  if (T.task) { T.task.review = !T.task.review; call('task-review', { id: T.task.id, on: T.task.review }); renderTask(); }
+  else { T.review = !T.review; put($('reviewNew'), reviewBtn(T.review)); }
+}
 function modePicker(mode) {
   const cur = MODES.find((m) => m[0] === mode) || MODES[1];
   return `<button class="it modebtn" data-act="mode" aria-haspopup="menu" aria-expanded="${T.modeOpen ? 'true' : 'false'}" title="What the agent asks you before">${esc(cur[1])}${ICONS.chev}</button>`
@@ -337,7 +364,7 @@ async function run() {
   if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, review: !!T.review, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
     T.att = [];
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
@@ -716,7 +743,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (rt || qq) busy = false;
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
     put($('dbox'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
-      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
+      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span>${reviewBtn(!!t.review)}</div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
     T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
@@ -994,6 +1021,7 @@ function renderTask() {
   }
   T.pane.drawn = true;
   $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
+  if (t.review) $('ttl').insertAdjacentHTML('beforeend', ' <span class="ui-badge accent rvb">Reviewed</span>');
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1178,7 +1206,7 @@ document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
-  if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || ''); return; }
+  if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
   if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
@@ -1277,6 +1305,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
   else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
   else if (act === 'mode') { T.howOpen = false; toggleMode(); }
+  else if (act === 'review') toggleReview();
   else if (act === 'how') toggleHow();
   else if (act === 'add') call('add-conn', {});
   else if (act === 'plus') { T.plusOpen = !T.plusOpen; $('plusmenu').hidden = !T.plusOpen; }
