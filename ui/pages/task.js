@@ -1424,7 +1424,7 @@ document.addEventListener('click', async (e) => {
     const ic = b.dataset.who ? null : el('.isl .ic'), uses = (T.task && T.task.uses) || [], last = uses[uses.length - 1];
     if (!ic && b.dataset.who) { T.member = b.dataset.who; T.stick = true; renderTask(); return; }
     const use = ic ? ic.dataset.id : last && last.id;
-    if (use) call('task-show', { id: T.id, use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err)));
+    if (use && !/^crew:/.test(use)) call('task-show', { id: T.id, use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err)));
     return;
   }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
