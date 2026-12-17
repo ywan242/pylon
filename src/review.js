@@ -110,7 +110,7 @@ function looksOnly(cmd) {
   if (/\bcurl\b/.test(s) && /\s(-\w*[XdFTOK]|--(request|data|form|upload|json|remote|config)\S*|-\w*o(?!\s*\/dev\/null)|--output)/.test(s)) return false;
   for (const m of s.matchAll(/\bgit\s+(\S+)/g)) if (!/^(status|log|diff|show)$/.test(m[1])) return false;
   for (const m of s.matchAll(/\bpyl\s+(\S+)(?:\s+(\S+))?/g)) if (!(/^(list|help)$/.test(m[1]) || (m[1] === 'tasks' && /^(show|status|list)$/.test(m[2] || 'list')) || (m[1] === 'pylon' && /^(state|errors|log|versions)$/.test(m[2] || '')))) return false;
-  return [...s.matchAll(/(?:^|[;&|\n(`]|\b(?:if|while|until|do|then|else)\s)\s*([^\s;&|()`]+)/g)].every((m) => READS.has(m[1]) || /^(if|while|until|do|then|else)$/.test(m[1]));
+  return [...s.matchAll(/(?<=^|[;&|\n(`]\s*|\b(?:if|while|until|do|then|else)\s+)([^\s;&|()`]+)/g)].every((m) => READS.has(m[1]) || /^(if|while|until|do|then|else)$/.test(m[1]));
 }
 
 module.exports = { ROLE, looksOnly, SYSTEM, NEXT, entries, record, whole, parse, push, SENDS };
