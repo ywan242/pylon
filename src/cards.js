@@ -4,6 +4,7 @@
 // payment company's own site (Stripe, Shopify): Pylon looks in every frame of the page, and the
 // numbers go from the vault into the page without passing through any agent.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { guess, valueFor, brand } = require('./vault');
 
@@ -66,12 +67,12 @@ class Cards {
     this.onChange = () => {};
   }
   data() {
-    if (!this.d) { try { this.d = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.d = {}; } }
+    if (!this.d) { this.d = KEEP.readJson(this.file, {}, KEEP.isMap); }
     this.d.rules = this.d.rules || {};
     this.d.payments = this.d.payments || [];
     return this.d;
   }
-  save() { fs.writeFileSync(this.file, JSON.stringify(this.d, null, 1)); this.onChange(); }
+  save() { KEEP.writeJson(this.file, this.d); this.onChange(); }
 
   // What the user lets agents do with a card. A new card: agents may use it, every payment asks.
   rules(id) { return Object.assign({ agents: true, perPay: 0, perMonth: 0, askCvc: false }, this.data().rules[id] || {}); }

@@ -7,6 +7,7 @@
 // the user picks which connections fill its roles. New versions come in by themselves unless they
 // need a connection the user hasn't picked, or a newer Pylon: then they ask.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { APPS_API } = require('./apps');
@@ -16,8 +17,8 @@ const FRESH = 24 * 3600 * 1000;         // look for new versions once a day
 const SOON = 3600 * 1000;               // and when All apps opens, if the last look is older than this
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
 
-function readJson(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } }
-function writeJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); }
+const readJson = (f, d) => KEEP.readJson(f, d);
+function writeJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); KEEP.writeJson(f, v); }
 
 // Where the catalog is and the key it's signed with. A test copy (PYLON_DEV) may point at another.
 function config() {

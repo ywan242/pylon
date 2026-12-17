@@ -278,6 +278,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     else if (url === 'reload') t.wc.reload();
     else {
       if (internal(normalize(url))) throw new ToolError('That is one of the browser’s own pages. Agents can’t open them; the user can, from the sidebar.');
+      if (!/^(https?:|about:blank$)/i.test(normalize(url))) throw new ToolError('Only http and https addresses open here.');
       // Done when it has loaded, or shortly after its document is ready (some pages never finish).
       const going = t.go(normalize(url));
       await sleep(150);

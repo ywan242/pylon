@@ -6,6 +6,7 @@
 // bursts of events, and never firing on a change the trigger's own run made.
 // A trigger is a file in ~/Pylon/Triggers/<id>.json, readable by people and agents.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
@@ -104,7 +105,7 @@ class Triggers extends EventEmitter {
     this.pending = new Map(); // id → { events, timer }
     this.running = new Set();
   }
-  save(t) { fs.writeFileSync(path.join(this.dir, t.id + '.json'), JSON.stringify(t, null, 2)); this.emit('change', t.owner); }
+  save(t) { KEEP.writeJson(path.join(this.dir, t.id + '.json'), t); this.emit('change', t.owner); }
   list(owner) { return [...this.items.values()].filter((t) => !owner || t.owner === owner).sort((a, b) => a.created - b.created); }
   get(id) { return this.items.get(String(id)) || null; }
   add({ owner, when, cond, act, name, by }) {

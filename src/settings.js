@@ -3,6 +3,7 @@
 // the browser's data folder.
 const EventEmitter = require('events');
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 
 const DEFAULTS = {
@@ -70,8 +71,7 @@ class Settings extends EventEmitter {
     this.file = path.join(dir, 'settings.json');
     this.visitsFile = path.join(dir, 'visits.json');
     this.pagesFile = path.join(dir, 'history.json');
-    let saved = {};
-    try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* first run */ }
+    const saved = KEEP.readJson(this.file, {}, KEEP.isMap);
     this.v = Object.assign({}, DEFAULTS, saved);
     this.v.models = Object.assign({}, DEFAULTS.models, saved.models || {});
     this.v.efforts = Object.assign({}, DEFAULTS.efforts, saved.efforts || {});
@@ -80,9 +80,9 @@ class Settings extends EventEmitter {
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
-    try { this.visits = JSON.parse(fs.readFileSync(this.visitsFile, 'utf8')); } catch (e) { this.visits = []; }
+    this.visits = KEEP.readJson(this.visitsFile, [], KEEP.isList);
     // Pages, for suggestions as you type an address: one row per address, most recent kept.
-    try { this.pages = JSON.parse(fs.readFileSync(this.pagesFile, 'utf8')); } catch (e) { this.pages = []; }
+    this.pages = KEEP.readJson(this.pagesFile, [], KEEP.isList);
     this.visitTimer = null;
   }
 
@@ -110,7 +110,7 @@ class Settings extends EventEmitter {
       if (a === 'vaultNever' || a === 'chromeSites') value = Array.from(new Set((value || []).map(String))).slice(0, 500);
       this.v[a] = value;
     }
-    fs.writeFileSync(this.file, JSON.stringify(this.v, null, 2), { mode: 0o600 });
+    KEEP.writeJson(this.file, this.v, { mode: 0o600 });
     this.emit('change', a, this.v[a]);
     return this.all;
   }
@@ -138,8 +138,8 @@ class Settings extends EventEmitter {
     clearTimeout(this.visitTimer);
     this.visitTimer = setTimeout(() => {
       try {
-        fs.writeFileSync(this.visitsFile, JSON.stringify(this.visits), { mode: 0o600 });
-        fs.writeFileSync(this.pagesFile, JSON.stringify(this.pages), { mode: 0o600 });
+        KEEP.write(this.visitsFile, JSON.stringify(this.visits), { mode: 0o600 });
+        KEEP.write(this.pagesFile, JSON.stringify(this.pages), { mode: 0o600 });
       } catch (e) { /* ignore */ }
     }, 1000);
   }

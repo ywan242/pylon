@@ -5,6 +5,7 @@
 // unless it needs a connection they haven't picked, or a newer Pylon: then they're asked, and keep
 // the version they have until they say yes. Guests only receive: the link is a view link.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { appFiles } = require('./builds');
 const { CMD_RE, RESERVED, APPS_API } = require('./apps');
@@ -12,8 +13,8 @@ const { CMD_RE, RESERVED, APPS_API } = require('./apps');
 const MAX_BYTES = 700 * 1024; // what fits in one change on the relay, sealed
 const KIND_WORD = { web: 'website', api: 'API', ssh: 'SSH host' };
 
-function readJson(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } }
-function writeJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); }
+const readJson = (f, d) => KEEP.readJson(f, d);
+function writeJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); KEEP.writeJson(f, v); }
 // A file as a value: its text, or { b64 } when it isn't text.
 function fileValue(buf) { const s = buf.toString('utf8'); return Buffer.from(s, 'utf8').equals(buf) ? s : { b64: buf.toString('base64') }; }
 const fileBuf = (v) => (v && typeof v === 'object' && v.b64 ? Buffer.from(v.b64, 'base64') : Buffer.from(String(v), 'utf8'));

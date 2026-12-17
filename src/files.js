@@ -7,6 +7,7 @@
 // they can be searched, and asked about: the agent answers from the parts that match, citing them.
 // Pylon's own data lives in ~/Pylon/Files/.pylon (the index, the history, folders' notes).
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -99,7 +100,7 @@ class Files extends EventEmitter {
       create table if not exists folders (rel text primary key, about text default '', pinned int default 0);
       create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
     this.histFile = path.join(this.meta, 'history.json');
-    try { this.history = JSON.parse(fs.readFileSync(this.histFile, 'utf8')); } catch (e) { this.history = []; }
+    this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
     for (const b of this.history) if (b.state === 'working') b.state = 'stopped';
     this.queue = [];
     this.working = null;
@@ -110,7 +111,7 @@ class Files extends EventEmitter {
     } catch (e) { /* no watching: scans on open */ }
   }
   soon() { clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
-  saveHistory() { fs.writeFileSync(this.histFile, JSON.stringify(this.history.slice(-200), null, 2)); }
+  saveHistory() { KEEP.writeJson(this.histFile, this.history.slice(-200)); }
   changed() { clearTimeout(this.chTimer); this.chTimer = setTimeout(() => this.emit('change'), 150); }
 
   /* ---------- Where things are ---------- */

@@ -5,6 +5,7 @@
 // Calendar, plus the scheduled triggers of every other connection, shown here by main.js.
 // Times are local: "2026-12-07T08:00", or "2026-12-07" for a whole day.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
@@ -30,12 +31,14 @@ class Calendar extends EventEmitter {
     fs.mkdirSync(dir, { recursive: true });
     this.calFile = path.join(dir, 'calendars.json');
     this.entFile = path.join(dir, 'entries.json');
-    try { this.cals = JSON.parse(fs.readFileSync(this.calFile, 'utf8')); } catch (e) { this.cals = DEFAULT_CALS.map((c) => Object.assign({}, c)); this.saveCals(); }
+    this.cals = KEEP.readJson(this.calFile, null, KEEP.isList);
+    if (!this.cals) { this.cals = DEFAULT_CALS.map((c) => Object.assign({}, c)); this.saveCals(); }
     if (!this.cals.some((c) => c.agents)) { this.cals.push(Object.assign({}, DEFAULT_CALS[3])); this.saveCals(); }
-    try { this.entries = JSON.parse(fs.readFileSync(this.entFile, 'utf8')); } catch (e) { this.entries = []; this.saveEntries(); }
+    this.entries = KEEP.readJson(this.entFile, null, KEEP.isList);
+    if (!this.entries) { this.entries = []; this.saveEntries(); }
   }
-  saveCals() { fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2)); this.emit('change'); }
-  saveEntries() { fs.writeFileSync(this.entFile, JSON.stringify(this.entries, null, 2)); this.emit('change'); }
+  saveCals() { KEEP.writeJson(this.calFile, this.cals); this.emit('change'); }
+  saveEntries() { KEEP.writeJson(this.entFile, this.entries); this.emit('change'); }
   cal(id) { return this.cals.find((c) => c.id === id) || null; }
   calFor(name) { const q = String(name || '').trim().toLowerCase(); return this.cals.find((c) => c.id === q || c.name.toLowerCase() === q) || null; }
   addCal(name) {
@@ -159,11 +162,11 @@ class Calendar extends EventEmitter {
   applyFiles(next) {
     this.cals = next.cals;
     this.entries = next.entries;
-    fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2));
+    KEEP.writeJson(this.calFile, this.cals);
     this.saveEntries();
   }
   // The files back as Pylon has them (an edit the user said no to, or one never checked).
-  restoreFiles() { fs.writeFileSync(this.calFile, JSON.stringify(this.cals, null, 2)); fs.writeFileSync(this.entFile, JSON.stringify(this.entries, null, 2)); }
+  restoreFiles() { KEEP.writeJson(this.calFile, this.cals); KEEP.writeJson(this.entFile, this.entries); }
   // Each time an entry happens between two moments: { entry, start: Date, end: Date }.
   occurrences(from, to) {
     const out = [];

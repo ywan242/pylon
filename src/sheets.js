@@ -13,6 +13,7 @@
 // would lose them. .xls, .ods and .numbers open read-only too (SheetJS reads them): an editable
 // .xlsx copy is one click.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -675,12 +676,12 @@ class Sheets extends EventEmitter {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, SELF), { recursive: true });
     this.metaFile = path.join(dir, SELF, 'sheets.json');
-    try { this.meta = JSON.parse(fs.readFileSync(this.metaFile, 'utf8')); } catch (e) { this.meta = {}; }
+    this.meta = KEEP.readJson(this.metaFile, {}, KEEP.isMap);
     if (!this.meta.books) this.meta.books = {}; // abs path → {by, at, opened}
     this.open = new Map(); // abs path → Book (or a promise of one)
     setInterval(() => this.tidy(), 60000).unref();
   }
-  saveMeta() { try { fs.writeFileSync(this.metaFile, JSON.stringify(this.meta, null, 2)); } catch (e) { /* later */ } }
+  saveMeta() { try { KEEP.writeJson(this.metaFile, this.meta); } catch (e) { /* later */ } }
   // A sheet in ~/Pylon/Sheets by its name (with or without .xlsx), or a spreadsheet anywhere by its path.
   resolve(q, base) {
     q = String(q || '').trim().replace(/^~(?=$|\/)/, require('os').homedir());

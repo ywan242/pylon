@@ -301,7 +301,21 @@ class Tab {
       wc.executeJavaScript(`document.open();document.write(${JSON.stringify(errorPage(code, desc, url))});document.close();`).catch(() => {});
       changed();
     });
-    wc.on('render-process-gone', (e, d) => { this.error = { code: d.reason, desc: 'The page crashed', url: this.url }; changed(); });
+    // A page that crashed opens again by itself, once; if it goes on crashing, it says so.
+    wc.on('render-process-gone', (e, d) => {
+      const url = this.url;
+      if (d.reason === 'clean-exit') return;
+      console.error(`Page crashed (${d.reason}):`, String(url).split(/[?#]/)[0]);
+      const again = Date.now() - (this.crashedAt || 0) < 60000;
+      this.crashedAt = Date.now();
+      setTimeout(() => {
+        if (wc.isDestroyed() || this.mgr.get(this.id) !== this) return;
+        if (!again) { wc.loadURL(url).catch(() => {}); return; }
+        wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(d.reason, 'The page keeps crashing', url))).catch(() => {});
+      }, 300);
+      this.error = { code: d.reason, desc: 'The page crashed', url };
+      changed();
+    });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
     wc.setWindowOpenHandler(({ disposition }) => ({
@@ -431,6 +445,7 @@ class TabManager {
     this.onFavicon = onFavicon || (() => {});
     this.background = background || (() => '#FFFFFF');
     this.list = [];
+    this.leaving = new Set(); // closed, saving what was typed in them
     this.activeId = null;
     this.n = 0;
     this.onChange = onChange;
@@ -484,6 +499,15 @@ class TabManager {
   }
 
   // `next` is the tab to show instead, when this one was showing.
+  // A page of Pylon's with something typed and not saved yet saves it before it goes.
+  async leave(t) {
+    if (!t.unsaved || t.wc.isDestroyed()) return;
+    this.leaving.add(t);
+    try { await Promise.race([t.wc.executeJavaScript('window.pylonLeave && window.pylonLeave().then(() => 1)'), new Promise((r) => setTimeout(r, 3000))]); } catch (e) { console.error('Saving a page on its way out:', e.message); }
+    t.unsaved = false;
+    this.leaving.delete(t);
+  }
+
   close(id, next) {
     const i = this.list.findIndex((t) => t.id === id);
     if (i < 0) return;
@@ -491,7 +515,7 @@ class TabManager {
     this.onClosed(t);
     try { this.win.contentView.removeChildView(t.view); } catch (e) { /* already gone */ }
     try { if (t.wc.debugger.isAttached()) t.wc.debugger.detach(); } catch (e) { /* ignore */ }
-    try { t.wc.close(); } catch (e) { /* ignore */ }
+    this.leave(t).then(() => { try { t.wc.close(); } catch (e) { /* ignore */ } });
     if (!this.list.length) { this.activeId = null; this.open(NEWTAB); return; }
     if (this.activeId === id) this.select(next && this.get(next) ? next : this.list[Math.min(i, this.list.length - 1)].id, true);
     this.changed(true);

@@ -37,11 +37,12 @@ async function save() {
   await call('memo-set', { id: ID, text: M.head + text + (M.blank && !/^## /m.test(text) ? '\n\n' + M.blank + '\n' : '') });
   M.saved = text;
   M.at = Date.now();
+  if (box.value === text) call('unsaved', false).catch(() => {});
   status('Saved');
 }
-box.addEventListener('input', () => { status('Editing…'); clearTimeout(M.timer); M.timer = setTimeout(save, 700); });
+box.addEventListener('input', () => { status('Editing…'); call('unsaved', true).catch(() => {}); clearTimeout(M.timer); M.timer = setTimeout(save, 700); });
 box.addEventListener('blur', save);
-window.addEventListener('beforeunload', save);
+window.pylonLeave = save; // Pylon waits for it before this page closes
 document.addEventListener('keydown', (e) => { if (e.key === 's' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
 $('file').addEventListener('click', () => call('memo-reveal', ID));
 api.on('memo', (id) => { if (id === ID) load(); });

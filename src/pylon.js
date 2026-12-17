@@ -622,6 +622,14 @@ const readsHow = (p) => /^sysctl(\s+-[a-vx-zA-Z]+)*(\s+[\w.]+)*$/.test(p) || /^m
 const DANGER_CMDS = /(^|\s|;|&&|\|)(rm|rmdir|dd|mkfs\S*|shutdown|reboot|halt|kill|pkill|killall|truncate|shred)(\s|$)|systemctl\s+(stop|restart|disable|mask)|git\s+push|docker\s+(rm|rmi|stop|kill)|drop\s+(table|database)|delete\s+from/i;
 // Host names whose pages are sign-in steps, whatever the page shows.
 const SIGNIN_HOSTS = new Set(['signin', 'login', 'auth', 'sso', 'accounts', 'id', 'identity', 'passport', 'idp']);
+// Is this address the API's own: the same site, at its base path or under it? (Starting with the
+// same letters isn't enough: api.example.com.other.net does too, and the key goes with the call.)
+function underBase(base, url) {
+  let b, u;
+  try { b = new URL(base); u = new URL(url); } catch (e) { return false; }
+  const at = b.pathname.replace(/\/+$/, '');
+  return u.origin === b.origin && !u.username && !u.password && (u.pathname === at || u.pathname.startsWith(at + '/'));
+}
 // An address that is part of signing in: a sign-in path (/login, /signin…), or a sign-in host
 // (us-east-2.signin.aws.amazon.com, login.microsoftonline.com, accounts.google.com), whose steps
 // without a password box (the account ID, a code, a passkey) still aren't signed in.
@@ -673,12 +681,30 @@ function makePylon(o) {
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
   const taskDir = (id) => { const t = conns.task(String(id)); const d = path.join(o.wsDir ? o.wsDir(t && t.ws) : filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
+  // Files Pylon reads or writes for an agent: never where the agent itself may not go. Links are
+  // followed first, so one can't lead there.
+  const real = (p) => {
+    const rest = [];
+    for (let d = p; ; d = path.dirname(d)) {
+      try { return path.join(fs.realpathSync(d), ...rest); } catch (e) { if (path.dirname(d) === d) return p; rest.unshift(path.basename(d)); }
+    }
+  };
+  const within = (p, dir) => p === dir || p.startsWith(dir + path.sep);
+  function mayTouch(file, writing) {
+    const p = real(file), home = require('os').homedir(), data = real(dataDir);
+    const no = (where) => { throw new Error(`${file} is in ${where}, which agents can't ${writing ? 'write to' : 'read'}.`); };
+    if (within(p, data) && !within(p, path.join(data, 'downloads')) && !within(p, real(filesRoot))) no('Pylon\'s own data folder');
+    if (within(p, real(sshDir))) no('Pylon\'s SSH sessions');
+    if (within(p, real(path.join(home, 'Library', 'Keychains')))) no('the Keychain');
+    if (within(p, real(path.join(home, '.ssh'))) && (writing || !/(\.pub|known_hosts|allowed_signers)$/.test(p))) no('~/.ssh');
+    return p;
+  }
+  // A file an agent names (from its own folder, its task's, or a full path), to read.
+  const inPath = (f, ctx) => mayTouch(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())));
   function outPath(file, ctx) {
     const base = ctx.task ? taskDir(ctx.task) : ctx.cwd || path.join(dataDir, 'downloads');
     const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : base, String(file).replace(/^~(?=$|\/)/, require('os').homedir()));
-    // Anywhere but Pylon's own data folder (its downloads folder aside).
-    const inData = (p === dataDir || p.startsWith(dataDir + path.sep)) && !p.startsWith(path.join(dataDir, 'downloads') + path.sep) && !p.startsWith(filesRoot + path.sep);
-    if (inData) throw new Error(`--out can't write into Pylon's own data folder. Give a file name (it goes in your working folder) or another path.`);
+    mayTouch(p, true);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     return p;
   }
@@ -1143,6 +1169,7 @@ function makePylon(o) {
     if (action === 'open') {
       const to = rest[0] || '';
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
+      if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       detail = args.url;
     } else if (['back', 'forward', 'reload'].includes(action)) args.url = action;
     else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
@@ -1230,10 +1257,10 @@ function makePylon(o) {
       const a = argv[i];
       if (a === '--json' || a === '--data' || a === '-d') { body = bodyArg(argv[++i], ctx); if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
       else if (a === '-H' || a === '--header') { const h = argv[++i] || ''; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); }
-      else if (a === '--out') out = argv[++i];
+      else if (a === '--out') out = outPath(argv[++i] || '', ctx);
     }
     const url = /^https?:\/\//.test(p) ? p : conn.baseUrl + (p.startsWith('/') ? p : '/' + p);
-    if (!url.startsWith(conn.baseUrl)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
+    if (!underBase(conn.baseUrl, url)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
     const cls = classifyApi(method, p);
     const reads = cls === 'read';
     const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send' };
@@ -1355,11 +1382,8 @@ function makePylon(o) {
     if (typeof v !== 'string' || !v.startsWith('@') || v.length < 2) return v;
     const c = ctx || {};
     const f = path.resolve(c.task && !(c.cwd && path.isAbsolute(c.cwd)) ? taskDir(c.task) : c.cwd || process.cwd(), v.slice(1).replace(/^~(?=$|\/)/, require('os').homedir()));
-    let real = f;
-    try { real = fs.realpathSync(f); } catch (e) { /* reported below */ }
-    // Never Pylon's own data (its vault, sign-ins, settings) into a request.
-    if (real === dataDir || real.startsWith(fs.realpathSync(dataDir) + path.sep) || real.startsWith(dataDir + path.sep)) throw new Error(`A body can't come from Pylon's own data folder.`);
-    try { return fs.readFileSync(real, 'utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+    const at = mayTouch(f); // never Pylon's own data (its vault, sign-ins, settings) into a request
+    try { return fs.readFileSync(at, 'utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
   };
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
     || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
@@ -1447,6 +1471,7 @@ function makePylon(o) {
       if (pos.length !== 2) throw new Error('pyl ssh <conn> put <local file> <remote path> [--sudo] | get <remote path> <local file>');
       [local, remote] = copy === 'put' ? pos : [pos[1], pos[0]];
       local = path.resolve(ctx.cwd || process.cwd(), local);
+      mayTouch(local, copy === 'get');
       if (copy === 'put') {
         try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
         if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
@@ -1796,7 +1821,7 @@ function makePylon(o) {
     const p = rq.path || '/';
     const base = conn.baseUrl.replace(/\/$/, '');
     const url = /^\/https?:\/\//.test(p) ? p.slice(1) : base + (p.startsWith('/') ? p : '/' + p);
-    if (!url.startsWith(base)) return ans(403, { error: `${url} isn't under ${conn.name}'s base URL (${conn.baseUrl}).` });
+    if (!underBase(base, url)) return ans(403, { error: `${url} isn't under ${conn.name}'s base URL (${conn.baseUrl}).` });
     const method = String(rq.method || 'GET').toUpperCase();
     if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
     if ((conn.auth || {}).type !== 'none' && !conn.secretId && keyWait) {
@@ -1875,8 +1900,7 @@ function makePylon(o) {
     const body = () => {
       const t = valueOf(rest, '--text'), f = valueOf(rest, '--file');
       if (f !== undefined) {
-        const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), f.replace(/^~(?=$|\/)/, require('os').homedir()));
-        return fs.readFileSync(p, 'utf8');
+        return fs.readFileSync(inPath(f, ctx), 'utf8');
       }
       return t === undefined ? undefined : String(t).replace(/\\n/g, '\n');
     };
@@ -1991,7 +2015,7 @@ function makePylon(o) {
     const rest = argv.slice(1);
     const flags = new Set(['--all', '--ask']);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1])));
-    const fileText = (f) => fs.readFileSync(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), 'utf8');
+    const fileText = (f) => fs.readFileSync(inPath(f, ctx), 'utf8');
     const find = () => {
       const it = store.resolve(pos[0]);
       if (!it) throw Object.assign(new Error(`No design “${pos[0] || ''}”. pyl designs list shows them.`), { code: 64 });
@@ -2854,6 +2878,7 @@ function makePylon(o) {
         if (!pos.length) return { out: 'pyl files add <path…> [--into <folder>]', code: 64 };
         const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
+        for (const p of paths) mayTouch(p, true);
         const into = flag('--into') || '';
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nMoved, not copied. Undo puts them back.`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         const b = store.add(paths, { into, by: who });

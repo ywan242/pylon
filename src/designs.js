@@ -11,6 +11,7 @@
 //                 changed one is a new file, so every version of an artboard keeps its own
 // Agents write artboards (pyl designs); people ask for changes, and each one runs as its own task.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -42,9 +43,9 @@ class Designs extends EventEmitter {
     if (!Array.isArray(m.boards)) m.boards = [];
     return m;
   }
-  saveMeta(item, m) { fs.writeFileSync(path.join(this.full(item), 'design.json'), JSON.stringify(m, null, 2)); }
+  saveMeta(item, m) { KEEP.writeJson(path.join(this.full(item), 'design.json'), m); }
   changes(item) { try { const n = JSON.parse(fs.readFileSync(path.join(this.full(item), 'changes.json'), 'utf8')); return Array.isArray(n) ? n : []; } catch (e) { return []; } }
-  saveChanges(item, list) { fs.writeFileSync(path.join(this.full(item), 'changes.json'), JSON.stringify(list, null, 2)); }
+  saveChanges(item, list) { KEEP.writeJson(path.join(this.full(item), 'changes.json'), list); }
 
   list() {
     let names = [];

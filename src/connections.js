@@ -3,6 +3,7 @@
 // memo (Markdown: before you start, map, functions, pitfalls) and tasks. Secrets live in the vault.
 const EventEmitter = require('events');
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -101,7 +102,7 @@ class Connections extends EventEmitter {
     this.connsDir = connsDir || path.join(dir, 'Connections');
     this.file = path.join(dir, 'connections.json');
     this.tasksFile = path.join(dir, 'tasks.json');
-    try { this.items = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.items = []; }
+    this.items = KEEP.readJson(this.file, [], KEEP.isList);
     // A memo edited as a file (by an agent, or the user): its pages show it.
     try {
       fs.mkdirSync(this.connsDir, { recursive: true });
@@ -122,7 +123,7 @@ class Connections extends EventEmitter {
     }
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
-    try { this.tasks = JSON.parse(fs.readFileSync(this.tasksFile, 'utf8')); } catch (e) { this.tasks = []; }
+    this.tasks = KEEP.readJson(this.tasksFile, [], KEEP.isList);
     // A task that was running when the app closed didn't finish: stopped, with what it was in the
     // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.
     let cut = false;
@@ -137,15 +138,15 @@ class Connections extends EventEmitter {
       for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
       cut = true;
     }
-    if (cut) fs.writeFileSync(this.tasksFile, JSON.stringify(this.tasks.slice(-500), null, 2), { mode: 0o600 });
+    if (cut) KEEP.writeJson(this.tasksFile, this.tasks.slice(-500), { mode: 0o600 });
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
     for (const c of this.items) if (c.auth) for (const k of ['region', 'service']) if (c.auth[k] === 'true' || c.auth[k] === true) { delete c.auth[k]; fixed = true; }
-    if (fixed) fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 });
+    if (fixed) KEEP.writeJson(this.file, this.items, { mode: 0o600 });
   }
 
-  save() { fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), { mode: 0o600 }); this.writeInfos(); this.emit('change'); }
+  save() { KEEP.writeJson(this.file, this.items, { mode: 0o600 }); this.writeInfos(); this.emit('change'); }
 
   // What anyone may change about a connection by editing a file: ~/Pylon/Connections/<id>/
   // connection.json, with its name, what it's for, and the workspaces it's in. Its address, keys
@@ -162,7 +163,7 @@ class Connections extends EventEmitter {
       try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); } catch (e) { console.error('connection.json of', c.id, e.message); }
     }
   }
-  saveTasks() { fs.writeFileSync(this.tasksFile, JSON.stringify(this.tasks.slice(-500), null, 2), { mode: 0o600 }); this.emit('tasks'); }
+  saveTasks() { KEEP.writeJson(this.tasksFile, this.tasks.slice(-500), { mode: 0o600 }); this.emit('tasks'); }
 
   list() { return this.items.slice(); }
   get(id) { return this.items.find((c) => c.id === id) || null; }

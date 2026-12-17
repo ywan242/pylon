@@ -4,6 +4,7 @@
 // last. People and agents can also edit the files directly; a change from outside Pylon is
 // noticed and shown.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -17,7 +18,7 @@ class Notes extends EventEmitter {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, SELF), { recursive: true });
     this.metaFile = path.join(dir, SELF, 'notes.json');
-    try { this.meta = JSON.parse(fs.readFileSync(this.metaFile, 'utf8')); } catch (e) { this.meta = {}; }
+    this.meta = KEEP.readJson(this.metaFile, {}, KEEP.isMap);
     if (!this.meta.files) this.meta.files = {};
     // Edits waiting for review (an earlier version had them): just edits now.
     for (const m of Object.values(this.meta.files)) delete m.pending;
@@ -25,7 +26,7 @@ class Notes extends EventEmitter {
     this.ours = new Map(); // rel → when Pylon itself last wrote it (so the watcher can tell)
     this.watch();
   }
-  saveMeta() { fs.writeFileSync(this.metaFile, JSON.stringify(this.meta, null, 2)); }
+  saveMeta() { KEEP.writeJson(this.metaFile, this.meta); }
   info(rel) { return this.meta.files[rel] || (this.meta.files[rel] = {}); }
 
   // A path inside the folder, never outside it.
@@ -92,7 +93,7 @@ class Notes extends EventEmitter {
     const m = this.info(rel);
     const existed = fs.existsSync(p);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, String(text));
+    KEEP.write(p, String(text));
     this.ours.set(rel, Date.now());
     Object.assign(m, { by: by || YOU, at: Date.now() });
     if (by && by !== YOU) m.agent = true;
@@ -100,6 +101,22 @@ class Notes extends EventEmitter {
     this.emit('change', rel);
     this.happened(existed ? 'note.changed' : 'note.created', rel, by, cause, String(text));
     return rel;
+  }
+  // The user's text, from the page they write it on. base: the text the page began from. Changed by
+  // someone else since (an agent, another editor): both changes go in; where they touch the same
+  // lines the user's stays, and the other version is kept as a note beside it ({ copy: its title }).
+  save(rel, text, base) {
+    let now = null;
+    try { now = this.read(rel); } catch (e) { /* new, or removed */ }
+    if (base === null || now === null || now === base || now === text) { if (now !== text) this.write(rel, text, YOU); return {}; }
+    const m = merge3(base, text, now);
+    if (m !== null) { this.write(rel, m, YOU); return {}; }
+    const t = summary(now, rel).title + ' (other version)';
+    let to = path.join(path.dirname(rel), slug(t) + '.md');
+    for (let n = 2; fs.existsSync(path.join(this.dir, to)); n++) to = path.join(path.dirname(rel), `${slug(t)} ${n}.md`);
+    this.write(to, /^#\s/m.test(now) ? now.replace(/^(#\s.*?)\s*$/m, '$1 (other version)') : now, this.info(rel).by || 'Pylon');
+    this.write(rel, text, YOU);
+    return { copy: t };
   }
   // A new note: "<folder>/<title>.md", starting with its title as a heading.
   create(title, folder, body, by, cause) {
@@ -166,6 +183,22 @@ class Notes extends EventEmitter {
   }
 }
 
+// Two changes to one text, put together when they're to different lines; null when they aren't.
+function merge3(base, mine, theirs) {
+  const B = base.split('\n');
+  const span = (text) => {
+    const L = text.split('\n');
+    let a = 0, z = 0;
+    while (a < B.length && a < L.length && B[a] === L[a]) a++;
+    while (z < B.length - a && z < L.length - a && B[B.length - 1 - z] === L[L.length - 1 - z]) z++;
+    return { from: a, to: B.length - z, put: L.slice(a, L.length - z) };
+  };
+  const m = span(mine), t = span(theirs);
+  const [one, two] = m.from < t.from || (m.from === t.from && m.to <= t.to) ? [m, t] : [t, m];
+  if (one.to > two.from || (one.from === two.from && one.to === two.to)) return null;
+  return [...B.slice(0, one.from), ...one.put, ...B.slice(one.to, two.from), ...two.put, ...B.slice(two.to)].join('\n');
+}
+
 // A note's title (its first heading, else its file name), first lines and length.
 function summary(text, rel) {
   const lines = String(text).split('\n');
@@ -177,4 +210,4 @@ function summary(text, rel) {
   return { title, snippet: body.slice(0, 160), words: (String(text).match(/\S+/g) || []).length };
 }
 
-module.exports = { Notes, summary, YOU };
+module.exports = { Notes, summary, merge3, YOU };

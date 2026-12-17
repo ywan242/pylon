@@ -5,6 +5,7 @@
 // ~/Pylon/Connections), and a workspace lists the ones it uses. Pylon's apps are in every one.
 const EventEmitter = require('events');
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 
 const FIRST = 'personal';
@@ -69,7 +70,7 @@ class Workspaces extends EventEmitter {
       fs.writeFileSync(f, body);
     }
   }
-  saveCurrent() { fs.writeFileSync(this.file, JSON.stringify({ current: this.current }, null, 2)); }
+  saveCurrent() { KEEP.writeJson(this.file, { current: this.current }); }
   save() { this.writeMeta(); this.saveCurrent(); this.emit('change'); }
   list() { return this.items.slice(); }
   // A workspace of Pylon's own, not in the list and never the one shown: Improve Pylon's, in
@@ -153,7 +154,7 @@ function moveIntoFirst(root, ws, claudeProjects) {
       books[part ? path.join(to, path.relative(root, p)) : p] = v;
     }
     m.books = books;
-    fs.writeFileSync(meta, JSON.stringify(m, null, 2));
+    KEEP.writeJson(meta, m);
   } catch (e) { /* no sheets yet */ }
   return moved;
 }

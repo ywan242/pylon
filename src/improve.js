@@ -171,7 +171,10 @@ function makeImprove(o) {
   const shotPath = (dir) => {
     const to = dir || shots;
     fs.mkdirSync(to, { recursive: true });
-    return path.join(to, `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}.png`);
+    const name = `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}`;
+    let out = path.join(to, name + '.png');
+    for (let i = 2; fs.existsSync(out); i++) out = path.join(to, `${name} ${i}.png`); // two in one second
+    return out;
   };
   const shotSaid = (out, said) => `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool; it's in this task's files, where the user sees it: rename it to say what it shows, like “Before - Settings.png”)`;
   // The chrome page (index.html): it asks its Pylon for the test commands (main.js testCommand).

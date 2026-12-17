@@ -5,6 +5,7 @@
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const KEEP = require('./keep');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
@@ -120,10 +121,10 @@ let noteBox = { visible: false, height: 0, mode: 'modal' };
 let vbar = null, vbarBox = { visible: false, w: 0, h: 0 }; // the voice bar, over the page while voice is on (ui/voicebar.html)
 
 const file = (name) => path.join(app.getPath('userData'), name);
-function readJson(name, fallback) { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return fallback; } }
+function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
 function writeJson(name, value) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  fs.writeFileSync(file(name), JSON.stringify(value, null, 2), { mode: 0o600 });
+  KEEP.writeJson(file(name), value, { mode: 0o600 });
 }
 function send(channel, data) { if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, data); }
 function sendNote(channel, data) { if (note && !note.webContents.isDestroyed()) note.webContents.send(channel, data); }
@@ -364,6 +365,13 @@ const lastOkAt = new Map(); // connection id → when its last signed-in page wa
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
   if (REFUSES.test(t.url) && signCards.get(t.id)) signCards.get(t.id).refused();
+  // A window a page opened to sign in somewhere else ("Continue with Google", "Connect Slack"),
+  // and the page it hands the answer to: not this site's own sign-in, nor its home.
+  if (t.opener && tabs.get(t.opener.id)) {
+    const on = connOfTab(t);
+    if (signInUrl(t.url) && on && on.kind === 'web' && SV.siteOf(t.url) !== SV.siteOf(on.url)) t.forOther = true;
+    if (t.forOther) return;
+  }
   if (signInUrl(t.url)) {
     t.wasSignIn = true;
     // Its sign-in page: whatever the status said, it needs signing in now.
@@ -705,7 +713,7 @@ function switchWs(id) {
   watchDesign();
   designChanged();
   for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
-  for (const t of tabs.all()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
+  for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   showSource('home');
   pushState();
@@ -1614,7 +1622,7 @@ async function offerShare(link) {
     try {
       const v = await share.accept(link, workspaces.get(values && values.ws) ? values.ws : wsNow());
       // The link's own page, if it was opened here, has done its job.
-      for (const t of tabs.all()) { const L = parseLink(t.wc.getURL()); if (L && L.id === v.id) tabs.close(t.id); }
+      for (const t of tabs.all().slice()) { const L = parseLink(t.wc.getURL()); if (L && L.id === v.id) tabs.close(t.id); }
       openShared(v);
     }
     catch (e) { prompt({ title: 'Couldn’t add it', detail: e.message, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); }
@@ -1653,7 +1661,8 @@ function prompt(p, onAnswer, ms) {
     if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
     return id;
   }
-  sendNote('prompt', Object.assign({ id }, p));
+  entry.said = Object.assign({ id }, p);
+  sendNote('prompt', entry.said);
   // Not looking at Pylon: an app-level question gets a notification too.
   if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
   return id;
@@ -1767,9 +1776,30 @@ const WHY = {
   handover: 'Handing a key to a new place always asks',
 };
 // A task's open question, so its page can show it with the same buttons as the card.
-const asks = new Map(); // task id → { id, title, ask, detail, why, kind, conn, always }
+// An agent may run two commands at once, and both may need the user: each waits in line, the first
+// shown until it's answered (one overwriting the other left its command waiting for a card nobody saw).
+class Waits {
+  constructor() { this.m = new Map(); }
+  line(task) { return this.m.get(task) || []; }
+  get(task) { return this.line(task)[0]; }
+  has(task) { return this.line(task).length > 0; }
+  // The same card again (a newer one of it, same `key`) takes the place it has.
+  set(task, w) { const l = this.line(task).slice(), i = w.key ? l.findIndex((x) => x.key === w.key) : -1; if (i >= 0) l[i] = w; else l.push(w); this.m.set(task, l); }
+  drop(task, which) { const l = this.line(task), left = l.filter((x) => x.id !== which && x.key !== which); if (left.length) this.m.set(task, left); else this.m.delete(task); return left.length < l.length; }
+  delete(task) { return this.m.delete(task); }
+}
+// What a task still waits on, if anything: one wait ending doesn't end the others.
+const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.has(task) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.has(task) ? 'key' : payWaits.has(task) ? 'pay' : '');
+function waitDone(task, ran) {
+  const now = task && conns.task(task);
+  if (!now || now.status !== 'needs') return;
+  const left = stillWaiting(task);
+  if (left) { if (now.waiting !== left) conns.updateTask(task, { waiting: left }); }
+  else if (ran && ['approval', 'question'].includes(now.waiting)) conns.updateTask(task, { status: 'running', waiting: '' });
+}
+const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, conn, always }
 // A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
-const signWaits = new Map(); // task id → { id: the card's prompt id, card: its words and buttons }
+const signWaits = new Waits(); // task id → { id: the card's prompt id, card: its words and buttons }
 // What "Always allow … here" sets: changes on that connection go ahead (unless it asks before
 // changes itself), never deleting, paying, sending, sudo or the vault.
 const ALWAYS = { change: 'changes' };
@@ -1808,18 +1838,18 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     };
     const t0 = task && conns.task(task);
     const wasRunning = t0 && t0.status === 'running';
+    const ran = wasRunning || (!!task && asks.line(task).some((x) => x.ran));
     if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'approval' });
     const id = prompt(p, (c) => {
-      if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
-      const now = task && conns.task(task);
-      if (wasRunning && now && now.status === 'needs' && now.waiting === 'approval') conns.updateTask(task, { status: 'running', waiting: '' });
+      if (task && asks.drop(task, id)) sendPages('tasks', null);
+      waitDone(task, ran);
       resolve(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none');
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
       const cc = conn && conns.get(conn);
       const always = alwaysLabel || (cc && ALWAYS[kind] && cc.askBefore !== 'changes' ? `Always allow ${ALWAYS[kind]} here` : '');
-      asks.set(task, { id, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky });
+      asks.set(task, { id, ran, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky });
       sendPages('tasks', null);
     }
   });
@@ -1865,6 +1895,7 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
   const w = new Promise((resolve) => {
     const t0 = task && conns.task(task);
     const wasRunning = t0 && t0.status === 'running';
+    const ran = wasRunning || (!!task && asks.line(task).some((x) => x.ran));
     if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'question' });
     const p = { task: task || '', type: 'question', tone: 'needs', from: `${agentName(who)} asks`, state: '', title: question, options: opts, multi: !!multi,
       why: '', buttons: [] };
@@ -1872,16 +1903,15 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
     const id = prompt(p, (c, values) => {
       questions.delete(key);
       if (count) { count.stop(); counting.delete(count); }
-      if (task && asks.has(task) && asks.get(task).id === id) { asks.delete(task); sendPages('tasks', null); }
-      const now = task && conns.task(task);
-      if (wasRunning && now && now.status === 'needs' && now.waiting === 'question') conns.updateTask(task, { status: 'running', waiting: '' });
+      if (task && asks.drop(task, id)) sendPages('tasks', null);
+      waitDone(task, ran);
       if (c !== 'answer' || !values) return resolve(c === 'timeout' ? { none: true } : null);
       const names = new Set(opts.map((o) => o.label));
       const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
       resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto });
     }, ms || approvalWait());
     if (task && conns.task(task)) {
-      const ask = { id, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
+      const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
       asks.set(task, ask);
       if (auto) {
         let until = 0, waits = '';
@@ -2343,6 +2373,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (found) return;
     }
   };
+  const mine = {}; // this card, however often it's shown afresh
   const show = () => {
     const item = saved();
     let card;
@@ -2363,7 +2394,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
           : failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
       }, onChoice);
-      if (taskId) { signWaits.set(taskId, { id, card }); sendPages('tasks', null); }
+      if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
       return;
     }
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
@@ -2380,7 +2411,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
           .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, onChoice);
     // The task's page shows the same card: its words and buttons.
-    if (taskId) { signWaits.set(taskId, { id, card }); sendPages('tasks', null); }
+    if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
   };
   function onChoice(choice) {
       if (choice === 'refresh') return; // replaced by a newer card
@@ -2390,7 +2421,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { bringOver('the user said signed in').catch((e) => { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; }).finally(() => { if (open) show(); }); return; }
       if (choice === 'privacy' && open) { openPrivacy(); show(); return; }
-      if (taskId && signWaits.get(taskId) && signWaits.get(taskId).id === id) signWaits.delete(taskId);
+      if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
         if (tab && tabs.get(tab.id) && tabs.active !== tab) showTab(tab, taskId);
@@ -2414,7 +2445,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (ok && chrome) chrome = null;
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
-      if (taskId) signWaits.delete(taskId);
+      if (taskId) signWaits.drop(taskId, mine);
       // No "Signed in" card: the page shows you're in, and the task carries on where you see it.
     },
   };
@@ -2430,6 +2461,28 @@ function setUpPasskeys() {
     app.configureWebAuthn({ touchID: { keychainAccessGroup: group, promptReason: 'sign in to $1' } });
   } catch (e) { console.error('Touch ID passkeys:', e.message); return false; }
   return true;
+}
+// A website that wants the microphone, the camera or where you are asks you first, as in any
+// browser (Electron would just say yes). The answer holds for that site until Pylon closes.
+function setUpSiteAsks() {
+  const said = new Map(); // site + what → true | false
+  eachSession((ses) => ses.setPermissionRequestHandler((wc, permission, callback, d) => {
+    let site = '';
+    try { const u = new URL((d && (d.securityOrigin || d.requestingUrl)) || wc.getURL()); site = /^https?:$/.test(u.protocol) ? u.host : ''; } catch (e) { /* no address */ }
+    const media = (d && d.mediaTypes) || [];
+    const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? ''
+      : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
+    if (!site || !what) { callback(true); return; }
+    const key = site + '\n' + what;
+    if (said.has(key)) { callback(said.get(key)); return; }
+    const t = tabs.all().find((x) => x.wc === wc);
+    if (!t) { callback(false); return; }
+    prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '', title: `Let ${site} use ${what}?`, detail: '',
+      buttons: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'deny', label: 'Don’t allow' }] }, (c) => {
+      if (c === 'allow' || c === 'deny') said.set(key, c === 'allow');
+      callback(c === 'allow');
+    }, 5 * 60 * 1000);
+  }));
 }
 // Several passkeys for one site: the user picks one, or none. With Pylon passkeys the user has
 // just approved this site with Touch ID, so a single one is used without asking again.
@@ -2552,7 +2605,8 @@ function pylContext(body, note) {
       if (!now) return;
       const r = taskRunners.get(task.id);
       const was = now.waiting;
-      if (now.status === 'needs') conns.updateTask(task.id, { status: r && r.busy ? 'running' : 'done', waiting: '' });
+      const left = stillWaiting(task.id);
+      if (now.status === 'needs') conns.updateTask(task.id, left ? { waiting: left } : { status: r && r.busy ? 'running' : 'done', waiting: '' });
       // A sign-in that outlived its turn (the command ran out of time): it hears it can carry on.
       if (signedIn === true && (was === 'sign-in' || was === 'manual') && !(r && r.busy) && ['needs', 'done'].includes(now.status)) {
         const m = was === 'manual';
@@ -2603,6 +2657,12 @@ function adoptKey(spec) {
   return `Its key (${item.fields.fingerprint}) is kept in Pylon's vault, from ${alias ? `the user's SSH config (Host ${alias}): ` : ''}${String(file).replace(os.homedir(), '~')}.`;
 }
 // Can Pylon sign in to it? Signs in with the key and runs `true`; the state says what it found.
+// "Session open" is true only while it is: a Mac that restarted, or a session that dropped, ended it.
+async function sshStill(c) {
+  if (!c || c.kind !== 'ssh' || c.state !== 'ok' || await pylon.sessionOpen(c)) return;
+  const now = conns.get(c.id);
+  if (now && now.state === 'ok') { conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); }
+}
 async function checkSsh(c) {
   const k = sshKey(c);
   const kf = k ? SSHKEYS.keyFile(vault, c.keyId, pylon.sshDir, c.id + '-check') : '';
@@ -3405,11 +3465,8 @@ function messageTask(fromTask, task, text) {
 // the message goes once the agent has that; while it works, once this step is done.
 function replyTask(task, text, files) {
   files = files || [];
-  const sw = signWaits.get(task.id), kw = keyWaits.get(task.id), pw = payWaits.get(task.id), aq = asks.get(task.id);
-  if (sw) answer(sw.id, 'stop');
-  if (kw) answer(kw.id, 'stop');
-  if (pw) answer(pw.id, 'stop');
-  if (aq && aq.type !== 'question') answer(aq.id, 'deny');
+  for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
+  for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
   if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
@@ -5382,8 +5439,8 @@ async function connAdd(spec) {
 // the service refused the one saved. Typed or pasted into the card, it goes straight into the
 // vault; the agent only hears that it's there. In the task's page too, while that's on show.
 // Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
-const keyWaits = new Map(); // task id → { id: the card's prompt id, fields, title, detail }
-const payWaits = new Map(); // task id → the pay card on show: { id, fields, title, detail, note }
+const keyWaits = new Waits(); // task id → { id: the card's prompt id, fields, title, detail }
+const payWaits = new Waits(); // task id → the pay card on show: { id, fields, title, detail, note }
 
 // An agent at a checkout (pyl web <conn> pay): the user says yes on a card naming who is paid and
 // how much, and picks the card; Pylon fills it into the page (into the payment company's frames
@@ -5430,7 +5487,7 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
     const show = (err) => {
       const id = prompt({ task: c.task || '', type: 'pay', tone: 'needs', from: task ? taskName(task) : agentName(who), state: '', title, detail: err || detail, fields: pf, why: note,
         buttons: [{ id: 'pay', label: `Pay ${sum}`, primary: true }, { id: 'stop', label: 'Not now' }] }, (choice, values) => {
-        if (c.task && payWaits.get(c.task) && payWaits.get(c.task).id === id) { payWaits.delete(c.task); sendPages('tasks', null); }
+        if (c.task && payWaits.drop(c.task, id)) sendPages('tasks', null);
         if (choice !== 'pay') { resolve({ choice: choice === null || choice === undefined ? 'none' : 'stop' }); return; }
         const v = values || {};
         const item = ok.find((i) => i.id === v.card) || ok[0];
@@ -5497,15 +5554,15 @@ function keyCard({ conn, who, task, taskId, refused }) {
         title, detail, fields, why: 'Kept in your vault. Agents never see it.',
         buttons: [{ id: 'save', label: 'Save', primary: true }].concat(canCreate ? [{ id: 'create', label: 'Create one for me' }] : [], [{ id: 'stop', label: 'Not now' }]),
       }, (choice, values) => {
-        if (taskId && keyWaits.get(taskId) && keyWaits.get(taskId).id === id) keyWaits.delete(taskId);
+        if (taskId) keyWaits.drop(taskId, id);
         if (choice === 'create') { resolve('create'); return; }
         if (choice === 'save') {
           const v = values || {};
           const sid = vault.available() ? apiSecret(Object.assign({ baseUrl: conn.baseUrl, authType: t || 'bearer' }, { token: String(v.token || '').trim(), username: String(v.username || '').trim(), password: String(v.password || '') }), conn.name) : '';
           if (!sid) { show(vault.available() ? 'Paste it in first.' : 'The macOS Keychain isn’t available.'); return; }
           const old = (conns.get(conn.id) || {}).secretId;
-          if (old) { try { vault.remove(old); } catch (e) { /* gone */ } }
           conns.update(conn.id, { secretId: sid });
+          dropSecret(old);
           conns.setState(conn.id, { state: 'ok', note: 'Token saved' });
           sendPages('vault', vault.forUser());
           resolve('saved');
@@ -5601,7 +5658,7 @@ async function connGo(id) {
 function removeConn(id, keep) {
   const c = conns.get(id);
   if (!c || isEssential(c)) return false;
-  if (c.secretId) { try { vault.remove(c.secretId); } catch (e) { /* gone */ } }
+  if (c.kind === 'ssh') { endSsh(c); terms.delete(id); }
   for (const x of tabs.all().slice()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) tabs.close(x.id);
   for (const x of tabs.all()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
   // Another account's own cookie store: its pages close, and what it kept goes.
@@ -5611,8 +5668,21 @@ function removeConn(id, keep) {
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
   conns.remove(id);
+  dropSecret(c.secretId);
   pushState();
   return true;
+}
+// An SSH host's session ends and its terminal closes: a session left open would be the next
+// connection's, one that gets the same name.
+async function endSsh(c) {
+  const tm = terms.get(c.id);
+  if (tm && tm.proc) tm.proc.kill('SIGHUP');
+  await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], { timeout: 8000 }, () => r()));
+}
+// A key no connection uses any more goes from the vault; one another still uses stays.
+function dropSecret(sid) {
+  if (!sid || conns.list().some((c) => c.secretId === sid)) return;
+  try { vault.remove(sid); } catch (e) { /* gone */ }
 }
 // Set it up: a task like any other, whose prompt is written for the user.
 function setUp(c) {
@@ -5680,7 +5750,7 @@ async function pageCommand(t, cmd, arg) {
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
     case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', usedAt: c.usedAt || 0, site: siteOf(c) }, look(c)));
-    case 'conn-get': { lookAgain(conns.get(String(a)), 60000); return connView(String(a)); }
+    case 'conn-get': { const c = conns.get(String(a)); lookAgain(c, 60000); await sshStill(c); return connView(String(a)); }
     // How fast scripts may call it (pyl run): the user sets it here, no card.
     case 'conn-pace': {
       if (!['careful', 'normal', 'fast', 'off'].includes(a.value)) return connView(a.id);
@@ -5698,8 +5768,9 @@ async function pageCommand(t, cmd, arg) {
       const c = conns.get(a.id);
       const id = apiSecret(Object.assign({ baseUrl: c.baseUrl, authType: c.auth.type }, a), c.name);
       if (!id) throw new Error('Give the new token.');
-      if (c.secretId) { try { vault.remove(c.secretId); } catch (e) { /* gone */ } }
+      const old = c.secretId;
       conns.update(a.id, { secretId: id });
+      dropSecret(old);
       const test = await connCheck(conns.get(a.id));
       return Object.assign(connView(a.id), { test });
     }
@@ -5753,9 +5824,7 @@ async function pageCommand(t, cmd, arg) {
         const user = String(a.user || '').trim();
         if (host !== c.host || user !== (c.user || '') || port !== (c.port || 22)) {
           // The session to the old address ends (before the address changes: its socket is named by it).
-          await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], () => r()));
-          const tm = terms.get(c.id);
-          if (tm && tm.proc) tm.proc.kill('SIGHUP');
+          await endSsh(c);
         }
         conns.update(c.id, { host, user, port });
       }
@@ -6171,8 +6240,10 @@ async function pageCommand(t, cmd, arg) {
     // falls through: one of Pylon's own
     case 'app-add-own': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
     case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
-    case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
-    case 'note-save': { notes.write(String(a.rel), String(a.text), 'You'); return { at: Date.now() }; }
+    case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { ws: wsNow(), locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
+    // In the workspace it was opened in, whichever is shown by now.
+    case 'note-save': { const st = workspaces.get(String(a.ws || '')) ? bundle(String(a.ws)).notes : notes; const r = st.save(String(a.rel), String(a.text), a.base === undefined ? null : String(a.base)); return { at: Date.now(), copy: r.copy || '' }; }
+    case 'unsaved': t.unsaved = !!a; return true;
     case 'note-open': openNote(String(a)); return true;
     case 'note-new': { const rel = notes.create(a && a.title ? String(a.title) : 'Untitled', a && a.folder ? String(a.folder) : '', '', 'You'); openNote(rel); return rel; }
     case 'note-delete': { const rel = String(a); const nt = noteTab(rel); notes.remove(rel); if (nt) closeTab(nt.id); return true; }
@@ -6445,9 +6516,7 @@ async function pageCommand(t, cmd, arg) {
     case 'term-close': {
       if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill('SIGHUP'); return true; }
       const c = conns.get(String(a));
-      await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], () => r()));
-      const tm = terms.get(c.id);
-      if (tm && tm.proc) tm.proc.kill('SIGHUP');
+      await endSsh(c);
       conns.setState(c.id, { state: '', note: 'Signed out' });
       pushState();
       return true;
@@ -6720,7 +6789,7 @@ async function command(cmd, arg) {
       settings.set('svcNames', o); pushState(); return true;
     }
     case 'app-pin': return appPin(arg);
-    case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
+    case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all().slice()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
     case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
     case 'row-conn-remove': {
       const id = String(arg);
@@ -7120,7 +7189,18 @@ async function start() {
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
     backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 },
   });
-  const layer = () => new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+  // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.
+  const layer = () => {
+    const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+    v.webContents.on('render-process-gone', (e, d) => {
+      if (d.reason === 'clean-exit') return;
+      console.error(`Pylon's own page crashed (${d.reason}):`, path.basename(v.webContents.getURL()));
+      // The cards it had on show come back with it.
+      if (v === note) v.webContents.once('did-finish-load', () => { inNote.clear(); for (const p of prompts.values()) if (p.said) sendNote('prompt', p.said); syncCards(); });
+      setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
+    });
+    return v;
+  };
   ui = layer();
   ui.setBackgroundColor('#00000000');
   win.contentView.addChildView(ui);
@@ -7144,6 +7224,7 @@ async function start() {
 
   const touchID = setUpPasskeys();
   setUpPasskeyPicker(touchID);
+  setUpSiteAsks();
   tabs = new TabManager({
     win,
     touchID,
@@ -7206,7 +7287,10 @@ async function start() {
     cancel() { const p = dlWait.pending; if (p) { clearTimeout(p.timer); dlWait.pending = null; p.resolve(null); } },
   };
   eachSession((ses) => ses.on('will-download', (e, item, wc) => {
-    const p = dlWait.pending;
+    // An agent's only when it came from its page, or a window that page opened: what you download
+    // meanwhile is yours.
+    const from = tabs.all().find((x) => x.wc === wc);
+    const p = dlWait.pending && (!from || !dlWait.pending.tab || [from, from.opener].some((x) => x && x.id === dlWait.pending.tab.id)) ? dlWait.pending : null;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
       // a card says where it went.
@@ -7216,10 +7300,14 @@ async function start() {
       for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
       item.setSavePath(f);
       item.once('done', (ev, state) => {
-        if (state !== 'completed') return;
         // Said in the page it came from (a popup that closed itself: the page that opened it).
         const src = tabs.all().find((x) => x.wc === wc);
         const at = src && (src.wc.isDestroyed() || !tabs.get(src.id) ? src.opener : src);
+        if (state !== 'completed') {
+          // Cancelled by hand needs no word; one that broke off does.
+          if (state === 'interrupted') prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'needs', from: 'Downloads', state: '', title: `Couldn’t download ${path.basename(f)}`, detail: 'The connection broke off, or the disk is full. Try it again.', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+          return;
+        }
         prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
           buttons: [{ id: 'show', label: 'Show in Finder', primary: true }, { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
       });
@@ -7383,7 +7471,7 @@ async function start() {
     try { const s = { host: c.host, user: c.user, keyPath: c.keyPath }; if (adoptKey(s) && s.keyId) conns.update(c.id, { keyId: s.keyId, keyPath: '', user: c.user || s.user }); } catch (e) { console.error('SSH key for', c.id + ':', e.message); }
   }
   // Hosts never checked (from before checks, or just moved over): once, so their state is true.
-  for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message));
+  for (const c of conns.list()) if (c.kind === 'ssh' && !c.checkedAt) checkSsh(c).catch((e) => console.error('SSH check:', e.message)); else sshStill(c);
   conns.on('memo', (id) => sendPages('memo', id));
   // Keys kept for an API added without a name were titled "undefined token": named after it now.
   if (vault.available()) {
@@ -7449,7 +7537,7 @@ async function start() {
   // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
   ipcMain.handle('page', async (e, cmd, arg) => {
     // The floating conversation speaks for the task page it floats over.
-    const t = tabs.all().find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
+    const t = tabs.all().find((x) => x.wc === e.sender) || [...tabs.leaving].find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
     if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
     // A page of another workspace: its apps for the part of the command that runs now.
     const w = pageWs(t);
@@ -7478,6 +7566,7 @@ async function start() {
   win.on('focus', () => { giveKeys(tabs && tabs.active); checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   setTimeout(checkSetup, 3000);
   checkPath().catch(() => {});
+  win.on('close', (e) => { if (!leftSaved && tabs && tabs.all().some((t) => t.unsaved)) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -7488,7 +7577,11 @@ async function start() {
 
 app.on('second-instance', () => { if (win) win.focus(); });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => {
+let leftSaved = false;
+app.on('before-quit', (e) => {
+  // Something typed and not saved yet: saved first, then Pylon quits.
+  const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
+  if (un.length) { e.preventDefault(); leftSaved = true; Promise.all(un.map((t) => tabs.leave(t))).finally(() => app.quit()); return; }
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
   for (const r of taskRunners.values()) r.stop();

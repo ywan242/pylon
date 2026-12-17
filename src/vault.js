@@ -3,6 +3,7 @@
 // Keychain keeps (Electron's safeStorage). Agents see only names and which fields an item has;
 // the browser itself puts the values into the page, so they never pass through an agent.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -187,7 +188,7 @@ class Vault {
 
   save() {
     if (!this.available()) throw new Error('The vault can’t be saved: the Keychain isn’t available, so nothing would be encrypted.');
-    fs.writeFileSync(this.file, this.safe.encryptString(JSON.stringify(this.items)), { mode: 0o600 });
+    KEEP.write(this.file, this.safe.encryptString(JSON.stringify(this.items)), { mode: 0o600 });
   }
 
   title(kind, fields, site) {

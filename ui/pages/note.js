@@ -23,16 +23,59 @@ td.addRule('listItem', {
     return prefix + content + (node.nextSibling && !/\n$/.test(content) ? '\n' : '');
   },
 });
+// A table's cell: a | in it stays part of it.
+td.addRule('cell', { filter: ['th', 'td'], replacement: (c, n) => `${n.parentNode.firstElementChild === n ? '| ' : ' '}${c.replace(/\s*\n\s*/g, ' ').replace(/\\?\|/g, '\\|').trim()} |` });
+// A wiki link stays one: [[Page]].
+const blockMd = (html) => { const t = td.turndown(html).replace(/\\\[\\\[([^\]\n]+?)\\\]\\\]/g, '[[$1]]'); return /<pre/i.test(html) ? t : t.replace(/\n{3,}/g, '\n\n'); };
+// Each block as it's written in the file: a block you don't touch is saved exactly as it was
+// (its own list marks, comments, footnotes, spacing), only the ones you change are written anew.
+const SRC = new WeakMap(); // a block on the page → { i, raw, html, gap: what's between it and the next }
+let lead = ''; // before the first block: front matter (--- … ---), comments
+const isBlock = (n) => n.nodeType === 1 && /^(P|H[1-6]|UL|OL|PRE|BLOCKQUOTE|TABLE|HR|DIV|SECTION|DETAILS|FIGURE|DL)$/.test(n.nodeName);
 const toMd = () => {
-  return td.turndown(doc.innerHTML).replace(/\n{3,}/g, '\n\n').replace(/\s*$/, '\n');
+  let out = lead, last = null, loose = '';
+  const put = (text, src) => {
+    if (!text.trim()) return;
+    if (last) out += last.src && last.src.gap && (/\S/.test(last.src.gap) || (src && src.i === last.src.i + 1)) ? last.src.gap : '\n\n';
+    out += text;
+    last = { src };
+  };
+  const flush = () => { if (loose) put(blockMd(loose), null); loose = ''; };
+  for (const n of doc.childNodes) {
+    if (!isBlock(n)) { loose += n.nodeType === 1 ? n.outerHTML : esc(n.textContent); continue; }
+    flush();
+    const src = SRC.get(n) || null;
+    put(src && src.html === n.outerHTML ? src.raw : blockMd(n.outerHTML), src);
+  }
+  flush();
+  if (last && last.src && /\S/.test(last.src.gap)) out += last.src.gap;
+  return out.replace(/\s*$/, '\n');
 };
 const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 
 // The note as a page.
 function draw(n) {
-  doc.innerHTML = marked.parse(n.text || '', { gfm: true }) || '<p><br></p>';
+  const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(n.text || '');
+  const tokens = marked.lexer((n.text || '').slice(front ? front[0].length : 0), { gfm: true });
+  lead = front ? front[0] : '';
+  doc.textContent = '';
+  let was = null;
+  const blocks = [];
+  for (const tok of tokens) {
+    const box = document.createElement('div');
+    const one = [tok]; one.links = tokens.links;
+    box.innerHTML = marked.parser(one, { gfm: true });
+    const el = box.children.length === 1 && isBlock(box.firstElementChild) && ![...box.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim()) ? box.firstElementChild : null;
+    // Nothing to see (space, a comment, a link's address): kept where it was.
+    if (!box.children.length && !box.textContent.trim()) { if (was) was.gap += tok.raw; else lead += tok.raw; continue; }
+    const tail = /\s*$/.exec(tok.raw)[0];
+    if (el) { was = { i: blocks.length, raw: tok.raw.slice(0, tok.raw.length - tail.length), gap: tail, el }; blocks.push(was); doc.append(el); }
+    else { was = { i: blocks.length, gap: tail }; blocks.push(was); doc.append(...box.childNodes); }
+  }
+  if (!doc.firstChild) doc.innerHTML = '<p><br></p>';
   for (const c of doc.querySelectorAll('input[type=checkbox]')) { c.removeAttribute('disabled'); c.setAttribute('contenteditable', 'false'); }
   for (const a of doc.querySelectorAll('a[href]')) a.setAttribute('data-href', a.getAttribute('href'));
+  for (const b of blocks) if (b.el) SRC.set(b.el, { i: b.i, raw: b.raw, gap: b.gap, html: b.el.outerHTML });
 }
 function chrome() {
   const n = S.note;
@@ -100,32 +143,43 @@ function showWho(by) {
   whoT = setTimeout(() => { w.hidden = true; }, 5000);
 }
 // Saving: shortly after you stop typing, and when you leave the page.
-let saveTimer = null;
+let saveTimer = null, unsavedAt = 0;
+// Pylon waits for the last words before it closes this page (or quits).
+const unsaved = (on) => { if (!!unsavedAt === on) return; unsavedAt = on ? Date.now() : 0; call('unsaved', on).catch(() => {}); };
+window.pylonLeave = async () => { if (S.saving) await S.saving; await save(); };
 function edited() {
   S.dirty = true;
+  unsaved(true);
   S.typedAt = Date.now();
   const h = doc.querySelector('h1');
   if (h && h.textContent.trim()) document.title = h.textContent.trim();
   chrome();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 700);
+  // Writing without a pause is saved as it goes, too.
+  saveTimer = setTimeout(save, Math.max(0, Math.min(700, unsavedAt + 4000 - Date.now())));
 }
 async function save() {
   clearTimeout(saveTimer);
   if (!S.dirty || !S.note) return;
+  if (S.saving) { await S.saving; return save(); }
   const text = toMd();
   S.dirty = false;
-  S.saving = call('note-save', { rel: REL, text }).catch(() => { S.dirty = true; });
+  // With the text this began from: what someone else changed meanwhile is kept, not written over.
+  let failed = '';
+  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, ''); return null; });
   chrome();
-  await S.saving;
+  const r = await S.saving;
   S.saving = null;
+  if (failed) { S.dirty = true; chrome(); if (S.told !== failed) { S.told = failed; toast(`Couldn’t save: ${failed}`); } clearTimeout(saveTimer); saveTimer = setTimeout(save, 5000); return; }
+  S.told = '';
   S.text = text;
+  if (!S.dirty) unsaved(false); else unsavedAt = Date.now();
+  if (r && r.copy) toast(`Someone else changed the same lines. Theirs is kept as “${r.copy}”.`);
   S.savedAt = Date.now();
   S.note.at = Date.now();
   S.note.by = 'You';
   chrome();
 }
-window.addEventListener('beforeunload', () => { if (S.dirty) save(); });
 doc.addEventListener('input', edited);
 // A checklist box: ticking it is an edit.
 doc.addEventListener('click', (e) => {
