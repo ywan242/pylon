@@ -3921,8 +3921,15 @@ function buildCommand(cmd, a) {
     openBuild(b.id, 'app');
     return true;
   }
-  const b = B.builds.get(String(a.id || ''));
+  // An App Builder window stays with its build's workspace while another one is shown.
+  const bid = String(a.id || '');
+  const W0 = buildWins.get(bid);
+  const Bb = W0 && W0.ws ? bundle(W0.ws) : B;
+  const b = Bb.builds.get(bid);
   if (!b) throw new Error('No such app being built.');
+  return buildIn(Bb, b, cmd, a);
+}
+function buildIn(B, b, cmd, a) {
   if (cmd === 'build-get') {
     const W = buildWins.get(b.id);
     const row = buildRow(B, b);
@@ -6830,7 +6837,8 @@ let saveTimer = null;
 function saveSession() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const list = tabs.all().map((t) => ({ url: t.wc.getURL(), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
+    // An App Builder window's pages (its header, design, app) are its own: not the main window's tabs.
+    const list = tabs.all().filter((t) => !t.build).map((t) => ({ url: t.wc.getURL(), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
       .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file)\//.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === tabs.active.wc.getURL()));
     writeJson('session.json', { v: 2, tabs: list, active });
@@ -7200,7 +7208,7 @@ async function start() {
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
   if (urls.length) urls.forEach((u) => tabs.open(u));
   else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
-    for (const x of saved.tabs) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/build\//.test(y.url))) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
     // The tabs come back behind; Pylon opens to a new task, never to the page last on show (Settings).
     newTask('');
   } else newTask('');

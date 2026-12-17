@@ -56,8 +56,11 @@ function body(b) {
   if (b.tab === 'app' && !b.cmd) return empty('app', 'No app yet', 'The agent builds it after the design. Then you can try it here, point at any part, and ask for a change.');
   return '';
 }
+let gone = false;
 async function load() {
-  try { B = await api.invoke('build-get', { id: ID }); } catch (e) { return; }
+  if (gone) return;
+  // A build that's gone (removed, or its workspace left): stop asking, on every change too.
+  try { B = await api.invoke('build-get', { id: ID }); } catch (e) { if (/No such app/.test(e.message)) { gone = true; clearInterval(poll); } return; }
   if (B.tab !== 'publish') back = B.tab;
   const keep = $('notes') ? $('notes').value : null;
   // Redraw only what changed, so the page doesn't rise in again on every refresh.
@@ -68,7 +71,7 @@ async function load() {
   document.title = `${B.name} · App Builder`;
 }
 let timer = null;
-const later = () => { clearTimeout(timer); timer = setTimeout(load, 150); };
+const later = () => { if (gone) return; clearTimeout(timer); timer = setTimeout(load, 150); };
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-tab]');
   if (t) { await call('build-tab', { id: ID, tab: t.dataset.tab }); return; }
@@ -88,5 +91,5 @@ document.addEventListener('click', async (e) => {
 });
 api.on('builds', later);
 api.on('tasks', later);
-setInterval(load, 5000);
+const poll = setInterval(load, 5000);
 load();
