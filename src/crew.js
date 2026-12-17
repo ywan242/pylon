@@ -178,7 +178,10 @@ function createCrew(o) {
     const P = access(task.id, m.name);
     const how = o.how ? o.how(task) : {};
     const start = Date.now();
-    const ask = (session, resume, input, ms) => think([P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms, signal });
+    // A conversation that goes on keeps the instructions it began with (Claude Code doesn't take new
+    // ones on --resume): when they've changed since (an update of Pylon), they come with the message.
+    const sys = [P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), sysKey = crypto.createHash('sha1').update(sys).digest('hex').slice(0, 16);
+    const ask = (session, resume, input, ms) => think(sys, resume && kept.sys !== sysKey ? `# Your instructions as they are now (Pylon was updated): they replace the ones you began with\n\n${sys}\n\n${input}` : input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms, signal });
     const input = (since) => {
       const rec = RV.record(task, since, file);
       const said = c.msgs.filter((x) => x.from !== m.name && (!x.to || x.to === m.name) && (!since || x.at > since)).map((x) => `${x.from === USER ? 'THE USER, to you' : x.from === 'Moderator' ? 'The agent, to you' : x.from}: ${x.text}`).join('\n\n');
@@ -201,7 +204,7 @@ function createCrew(o) {
         try { said = await go(true, kept.seen || 0); } catch (e) { if (!/no conversation/i.test(e.message)) throw e; session = ''; }
       }
       if (!session) { session = crypto.randomUUID(); said = await go(false, 0); }
-      conns.updateTask(task.id, { reviewer: { session, seen: start } });
+      conns.updateTask(task.id, { reviewer: { session, seen: start, sys: sysKey } });
       return String(said).trim();
     } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); try { fs.rmSync(file, { force: true }); } catch (e) { /* gone */ } }
   }
