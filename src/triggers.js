@@ -177,7 +177,7 @@ class Triggers extends EventEmitter {
     const now = Date.now();
     for (const t of this.items.values()) {
       // A run that waited for the last one to end.
-      if (t.on && t.waiting && t.waiting.length && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.fire(t, ev, 'waited for its last run'); }
+      if (t.on && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.fire(t, ev, 'waited for its last run'); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;
       t.next = nextAt(t.when, now);
       if (!t.next && t.when.once) t.on = false; // a one-time trigger, done

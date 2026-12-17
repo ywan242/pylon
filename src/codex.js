@@ -2,8 +2,8 @@
 // Codex as the agent behind the browser's own requests: `codex exec --json`, with this browser as an MCP server over HTTP.
 // Built to the event format Codex prints with --json (thread.started, item.started/completed with
 // mcp_tool_call and agent_message items, turn.completed, turn.failed, error).
+const { Runner: Base } = require('./runner');
 const { spawn } = require('child_process');
-const EventEmitter = require('events');
 const fs = require('fs');
 const seatbelt = require('./seatbelt');
 const os = require('os');
@@ -75,26 +75,18 @@ const imageOf = (result) => {
   return img && img.data ? `data:${img.mimeType || img.mime_type || 'image/png'};base64,${img.data}` : null;
 };
 
-class CodexRunner extends EventEmitter {
+class CodexRunner extends Base {
   constructor({ mcpUrl, token, cwd, pyl }) {
     super();
     Object.assign(this, { mcpUrl, token, cwd, pyl: pyl || null });
-    this.proc = null;
     this.threadId = null;
   }
 
-  get busy() { return !!this.proc; }
   reset() { if (!this.proc) this.threadId = null; }
 
-  async run(prompt, opts) {
-    if (this.proc) return;
-    const o = opts || {};
+  async launch(prompt, o) {
     const c = await findCodex();
-    if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › Agents.' });
-      this.emit('item', { kind: 'end' });
-      return;
-    }
+    if (!c.ok) { this.fail('Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › Agents.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const q = (s) => JSON.stringify(s);
     const conf = [
@@ -120,9 +112,9 @@ class CodexRunner extends EventEmitter {
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    if (this.halted()) return;
     const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-    this.proc = proc;
-    this.stopped = false;
+    this.began(proc);
     let buf = '', err = '', answered = false, failed = false;
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
@@ -180,14 +172,6 @@ class CodexRunner extends EventEmitter {
       return 'failed';
     }
     return null;
-  }
-
-  stop() {
-    if (!this.proc) return;
-    this.stopped = true;
-    const p = this.proc;
-    p.kill('SIGINT');
-    setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
   }
 }
 

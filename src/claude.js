@@ -1,7 +1,7 @@
 'use strict';
 // Finds the user's own Claude Code and runs it in print mode, with this browser as its only MCP server.
+const { Runner: Base } = require('./runner');
 const { spawn, execFile } = require('child_process');
-const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -158,7 +158,7 @@ function addCommand(url, token) {
 // Tools for the agent's own plan: drawn as the task's plan, not as steps.
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
 
-class Runner extends EventEmitter {
+class Runner extends Base {
   // pyl: { system, env } runs it for a Pylon task instead: no MCP, only the pyl command (and Read,
   // for the screenshots pyl saves).
   constructor({ mcpUrl, token, cwd, pyl }) {
@@ -167,23 +167,15 @@ class Runner extends EventEmitter {
     this.mcpUrl = mcpUrl;
     this.token = token;
     this.cwd = cwd;
-    this.proc = null;
     this.sessionId = null;
   }
 
-  get busy() { return !!this.proc; }
 
   reset() { if (!this.proc) this.sessionId = null; }
 
-  async run(prompt, opts) {
-    if (this.proc) return;
-    const o = opts || {};
+  async launch(prompt, o) {
     const c = await findClaude();
-    if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.' });
-      this.emit('item', { kind: 'end' });
-      return;
-    }
+    if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
     const args = this.pyl
@@ -202,9 +194,9 @@ class Runner extends EventEmitter {
 
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    if (this.halted()) return;
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-    this.proc = proc;
-    this.stopped = false;
+    this.began(proc);
     this.bgCount = 0;
     let buf = '', err = '', gotResult = false;
     proc.stdin.end(prompt);
@@ -320,17 +312,11 @@ class Runner extends EventEmitter {
       // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
       // turn error_during_execution. It isn't a failure; the close says Stopped.
       if (this.stopped && ev.is_error) return;
+      // Claude Code cleared its old conversation (after a month, say): told, and begun again by the task.
+      if (ev.is_error && (ev.startup_failure_reason === 'resume_target_not_found' || /No conversation found/i.test((ev.errors || []).join(' ')))) { this.sessionId = null; this.emit('item', { kind: 'lost' }); return; }
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.emit('item', { kind: 'done', ms: ev.duration_ms, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error });
     }
-  }
-
-  stop() {
-    if (!this.proc) return;
-    this.stopped = true;
-    const p = this.proc;
-    p.kill('SIGINT');
-    setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
   }
 }
 

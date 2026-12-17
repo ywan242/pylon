@@ -51,7 +51,9 @@ ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
 ICON.plus = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 // A connection's mark: its site's icon when it has one, else its letter on its color.
-const chip = (o) => (o && o.icon ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
+// A site's icon that doesn't load (many name one they don't have): its letter, never a broken picture.
+const NOICON = new Set();
+const chip = (o) => (o && o.icon && !NOICON.has(o.iconSmall || o.icon) ? `<span class="chip fav"><img src="${esc(o.iconSmall || o.icon)}" alt=""></span>` : o && o.letter ? `<span class="chip" style="background:${esc(o.color)};color:${esc(o.fg || '#fff')}">${esc(o.letter)}</span>` : '');
 
 /* ---------- Left ---------- */
 // Home, Apps and Connections as rows that open their pages; then every task, none hidden.
@@ -471,13 +473,13 @@ let tabShown = '';
 function showTab() { const t = document.querySelector('#tabs .tabw.on'); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 window.addEventListener('resize', showTab);
 $('tabs').addEventListener('wheel', (e) => { if (!e.deltaX && e.deltaY) $('tabs').scrollLeft += e.deltaY; }, { passive: true });
-// A site's icon that doesn't load (many name one they don't have): never a broken picture.
-const NOICON = new Set();
 const favOf = (t) => (t.favicon && !NOICON.has(t.favicon) ? t.favicon : '');
 document.addEventListener('error', (e) => {
   const i = e.target;
   if (!i || i.tagName !== 'IMG' || !i.closest('.chip.fav')) return;
-  NOICON.add(i.getAttribute('src')); renderTabs(); renderBar();
+  const src = i.getAttribute('src');
+  NOICON.add(src); setTimeout(() => NOICON.delete(src), 10 * 60000); // it may only have been offline
+  renderTabs(); renderBar();
 }, true);
 function tabLead(t) {
   if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;

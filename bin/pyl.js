@@ -130,7 +130,8 @@ async function runWith(body, r, cmd) {
   const argv = process.argv.slice(2);
   // pyl check-edits --hook: run by Claude Code's hooks, which say on stdin what the agent just did
   // (the tool, and the file it edited). Passed on as flags, so Pylon checks only that agent's edits.
-  if (argv[0] === 'check-edits' && argv.includes('--hook')) {
+  // pyl tasks inbox --hook: the same, to tell a subagent's step from the agent's own.
+  if ((argv[0] === 'check-edits' || (argv[0] === 'tasks' && argv[1] === 'inbox')) && argv.includes('--hook')) {
     const raw = await new Promise((resolve) => {
       let s = '';
       const done = () => resolve(s);
@@ -142,6 +143,7 @@ async function runWith(body, r, cmd) {
     });
     try {
       const h = JSON.parse(raw || '{}');
+      if (argv[0] === 'tasks') { if (h.agent_id) process.exit(0); throw null; } // a message for the task is its main agent's
       const ti = h.tool_input || {};
       if (h.hook_event_name) argv.push('--event', String(h.hook_event_name));
       if (h.tool_name) argv.push('--tool', String(h.tool_name));
@@ -164,6 +166,8 @@ async function runWith(body, r, cmd) {
   const out = String(r.out || '');
   // An app's guide, the first time it's used in a task: on stderr, so output sent to a file stays clean.
   if (r.skill) process.stderr.write(String(r.skill) + '\n\n');
+  // Messages for the agent too: in a pipe or a file they'd spoil what it asked for.
+  if (r.inbox) process.stderr.write('\n' + String(r.inbox) + '\n');
   (r.code ? process.stderr : process.stdout).write(out.endsWith('\n') || !out ? out : out + '\n');
   process.exit(typeof r.code === 'number' ? r.code : 0);
 })();

@@ -138,7 +138,7 @@ class Connections extends EventEmitter {
       for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
       cut = true;
     }
-    if (cut) KEEP.writeJson(this.tasksFile, this.tasks.slice(-500), { mode: 0o600 });
+    if (cut) KEEP.writeJson(this.tasksFile, this.tasks, { mode: 0o600 });
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
@@ -163,7 +163,26 @@ class Connections extends EventEmitter {
       try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); } catch (e) { console.error('connection.json of', c.id, e.message); }
     }
   }
-  saveTasks() { KEEP.writeJson(this.tasksFile, this.tasks.slice(-500), { mode: 0o600 }); this.emit('tasks'); }
+  // Said at once, written at most once a second: a task at work changes several times a step, and
+  // every task is in the one file. flushTasks writes what waits (Pylon calls it as it quits).
+  saveTasks() {
+    if (!this.tasksT) this.tasksT = setTimeout(() => { try { this.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); this.saveTasks(); } }, 800);
+    this.emit('tasks');
+  }
+  flushTasks() {
+    if (!this.tasksT) return;
+    clearTimeout(this.tasksT); this.tasksT = null;
+    this.trimTasks();
+    KEEP.writeJson(this.tasksFile, this.tasks, { mode: 0o600 });
+  }
+  // The user's own tasks are kept, all of them. Ones nobody opened by hand (a trigger's runs, an
+  // app's quick jobs) are kept to the latest 300, by when they last did something.
+  trimTasks() {
+    const auto = this.tasks.filter((t) => (t.hidden || t.byTrigger) && !t.improve && !['running', 'needs'].includes(t.status) && !(t.queue || []).length);
+    if (auto.length <= 300) return;
+    const go = new Set(auto.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)).slice(300));
+    this.tasks = this.tasks.filter((t) => !go.has(t));
+  }
 
   list() { return this.items.slice(); }
   get(id) { return this.items.find((c) => c.id === id) || null; }

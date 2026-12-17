@@ -3225,9 +3225,9 @@ function improveAfterStart() {
 // themselves, told what was cut off, so it's checked before it's done again. One waiting on the
 // user runs its command again, so the question shows again. Improve Pylon gets its own note
 // (above). A task cut off by three restarts within the hour waits for the user (Continue).
-function resumeInterrupted() {
+function resumeInterrupted(told) {
   const now = Date.now();
-  const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && now - t.cut.at < 10 * 60000 && !t.improve);
+  const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && now - t.cut.at < 10 * 60000 && t.id !== told);
   list.forEach((t, i) => setTimeout(() => {
     const cur = conns.task(t.id);
     if (!cur || cur.status !== 'stopped' || !cur.interrupted) return; // the user got there first
@@ -3389,12 +3389,13 @@ function attachLines(files) {
 }
 function taskPrompt(task, text, first) {
   // Switched to another agent: the new one starts its own conversation, with the old one's in brief.
-  const ho = !first && (conns.task(task.id) || task).handoff;
+  // Or its own conversation is gone (cleared by the agent after a while, or it never started): the same.
+  const now = conns.task(task.id) || task;
+  const ho = !first && (now.handoff || (!now.session && AGENT_LABEL[now.agent || 'claude']));
   if (ho) {
-    conns.updateTask(task.id, { handoff: '' });
     const said = (conns.task(task.id) || task).steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text).slice(0, -1).slice(-60)
       .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
-    return taskPrompt(task, `[The user switched this task to you from ${ho}. What was said so far (its files are in your working folder):]\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n[Now the user says:]\n${text}`, true);
+    return taskPrompt(task, `${now.handoff ? `[The user switched this task to you from ${ho}.` : '[Your earlier conversation of this task is gone, so you begin a new one.'} What was said so far (its files are in your working folder):]\nUser: ${String(task.prompt || '').slice(0, 20000)}\n\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n[Now the user says:]\n${text}`, true);
   }
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
@@ -3433,6 +3434,7 @@ function sendQueued(id, upTo) {
   const n = upTo ? q.findIndex((x) => x.id === upTo) + 1 : q.length;
   if (!t || n <= 0) return false;
   const take = q.slice(0, n);
+  if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
   runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from })));
@@ -3622,6 +3624,7 @@ function agentNewTask(prompt, connId, ws, fromId) {
   runTask(task, sender ? messageFor(fromOf(sender), prompt) : prompt, true);
   return task;
 }
+const lastTurn = new Map(); // task id → what its agent was told this turn, to tell it again when its conversation is gone
 function runTask(task, text, first, shown) {
   let r = taskRunners.get(task.id);
   if (!r) {
@@ -3633,6 +3636,7 @@ function runTask(task, text, first, shown) {
     taskRunners.set(task.id, r);
     wireTask(task.id, r);
   }
+  if (quitting) throw new Error('Pylon is closing.');
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
@@ -3648,6 +3652,7 @@ function runTask(task, text, first, shown) {
   // Review on (or just turned off): the agent is told, once, with this turn.
   const rv = now.review ? REVIEW_ON : 'off';
   if (rv !== (now.reviewSaid || 'off')) { conns.updateTask(task.id, { reviewSaid: rv }); text = REVIEW_WORDS[rv] + '\n\n' + text; }
+  lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
 }
@@ -3821,18 +3826,34 @@ async function endCheck(id) {
   if (!now || now.status !== 'done' || (r && r.busy)) return;
   try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}`, by: 'pylon', fresh: true }); } catch (e) { /* busy */ }
 }
+let quitting = false;
 function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
+  let gone = false;
   r.on('item', (it) => {
     const t = conns.task(id);
     if (!t) return;
+    if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (it.kind === 'live') { onLive(id, it); return; }
+    // Its conversation is gone: begun again with what was said, once, when this turn has ended.
+    if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
+    if (it.kind === 'end' && gone) {
+      gone = false;
+      trace('session ' + id, 'gone: begun again with what was said');
+      setTimeout(() => {
+        const now = conns.task(id);
+        if (!now || r.busy || now.status !== 'running') return;
+        r.run(taskPrompt(now, lastTurn.get(id) || 'Carry on.', false), { model: now.model || settings.get('models')[now.agent] || (now.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[now.agent] });
+        pushState();
+      }, 0);
+      return;
+    }
     // A step came: the live line goes. A drawn artboard stays until the design has the real one
     // (its page drops it on the next version) or the task ends.
     if (['tool', 'text', 'result', 'end'].includes(it.kind) && (taskLive.has(id) || [...designDrafts.values()].some((d) => d.task === id))) onLive(id, { doing: '' }, it.kind !== 'end');
     const steps = t.steps.slice();
     if (it.kind === 'session') {
-      if (it.id && t.session !== it.id) conns.updateTask(id, { session: it.id });
+      if (it.id && (t.session !== it.id || t.handoff)) conns.updateTask(id, { session: it.id, handoff: '' }); // it has started: it knows what was said
       return;
     }
     // A subagent (Claude Code's Task tool) is one step of its own, kind 'agent'; what it says and does
@@ -3893,7 +3914,7 @@ function wireTask(id, r) {
       const lastYou = steps.map((x) => x.kind).lastIndexOf('you');
       const fresh = it.op === 'set' || it.op === 'add';
       if (at < 0) steps.push({ kind: 'plan', at: Date.now() });
-      else if (fresh && at < lastYou) { steps.splice(at, 1); steps.push({ kind: 'plan', at: Date.now() }); }
+      else if (fresh && at < lastYou) { steps.splice(at, 1); steps.push({ kind: 'plan', at: Date.now() }); for (const [k, i] of pending) if (i > at) pending.set(k, i - 1); }
       // A new list after the old one was all done: the old items go.
       if (it.op === 'add' && plan.slice(0, -1).length && plan.slice(0, -1).every((x) => x.state === 'done') && at >= 0 && at < lastYou) plan = plan.slice(-1);
       conns.updateTask(id, { steps, plan });
@@ -3906,8 +3927,10 @@ function wireTask(id, r) {
       conns.updateTask(id, { steps, answer: it.text });
     } else if (it.kind === 'note' && it.tone === 'error') conns.updateTask(id, { error: it.text });
     else if (it.kind === 'note' && it.text === 'Stopped.') conns.updateTask(id, { status: 'stopped' });
-    else if (it.kind === 'done') conns.updateTask(id, { status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost });
+    else if (it.kind === 'done') conns.updateTask(id, Object.assign({ status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost }, it.isError ? {} : { error: '' })); // finished: a warning on the way (Codex reconnecting) was no failure
     else if (it.kind === 'end') {
+      // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
+      if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
       // The files this turn made or changed, under its answer.
@@ -7340,7 +7363,9 @@ async function start() {
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) });
   setTimeout(improveAfterStart, 20000);
-  setTimeout(resumeInterrupted, 8000);
+  // Improve Pylon is told of its update by a note of its own; closed for any other reason, it goes on as the others do.
+  const noted = ['MARK', 'FAILED'].map((k) => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), require('./improve')[k]), 'utf8')) || {}).task; } catch (e) { return ''; } }).find(Boolean) || '';
+  setTimeout(() => resumeInterrupted(noted), 8000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
   // change threads under them), working on live apps as any task does (no build: no draft), and
   // kept where they were in the list.
@@ -7584,6 +7609,7 @@ async function start() {
 app.on('second-instance', () => { if (win) win.focus(); });
 app.on('window-all-closed', () => app.quit());
 let leftSaved = false;
+process.on('exit', () => { if (conns) try { conns.flushTasks(); } catch (e) { /* as it was */ } });
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
@@ -7596,7 +7622,9 @@ app.on('before-quit', (e) => {
   }
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
+  quitting = true;
   for (const r of taskRunners.values()) r.stop();
+  if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
 });

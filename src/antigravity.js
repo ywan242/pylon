@@ -11,8 +11,8 @@
 //   change to agy's saved settings); elsewhere rules for the usual commands go in its settings.
 // - A known agy bug where print mode never says the turn is over: once the answer is complete
 //   and nothing more comes, the turn is ended here.
+const { Runner: Base } = require('./runner');
 const { spawn } = require('child_process');
-const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -76,26 +76,18 @@ function allowPyl() {
   return true;
 }
 
-class AntigravityRunner extends EventEmitter {
+class AntigravityRunner extends Base {
   constructor({ cwd, pyl }) {
     super();
     Object.assign(this, { cwd, pyl: pyl || null });
-    this.proc = null;
     this.conversationId = null;
   }
 
-  get busy() { return !!this.proc; }
   reset() { if (!this.proc) this.conversationId = null; }
 
-  async run(prompt, opts) {
-    if (this.proc) return;
-    const o = opts || {};
+  async launch(prompt, o) {
     const c = await findAgy();
-    if (!c.ok) {
-      this.emit('item', { kind: 'note', tone: 'error', text: 'Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.' });
-      this.emit('item', { kind: 'end' });
-      return;
-    }
+    if (!c.ok) { this.fail('Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     // Pylon's instructions, where agy looks for them.
     if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
@@ -120,9 +112,9 @@ class AntigravityRunner extends EventEmitter {
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    if (this.halted()) return;
     const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    this.proc = proc;
-    this.stopped = false;
+    this.began(proc);
     const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), finished: false, quiet: null };
     this.S = S;
     // agy can stay running after its answer is complete (its print mode doesn't notice the turn
@@ -158,7 +150,7 @@ class AntigravityRunner extends EventEmitter {
         const tail = S.err.trim().split('\n').filter((l) => l.trim()).slice(-6).join('\n');
         this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(tail) || `Antigravity stopped without an answer (exit ${code}).` });
       }
-      if (!S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
+      if (!this.stopped && !S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
   }
@@ -214,14 +206,6 @@ class AntigravityRunner extends EventEmitter {
         this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(r.error || `Antigravity ended with ${r.status}.`) });
       }
     }
-  }
-
-  stop() {
-    if (!this.proc) return;
-    this.stopped = true;
-    const p = this.proc;
-    p.kill('SIGINT');
-    setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
   }
 }
 
