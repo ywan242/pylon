@@ -330,18 +330,24 @@ async function stillSignedIn(c) {
   readySession(part);
   const v = new WebContentsView({ webPreferences: { partition: part, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const wc = v.webContents;
+  let unguard = () => {};
   wc.setAudioMuted(true);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   try {
-    let last = Date.now();
+    let last = Date.now(), stopped = '';
     wc.on('did-start-navigation', () => { last = Date.now(); });
+    // Its sign-in page answering says enough: it never opens. Some sites send a code the moment it
+    // does (GoDaddy), and nobody asked for one. (Passing through one and back is still signed in.)
+    unguard = guardSignIn(wc, (url) => { stopped = url; return true; });
     const land = async (to) => {
       last = Date.now();
+      stopped = '';
       wc.loadURL(to).catch(() => {});
       // Settled: no navigation for 3 s (or 25 s in all).
       const until = Date.now() + 25000;
-      while (Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
-      return wc.getURL();
+      while (!stopped && Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
+      if (stopped) wc.stop();
+      return stopped || wc.getURL();
     };
     let url = await land(c.home);
     // The page it landed on after signing in can be one that's used once (Shopify's sign-up
@@ -357,7 +363,32 @@ async function stillSignedIn(c) {
       return false;
     }
     return /^https?:/.test(url) && !wc.isLoading() ? true : null;
-  } catch (e) { return null; } finally { try { wc.close(); } catch (e) { /* gone */ } }
+  } catch (e) { return null; } finally { unguard(); try { wc.close(); } catch (e) { /* gone */ } }
+}
+// A page Pylon opens by itself, not one the person is looking at: when a site's sign-in page
+// answers in it (the page itself, not a pass through one and back), fn(url) says whether it's held
+// back before anything on it runs. Only while one is watched does a store see its responses.
+// (A sign-in that passes through a page answering 200 and moving on by script, as Microsoft's and
+// some work SAML ones do, reads as signed out here: look here first when one says so wrongly.)
+const signGuards = new Map(); // webContents id → fn
+const guardedStores = new Map(); // session → how many pages are watched in it
+function guardSignIn(wc, fn) {
+  const id = wc.id, ses = wc.session;
+  signGuards.set(id, fn);
+  const n = guardedStores.get(ses) || 0;
+  if (!n) ses.webRequest.onHeadersReceived((d, cb) => {
+    const f = d.resourceType === 'mainFrame' && d.statusCode >= 200 && d.statusCode < 300 && signGuards.get(d.webContentsId);
+    cb(f && signInUrl(d.url) && f(d.url) ? { cancel: true } : {});
+  });
+  guardedStores.set(ses, n + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    signGuards.delete(id);
+    const m = (guardedStores.get(ses) || 1) - 1;
+    if (m) guardedStores.set(ses, m); else { guardedStores.delete(ses); ses.webRequest.onHeadersReceived(null); }
+  };
 }
 const lookedAt = new Map(); // connection id → when it was last looked at quietly
 function lookAgain(c, minMs) {
@@ -7628,7 +7659,17 @@ async function start() {
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
   if (urls.length) urls.forEach((u) => tabs.open(u));
   else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/build\//.test(y.url))) { const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' }); if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; } }
+    // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
+    // closes (passing through one and back is fine):
+    // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/build\//.test(y.url) && !signInUrl(y.url))) {
+      const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
+      if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
+      if (!/^https?:/.test(x.url)) continue;
+      const off = guardSignIn(t.wc, () => { if (tabs.active === t) return false; setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true; });
+      setTimeout(off, 20000);
+      t.wc.once('destroyed', off);
+    }
     // The tabs come back behind; Pylon opens to a new task, never to the page last on show (Settings).
     newTask('');
   } else newTask('');
@@ -7677,6 +7718,21 @@ function plainUserAgent() {
   const plain = (ua) => ua.replace(/ (Electron|Browser|Pylon)\/\S+/g, '');
   app.userAgentFallback = plain(app.userAgentFallback);
   eachSession((ses) => ses.setUserAgent(plain(ses.getUserAgent())));
+  eachSession(keepSignIns);
   readySession(PARTITION);
+}
+// Sign-ins outlive a restart, as in a browser that opens where it left off: a cookie meant to last
+// until the browser closes (no expiry: GoDaddy's, many others') is kept for 30 days instead. The
+// site still ends the session when it says so. Without this every restart signed out of those
+// sites, and signing in again sent a code each time.
+const KEEP_DAYS = 30;
+function keepSignIns(ses) {
+  ses.cookies.on('changed', (e, c, cause, removed) => {
+    if (removed || !c.session || !c.domain) return;
+    const host = c.domain.replace(/^\./, '');
+    const o = { url: `${c.secure ? 'https' : 'http'}://${host}${c.path || '/'}`, name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: Math.floor(Date.now() / 1000) + KEEP_DAYS * 86400 };
+    if (!c.hostOnly) o.domain = c.domain;
+    ses.cookies.set(o).catch(() => {});
+  });
 }
 app.whenReady().then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
