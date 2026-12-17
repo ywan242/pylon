@@ -60,6 +60,7 @@ function guide() {
       return again || null;
     };
     const done = steps.map((s, i) => !!(o.done && o.done[i]));
+    const passed = steps.map(() => false); // gone past, left as it was: nothing holds the guide up, but nobody did it
     let closed = false, said = false; // said: the user pressed Done
 
     const host = document.createElement('pyl-guide');
@@ -116,7 +117,7 @@ function guide() {
     function draw() {
       if (o.part) return;
       const cur = now();
-      list.innerHTML = steps.map((s, i) => `<li class="${done[i] ? 'done' : i === cur ? 'now' : 'later'}"><span class="n">${done[i] ? '✓' : i + 1}</span><span>${esc(s.say)}</span></li>`).join('');
+      list.innerHTML = steps.map((s, i) => `<li class="${passed[i] ? 'later' : done[i] ? 'done' : i === cur ? 'now' : 'later'}"><span class="n">${passed[i] ? '–' : done[i] ? '✓' : i + 1}</span><span>${esc(s.say)}</span></li>`).join('');
       if (cur < 0) {
         note.classList.add('end');
         root.querySelector('h1').textContent = 'Done';
@@ -185,7 +186,7 @@ function guide() {
     // A step is done when the user does it: a click on it (or inside it), a box changed, a field filled.
     const stepOf = (e) => {
       const path = e.composedPath(), t = path[0];
-      return steps.findIndex((s, i) => { if (done[i]) return false; const el = elOf(s); return !!el && (path.includes(el) || Array.from((t && t.labels) || []).some((l) => inside(l, el))); });
+      return steps.findIndex((s, i) => { if (done[i] && !passed[i]) return false; const el = elOf(s); return !!el && (path.includes(el) || Array.from((t && t.labels) || []).some((l) => inside(l, el))); });
     };
     let ending = false, waits = [];
     const told = () => { waits.forEach((f) => f()); waits = []; };
@@ -198,11 +199,11 @@ function guide() {
     };
     const after = () => { told(); draw(); place(); if (now() < 0 && !ending) { ending = true; setTimeout(remove, 1800); } else reach(); };
     // Doing one says nothing of the ones before it, but a field that already holds its answer (or
-    // a box that's ticked) has nothing left to do once the user has gone past it.
+    // a box that's ticked) doesn't hold the guide up once the user has gone past it. It's told as left.
     const mark = (i) => {
-      if (i < 0 || done[i]) return;
-      done[i] = true;
-      for (let j = 0; j < i; j++) { const el = !done[j] && !steps[j].away && elOf(steps[j]); if (el && (onNow(el) === true || (onNow(el) === null && isText(el) && valueIn(el)))) done[j] = true; }
+      if (i < 0 || (done[i] && !passed[i])) return;
+      done[i] = true; passed[i] = false;
+      for (let j = 0; j < i; j++) { const el = !done[j] && !steps[j].away && elOf(steps[j]); if (el && (onNow(el) === true || (onNow(el) === null && isText(el) && valueIn(el)))) done[j] = passed[j] = true; }
       after();
     };
     // What the other parts saw done.
@@ -227,7 +228,7 @@ function guide() {
     // it), and a field the page itself filled from what the user picked, once they've left it.
     function look() {
       steps.forEach((s, i) => {
-        if (done[i] || s.away) return;
+        if ((done[i] && !passed[i]) || s.away) return;
         const el = elOf(s);
         if (!el) return;
         const on = onNow(el);
@@ -247,7 +248,7 @@ function guide() {
       document.removeEventListener('change', onChange, true);
       host.remove();
       // Closed or finished, its last state stays for the command to read; stopped, nothing does.
-      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, sync() { return true; }, wait() { return Promise.resolve(); }, state: () => ({ done: done.slice(), closed, said, here: steps.map(() => null) }) } : null;
+      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, sync() { return true; }, wait() { return Promise.resolve(); }, state: () => ({ done: done.slice(), passed: passed.slice(), closed, said, here: steps.map(() => null) }) } : null;
     }
     // gone: every step left has left the page (a dialog closed, or the page did the step itself,
     // like a code box that submits once it's full), so no one can do them any more.
@@ -257,7 +258,7 @@ function guide() {
     // Where its steps left to do show, for the note (in the tab) to keep off them.
     const at = () => steps.map((s, i) => { const el = !done[i] && !s.away && spot(elOf(s)); if (!el) return null; const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; });
     const avoid = (l) => { others = l; place(); return true; };
-    const g = window.__pylGuide = { remove, sync, wait, at, avoid, state: () => ({ done: done.slice(), closed, said, gone: gone(), here: steps.map((s) => (s.away ? null : !!elOf(s))) }) };
+    const g = window.__pylGuide = { remove, sync, wait, at, avoid, state: () => ({ done: done.slice(), passed: passed.slice(), closed, said, gone: gone(), here: steps.map((s) => (s.away ? null : !!elOf(s))) }) };
     draw();
     place();
     reach();

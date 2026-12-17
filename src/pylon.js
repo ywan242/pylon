@@ -1091,7 +1091,7 @@ function makePylon(o) {
     const parts = await tools.guideParts(tab, steps.map((s) => s.ref));
     const main = parts[0], frames = parts.slice(1).filter((p) => !p.gone);
     const partOf = (i) => tools.frameNo(steps[i].ref);
-    const stopAll = async () => { for (const p of [main].concat(frames)) { try { await p.run(GUIDE.stop()); } catch (e) { /* gone */ } } };
+    const stopAll = async () => { for (const p of [main].concat(frames)) await Promise.race([p.run(GUIDE.stop()), sleep(2000)]).catch(() => {}); };
     const firstPart = parts.find((p) => p.no === partOf(0));
     if (firstPart && firstPart.show) await firstPart.show();
     // The same steps again (its command was cut short, or ran out of time): what was done stays done.
@@ -1114,10 +1114,12 @@ function makePylon(o) {
     }
     // The note keeps off the frames' own steps too.
     let offs = '';
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => false)]).catch(() => false); // a part that never answers (its frame went) doesn't hold up the rest
+    const left = steps.map(() => false);
     const keepOff = async () => {
       const l = [];
-      for (const p of frames) { try { for (const b of (await p.run(GUIDE.at())) || []) if (b) l.push(await p.where(b)); } catch (e) { /* loading */ } }
-      if (JSON.stringify(l) !== offs) { offs = JSON.stringify(l); await main.run(GUIDE.avoid(l)).catch(() => {}); }
+      for (const p of frames) { try { for (const b of (await within(p.run(GUIDE.at()), 2000)) || []) if (b) { const at = await within(p.where(b), 2000); if (at) l.push(at); } } catch (e) { /* loading */ } }
+      if (JSON.stringify(l) !== offs) { offs = JSON.stringify(l); await within(main.run(GUIDE.avoid(l)), 2000); }
     };
     if (frames.length) await keepOff();
     if (ctx.onWait) ctx.onWait('guide');
@@ -1126,7 +1128,7 @@ function makePylon(o) {
     while (Date.now() < until && !end) {
       // Each part answers as soon as something's done in it, before a click there can leave the page.
       const ms = frames.length ? 300 : 700, t0 = Date.now();
-      const seen = await Promise.all([main].concat(frames).map((p) => p.run(GUIDE.state(ms)).catch(() => false)));
+      const seen = await Promise.all([main].concat(frames).map((p) => within(p.run(GUIDE.state(ms)), ms + 3000)));
       if (Date.now() - t0 < 100 && seen[0] === false) await sleep(ms); // loading
       if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
       if (tab.wc.isDestroyed()) { end = 'gone'; break; }
@@ -1134,17 +1136,21 @@ function makePylon(o) {
       if (st === false) continue; // loading
       if (!st) { end = 'moved'; break; }
       // Every part's view put together: a step is done if any part saw it done.
+      (st.passed || []).forEach((x, i) => { if (partOf(i) === 0) left[i] = x; });
       const done = st.done.slice(), here = (st.here || steps.map(() => null)).slice();
       for (const [k, p] of frames.entries()) {
         const fs = seen[k + 1];
-        if (fs === false) continue; // loading: no news
+        // Loading: no news. Still silent after a few looks: it has gone, and its steps with it.
+        if (fs === false) { p.silent = (p.silent || 0) + 1; if (p.silent > 5) steps.forEach((s, i) => { if (partOf(i) === p.no && !done[i]) here[i] = false; }); continue; }
+        p.silent = 0;
         if (!fs) { steps.forEach((s, i) => { if (partOf(i) === p.no && !done[i]) here[i] = false; }); continue; } // the frame loaded again
         fs.done.forEach((d, i) => { if (d) done[i] = true; });
+        (fs.passed || []).forEach((x, i) => { if (partOf(i) === p.no) left[i] = x; });
         (fs.here || []).forEach((h, i) => { if (h !== null && partOf(i) === p.no) here[i] = h; });
       }
       if (st.closed) { last = { done }; end = 'closed'; break; }
       if (st.said) { last = { done }; end = done.every(Boolean) ? 'done' : 'said'; break; }
-      if (done.join() !== told) { told = done.join(); for (const p of [main].concat(frames)) { try { await p.run(GUIDE.sync(done)); } catch (e) { /* loading */ } } }
+      if (done.join() !== told) { told = done.join(); for (const p of [main].concat(frames)) { await within(p.run(GUIDE.sync(done)), 2000); } }
       last = { done };
       if (frames.length) await keepOff();
       if (done.every(Boolean)) { end = 'done'; break; }
@@ -1154,17 +1160,17 @@ function makePylon(o) {
       else if (!gone) goneFor = 0;
     }
     if (ctx.onResume) ctx.onResume();
-    const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${d[i] ? ' ✓' : ''}`).join('\n');
+    const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${left[i] ? ': not touched (it was already filled in or ticked when the guide began). Check that it\'s as you wanted' : d[i] ? ' ✓' : ''}`).join('\n');
     // The frames' rings go now; the note (in the tab) finishes on its own.
-    for (const p of frames) { try { await p.run(GUIDE.stop()); } catch (e) { /* gone */ } }
-    if (end === 'done') { try { await main.run(GUIDE.sync(steps.map(() => true))); } catch (e) { /* gone */ } return { out: `The user did it:\n${list(steps.map(() => true))}\nRead the page to see how it went.`, code: 0 }; }
+    for (const p of frames) await within(p.run(GUIDE.stop()), 2000);
+    if (end === 'done') { await within(main.run(GUIDE.sync(steps.map(() => true))), 2000); return { out: `${left.some(Boolean) ? 'The user went through it, but didn\'t do every step' : 'The user did it'}:\n${list(steps.map(() => true))}\nRead the page to see how it went.`, code: 0 }; }
     if (end === 'said') return { out: `The user pressed Done (Pylon saw ✓ only on the steps marked):\n${list(last.done)}\nRead the page to see where it is now.`, code: 0 };
     if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
-    if (end === 'stopped') { keep(last.done); await stopAll(); return { out: 'Stopped.', code: 130 }; }
+    if (end === 'stopped') { keep(last.done.map((d, i) => d && !left[i])); await stopAll(); return { out: 'Stopped.', code: 130 }; }
     if (end === 'went') { await stopAll(); return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
     if (end === 'gone') return { out: `The tab was closed before all the steps were done:\n${list(last.done)}\nAsk the user how they'd like to go on.`, code: 4 };
     if (end === 'moved') return { out: `The page changed before Pylon saw all the steps done (✓ on the ones it saw; a page can also move on by itself, like after a code is filled in):\n${list(last.done)}\nRead the page to see where it is now, then guide what's left.`, code: 4 };
-    keep(last.done);
+    keep(last.done.map((d, i) => d && !left[i]));
     await stopAll();
     return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
   }
