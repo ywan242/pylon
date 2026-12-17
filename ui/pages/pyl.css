@@ -296,7 +296,8 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
 /* One row over the page: its tabs, then the layout button. */
 .ptop { height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 44px 0 var(--s-2); border-bottom: 1px solid var(--line); }
-.ptablist { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s-1); overflow: hidden; }
+.ptablist { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s-1); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.ptablist::-webkit-scrollbar { display: none; }
 /* A page's back, reload and address (or its own bar): a row of its own under the tabs. */
 .paddr { height: 40px; flex: none; display: flex; align-items: center; padding: 0 var(--s-2); border-bottom: 1px solid var(--line); }
 /* The panel's tabs: the ui-tabs look. */

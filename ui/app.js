@@ -466,6 +466,11 @@ function renderSide() {
 }
 
 /* ---------- Tabs ---------- */
+// More tabs than fit: the strip scrolls (a wheel or a swipe), and the one you're on is in view.
+let tabShown = '';
+function showTab() { const t = document.querySelector('#tabs .tabw.on'); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+window.addEventListener('resize', showTab);
+$('tabs').addEventListener('wheel', (e) => { if (!e.deltaX && e.deltaY) $('tabs').scrollLeft += e.deltaY; }, { passive: true });
 function tabLead(t) {
   if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
   if (t.kind === 'settings') return `<span class="chip gearchip">${ICON.gear}</span>`;
@@ -484,6 +489,7 @@ function renderTabs() {
     <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="Agent working"></span>' : ''}${t.ask ? '<span class="tabask" title="Waiting for you"></span>' : ''}</button>
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
   </div>`).join(''));
+  if (tabShown !== S.active) { tabShown = S.active; showTab(); }
   // The +: a new task, with this connection checked; among pages not connected, a blank page.
   const c = S.conns.find((x) => x.id === S.src);
   const b = $('newTab');

@@ -17,8 +17,15 @@
 .ntable tbody tr.none td { height: 44px; color: var(--text-faint); }
 .ntable tbody tr.none:hover td { background: none; }
 .ntable .t { font-weight: 500; display: flex; align-items: center; gap: var(--s-2); }
-.ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
-.ntable .w-f { width: 160px; } .ntable .w-e { width: 220px; } .ntable .w-w { width: 80px; text-align: right; }
+.ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ntable { table-layout: fixed; }
+.ntable td:not(:first-child) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ntable .w-f { width: 18%; max-width: 160px; } .ntable .w-e { width: 210px; } .ntable .w-w { width: 80px; text-align: right; }
+/* Narrow (beside a task): the title and when. */
+@media (max-width: 720px) {
+  .ntable th:nth-child(2), .ntable th:nth-child(4), .ntable tr[data-rel] td:nth-child(2), .ntable tr[data-rel] td:nth-child(4) { display: none; }
+  .ntable .w-e { width: 170px; }
+}
 .ntable .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Triggers, below the list (the section comes from common.js) */
@@ -52,6 +59,8 @@
 .doc li:has(> input[type=checkbox]) { list-style: none; margin-left: -22px; }
 .doc li > input[type=checkbox] { margin: 0 var(--s-2) 0 0; vertical-align: -1px; accent-color: var(--accent); }
 .doc li:has(> input[type=checkbox][checked]) { color: var(--text-faint); text-decoration: line-through; }
+/* A list under a checkbox: set in under its words, and not struck through with it. */
+.doc li:has(> input[type=checkbox]) > :is(ul, ol) { padding-left: calc(22px + var(--s-5)); margin-bottom: 0; display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; color: var(--text); text-decoration: none; }
 .doc table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: var(--t-base); font-variant-numeric: tabular-nums; }
 .doc th, .doc td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; }
 .doc th { background: var(--bg-soft); font-weight: 600; }
