@@ -52,7 +52,7 @@ function render() {
     ${D.list.length ? `<label class="ui-search">${SEARCH}<input class="ui-field" id="q" type="search" placeholder="Search designs" value="${esc(D.q)}" aria-label="Search designs"></label>` : ''}
     <button class="ui-button ui-icon-button" data-act="more" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button></header>`;
   if (!D.list.length) {
-    h += `<div class="dlist-empty"><div class="ui-empty">${FRAME}<h2>No designs yet</h2><p>Ask an agent in a task to design a screen. It shows up here to review.</p></div></div>`;
+    h += `<div class="ui-empty page">${FRAME}<h2>No designs yet</h2><p>Ask an agent in a task to design a screen. It shows up here to review.</p></div>`;
   } else {
     h += '<div class="dbody">';
     if (counts.shared) h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['shared', 'Shared']].map(([k, l]) => `<button class="${D.filter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${D.filter === k}">${l}<span class="n">${counts[k]}</span></button>`).join('')}</div>`;

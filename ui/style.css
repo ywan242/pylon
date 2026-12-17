@@ -20,6 +20,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 body { font: var(--t-base)/1.45 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: default; }
+button, .tabw { transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .grow { flex: 1; }
@@ -28,7 +29,7 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 /* ---------- Left ---------- */
 /* Two panels, split by one straight line from top to bottom: the sidebar, and on the right the
    tabs over the page, one white surface. */
-#side { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sidew); background: var(--side); color: var(--side-text); display: flex; flex-direction: column; overflow: hidden; box-shadow: inset -1px 0 0 var(--side-line); }
+#side { position: fixed; left: 0; top: 0; bottom: 0; background: var(--side); color: var(--side-text); display: flex; flex-direction: column; overflow: hidden; box-shadow: inset -1px 0 0 var(--side-line); }
 .lights { height: 52px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 10px; }
 .topb { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--side-ico); -webkit-app-region: no-drag; flex: none; }
 .topb:hover, .topb.on { background: var(--side-hover); color: var(--side-text); }
@@ -38,10 +39,14 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 .topb .cue.needs, .topb .cue.new, .topb .cue.bad, .topb .cue.run { display: block; }
 .topb .cue.run { width: 7px; height: 7px; border-radius: 50%; margin: 0; }
 #sideShow { display: none; margin-right: 6px; }
+/* Hidden: the page (main.js, setSideHidden) and the tab row slide over it; it goes once covered. */
 body.sidehid { --sidew: 0px; }
-body.sidehid #side { display: none; }
+#side { width: 224px; }
+body.sidehid #side { visibility: hidden; transition: visibility 0s var(--d-slow); }
+#strip, #bar, #card { transition: left var(--d-slow) var(--ease-move), padding-left var(--d-slow) var(--ease-move); }
 body.sidehid #strip { padding-left: 84px; }
-body.sidehid #sideShow { display: grid; }
+body.sidehid #sideShow { display: grid; animation: ui-fade var(--d-slow) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { #strip, #bar, #card, body.sidehid #side { transition: none; } }
 .row.mic .kbd { margin-left: auto; font-size: calc(var(--fs) - 2.5px); color: var(--side-faint); box-shadow: inset 0 0 0 1px var(--side-line); border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .row.mic.v-starting { color: var(--side-faint); }
 .row.mic.v-live, .row.mic.v-live .ico { color: #2E8B4E; }
@@ -70,12 +75,14 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .list { display: flex; flex-direction: column; gap: 1px; flex: none; }
 /* The workspace: which one is shown, and the menu to switch, add or rename one. */
 #wsNav { flex: none; margin: -8px 8px 10px; position: relative; z-index: 5; }
-.wsb { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 7px; color: var(--side-text); font-weight: 500; text-align: left; box-shadow: inset 0 0 0 1px var(--side-line); }
+.wsb { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--r-md); color: var(--side-text); font-weight: 500; text-align: left; box-shadow: inset 0 0 0 1px var(--side-line); }
 .wsb:hover, .wsb.open { background: var(--side-hover); }
 .wsb .name, .wsi .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wsb .sel { color: var(--side-faint); flex: none; }
 .wsdot { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; color: #fff; flex: none; }
-.wsmenu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.wsmenu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-drop var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.wsmenu.leaving, .rowmenu.leaving { animation: none; opacity: 0; transition: opacity var(--d-fast) var(--ease-in); pointer-events: none; }
+@starting-style { .wsmenu.leaving, .rowmenu.leaving { opacity: 1; } }
 .wsdot.plain { background: none; color: inherit; }
 .wsi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 6px; color: var(--side-text); text-align: left; width: 100%; }
 .wsi:hover { background: var(--side-hover); }
@@ -196,12 +203,12 @@ body.nostrip #strip { visibility: hidden; }
 #strip { position: fixed; left: var(--sidew); right: 0; top: 0; height: var(--strip); background: var(--page); display: flex; align-items: center; padding: 0 12px 0 8px; -webkit-app-region: drag; }
 #tabs { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; overflow: hidden; padding: 4px 2px; }
 #tabs, #tabs * , .snew { -webkit-app-region: no-drag; }
-.tabw { position: relative; height: 30px; width: 200px; flex: 0 1 200px; min-width: 64px; border-radius: 7px; color: var(--dim); margin-right: 4px; }
+.tabw { position: relative; height: 30px; width: 200px; flex: 0 1 200px; min-width: 64px; border-radius: var(--r-md); color: var(--dim); margin-right: 4px; }
 .tabw.on { background: var(--addr); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 .tabw.pin { width: 156px; flex: 0 0 156px; }
 .tabw.pin:not(:last-child) { margin-right: 17px; }
 .tabw.pin:not(:last-child)::after { content: ''; position: absolute; right: -9px; top: 8px; bottom: 8px; width: 1px; background: var(--line); pointer-events: none; }
-.tabb { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; padding: 0 28px 0 10px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-align: left; }
+.tabb { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; padding: 0 28px 0 10px; border-radius: var(--r-md); white-space: nowrap; overflow: hidden; text-align: left; }
 .tabw.pin[data-kind="home"] .tabb { padding-right: 10px; } /* the only tab without a × */
 .tabb .chip:not(.gearchip):not(.tmark) { width: 16px; height: 16px; border-radius: 4px; font-size: 8.5px; } /* as in the left panel, a size down */
 .tabw:not(.on):hover .tabb { background: var(--hover); color: var(--text); }
@@ -246,10 +253,11 @@ body.nostrip #strip { visibility: hidden; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .add { width: 560px; max-width: calc(100vw - 40px); border-color: transparent; box-shadow: var(--e-3); border-radius: var(--r-xl); background: var(--bg-raised); animation: ui-grow var(--d-slow) var(--ease-out); padding: 24px; display: flex; flex-direction: column; gap: 18px; user-select: none; }
 .addhead { display: flex; align-items: center; justify-content: space-between; font-size: calc(var(--fs) + 5px); font-weight: 600; }
-.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--soft); gap: 2px; align-self: flex-start; }
-.seg button { height: 30px; padding: 0 14px; border-radius: 8px; color: var(--dim); font-weight: 500; }
+/* As ui-seg, ui-field and ui-button in the design system. */
+.seg { display: inline-flex; padding: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); gap: 2px; align-self: flex-start; }
+.seg button { height: calc(var(--h-md) - 4px); padding: 0 12px; border-radius: calc(var(--r-md) - 1px); color: var(--dim); font-weight: 500; font-size: var(--t-sm); }
+.seg button:hover { color: var(--text); }
 .seg button.on { background: var(--bg-raised); color: var(--text); box-shadow: var(--e-1); }
-.seg.small button { height: 26px; padding: 0 11px; font-size: calc(var(--fs) - 0.5px); }
 .grid { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px 14px; align-items: center; }
 .grid label, .label { font-size: calc(var(--fs) - 1px); color: var(--faint); font-weight: 500; }
 .field { height: var(--h-lg); border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line-strong); color: var(--text); padding: 0 12px; outline: none; width: 100%; user-select: text; }
@@ -260,10 +268,12 @@ body.nostrip #strip { visibility: hidden; }
 .hint { color: var(--faint); font-size: calc(var(--fs) - 1px); line-height: 1.5; }
 .err { color: var(--bad); font-size: calc(var(--fs) - 0.5px); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
-.btn { height: 30px; padding: 0 12px; border-radius: 6px; background: var(--soft); color: var(--text); font-weight: 500; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.btn:hover:not(:disabled) { background: var(--pressed); }
-.btn.primary { background: var(--solid); color: var(--on-solid); }
-.btn:disabled { opacity: 0.5; }
+.btn { height: var(--h-md); padding: 0 12px; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-weight: 500; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--bg-soft); }
+.btn:active:not(:disabled) { background: var(--pressed); }
+.btn.primary { background: var(--solid); color: var(--on-solid); box-shadow: none; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--solid) 86%, var(--bg)); }
+.btn:disabled { opacity: 0.4; }
 
 
 /* Site suggestions under "Add a connection" › Address */

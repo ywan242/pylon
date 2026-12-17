@@ -155,7 +155,7 @@ async function loadImages() { S.images = await call('images-ready'); renderImage
 // Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
 function renderSetup() {
   const L = S.setup && S.setup.filter((t) => t.kind === 'tool');
-  let h = head('Setup', 'Tools agents use on this Mac. When an agent installs one, it’s added here, so another Mac sets up the same way.');
+  let h = head('Tools', 'Tools agents use on this Mac. When an agent installs one, it’s added here, so another Mac sets up the same way.');
   if (!L) { $('setup').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
   const missing = L.filter((t) => !t.ok && !t.onDemand); // on demand: installed when a task needs one
   const busy = L.find((t) => t.state === 'installing' || t.state === 'waiting');

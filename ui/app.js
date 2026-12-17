@@ -6,6 +6,33 @@ const api = window.browser;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let S = null;
+// Draw only what changed: an open menu keeps its place (and doesn't appear again), a row its hover,
+// a caret its beat, however often Pylon's state comes in.
+// The keyboard's place stays where it was: on the same button, drawn again.
+function put(el, html) {
+  if (el._h === html) return false;
+  const a = document.activeElement, data = (b) => [...b.attributes].filter((x) => x.name.startsWith('data-')).map((x) => `${x.name}=${x.value}`).join(' ');
+  const at = a && a.tagName === 'BUTTON' && el.contains(a) ? data(a) : '';
+  el._h = html; el.innerHTML = html;
+  if (at) { const b = [...el.querySelectorAll('button')].find((x) => data(x) === at); if (b) b.focus({ preventScroll: true }); }
+  return true;
+}
+// A menu leaving fades out: a copy of it, as the real one is gone at once.
+function fadeOut(m, where) {
+  const g = m.cloneNode(true);
+  g.removeAttribute('id'); g.classList.add('leaving'); g.inert = true; g.setAttribute('aria-hidden', 'true');
+  (where || document.body).appendChild(g);
+  setTimeout(() => g.remove(), 100);
+}
+// The side panel's menus from the keyboard, as the pages' menus (ui.menu): arrows move, Home and
+// End jump, Enter picks, Escape closes and goes back to the button.
+document.addEventListener('keydown', (e) => {
+  const m = $('rowSub') && $('rowSub').contains(document.activeElement) ? $('rowSub') : $('rowMenu') || document.querySelector('.wsmenu:not(.leaving)');
+  if (!m || e.target.tagName === 'INPUT') return;
+  const list = [...m.querySelectorAll('button:not(:disabled)')], i = list.indexOf(document.activeElement);
+  const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
+  if (to) { e.preventDefault(); to.focus(); }
+});
 
 const ICON = {
   up: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg>',
@@ -105,10 +132,10 @@ function renderRowMenu() {
   const multi = RM.kind === 'multi' && SEL.size > 0;
   const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
   const html = multi || row ? menuItems() : '';
-  if (!html) { if (m) m.remove(); const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!html) { if (m) { fadeOut(m); m.remove(); } const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
-  m.innerHTML = html;
+  put(m, html);
   m.classList.toggle('wide', multi && RM.step === 'confirm');
   if (multi) {
     const h = m.offsetHeight, w = m.offsetWidth;
@@ -190,7 +217,7 @@ function renderSub() {
   const item = m && RM.sub && m.querySelector(`[data-sub="${RM.sub}"]`);
   if (!item || RM.kind !== 'multi' || RM.step === 'confirm') { if (f) f.remove(); return; }
   if (!f) { f = document.createElement('div'); f.id = 'rowSub'; f.className = 'rowmenu'; f.setAttribute('role', 'menu'); document.body.appendChild(f); }
-  f.innerHTML = subItems();
+  put(f, subItems());
   const r = item.getBoundingClientRect(), mr = m.getBoundingClientRect(), w = f.offsetWidth, h = f.offsetHeight;
   const right = mr.right + 2 + w <= window.innerWidth - 8;
   f.style.left = (right ? mr.right + 2 : Math.max(8, mr.left - 2 - w)) + 'px';
@@ -306,11 +333,23 @@ async function rowAct(act) {
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'rnInput') {
-    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(false); }
+    if (e.key === 'Enter') e.preventDefault();
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+    else return;
+    const { kind, id } = RN;
+    endRename(e.key === 'Enter').then(() => {
+      const dots = !RN.kind && document.querySelector(`[data-rmenu="${kind}"][data-rid="${CSS.escape(id)}"]`);
+      if (dots && dots.closest('button')) dots.closest('button').focus();
+    });
     return;
   }
-  if (e.key === 'Escape' && RM.kind) { e.stopPropagation(); closeMenu(); }
+  if (e.key === 'Escape' && RM.kind) {
+    e.stopPropagation();
+    const { kind, id } = RM;
+    closeMenu();
+    const row = id && document.querySelector(`[data-rmenu="${kind}"][data-rid="${CSS.escape(id)}"]`);
+    if (row) (row.closest('button') || row).focus();
+  }
   else if (e.key === 'Escape' && SEL.size) { e.stopPropagation(); SEL.clear(); renderSide(); }
 }, true);
 document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
@@ -327,9 +366,9 @@ const wsDot = (w) => `<span class="wsdot" style="background:${wsColor(w.id)}">${
 const CHECK = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
 const SELECT = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></svg>';
 function renderWs() {
-  if (!S.ws) { $('wsNav').innerHTML = ''; return; }
+  if (!S.ws) { put($('wsNav'), ''); return; }
   const cur = S.ws.list.find((w) => w.id === S.ws.cur) || S.ws.list[0];
-  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-expanded="${WSM.open}">${wsDot(cur)}<span class="name">${esc(cur.name)}</span><span class="sel">${SELECT}</span></button>`;
+  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-haspopup="menu" aria-expanded="${WSM.open}">${wsDot(cur)}<span class="name">${esc(cur.name)}</span><span class="sel">${SELECT}</span></button>`;
   if (WSM.open) {
     h += '<div class="wsmenu" role="menu">';
     h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
@@ -343,11 +382,15 @@ function renderWs() {
     }
     h += '</div>';
   }
-  $('wsNav').innerHTML = h;
+  put($('wsNav'), h);
   const i = $('wsName');
   if (i && document.activeElement !== i) { i.focus(); i.select(); }
 }
-function wsClose() { WSM.open = false; WSM.edit = ''; WSM.err = ''; renderWs(); }
+function wsClose() {
+  const m = document.querySelector('.wsmenu:not(.leaving)');
+  WSM.open = false; WSM.edit = ''; WSM.err = ''; renderWs();
+  if (m) fadeOut(m, $('wsNav'));
+}
 async function wsSubmit() {
   const name = (($('wsName') || {}).value || '').trim();
   if (!name) { WSM.err = 'Enter a name.'; renderWs(); return; }
@@ -361,7 +404,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
   else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderWs(); }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open && e.target.id !== 'wsName') wsClose(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open && e.target.id !== 'wsName') { wsClose(); $('wsBtn').focus(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n && n.classList.contains('err')) n.remove(); } });
 document.addEventListener('mousedown', (e) => { if (WSM.open && !e.target.closest('#wsNav')) wsClose(); });
 window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); }); // a click on the page beside it
@@ -406,16 +449,16 @@ function renderSide() {
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // Set up: only while something Pylon needs is missing (or its page is open), with a dot.
-  $('homeNav').innerHTML = (S.setupNeeds || S.src === 'home' ? navRow('home', S.src === 'home', ICON.setup, 'Set up', 0, S.setupNeeds ? '<span class="cue needs"></span>' : '') : '')
+  put($('homeNav'), (S.setupNeeds || S.src === 'home' ? navRow('home', S.src === 'home', ICON.setup, 'Set up', 0, S.setupNeeds ? '<span class="cue needs"></span>' : '') : '')
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
-    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length);
+    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length));
   const all = S.tasks || [];
   // Every task, newest first: none hidden behind a Show more; the list scrolls.
-  $('tasks').innerHTML = all.map(taskRow).join('')
-    + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>');
+  put($('tasks'), all.map(taskRow).join('')
+    + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>'));
   // A newer Pylon, downloaded and waiting: one click restarts into it.
-  $('setNav').innerHTML = (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + micRow();
+  put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
+    + micRow());
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -437,10 +480,10 @@ function tabLead(t) {
   return `<span class="chip gearchip">${ICON.web.replace('width="16" height="16"', 'width="13" height="13"')}</span>`;
 }
 function renderTabs() {
-  $('tabs').innerHTML = S.tabs.map((t) => `<div class="tabw ${t.id === S.active ? 'on' : ''} ${t.pinned ? 'pin' : ''}" data-id="${esc(t.id)}" data-kind="${esc(t.kind)}" title="${esc(t.title)}">
+  put($('tabs'), S.tabs.map((t) => `<div class="tabw ${t.id === S.active ? 'on' : ''} ${t.pinned ? 'pin' : ''}" data-id="${esc(t.id)}" data-kind="${esc(t.kind)}" title="${esc(t.title)}">
     <button class="tabb" data-select="${esc(t.id)}">${tabLead(t)}<span class="t">${esc(t.title || 'Loading…')}</span>${t.busy && t.id !== S.active ? '<span class="busy" title="Agent working"></span>' : ''}${t.ask ? '<span class="tabask" title="Waiting for you"></span>' : ''}</button>
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
-  </div>`).join('');
+  </div>`).join(''));
   // The +: a new task, with this connection checked; among pages not connected, a blank page.
   const c = S.conns.find((x) => x.id === S.src);
   const b = $('newTab');
@@ -632,7 +675,7 @@ function openAdd(prefill) {
   $('addError').hidden = true;
   $('modal').hidden = false;
   document.body.classList.add('over');
-  api.invoke('overlay', { on: true, keep: true });
+  api.invoke('overlay', { on: true, keep: true, keys: true });
   renderAdd(false);
   setTimeout(() => { const i = $('addFields').querySelector('input'); if (i) i.focus(); }, 30);
 }
@@ -736,7 +779,7 @@ document.addEventListener('click', async (e) => {
   if ((el = q('#handBack'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: false, back: true }); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
-  if (q('#wsBtn')) { WSM.open = !WSM.open; WSM.edit = ''; WSM.err = ''; renderWs(); return; }
+  if (q('#wsBtn')) { if (WSM.open) wsClose(); else { WSM.open = true; WSM.edit = ''; WSM.err = ''; renderWs(); } return; }
   if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
   if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
   if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
@@ -766,7 +809,14 @@ $('addrInput').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') endEdit();
 });
 $('addrInput').addEventListener('blur', endEdit);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeAdd(); });
+// Escape closes the dialog; Tab stays inside it.
+document.addEventListener('keydown', (e) => {
+  if ($('modal').hidden) return;
+  if (e.key === 'Escape') closeAdd();
+  if (e.key !== 'Tab') return;
+  const f = [...$('addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
+  if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+});
 
 api.on('pyl', (st) => { S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });

@@ -12,6 +12,8 @@ body { min-height: 100vh; }
 /* Home's header is the top of the window (Home has no tab row): it moves the window. */
 .hhead { -webkit-app-region: drag; }
 .hhead button, .hhead a, .hhead label, .hhead input { -webkit-app-region: no-drag; }
+.hhead > .ui-spacer { margin-left: auto; }
+.hhead { max-width: 1080px; }
 .hbody { padding: var(--s-2) var(--s-6) var(--s-12); max-width: 1080px; display: flex; flex-direction: column; }
 .showall { align-self: flex-start; }
 .ui-seg .n, .ptab .n { color: var(--text-faint); font-weight: 400; }
@@ -27,15 +29,18 @@ body { min-height: 100vh; }
 .lfrom { margin-top: -6px; font-size: var(--t-xs); color: var(--text-faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Connections: a card of 44px rows. */
-.crow { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 var(--s-3); min-width: 0; cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
+.crow { position: relative; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 var(--s-3); min-width: 0; cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
 .crow:hover { background: var(--hover); }
 .crow:first-child { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .crow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .crow:only-child { border-radius: var(--r-lg); }
 .crow:focus-visible { outline-offset: -2px; }
-/* Picking connections: a box that shows on hover, and on every row once one is picked. */
-.crow .cpick { flex: none; margin: 0 -2px 0 0; opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
+/* Picking connections: a box in the icon's place on hover, and on every row once one is picked. */
+.crow .cpick { position: absolute; left: var(--s-3); margin: 2px; opacity: 0; z-index: 1; transition: opacity var(--d-fast) var(--ease-out); }
 .crow:hover .cpick, .conns.picking .cpick, .crow .cpick:focus-visible { opacity: 1; }
+.crow .cpick + .chip { transition: opacity var(--d-fast) var(--ease-out); }
+.crow:hover .cpick + .chip, .conns.picking .cpick + .chip, .crow .cpick:focus-visible + .chip { opacity: 0; }
+.crow.sub .cpick { left: 40px; }
 .crow.picked, .crow.picked:hover, .crow.sub.picked { background: var(--accent-soft); }
 .pickbar { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 4px var(--s-2) 4px var(--s-3); border-radius: var(--r-lg); background: var(--accent-soft); }
 .pickbar b { font-weight: 600; color: var(--accent-text); margin-right: var(--s-1); }
@@ -62,8 +67,6 @@ body { min-height: 100vh; }
 .appcol .an { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .appcol .ab { color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .appcol .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-sm); }
-.pinb.on { color: var(--text); }
-.pinb.on svg path { fill: currentColor; }
 .abar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-4); }
 .cats { flex-wrap: wrap; }
 
@@ -201,6 +204,8 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .queued .you { max-width: 100%; opacity: 0.6; }
 .queued .qfoot { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-sm); color: var(--text-dim); }
 .stopb span { width: 10px; height: 10px; border-radius: 2px; background: var(--on-solid); }
+.dock { container-type: inline-size; }
+@container (max-width: 520px) { .under { gap: 14px; } .howwrap { gap: 14px; } .modebtn .agn { display: none; } }
 .under { display: flex; align-items: center; gap: var(--s-5); padding: 10px 10px 0; color: var(--text-dim); font-size: var(--t-sm); }
 .under .it { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; }
 .under .it .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); }
@@ -210,12 +215,14 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .agentsel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* The mode: what the agent asks you before. A menu above it, as the @ menu. */
 .modewrap { position: relative; display: inline-flex; }
-.howwrap { position: relative; display: inline-flex; min-width: 0; }
-.howmenu { width: 270px; max-height: 70vh; overflow-y: auto; }
+.howwrap { position: relative; display: inline-flex; gap: var(--s-5); min-width: 0; }
+.howone { display: inline-flex; min-width: 0; }
+.howmenu { width: 270px; max-height: min(70vh, 480px); overflow-y: auto; padding-bottom: 0; }
 .howmenu .mhd { padding: 6px var(--s-2) 2px; color: var(--text-faint); font-size: var(--t-xs); font-weight: 500; }
-.howmenu .mfoot { margin-top: var(--s-1); padding: 6px var(--s-2); border-top: 1px solid var(--line); color: var(--text-faint); font-size: var(--t-xs); }
+/* Stays at the bottom, so a long list ends under it and not through a row. */
+.howmenu .mfoot { position: sticky; bottom: 0; margin: var(--s-1) calc(-1 * var(--s-1)) 0; padding: 8px var(--s-3); background: var(--bg-raised); border-top: 1px solid var(--line); color: var(--text-faint); font-size: var(--t-xs); }
 .modebtn { gap: 4px !important; border: 0; background: none; padding: 0; color: var(--text); font-size: var(--t-sm); transition: color var(--d-fast) var(--ease-out); }
-.modebtn svg { color: var(--text-faint); }
+.modebtn svg { flex: none; color: var(--text-faint); }
 .modebtn:hover svg { color: var(--text); }
 /* The box's menus (mode, add, @): the shared menu's surface, opening above the box. */
 .boxmenu { position: absolute; bottom: calc(100% + var(--s-2)); padding: var(--s-1); background: var(--bg-raised); color: var(--text); border-radius: var(--r-lg); box-shadow: var(--e-2); z-index: var(--z-menu); animation: pyl-in var(--d-base) var(--ease-out); }
@@ -231,7 +238,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .modemenu .nochk { width: 15px; }
 .modemenu .mset { margin-top: var(--s-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-md) var(--r-md); color: var(--text-dim); font-size: var(--t-sm); }
 .plusmenu { left: var(--s-1); width: 220px; }
-.mentions { width: 300px; }
+.mentions { width: 300px; max-height: 258px; overflow-y: auto; }
 
 /* Something that needs you, in the dock (a question, an approval, a key, a payment, a sign-in): one
    card, a step brighter than the conversation (near-black on light, a lifted gray on dark). Who asks
@@ -275,8 +282,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qcard .qi .d { color: var(--ask-dim); font-size: var(--t-sm); }
 body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
-.modebtn .eff { color: var(--text-faint); margin-left: 2px; }
-.modebtn .agn { color: var(--text-dim); margin-right: 6px; }
+.modebtn .agn { color: var(--text-dim); margin-right: 2px; }
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s-2); }
 .ask .ui-field { background: var(--ask-well); color: var(--ask-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask-text) 12%, transparent); }
 .ask .ui-field::placeholder { color: var(--ask-dim); }
@@ -337,16 +343,33 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 
 /* A new task: recent tasks in the middle. */
 .nt { position: fixed; inset: 0; display: flex; flex-direction: column; }
-.nt .mid { flex: 1; min-height: 0; overflow-y: auto; display: grid; place-items: center; padding: var(--s-8) var(--s-6); }
-.pick { width: 400px; max-width: 100%; animation: pyl-in var(--d-base) var(--ease-out); }
-.pick:empty { display: none; }
-.pfoot { padding: 0 var(--s-2) var(--s-2); color: var(--text-faint); font-size: var(--t-sm); }
+.nt .mid { flex: 1; min-height: 0; overflow-y: auto; display: flex; padding: var(--s-4) var(--s-6); }
+.pick { width: 768px; max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
+.pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
+.pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
+/* Above the box: the connections used lately. One picked is filled, as a chosen chip. */
+.withs { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: var(--s-3); animation: pyl-in var(--d-slow) var(--ease-out); }
+.withs:empty { display: none; }
+.with { height: var(--h-md); max-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; border: 0; border-radius: var(--r-full); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-dim); font-size: var(--t-sm); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
+.with span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with:hover { background: var(--hover); color: var(--text); }
+.with:active { background: var(--pressed); }
+.with.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px transparent; color: var(--accent-text); font-weight: 500; }
+.with.more { padding: 0 12px; }
+.with .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: 9px; }
+.pfoot { padding: 0 var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); }
 .rlist { display: flex; flex-direction: column; }
-.rrow { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: var(--h-lg); padding: 0 var(--s-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
-.rrow:hover { background: var(--hover); color: var(--text); }
-.rrow .when { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
+.rrow { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+.rrow:hover { background: var(--hover); }
+.rrow:active { background: var(--pressed); }
+/* What it used: one icon, or two overlapping, in a column of their own. */
+.ruses { width: 36px; display: flex; align-items: center; flex: none; color: var(--text-faint); }
+.rlist:not(:has(.chip + .chip)) .ruses { width: 18px; }
+.ruses .chip { width: 18px; height: 18px; border-radius: var(--r-sm); }
+.ruses .chip + .chip { margin-left: -5px; box-shadow: 0 0 0 2px var(--bg); }
+.rrow .when { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
 .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rmark { width: 8px; display: grid; place-items: center; flex: none; }
+.rrow .when.live { color: var(--agent); }
 
 /* A task's steps: one quiet line each ("Clicked “Send” ›"), the command and its output on click;
    several in a row fold into one ("Opened 2 pages, clicked once ›") that opens into a box. */
@@ -590,8 +613,8 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .ptab.on { flex-shrink: 0; max-width: 200px; }
 
 /* Set up (Home): what Pylon needs on this Mac, each with its state and one button (home.js renderSetup). */
-.setup { max-width: 720px; margin: 0 auto; width: 100%; }
-.setup .lead { color: var(--text-dim); margin: var(--s-4) 0 var(--s-4); }
+.setup { max-width: 768px; width: 100%; }
+.setup .lead { color: var(--text-dim); margin: 0 0 var(--s-4); }
 .suprog { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s-5); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; }
 .subar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .subar i { display: block; height: 100%; background: var(--ok); border-radius: 2px; transition: width var(--d-base) var(--ease-out); }

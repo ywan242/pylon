@@ -79,7 +79,7 @@ thing is for, not what color it is.
 | `--line-strong` | `#DEDED9` | borders of fields, outlined buttons, cards |
 | `--hover` | `rgba(22,23,26,0.045)` | a row or quiet button under the pointer |
 | `--pressed` | `rgba(22,23,26,0.08)` | while pressed; an open menu's button |
-| `--selected` | `#ECECE8` | the chosen row in a list or the sidebar |
+| `--selected` | `#E5E5E0` | the chosen row in a list or the sidebar |
 | `--solid` | `#16171A` | primary buttons, switches on, the toast |
 | `--on-solid` | `#FFFFFF` | text on `--solid` |
 | `--accent` | `#4F5BD5` | links, focus ring, selected cells and items, checkboxes, the current day |

@@ -140,7 +140,7 @@ const EMPTY_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" s
 const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>';
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 function emptyHtml(title, line, button, icon) {
-  return `<div class="ui-empty">${icon || EMPTY_ICON}<h2>${esc(title)}</h2><p>${esc(line)}</p>${button ? `<button class="ui-button primary" data-act="add">${PLUS}${esc(button)}</button>` : ''}</div>`;
+  return `<div class="ui-empty page">${icon || EMPTY_ICON}<h2>${esc(title)}</h2><p>${esc(line)}</p>${button ? `<button class="ui-button primary" data-act="add">${PLUS}${esc(button)}</button>` : ''}</div>`;
 }
 
 /* ---------- History ---------- */

@@ -2,7 +2,7 @@
 // An app's design, shown in Pylon (pyl designs write … --frame window|task): the artboard holds
 // only the app's own page; Pylon draws its window around it when the artboard is shown, so a
 // design always looks like the app living in Pylon, and the agent never draws Pylon itself.
-//   window  the app open from the sidebar: the sidebar (the app chosen), its tab, its page
+//   window  the app opened from Apps: the side panel, its tab, its page
 //   task    the app beside a task: the sidebar, the task's conversation, the panel with its bar
 // The page is in a frame of its own (srcdoc), so its styles stay its own.
 const KINDS = ['window', 'task'];
@@ -13,29 +13,32 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const COLORS = ['#7B4BA8', '#2F7A5A', '#B5562E', '#2F6DB5', '#A8455F', '#56708A', '#8A6A2F'];
 const colorOf = (name) => COLORS[[...String(name)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
-const BUILT_IN = [['Calendar', '#1E6FB8'], ['Sheets', '#1E8A4C'], ['Files', '#2F6DE0'], ['Notes', '#E8572B'], ['Designs', '#D23C7A'], ['Dashboards', '#16867A'], ['App Builder', '#222']];
+const ico = (d) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const APPS = ico('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/>');
+const PLUG = ico('<path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/>');
+const MIC = ico('<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14"/>');
 
-function sidebar(app) {
-  const row = (name, color, on) => `<div class="r${on ? ' on' : ''}"><i style="background:${color}">${esc(name[0])}</i>${esc(name)}</div>`;
-  return `<aside class="side"><div class="ws"><i style="background:#2F6DE0">P</i>Personal<span>⌃</span></div>
-<div class="r home">⌂&nbsp; Home</div>
-<div class="sh">⌄ APPS</div>${BUILT_IN.map(([n, c]) => row(n, c, false)).join('')}${row(app.name, app.color, true)}
-<div class="r dim">⋯&nbsp; All apps</div>
-<div class="sh">⌄ CONNECTIONS</div><div class="r dim">On this Mac</div>
-<div class="foot">⚙&nbsp; Settings</div></aside>`;
+// Pylon's side panel as it is now (ui/index.html): the workspace, Apps, Connections, the tasks.
+// An app opened from Apps lights Apps; beside a task, the task's row.
+function sidebar(app, kind) {
+  const task = (name, on) => `<div class="r tk${on ? ' on' : ''}">${esc(name)}</div>`;
+  return `<aside class="side"><div class="ws"><i style="background:#2F6DE0">P</i>Personal${ico('<path d="M5 6l3-3 3 3M5 10l3 3 3-3"/>')}</div>
+<div class="r${kind === 'window' ? ' on' : ''}">${APPS}Apps</div><div class="r">${PLUG}Connections</div>
+<div class="sh">Tasks<span>+</span></div>${kind === 'task' ? task(`A task with ${app.name}`, true) : ''}${task('Review open pull requests')}${task('Orders without tracking')}
+<div class="foot">${MIC}Talk to Pylon</div></aside>`;
 }
 
 const CSS = `*{box-sizing:border-box}html,body{margin:0;height:100%}
 body{font:13px -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;color:#16171A;background:#fff;display:flex;overflow:hidden}
 .side{width:${SIDE}px;flex:none;background:#F6F6F4;border-right:1px solid #E7E7E3;padding:44px 8px 8px;position:relative}
 .side i{display:inline-flex;width:16px;height:16px;border-radius:4px;color:#fff;font:600 9px/16px sans-serif;justify-content:center;margin-right:10px;font-style:normal;vertical-align:-3px}
-.ws{border:1px solid #E2E2DE;background:#fff;border-radius:7px;padding:6px 8px;font-weight:500;display:flex;align-items:center;margin-bottom:8px}.ws span{margin-left:auto;color:#8A8C92}
-.r{padding:6px 10px;border-radius:6px;color:#16171A;white-space:nowrap;overflow:hidden}.r.on{background:#E9E9E5;font-weight:500}.r.home{padding-left:12px}.r.dim{color:#5D6067}
-.sh{font-size:11px;letter-spacing:.04em;color:#8A8C92;padding:14px 10px 6px}
-.foot{position:absolute;left:8px;right:8px;bottom:8px;padding:8px 12px;border-top:1px solid #E7E7E3}
+.ws{border:1px solid #E2E2DE;background:#fff;border-radius:6px;padding:6px 8px;font-weight:500;display:flex;align-items:center;margin-bottom:8px}.ws svg{margin-left:auto;color:#8A8C92}
+.r{display:flex;align-items:center;height:28px;margin-bottom:1px;padding:0 10px;border-radius:6px;color:#16171A;white-space:nowrap;overflow:hidden}.r.on{background:#E5E5E0;font-weight:500}.r svg,.foot svg{flex:none;margin-right:10px;color:#5D6067}.r.tk{display:block;line-height:28px;text-overflow:ellipsis}
+.sh{display:flex;font-size:12px;font-weight:500;color:#6C6F76;padding:16px 10px 6px}.sh span{margin-left:auto;font-size:16px;line-height:14px}
+.foot{position:absolute;left:8px;right:8px;bottom:8px;padding:10px;border-top:1px solid #E7E7E3;display:flex;align-items:center}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 .tabs{height:52px;flex:none;display:flex;align-items:center;padding:0 10px;gap:8px}
-.tab{background:#fff;box-shadow:0 0 0 1px #E2E2DE,0 1px 2px rgba(0,0,0,.04);border-radius:8px;padding:6px 10px;width:200px;display:flex;align-items:center;font-weight:500}
+.tab{background:#fff;box-shadow:0 0 0 1px #E2E2DE,0 1px 2px rgba(0,0,0,.04);border-radius:6px;padding:6px 10px;width:200px;display:flex;align-items:center;font-weight:500}
 .tab i,.chip i{display:inline-flex;width:16px;height:16px;border-radius:4px;color:#fff;font:600 9px/16px sans-serif;justify-content:center;margin-right:8px;font-style:normal}
 .tab b{margin-left:auto;color:#8A8C92;font-weight:400}.plus{color:#5D6067;font-size:18px}
 .page{flex:1;border:0;width:100%;background:#fff}
@@ -69,7 +72,7 @@ function framed(page, o) {
 <div class="panel"><div class="ptop"><div class="chip"><i style="background:${app.color}">${esc(app.name[0])}</i>${esc(app.name)}</div><span class="ic">⤢ ▣</span></div>
 <div class="bar"><span class="ti">${esc(o.title || app.name)}</span>${o.meta ? `<span class="me">${esc(o.meta)}</span>` : ''}${acts ? `<span class="ac">${acts}</span>` : ''}</div>${frame}</div>`;
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}</style></head><body>${sidebar(app)}${main}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}</style></head><body>${sidebar(app, kind)}${main}</body></html>`;
 }
 
 module.exports = { framed, KINDS, W, H, PAGE_W: { window: W.window - SIDE, task: PANEL } };

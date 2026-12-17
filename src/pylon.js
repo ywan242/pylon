@@ -350,7 +350,7 @@ Each takes tens of seconds and counts against their plan: make what the task nee
                                              quicker in code
   pyl image status                           which makers are ready`,
 
-  tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Setup).
+  tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Tools).
 
   pyl tools                                  each tool, its version, or that it's missing
   pyl tools install <command>                install one on the list (git, brew, node, uv, python3, gh,
@@ -3816,7 +3816,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault' };
+const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

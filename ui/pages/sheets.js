@@ -6,6 +6,7 @@ const P = { list: [], file: '', editor: null, filter: 'all' };
 const XL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>';
 const MORE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
 const TRASH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const FINDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>';
 const when = (t) => { const d = new Date(t), now = new Date(); const same = d.toDateString() === now.toDateString(); return same ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.getFullYear() === now.getFullYear() ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }); };
 function whereOf(f, dir) {
@@ -30,10 +31,10 @@ async function loadList() {
   // While the list is empty, the empty state carries the primary button.
   $('new').hidden = !d.list.length;
   if (!d.list.length) {
-    $('body').innerHTML = `<div class="ui-empty">${XL}
+    $('body').innerHTML = `<div class="ui-empty page">${XL}
       <h2>No sheets yet</h2>
       <p>Make one, or open a spreadsheet from your Mac.</p>
-      <button class="ui-button primary" data-act="new">New sheet</button></div>`;
+      <button class="ui-button primary" data-act="new">${PLUS}New sheet</button></div>`;
     return;
   }
   const row = (x) => `<div class="srow${!x.here ? ' two' : ''}" data-file="${esc(x.file)}">

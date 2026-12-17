@@ -27,7 +27,6 @@
 .dcard .more { position: absolute; top: var(--s-2); right: var(--s-2); background: var(--bg-raised); box-shadow: var(--e-1); opacity: 0; transition: opacity var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out); }
 .dcard .more:hover:not(:disabled) { background: var(--bg-soft); }
 .dcard:hover .more, .dcard:focus-within .more, .dcard .more[aria-expanded="true"] { opacity: 1; }
-.dlist-empty { display: flex; padding: var(--s-12) 0 var(--s-6); }
 .nomatch { color: var(--text-faint); margin: 0; }
 
 /* Triggers (the shared ui-section from common.js) */

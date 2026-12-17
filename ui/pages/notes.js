@@ -24,7 +24,7 @@ function render() {
     <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button>
     ${has ? `<button class="ui-button primary" data-act="new">${ICON.plus}New note</button>` : ''}</header>`;
   if (!has) {
-    h += `<div class="ui-empty">${ICON.note}<h2>No notes yet</h2><p>Write one, or ask an agent in a task to take notes.</p><button class="ui-button primary" data-act="new">${ICON.plus}New note</button></div>`;
+    h += `<div class="ui-empty page">${ICON.note}<h2>No notes yet</h2><p>Write one, or ask an agent in a task to take notes.</p><button class="ui-button primary" data-act="new">${ICON.plus}New note</button></div>`;
   } else {
     h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['mine', 'Mine'], ['agents', 'By agents']].concat(counts.shared ? [['shared', 'Shared']] : []).map(([k, l]) => `<button class="${N.filter === k ? 'on' : ''}" aria-pressed="${N.filter === k}" data-filter="${k}">${l}<span class="ui-count">${counts[k]}</span></button>`).join('')}</div>`;
     h += `<table class="ui-table ntable"><thead><tr><th>Title</th><th class="w-f">Folder</th><th class="w-e">Last edit</th><th class="w-w">Words</th></tr></thead><tbody>`;

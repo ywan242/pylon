@@ -5,8 +5,11 @@
 (() => {
   const api = window.browser;
   if (new URLSearchParams(location.search).get('float')) return;
-  let b = null;
+  let b = null, was = null;
   function set(on) {
+    // Its header makes room as the page slides; not on the page's first look.
+    if (was !== null && was !== on) document.body.classList.add('sidemove');
+    was = on;
     document.body.classList.toggle('sidehid', on);
     if (on && !b) {
       b = document.createElement('button');

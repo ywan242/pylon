@@ -56,6 +56,7 @@
     const onKey = (e) => {
       const list = btns(), i = list.indexOf(D.activeElement);
       if (e.key === 'Escape') { e.preventDefault(); closeMenu(); if (at && at.focus) at.focus(); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); list[e.key === 'Home' ? 0 : list.length - 1].focus(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); (list[i + 1] || list[0]).focus(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); (list[i - 1] || list[list.length - 1]).focus(); }
     };
@@ -147,12 +148,39 @@
       tip = el('div', 'ui-tooltip', t.dataset.tip || t.getAttribute('aria-label'));
       D.body.appendChild(tip);
       const r = t.getBoundingClientRect();
+      // Inside its own column, where another page is laid over the rest (a task with a page beside it).
+      const col = t.closest('[data-tips]'), edge = Math.min(innerWidth, col ? col.getBoundingClientRect().right : innerWidth);
       let x = r.left + r.width / 2 - tip.offsetWidth / 2, y = r.bottom + 6;
       if (y + tip.offsetHeight > innerHeight - 4) y = r.top - tip.offsetHeight - 6;
-      tip.style.left = Math.max(4, Math.min(x, innerWidth - tip.offsetWidth - 4)) + 'px'; tip.style.top = y + 'px';
+      tip.style.left = Math.max(4, Math.min(x, edge - tip.offsetWidth - 4)) + 'px'; tip.style.top = y + 'px';
     }, 500);
   });
-  D.addEventListener('mousedown', () => { clearTimeout(tipT); if (tip) { tip.remove(); tip = null; } }, true);
+  const noTip = () => { clearTimeout(tipT); if (tip) { tip.remove(); tip = null; } };
+  for (const ev of ['mousedown', 'keydown', 'scroll']) D.addEventListener(ev, noTip, true);
+  for (const ev of ['resize', 'blur']) addEventListener(ev, noTip);
+
+  // ---- A site's own icon may be all black or all white, on nothing: it would vanish on a page of the
+  // same shade. One like that gets a plate behind it (.chip.plate), the other shade.
+  const plates = new Map();
+  function plateFor(img) {
+    if (plates.has(img.src)) return plates.get(img.src);
+    let v = '';
+    try {
+      const c = D.createElement('canvas'); c.width = c.height = 16;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 16, 16);
+      const p = x.getImageData(0, 0, 16, 16).data; let n = 0, sum = 0;
+      for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) { n++; sum += 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]; }
+      if (n && n < 230) v = sum / n < 60 ? 'black' : sum / n > 225 ? 'white' : '';
+    } catch (e) { /* another site's picture: not ours to read */ }
+    plates.set(img.src, v);
+    return v;
+  }
+  D.addEventListener('load', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.parentNode.matches('.chip.fav')) return;
+    const v = plateFor(img);
+    if (v) img.parentNode.classList.add('plate-' + v);
+  }, true);
 
   window.ui = { version: 1, menu, closeMenu, popover, dialog, confirm, toast, place };
 })();

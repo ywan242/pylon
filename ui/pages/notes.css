@@ -20,7 +20,6 @@
 .ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
 .ntable .w-f { width: 160px; } .ntable .w-e { width: 220px; } .ntable .w-w { width: 80px; text-align: right; }
 .ntable .num { text-align: right; font-variant-numeric: tabular-nums; }
-.notespage main > .ui-empty { margin: var(--s-12) auto var(--s-4); }
 
 /* Triggers, below the list (the section comes from common.js) */
 .notespage .sec { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-5); }

@@ -6,7 +6,6 @@
 /* ---------- The list */
 .dashlist main { display: flex; flex-direction: column; min-height: 100vh; }
 .dbody { padding: var(--s-1) var(--s-6) var(--s-10); display: flex; flex-direction: column; gap: var(--s-8); }
-.dashlist .dempty { margin: 0 auto; min-height: 360px; justify-content: center; }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-4); }
 .dcard { display: flex; flex-direction: column; gap: var(--s-3); text-align: left; position: relative; min-height: 150px; }
 .dcard .t { font-weight: 600; padding-right: var(--s-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -22,7 +21,6 @@
 .dcard:hover .more, .dcard:focus-within .more, .dcard .more[aria-expanded="true"] { visibility: visible; }
 
 /* Triggers (common.js draws them) as a section under the list. */
-.dashlist .trigs { padding-top: var(--s-6); border-top: 1px solid var(--line); }
 
 /* ---------- A dashboard */
 .dashpage { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-soft); }

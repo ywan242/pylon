@@ -1,6 +1,6 @@
 'use strict';
 // Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
-// missing). With ?view=apps it's All apps: search, yours (on the sidebar or not), more to get;
+// missing). With ?view=apps it's Apps: search, yours, more to get;
 // with ?view=conns, Connections: all of them in the table.
 let S = null, X = null;
 
@@ -10,8 +10,6 @@ const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; ret
 const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
 const H = { tab: 'yours', cat: '', q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
-// Pinned apps first (as the sidebar has them), then the rest.
-const appsOrdered = () => { const off = new Set((S.prefs || {}).unpinned || []); const a = apps(); return a.filter((x) => !off.has(x.id)).concat(a.filter((x) => off.has(x.id))); };
 const catOf = (a) => (a.isTool ? 'Tools' : a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
 // several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
@@ -21,14 +19,13 @@ const head = (title, extra) => {
 };
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
-const PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/></svg>';
 // A connection's or app's icon: the small drawing at 16 to 20px, the full one from 28px.
 const iconOf = (c, size) => chipOf(c && size < 28 && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c, size);
 const waitNote = (a) => (a.state === 'needs' ? a.stateNote || 'Needs you' : '');
 const KIND_WORD = { web: 'Website', api: 'API', ssh: 'SSH' };
 function card(a, action) {
   const note = waitNote(a);
-  return `<div class="ui-card appc${a.kind === 'app' ? ' open' : ''}" ${a.kind === 'app' ? `data-conn="${esc(a.id)}"` : ''}>${iconOf(a, 40)}<div class="appcol"><span class="an">${esc(a.name)}</span>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait"><span class="ui-dot agent"></span>${esc(note)}</span>` : ''}</div>${action}</div>`;
+  return `<div class="ui-card appc${a.kind === 'app' ? ' open' : ''}" ${a.kind === 'app' ? `data-conn="${esc(a.id)}" role="button" tabindex="0"` : ''}>${iconOf(a, 40)}<div class="appcol"><span class="an">${esc(a.name)}</span>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait"><span class="ui-dot agent"></span>${esc(note)}</span>` : ''}</div>${action}</div>`;
 }
 
 function render() {
@@ -217,23 +214,22 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SEL.size
 
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
 const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
-// All apps: yours (pin each to the sidebar or not, and tools) and more to get.
+// Apps: yours (and tools), and more to get.
 function renderApps() {
   const more = (X && X.apps) || [];
   if (H.tab === 'more' && !more.length) H.tab = 'yours';
   const tools = (S.tools || []).map((t) => Object.assign({ isTool: true }, t));
-  const list = H.tab === 'more' ? more : appsOrdered().concat(tools);
+  const list = H.tab === 'more' ? more : apps().concat(tools);
   const cats = [...new Set(list.map((a) => (H.tab === 'more' ? a.cat : catOf(a))).filter(Boolean))];
   if (H.cat && !cats.includes(H.cat)) H.cat = '';
   const q = H.q.trim().toLowerCase();
   const shown = list.filter((a) => (!H.cat || (H.tab === 'more' ? a.cat : catOf(a)) === H.cat) && (!q || (a.name + ' ' + (a.about || '')).toLowerCase().includes(q)));
-  const off = new Set((S.prefs || {}).unpinned || []);
   let h = appsHead(more);
   if (cats.length > 1) h += `<div class="abar"><div class="ui-tabs cats">${[''].concat(cats).map((c) => `<button class="${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div></div>`;
   h += shown.length ? `<div class="agrid">${shown.map((a) => (H.tab === 'more'
     ? card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)
     : a.isTool ? toolCard(a)
-    : card(a, `<button class="ui-button ui-icon-button pinb ${off.has(a.id) ? '' : 'on'}" data-pin="${esc(a.id)}" aria-pressed="${!off.has(a.id)}" aria-label="${off.has(a.id) ? 'Add to sidebar' : 'Remove from sidebar'}">${PIN}</button>`))).join('')}</div>`
+    : card(a, ''))).join('')}</div>`
     : `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
   paint(h + '</div>');
 }
@@ -244,18 +240,20 @@ function appsHead(more) {
   return head('Apps', `<label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="aq" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>`)
     + `<div class="hbody">${tabs.length > 1 ? `<div class="abar"><div class="ui-seg" role="tablist">${tabs.map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>`).join('')}</div></div>` : ''}`;
 }
+// Only when something changed: the keyboard stays on the row it's on, and hover doesn't flicker.
+let painted = '';
 function paint(h) {
+  if (painted === h) return;
+  painted = h;
   const had = document.activeElement && document.activeElement.id === 'aq';
   $('main').innerHTML = h;
   if (had && $('aq')) { const i = $('aq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
-document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('crow')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .appc[data-conn]')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'aq') { H.q = e.target.value; renderApps(); } });
 document.addEventListener('click', (e) => {
   const ap = e.target.closest('[data-app]');
   if (ap) { call('app-add', ap.dataset.app); return; }
-  const pin = e.target.closest('[data-pin]');
-  if (pin) { call('app-pin', { id: pin.dataset.pin, on: pin.getAttribute('aria-pressed') !== 'true' }); return; }
   const tb = e.target.closest('[data-tab]');
   if (tb) { H.tab = tb.dataset.tab; H.cat = ''; render(); return; }
   const ct = e.target.closest('[data-cat]');
@@ -301,6 +299,9 @@ document.addEventListener('click', (e) => {
     (id) => { const [k, v] = id.split(':'); call('conns-order', { [k]: v }).then((pr) => { S.prefs = pr; render(); }); });
   }
 });
+// Apps shown: typing searches.
+const toSearch = () => { if ($('aq') && (!document.activeElement || document.activeElement === document.body)) $('aq').focus(); };
+window.addEventListener('focus', toSearch);
 let soon = null, lastX = 0;
 // The table's extra facts, again after changes: at most every few seconds while agents work.
 const refresh = () => { clearTimeout(soon); soon = setTimeout(async () => { lastX = Date.now(); X = await call('home-extra'); render(); }, Math.max(300, 4000 - (Date.now() - lastX))); };
@@ -308,5 +309,5 @@ api.on('pyl', (st) => { S = st; render(); refresh(); });
 api.on('memo', refresh);
 api.on('tasks', refresh);
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
-(async () => { S = await call('home'); render(); X = await call('home-extra'); render(); })();
+(async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); X = await call('home-extra'); render(); })();
 if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

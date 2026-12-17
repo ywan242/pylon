@@ -53,9 +53,10 @@ function buildNew() {
   const R = T.ready || {};
   const agent = R.agent || 'claude';
   $('main').innerHTML = `<div class="nt">
-    <div class="thead"><span class="ttl">${T.build ? 'New app' : T.improve ? 'Improve Pylon' : 'New task'}</span></div>
-    <div class="mid"><div class="pick" id="pick"></div></div>
+    <div class="thead"><span class="dragfill"></span></div>
+    <div class="mid"><div class="pick"><h1>${T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : 'What do you need done?'}</h1><div id="pick"></div></div></div>
     <div class="dock">
+      <div class="withs" id="withs" role="group" aria-label="Connections to use"></div>
       <div class="bar2" id="box">
         <div class="attwrap" id="attsNew"></div>
         <button class="ui-button ui-icon-button ic" data-act="plus" aria-label="Add files or mention a connection" aria-haspopup="menu">${ICONS.plus}</button>
@@ -65,7 +66,6 @@ function buildNew() {
         <div id="menu" class="mentions boxmenu" hidden></div>
       </div>
       <div class="under">
-        <span class="it" id="selLabel"></span>
         <span class="sp"></span>
         <input type="hidden" id="agent" value="${esc(agent)}"><span class="howwrap" id="howNew"></span>
         <span class="modewrap" id="modeNew"></span><span id="reviewNew"></span>
@@ -86,9 +86,15 @@ function buildNew() {
   sendable();
   p.focus();
 }
+// The box to write in: the keyboard goes there when the page shows, and after a menu or button by it.
+function toBox() { const b = attBox(); if (b && !b.disabled) b.focus(); }
+// A page shown with the keyboard on nothing: the box gets it, unless a question is up (its answers
+// take 1, 2, 3 and Return).
+function keysToBox() { if (!FLOAT && (!document.activeElement || document.activeElement === document.body) && !T.q && !T.opts) toBox(); }
+window.addEventListener('focus', keysToBox);
 // Under the box: the model and effort this task uses. Settings › Agents has the defaults; a change
 // here is for this task only.
-function agentHow() { if ($('howNew')) put($('howNew'), howPicker($('agent').value, T.model || '', T.effort || '')); }
+function agentHow() { if ($('howNew') && !(T.ready || {}).quick) put($('howNew'), howPicker($('agent').value, T.model || '', T.effort || '')); }
 const EFFORT_NAME = { auto: 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Higher', max: 'Max' };
 const EFFORT_NOTE = { max: 'Slowest, most thorough' };
 // The default: what Settings › Agents sets, or else the agent's own.
@@ -102,15 +108,15 @@ function howDefault(agent) {
 const AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']];
 const AGENT_NAME = Object.fromEntries(AGENTS);
 function howPicker(agent, model, effort) {
+  if (!T.ready || !T.ready.options) return ''; // until the agents are found (seconds, when Pylon opens)
   const o = ((T.ready || {}).options || {})[agent] || { models: [], efforts: [] };
   const d = howDefault(agent);
   const mName = model ? ((o.models.find((x) => x.id === model) || {}).name || model) : d.model;
   const m = o.models.find((x) => x.id === (model || ((T.ready || {}).models || {})[agent] || o.model));
   const levels = agent === 'antigravity' ? [] : (m && m.efforts.length ? m.efforts : o.efforts || []);
-  // The model, then its effort lighter, as Claude Code shows it ("Opus 5.5 Medium"); Auto is the
-  // agent picking it per step, said as "Auto effort" so it isn't read as the approval mode.
+  // The model, then its effort, each with its own menu. Auto is the agent picking it per step, said
+  // as "Auto effort" so it isn't read as the approval mode.
   const eff = levels.length ? (effort ? EFFORT_NAME[effort] || effort : d.effort) : '';
-  const label = `${esc(mName)}${eff ? `<span class="eff">${esc(eff === 'Auto' || eff === 'Default' ? eff + ' effort' : eff)}</span>` : ''}`;
   const item = (kind, v, n, note, on, ag) => `<button role="menuitemradio" aria-checked="${on}" data-how="${kind}" data-v="${esc(v)}"${ag ? ` data-agent="${esc(ag)}"` : ''}><span class="mt"><span>${esc(n)}</span>${note ? `<span class="md">${esc(note)}</span>` : ''}</span>${on ? ICONS.check : '<i class="nochk"></i>'}</button>`;
   const hd = (t) => `<div class="mhd">${t}</div>`;
   // Every coding agent that's ready, each with its models: picking another's switches the agent
@@ -123,15 +129,18 @@ function howPicker(agent, model, effort) {
       + item('model', '', dd.model, ['Your default', dd.modelNote].filter(Boolean).join(' · '), mine && !model, k)
       + ok.models.filter((x) => x.name !== dd.model).map((x) => item('model', x.id, x.name, x.note || '', mine && x.id === model, k)).join('');
   };
-  const menu = !T.howOpen ? '' : `<div class="modemenu howmenu boxmenu" role="menu">`
-    + ready.map(([k]) => listOf(k)).join('')
-    + (levels.length ? hd('Effort') + item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)
-      + levels.filter((l) => EFFORT_NAME[l] !== d.effort).map((l) => item('effort', l, EFFORT_NAME[l] || l, EFFORT_NOTE[l] || '', l === effort)).join('') : '')
-    + `<div class="mfoot">Just this task. Defaults are in Settings › Agents.</div></div>`;
-  return `<button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen ? 'true' : 'false'}" title="Agent, model and effort for this task"><span class="agn">${esc(AGENT_NAME[agent] || agent)}</span>${label}${ICONS.chev}</button>` + menu;
+  const foot = '<div class="mfoot">Just this task. Defaults are in Settings › Agents.</div></div>';
+  const menu = T.howOpen !== 'model' ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Agent and model">${ready.map(([k]) => listOf(k)).join('')}${foot}`;
+  const effMenu = T.howOpen !== 'effort' || !levels.length ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Effort">`
+    + (item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)
+      + levels.filter((l) => EFFORT_NAME[l] !== d.effort).map((l) => item('effort', l, EFFORT_NAME[l] || l, EFFORT_NOTE[l] || '', l === effort)).join(''))
+    + foot;
+  return `<span class="howone"><button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen === 'model'}" title="Agent and model for this task"><span class="agn">${esc(AGENT_NAME[agent] || agent)}</span>${esc(mName)}${ICONS.chev}</button>${menu}</span>`
+    + (eff ? `<span class="howone"><button class="it modebtn" data-act="effort" aria-haspopup="menu" aria-expanded="${T.howOpen === 'effort'}" title="Effort for this task">${esc(eff)} effort${ICONS.chev}</button>${effMenu}</span>` : '');
 }
 function setHow(kind, v, ag) {
   T.howOpen = false;
+  setTimeout(toBox, 0);
   // Another agent's model: the task (or the new one) moves to that agent.
   if (kind === 'model' && ag && ag !== (T.task ? T.task.agent || 'claude' : $('agent').value)) {
     if (T.task) { T.task.agent = ag; T.task.model = v; T.task.effort = ''; call('task-how', { id: T.task.id, agent: ag, model: v, effort: '' }); renderTask(); }
@@ -147,22 +156,26 @@ function setHow(kind, v, ag) {
     agentHow();
   }
 }
-function toggleHow() {
-  T.howOpen = !T.howOpen; T.modeOpen = false;
+function toggleHow(which) {
+  T.howOpen = which && T.howOpen !== which ? which : ''; T.modeOpen = false;
   if (T.task) renderTask(); else { agentHow(); put($('modeNew'), modePicker(T.mode)); }
+  fitMenu();
+  const on = T.howOpen && document.querySelector('.howmenu [aria-checked="true"]');
+  if (on) on.scrollIntoView({ block: 'nearest' });
 }
 // The mode: what the agent asks you before. A new task starts in Settings › Approval's; each task
 // keeps its own, and its reply box can change it.
-const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before anything that clicks, writes or sends.']];
+const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before it clicks, writes or sends.']];
 // Review: a second agent (a crew member with the agent's own rights) checks the work before each
 // costly step and before the task says it's done. Kept as left for the next task.
 const REVIEW_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4l3 3M5.3 7.1l1.2 1.2 2.3-2.4"/></svg>';
 function reviewBtn(on) {
-  return `<button class="it reviewbtn${on ? ' on' : ''}" data-act="review" aria-pressed="${on}" data-tip="${on ? 'A second agent checks the work before costly steps and before it’s done. Click to turn off' : 'Have a second agent check the work'}">${REVIEW_ICON}Review</button>`;
+  return `<button class="it reviewbtn${on ? ' on' : ''}" data-act="review" aria-pressed="${on}" data-tip="${on ? 'A second agent checks the work. Click to turn off' : 'Have a second agent check the work'}">${REVIEW_ICON}Review</button>`;
 }
 function toggleReview() {
   if (T.task) { T.task.review = !T.task.review; call('task-review', { id: T.task.id, on: T.task.review }); renderTask(); }
   else { T.review = !T.review; put($('reviewNew'), reviewBtn(T.review)); }
+  toBox();
 }
 function modePicker(mode) {
   const cur = MODES.find((m) => m[0] === mode) || MODES[1];
@@ -173,10 +186,22 @@ function setMode(mode) {
   T.modeOpen = false;
   if (T.task) { T.task.mode = mode; call('task-mode', { id: T.task.id, mode }); renderTask(); }
   else { T.mode = mode; put($('modeNew'), modePicker(mode)); }
+  toBox();
 }
 function toggleMode() {
   T.modeOpen = !T.modeOpen;
   if (T.task) renderTask(); else put($('modeNew'), modePicker(T.mode));
+  fitMenu();
+}
+// An open menu sits above the box, never over what's being written, and in a narrow column moves
+// right until all of it shows.
+function fitMenu() {
+  const m = document.querySelector('.modemenu'), box = document.querySelector('.bar2');
+  if (!m || !box) return;
+  const by = m.offsetParent.getBoundingClientRect(), top = box.getBoundingClientRect().top;
+  m.style.bottom = `${Math.round(by.bottom - top + 8)}px`;
+  if (m.classList.contains('howmenu')) m.style.maxHeight = `${Math.round(Math.min(480, top - 16))}px`;
+  m.style.right = `${Math.min(-6, Math.round(by.right - 8 - m.offsetWidth))}px`;
 }
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 function liveText(t) {
@@ -284,22 +309,49 @@ function youFiles(list) {
     return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
   }).join('')}</div>`;
 }
+const TASKI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>';
 const isOn = (id) => id === T.connId || T.picked.has(id);
 // A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
-// middle shows recent tasks; @ in the box still names a connection, and a task started from a
-// connection's page has that one.
+// middle asks what to do and shows recent tasks (with none yet, a few to try); above the box, the
+// connections used most lately: a click has the task use one. @ in the box names one too, and a task
+// started from a connection's page has that one.
+const TRY = [['sheets', 'Put my subscriptions and what they cost in a sheet'], ['calendar', 'Add the due dates in these bills to my calendar'], ['notes', 'Compare three standing desks and write up the best one'], ['', 'Connect a site I use and show me what you can do there']];
+const WITHS = 5;
+function withRow() {
+  const own = T.conns.filter((c) => c.kind !== 'app').sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
+  const list = [], sites = new Set();
+  // A website and its API are one service here: the one used last stands for both.
+  for (const c of own) { const k = c.site || c.id; if (c.id !== T.connId && !isOn(c.id) && sites.has(k)) continue; sites.add(k); list.push(c); }
+  const shown = list.slice(0, WITHS).concat(list.slice(WITHS).filter((c) => isOn(c.id)));
+  return shown.map((c) => `<button class="with${isOn(c.id) ? ' on' : ''}" data-with="${esc(c.id)}" aria-pressed="${isOn(c.id)}">${chipOf(small(c))}<span>${esc(c.name)}</span></button>`).join('')
+    + (own.length > shown.length ? '<button class="with more" data-act="at">More</button>' : '');
+}
+// Click one: the task uses it, or (again) not; a mention of it in the box goes with it.
+function toggleWith(id) {
+  const c = T.conns.find((x) => x.id === id), p = $('prompt');
+  if (!c) return;
+  if (isOn(id)) { T.picked.delete(id); if (T.connId === id) T.connId = ''; p.value = p.value.split(`@${c.name} `).join(''); grow(p); sendable(); }
+  else T.picked.add(id);
+  renderPick();
+  toBox();
+}
+const WHEN = (r) => (r.status === 'running' ? `<span class="when live">${MARK('running')}Working</span>` : r.status === 'needs' ? `<span class="when live">${MARK('needs')}Needs you</span>` : r.status === 'failed' ? `<span class="when">${MARK('failed')}Failed</span>` : `<span class="when">${esc(ago(r.created))}</span>`);
 function renderPick() {
   let h = '';
-  if (T.build) h += '<div class="pfoot">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
-  else if (T.improve) h += '<div class="pfoot">Say what Pylon should do better: a bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
+  if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
+  else if (T.improve) h += '<div class="pfoot say">A bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
-    h += `<div class="pfoot">Recent tasks</div>`;
-    h += `<div class="rlist">${T.recent.slice(0, 6).map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="rmark">${MARK(r.status)}</span><span class="nm">${esc(r.title)}</span><span class="when">${esc(ago(r.created))}</span></button>`).join('')}</div>`;
+    h += '<div class="pfoot">Recent</div>';
+    h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>`;
+  } else if (!T.connId) {
+    const app = (id) => small(T.conns.find((c) => c.id === id));
+    h += '<div class="pfoot">Try one</div>';
+    h += `<div class="rlist">${TRY.filter(([a]) => !a || app(a)).map(([a, t]) => `<button class="rrow" data-try="${esc(t)}"><span class="ruses">${a ? chipOf(app(a)) : TASKI}</span><span class="nm">${esc(t)}</span></button>`).join('')}</div>`;
   }
   put($('pick'), h);
+  put($('withs'), T.build || T.improve ? '' : withRow());
   const sel = T.conns.filter((x) => isOn(x.id));
-  put($('selLabel'), sel.length ? `${chipOf(small(sel[0]))}${esc(sel.length === 1 ? sel[0].name : `${sel[0].name} + ${sel.length - 1}`)}` : '');
-  $('prompt').placeholder = T.build ? 'What should the app do?' : T.improve ? 'What should change in Pylon?' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
+  $('prompt').placeholder = T.build ? 'Describe the app' : T.improve ? 'Describe the change' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
 function mentionMenu() {
@@ -309,7 +361,8 @@ function mentionMenu() {
   const menu = $('menu');
   if (!m) { menu.hidden = true; T.menu = null; return; }
   const q = m[2].toLowerCase();
-  const list = T.conns.filter((c) => c.name.toLowerCase().includes(q) || c.id.includes(q)).slice(0, 6);
+  // Sites, APIs and servers first, those used lately on top, then the apps; the list scrolls.
+  const list = T.conns.filter((c) => c.name.toLowerCase().includes(q) || c.id.includes(q)).sort((a, b) => (a.kind === 'app') - (b.kind === 'app') || (b.usedAt || 0) - (a.usedAt || 0));
   if (!list.length) { menu.hidden = true; T.menu = null; return; }
   T.menu = { list, at: before.length - m[2].length - 1, i: T.menu && T.menu.q === q ? Math.min(T.menu.i, list.length - 1) : 0, q };
   menu.innerHTML = list.map((c, i) => `<button class="${i === T.menu.i ? 'on' : ''}" data-pick="${i}">${chipOf(small(c))}<span class="ui-name">${esc(c.name)}</span><span class="ui-detail">${esc(c.kind)}</span><span class="ui-dot ${c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'}"></span></button>`).join('');
@@ -318,6 +371,7 @@ function mentionMenu() {
   const r = p.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(r.left - box.left + at.left - 10, box.width - 308)) + 'px';
   menu.hidden = false;
+  menu.children[T.menu.i].scrollIntoView({ block: 'nearest' });
 }
 function caretAt(el, i) {
   const m = document.createElement('div');
@@ -356,7 +410,18 @@ function onKey(e) {
   }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); }
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && T.modeOpen) { e.preventDefault(); toggleMode(); } if (e.key === 'Escape' && T.howOpen) { e.preventDefault(); toggleHow(); } });
+// The menus by the box from the keyboard, as every menu (ui.menu): arrows move, Enter picks, Escape
+// closes and the keyboard goes back to the box. First in line, so a question's own keys wait.
+document.addEventListener('keydown', (e) => {
+  const m = document.querySelector('.boxmenu[role="menu"]:not([hidden])');
+  if (!m) return;
+  const list = [...m.querySelectorAll('button')], i = list.indexOf(document.activeElement);
+  const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
+  if (to) { e.preventDefault(); to.focus(); }
+  else if (e.key === 'Escape') { e.preventDefault(); if (T.plusOpen) { T.plusOpen = false; m.hidden = true; } if (T.modeOpen) toggleMode(); if (T.howOpen) toggleHow(); toBox(); }
+  else if (!(i >= 0 && (e.key === 'Enter' || e.key === ' '))) return;
+  e.stopImmediatePropagation();
+}, true);
 document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pick(Number(b.dataset.pick)); } });
 async function run() {
   const text = $('prompt').value.trim();
@@ -376,7 +441,7 @@ async function run() {
 function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
-    <div class="left" id="left">
+    <div class="left" id="left" data-tips>
       <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
       <div class="plandock" id="plandock"></div>
@@ -476,7 +541,8 @@ function plainCmd(cmd) {
     return has('commit') ? (has('push') ? 'Committed and pushed changes' : 'Committed changes') : has('push') ? 'Pushed changes' : has('pull') || has('fetch') ? 'Got the latest changes'
       : has('clone') ? 'Cloned a repository' : has('add') ? 'Staged changes' : has('checkout') || has('switch') ? 'Switched branches' : 'Looked at the changes';
   }
-  const seg = segs.find((x) => !TRIVIAL.has(x[0])) || segs[0];
+  // Tidying up (rm, mkdir…) is what it did only when it did nothing else.
+  const seg = segs.find((x) => !TRIVIAL.has(x[0]) && !/^(rm|rmdir|mkdir|touch|ln|chmod)$/.test(x[0])) || segs.find((x) => !TRIVIAL.has(x[0])) || segs[0];
   const [p, a] = seg, file = seg.slice(1).find((y) => /\.(js|mjs|py|sh|rb|ts)$/.test(y));
   const name = file ? file.split('/').pop() : '';
   if (/^(npm|pnpm|yarn|bun|pip3?|uv|brew|gem|cargo)$/.test(p) && /^(install|i|add|ci)$/.test(a || '')) return 'Installed packages';
@@ -497,6 +563,28 @@ function plainCmd(cmd) {
   if (p === 'sleep' || p === 'wait') return 'Waited';
   return `Ran ${short(p.split('/').pop(), 30)}`;
 }
+// A shell line's own commands, split at ; && || | and new lines outside quotes, without a heredoc's text.
+function parts(cmd) {
+  const s = String(cmd || '').replace(/<<-?\s*['"]?(\w+)['"]?([^\n]*)\n[\s\S]*?\n\s*\1(?=\s|$)/g, '$2');
+  const out = []; let cur = '', q = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && q !== "'") { cur += c + (s[++i] || ''); continue; }
+    if (q) { if (c === q) q = ''; cur += c; continue; }
+    if (c === '"' || c === "'") { q = c; cur += c; continue; }
+    if (/[;\n|]/.test(c) || (c === '&' && s[i + 1] === '&')) { out.push(cur); cur = ''; if (s[i + 1] === c) i++; continue; }
+    cur += c;
+  }
+  // Without what may stand before a command: an opening bracket, VAR=value.
+  return out.concat(cur).map((x) => x.trim().replace(/^[({]\s*/, '').replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)+/, '').replace(/^(pyl\s[^"'(]*)\)$/, '$1').trim()).filter(Boolean);
+}
+// The pyl command a shell line is there for: the crew it talks to, else the last one (what comes
+// before gets ready for it). '' when it has none.
+function pylPart(cmd) {
+  const p = parts(cmd).filter((x) => /^pyl\s/.test(x));
+  return p.find((x) => /^pyl\s+crew\s+(say|round)\b/.test(x)) || p.find((x) => /^pyl\s+(ask|image)\b/.test(x)) || p[p.length - 1] || '';
+}
+const PYL_AREA = { designs: 'a design', notes: 'a note', sheet: 'a sheet', files: 'files', calendar: 'the calendar', dashboards: 'a dashboard', apps: 'an app', image: 'a picture', tools: 'tools', triggers: 'triggers', look: 'the look' };
 function describe(cmd, out, desc) {
   const first = String(out || '').split('\n').find((l) => l.trim()) || '';
   const file = /^(read|edit|write) (.+)$/.exec(cmd);
@@ -505,7 +593,10 @@ function describe(cmd, out, desc) {
   if (look) return { icon: 'find', text: `Searched for “${short(look[1], 40)}”` };
   cmd = tidy(cmd);
   const w = words(cmd);
-  if (w[0] !== 'pyl') return { icon: 'run', text: desc ? short(desc, 90) : plainCmd(cmd) };
+  if (w[0] !== 'pyl') {
+    const main = desc ? '' : pylPart(cmd);
+    return main ? describe(main, out) : { icon: 'run', text: desc ? short(desc, 90) : plainCmd(cmd) };
+  }
   const [, verb, conn, act, ...rest] = w;
   if (verb === 'web') {
     const arg = rest.filter((x) => !x.startsWith('--')).join(' ');
@@ -545,7 +636,15 @@ function describe(cmd, out, desc) {
   if (verb === 'list' || verb === 'ls') return { icon: 'read', text: 'Listed connections' };
   if (verb === 'add') return { icon: 'add', text: `Added ${short((w[w.indexOf('--name') + 1] && w.includes('--name')) ? w[w.indexOf('--name') + 1] : w[3], 40)}` };
   if (verb === 'vault') return { icon: 'vault', text: conn === 'use' ? 'Used an item from the vault' : conn === 'import' ? 'Added a file to the vault' : 'Looked in the vault' };
-  if (verb === 'help') return { icon: 'read', text: 'Read the help' };
+  if (verb === 'help' || conn === 'help') return { icon: 'read', text: 'Read the help' };
+  if (verb === 'crew') {
+    const to = w.includes('--to') ? w[w.indexOf('--to') + 1] : 'the crew';
+    return { icon: 'read', text: { add: `Brought in ${short(act, 24)}`, say: `Asked ${short(to, 24)}`, round: 'Let the crew talk on', end: 'Ended the crew', remove: `${short(act, 24)} left` }[conn] || 'Looked at the crew' };
+  }
+  if (verb === 'tasks') return { icon: 'read', text: { new: 'Started another task', message: 'Wrote to another task' }[conn] || 'Looked at past tasks' };
+  if (verb === 'pylon') return { icon: 'run', text: { test: 'Tried it in the test copy', sync: 'Got Pylon’s latest', update: 'Asked to update Pylon', errors: 'Looked at Pylon’s errors', log: 'Looked at Pylon’s log' }[conn] || 'Looked at Pylon' };
+  if (verb === 'run') return { icon: 'run', text: `Ran ${short(act || 'a script', 32)}`, where: conn };
+  if (PYL_AREA[verb]) return /^(list|ls|show|read|find|search|guide|shot)$/.test(conn || 'list') ? { icon: 'read', text: `Looked at ${PYL_AREA[verb]}` } : { icon: 'run', text: `Worked on ${PYL_AREA[verb]}` };
   return { icon: 'run', text: short(w.slice(1).join(' '), 60), mono: true };
 }
 // A command the agent suggested for the person to run (a ```sh block in what it said) is an action
@@ -795,9 +894,11 @@ function renderIsland(t) {
   let text;
   if (busy) {
     const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
-    const d = run ? describe(run.cmd, run.out, run.desc).text : '';
+    // While a crew member works, that's what is going on, and no app or site in particular.
+    const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
+    const d = crew || (run ? describe(run.cmd, run.out, run.desc).text : '');
     // Its words, and which one, when they don't say.
-    const about = run && /(?:^|[\s/;&|(])pyl /.test(run.cmd); // a pyl step is about the one in use
+    const about = !crew && run && /^pyl\s+(web|api|ssh|run|memo|notes|sheet|files|calendar|designs|dashboards)\b/.test(pylPart(run.cmd)); // a step in one is about it
     text = !d ? `Working with <b>${esc(cur.name)}</b>` : d.toLowerCase().includes(cur.name.toLowerCase()) ? esc(d).replace(esc(cur.name), `<b>${esc(cur.name)}</b>`) : about ? `${esc(d)} · <b>${esc(cur.name)}</b>` : esc(d);
   } else text = 'Used ' + andList(uses.map((u) => `<b>${esc(u.name)}</b>`));
   const tx = pill.lastElementChild;
@@ -1095,6 +1196,7 @@ function renderTask() {
   T.cur = cur;
   if (atEnd || T.stick) { scroller.scrollTop = scroller.scrollHeight; T.stick = false; T.atEnd = true; }
   sendPane();
+  if (T.howOpen || T.modeOpen) fitMenu();
 }
 const BAR_ICONS = {
   back: ICONS.back, reload: ICONS.reload,
@@ -1223,6 +1325,8 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
+  if ((b = el('[data-with]'))) { toggleWith(b.dataset.with); return; }
+  if ((b = el('[data-try]'))) { const p = $('prompt'); p.value = b.dataset.try; grow(p); sendable(); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
@@ -1324,7 +1428,8 @@ document.addEventListener('click', async (e) => {
   else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
   else if (act === 'mode') { T.howOpen = false; toggleMode(); }
   else if (act === 'review') toggleReview();
-  else if (act === 'how') toggleHow();
+  else if (act === 'how') toggleHow('model');
+  else if (act === 'effort') toggleHow('effort');
   else if (act === 'add') call('add-conn', {});
   else if (act === 'plus') { T.plusOpen = !T.plusOpen; $('plusmenu').hidden = !T.plusOpen; }
   else if (act === 'attach') pickFiles();
@@ -1339,6 +1444,8 @@ document.addEventListener('click', async (e) => {
     mentionMenu();
   }
 });
+// Sent: the box is empty and one line high again.
+const emptyBox = (id) => { const b = $(id); if (b) { b.value = ''; grow(b); } };
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (e.target.id === 'payForm') { const b = e.target.querySelector('[data-pay=pay]'); if (b) b.click(); return; }
@@ -1346,7 +1453,7 @@ document.addEventListener('submit', async (e) => {
   if (e.target.id === 'mtalk') {
     const text = $('mtalkText').value.trim(), name = T.member;
     if (!text || !name) return;
-    $('mtalkText').value = '';
+    emptyBox('mtalkText');
     T.stick = true;
     call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
     setTimeout(loadTask, 150);
@@ -1362,7 +1469,7 @@ document.addEventListener('submit', async (e) => {
   if (T.q && document.querySelector('.qcard')) {
     sendQ([], false, text, T.att.map((f) => f.path));
     T.att = [];
-    $('replyText').value = '';
+    emptyBox('replyText');
     T.stick = true;
     setTimeout(loadTask, 150);
     return;
@@ -1371,7 +1478,7 @@ document.addEventListener('submit', async (e) => {
     if (!text) return;
     const [item, id] = T.replyTo.key.split('|');
     try { await call('design-change-reply', { item, id, text }); } catch (err) { return; }
-    $('replyText').value = '';
+    emptyBox('replyText');
     T.replyTo = null;
     pointAt('');
     await loadTask();
@@ -1379,7 +1486,7 @@ document.addEventListener('submit', async (e) => {
   }
   try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
   T.att = [];
-  $('replyText').value = '';
+  emptyBox('replyText');
   T.saidNo = false;
   T.stick = true;
   await loadTask();
@@ -1435,7 +1542,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
 let soon = null;
-const reload = () => { if (!T.id) return; clearTimeout(soon); soon = setTimeout(loadTask, 80); };
+// A new task's page: its recent tasks, as they go on.
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c] = await Promise.all([call('tasks-recent', T.connId), call('conns')]); if (!T.id && $('pick')) { T.recent = r; T.conns = c; renderPick(); } }, 300); };
+const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
 api.on('focus', async (f) => {
@@ -1496,10 +1605,14 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
 
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, as on a new task.
-  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); return; }
-  [T.conns, T.ready, T.recent] = await Promise.all([call('conns'), call('agents-ready'), call('tasks-recent', T.connId)]);
+  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); return; }
+  // Drawn at once, to type in; the model is filled in when the agents are found.
+  const full = call('agents-ready').catch(() => null);
+  [T.conns, T.ready, T.recent] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId)]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
+  const r = await full;
+  if (r) { T.ready = r; if (T.task) renderTask(); else agentHow(); }
 })();
 
 // Right-click a file it made: Show in Finder.

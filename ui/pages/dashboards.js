@@ -35,7 +35,7 @@ function render() {
     <button class="ui-button ui-icon-button" data-act="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button>
     ${n ? `<button class="ui-button primary" data-act="new">${PLUS}New dashboard</button>` : ''}</header><div class="dbody">`;
   if (!n) {
-    h += `<div class="ui-empty dempty">${CHART}<h2>No dashboards yet</h2><p>Make one, then ask an agent for tiles.</p><button class="ui-button primary" data-act="new">${PLUS}New dashboard</button></div>`;
+    h += `<div class="ui-empty page">${CHART}<h2>No dashboards yet</h2><p>Make one, then ask an agent for tiles.</p><button class="ui-button primary" data-act="new">${PLUS}New dashboard</button></div>`;
   } else h += `<div class="dgrid">${D.list.map(card).join('')}</div>`;
   h += triggersSection(D.trig) + '</div>';
   $('main').innerHTML = h;

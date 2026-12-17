@@ -461,12 +461,23 @@ function srcTabs(src) {
 }
 const lastTab = {}; // source → the tab last shown in it (never a task)
 let curSrc = 'home', prevSrc = 'home';
+// The page just opened gets the keyboard, so typing goes into it (a new task's box) without a click
+// first. Once for each page shown: not when the same one is drawn again, never for an agent's
+// command, and not from under a card that asks.
+let keysTo = '';
+function giveKeys(t) {
+  if (!t || t.id === keysTo || t.wc.isDestroyed() || cmdScope.getStore()) return;
+  if (!win || win.isDestroyed() || !win.isFocused() || overlay || (noteBox.visible && noteBox.mode === 'modal')) return;
+  keysTo = t.id;
+  t.wc.focus();
+}
 function onShown() {
   const t = tabs.active;
   if (!t) return;
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
+  giveKeys(t);
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
   // A task's page that loaded while another was in front said where its panel goes too early (only
@@ -1086,20 +1097,54 @@ function pushState() {
 
 /* ---------- Layout ---------- */
 const sideHidden = () => !!settings.get('panelHidden');
-function setSideHidden(on) { settings.set('panelHidden', !!on); layout(); pushState(); send('prefs', prefs()); return prefs(); }
+// Hidden or shown, the page slides over the side panel (which stays where it is, under it).
+const SLIDE_MS = 240; // --d-slow
+let slide = null; // { from, to, at, timer } while it moves
+// --ease-move, cubic-bezier(0.4, 0, 0.2, 1), as the tab row beside it moves.
+function easeMove(k) {
+  let a = 0, b = 1, t = k;
+  for (let i = 0; i < 14; i++) { t = (a + b) / 2; const x = 1.2 * t * (1 - t) * (1 - t) + 0.6 * t * t * (1 - t) + t * t * t; if (x < k) a = t; else b = t; }
+  return k >= 1 ? 1 : 3 * t * t * (1 - t) + t * t * t;
+}
+function sideX() {
+  if (!slide) return sideHidden() ? 0 : SIDE;
+  return Math.round(slide.from + (slide.to - slide.from) * easeMove(Math.min(1, (Date.now() - slide.at) / SLIDE_MS)));
+}
+function setSideHidden(on) {
+  if (!!on !== sideHidden()) {
+    const from = sideX();
+    if (slide) clearInterval(slide.timer);
+    slide = null;
+    settings.set('panelHidden', !!on);
+    let still = false;
+    try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
+    if (!still && win && !win.isDestroyed() && win.isVisible()) {
+      slide = { from, to: on ? 0 : SIDE, at: Date.now() };
+      slide.timer = setInterval(() => {
+        if (Date.now() - slide.at >= SLIDE_MS) { clearInterval(slide.timer); slide = null; }
+        layout();
+      }, 12);
+    }
+  }
+  layout(); pushState(); send('prefs', prefs()); return prefs();
+}
 // Pages with no tab row above them: those that are one page (Home, a task, Settings…), and a
-// connection's own page while nothing else of it is open (its site, memo or terminal bring the row).
+// connection's own page, or an app's list, while nothing else of it is open (a site, a memo, a
+// terminal, a note bring the row).
 const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings']);
-const bare = (t) => !!t && (BARE.has(kindOf(t)) || (kindOf(t) === 'connection' && srcTabs(srcOf(t)).length <= 1));
+const BARE_ALONE = new Set(['connection', 'notes', 'designs', 'dashboards']);
+const bare = (t) => !!t && (BARE.has(kindOf(t)) || (BARE_ALONE.has(kindOf(t)) && srcTabs(srcOf(t)).length <= 1));
 function pageBounds(t) {
   const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
   // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
-  const hid = sideHidden();
   const top = (bare(t) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
-  const x = hid ? 0 : SIDE;
-  return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
+  // While the side panel slides, a website (or a task with a page beside it) keeps one width and only
+  // moves: laying it out again at every step would stutter.
+  const x = sideX();
+  const still = slide && t && (kindOf(t) === 'web' || (pane && pane.open && pane.owner === t.id));
+  return { x, y: top, width: Math.max(0, w - (still ? 0 : x) - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
@@ -1110,7 +1155,7 @@ function layout() {
   // back there resized the page twice on every refresh, and pages that lay out again on resize
   // (the AWS console, carousels) flashed while an agent worked.
   const p = paneNow();
-  for (const t of tabs.all()) if (t !== p && !t.away) setBounds(t.view, pageBounds(t));
+  for (const t of tabs.all()) if (t !== p && !t.away && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
   placePane();
   placeFloat();
   placeNote();
@@ -5560,7 +5605,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
-    case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '' }, look(c)));
+    case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', usedAt: c.usedAt || 0, site: siteOf(c) }, look(c)));
     case 'conn-get': { lookAgain(conns.get(String(a)), 60000); return connView(String(a)); }
     // How fast scripts may call it (pyl run): the user sets it here, no card.
     case 'conn-pace': {
@@ -5860,7 +5905,8 @@ async function pageCommand(t, cmd, arg) {
     case 'tasks-recent': {
       const id = typeof a === 'string' ? a : ''; // none given arrives as {}
       return conns.tasks.filter((x) => !x.hidden && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
-        .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created }));
+        .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created,
+          uses: Array.from(taskUses(x)).map((u) => conns.get(u)).filter(Boolean).slice(0, 2).map((c) => Object.assign({ id: c.id, name: c.name }, look(c))) }));
     }
     case 'task-send-now': {
       const id = String(a.id), r = taskRunners.get(id);
@@ -6294,6 +6340,8 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     case 'agents-ready': {
+      // Just how new tasks start, at once: finding the agents can take seconds when Pylon opens.
+      if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode'), review: !!settings.get('review') };
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
       return { agent: settings.get('agent'), mode: settings.get('mode'), review: !!settings.get('review'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
     }
@@ -6618,7 +6666,9 @@ async function command(cmd, arg) {
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
       overlay = on; stack();
+      if (on && arg && arg.keys) ui.webContents.focus(); // a dialog over the window: typing goes in it
       if (!on && tabs.active && !(arg && arg.keep)) tabs.active.wc.focus();
+      else if (!on) giveKeys(tabs.active);
       return true;
     }
     case 'conn-add': return connAdd(arg || {});
@@ -6834,7 +6884,7 @@ async function imageEdit(rest, flag, ctx) {
     return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; }
 }
-// pyl tools: the list in Settings › Setup, for agents (src/setup.js).
+// pyl tools: the list in Settings › Tools, for agents (src/setup.js).
 async function toolsCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
@@ -6856,13 +6906,13 @@ async function toolsCmd(argv, who, ctx) {
       const now = setup.list().find((x) => x.id === t.id);
       if (now.ok) return { out: `${now.name} is installed (${now.version}).`, code: 0 };
       const busy = setup.list().some((x) => x.state === 'installing' || x.state === 'waiting');
-      if (!busy) return { out: `${now.name} didn’t install: ${now.message || 'something it needs is missing'}. It’s in Settings › Setup.`, code: 1 };
+      if (!busy) return { out: `${now.name} didn’t install: ${now.message || 'something it needs is missing'}. It’s in Settings › Tools.`, code: 1 };
     }
     return { out: `${t.name} is still installing; check with pyl tools.`, code: 1 };
   }
   if (sub === 'add') {
     const r = setup.add({ cmd: name, name: flag('name') || name, install: flag('install'), about: flag('about'), by: agentName(who) });
-    return { out: r.already ? `${name} is on the list already (${r.already}).` : `Added ${name}. It’s in Settings › Setup.`, code: 0 };
+    return { out: r.already ? `${name} is on the list already (${r.already}).` : `Added ${name}. It’s in Settings › Tools.`, code: 0 };
   }
   if (sub === 'remove' || sub === 'rm') return { out: setup.remove(name) ? `Took ${name} off the list.` : `${name} wasn’t added by an agent or you, so it stays.`, code: 0 };
   return { out: `No pyl tools ${sub}.\n\n${AREA_HELP.tools}`, code: 64 };
@@ -7273,7 +7323,7 @@ async function start() {
   // A website signing out can set off triggers in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   updater = UPD.setUp({ prompt, changed: () => pushState() });
-  // Setup (Settings › Setup and the agents' Install): a tool installed changes what agents find.
+  // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
   images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });
@@ -7346,7 +7396,7 @@ async function start() {
   } else newTask('');
 
   win.on('resize', layout);
-  win.on('focus', () => { checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { giveKeys(tabs && tabs.active); checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   setTimeout(checkSetup, 3000);
   checkPath().catch(() => {});
   win.on('closed', () => app.quit());

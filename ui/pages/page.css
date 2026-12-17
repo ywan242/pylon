@@ -18,6 +18,7 @@ kbd { font: 500 var(--t-xs) var(--font); color: var(--text-dim); box-shadow: ins
 .chip img { width: 16px; height: 16px; object-fit: contain; }
 .chip.fav { background: #FFFFFF; box-shadow: none; }
 .chip.fav img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (prefers-color-scheme: dark) { .chip.fav { background: transparent; } }
 
 /* Buttons: the same as ui-button in system.css. */
 .btn { height: var(--h-md); padding: 0 10px; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-weight: 500; font-size: var(--t-base); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
@@ -110,5 +111,9 @@ select.field { padding-right: 6px; }
 .pyl-side-show { position: fixed; left: 84px; top: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); display: grid; place-items: center; z-index: 1000; -webkit-app-region: no-drag; }
 .pyl-side-show:hover { background: var(--hover); color: var(--text); }
 .pyl-side-show[hidden] { display: none; }
-body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid .shd, body.sidehid .bhd { padding-left: 124px; }
+body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid .shd, body.sidehid .bhd, body.sidehid:is(.notespage, .designspage, .dashlist) .ui-page-head { padding-left: 124px; }
 body.sidehid .navhead { padding-top: 40px; }
+body.sidemove :is(.thead, .hhead, .chd, .fhd, .shd, .bhd, .ui-page-head) { transition: padding-left var(--d-slow) var(--ease-move); }
+/* An app's list with no tab row above it: its header moves the window. */
+body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head { -webkit-app-region: drag; }
+body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head > :not(.ui-spacer) { -webkit-app-region: no-drag; }
