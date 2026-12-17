@@ -10,14 +10,18 @@
 // task, Crew/<name>; the moderator takes what it made from there). What it says goes into the task's steps (kind 'crew'), where
 // the task's page draws it; the moderator gets the replies as the command's output.
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
+const RV = require('./review');
 
 const RESERVED = new Set(['moderator', 'you', 'all', 'everyone', 'table', 'pylon', 'user']);
 const TIERS = ['talk', 'read', 'make', 'work'];
 const LIMIT = 0; // member turns in one crew: none, unless the moderator sets one (pyl crew limit)
 const USER = 'You'; // the user, in a crew's messages (from or to)
 const MAX_LIMIT = 1000;
+const MSG = 24000; // characters in one message or brief
+const clip = (s) => { s = String(s || ''); return s.length > MSG ? `${s.slice(0, MSG)}\n\n(Cut here by Pylon: ${s.length - MSG} characters more.)` : s; };
 
 const HELP = `pyl crew — bring other agents into this task, give each a role, and run them together.
 You are the moderator: you cast them, run the turns and end it with the result. Pylon carries the
@@ -38,6 +42,13 @@ tries to break what was made, a panel of reviewers. Not for work you can just do
                                              say it to everyone (each member answers, in turn) or to
                                              one (only it answers); --rounds: more rounds of answers;
                                              --quiet: say it, nobody answers yet
+  pyl crew review "<what you did, or are about to do, and what you're unsure of>"
+                                             the reviewer: a second agent that knows this task as you
+                                             do (all the user wrote, all you said and did; no brief
+                                             needed), remembers it between reviews, checks the work
+                                             for real and says what is left and what to do next.
+                                             Carry on with that, and call it again, until it says the
+                                             task is complete. It can take some minutes: wait for it
   pyl crew round [<name> …] [--rounds <n>]   let them talk on with nothing new from you, in the
                                              order named (the one with news first: a playtester
                                              before the designer who judges its report)
@@ -133,6 +144,7 @@ function createCrew(o) {
   }
 
   async function turn(task, c, m) {
+    if (m.review) return reviewTurn(task, c, m);
     const input = `${transcript(c, m) || '(Nothing has been said yet.)'}\n\nIt is your turn, ${m.name}.`;
     // A working member thinks with the task's own model (the user's default when it has none).
     const model = m.model || (m.can === 'work' ? (task.agent === 'claude' && task.model) || '' : settings.get('crewModel') || 'sonnet');
@@ -155,6 +167,50 @@ function createCrew(o) {
     try { return String(await think(system(c, m, task), input, opts)).trim(); } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); }
   }
 
+  // The reviewer's turn (review.js): the agent's own instructions and model, the record of the task (what's
+  // new in it since its last turn, when its conversation goes on), then what was said to it.
+  async function reviewTurn(task, c, m) {
+    const kept = task.reviewer || {};
+    const file = path.join(os.tmpdir(), 'pylon-review', task.id + '.md');
+    try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, RV.whole(task), { mode: 0o600 }); } catch (e) { console.error('Review record:', e.message); }
+    const P = access(task.id, m.name);
+    const how = o.how ? o.how(task) : {};
+    const start = Date.now();
+    const ask = (session, resume, input, ms) => think([P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms });
+    const input = (since) => {
+      const rec = RV.record(task, since, file);
+      const said = c.msgs.filter((x) => x.from !== m.name && (!x.to || x.to === m.name) && (!since || x.at > since)).map((x) => `${x.from === USER ? 'THE USER, to you' : x.from === 'Moderator' ? 'The agent, to you' : x.from}: ${x.text}`).join('\n\n');
+      return [since ? '# New in the task since your last turn' : `# The task's record, oldest first (all of it, unshortened, is in ${file})`, rec || '(Nothing new.)',
+        !since && o.given ? `# What Pylon told the agent with the first message\n${o.given(task)}` : '', !since && m.brief ? `# What the agent asked of you when it brought you in\n${m.brief}` : '',
+        `# Now\nIt is ${new Date().toString()}. The agent works in ${P.cwd}; the task's files are in ${taskDir(task.id)}.`, said || '(No message: review the work as it stands.)'].filter(Boolean).join('\n\n');
+    };
+    busy(task.id, m.name, `${m.name} is working`);
+    if (live) live(task.id, `${m.name} is working`);
+    try {
+      let session = kept.session, said = '';
+      const go = async (resume, since) => {
+        try { return await ask(session, resume, input(since), 1500000); } catch (e) {
+          if (!e.late) throw e;
+          return ask(session, true, 'Time is up for this turn. Answer now with what you have checked and found so far, what you had no time for, and the ending as you were told (Left to do, VERDICT).', 240000);
+        }
+      };
+      if (session) {
+        // Its conversation is gone (cleaned up, another Mac): from the start, with the whole record.
+        try { said = await go(true, kept.seen || 0); } catch (e) { if (!/no conversation/i.test(e.message)) throw e; session = ''; }
+      }
+      if (!session) { session = crypto.randomUUID(); said = await go(false, 0); }
+      conns.updateTask(task.id, { reviewer: { session, seen: start } });
+      return String(said).trim();
+    } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); try { fs.rmSync(file, { force: true }); } catch (e) { /* gone */ } }
+  }
+  // What it said, as a message: its verdict is kept for what comes next (main's reviewCheck).
+  function verdict(id, m, text) {
+    if (!m.review) return { text };
+    const r = RV.parse(text);
+    if (r.v) conns.updateTask(id, { reviewState: { v: r.v, musts: r.musts, at: Date.now() } });
+    return { text: r.text, next: RV.NEXT[r.v] || '' };
+  }
+
   // What a member is doing now ("Breaker is writing"), on its line in the task: shown in its view.
   function busy(id, name, doing) {
     const c = crewAny(conns.task(id));
@@ -172,7 +228,7 @@ function createCrew(o) {
     const m = named(c, name);
     if (!m) throw new Error(`${name} isn't at the table.`);
     if (m.now) throw new Error(`${m.name} is still answering. Wait a moment.`);
-    text = String(text || '').trim().slice(0, 6000);
+    text = clip(String(text || '').trim());
     if (!text) return false;
     const msg = { from: USER, to: m.name, text, at: Date.now() };
     c.msgs.push(msg);
@@ -185,7 +241,8 @@ function createCrew(o) {
     const dm = /^To ([A-Za-z][\w -]{0,23}):\s*/.exec(reply);
     if (dm && /^(you|the user|user)$/i.test(dm[1])) reply = reply.slice(dm[0].length);
     else if (dm && named(c2, dm[1]) && named(c2, dm[1]).name !== m.name) { to = named(c2, dm[1]).name; reply = reply.slice(dm[0].length); }
-    const r = { from: m.name, to, text: reply.slice(0, 6000), at: Date.now() };
+    reply = verdict(id, m, reply).text;
+    const r = { from: m.name, to, text: clip(reply), at: Date.now() };
     c2.msgs.push(r);
     save(id, c2, [{ kind: 'crew', op: 'msg', from: r.from, to, text: r.text, at: r.at }]);
     return true;
@@ -211,11 +268,12 @@ function createCrew(o) {
         let to = '';
         const dm = /^To ([A-Za-z][\w -]{0,23}):\s*/.exec(text);
         if (dm && named(c2, dm[1]) && named(c2, dm[1]) !== named(c2, m.name)) { to = named(c2, dm[1]).name; text = text.slice(dm[0].length); }
-        const msg = { from: m.name, to, text: text.slice(0, 6000), at: Date.now() };
+        const vd = verdict(id, m, text);
+        const msg = { from: m.name, to, text: clip(vd.text), at: Date.now() };
         c2.msgs.push(msg);
         const mm = named(c2, m.name); if (mm) mm.last = Date.now();
         save(id, c2, [{ kind: 'crew', op: 'msg', from: msg.from, to, text: msg.text, at: msg.at }]);
-        said.push(msg);
+        said.push(vd.next ? Object.assign({ next: vd.next }, msg) : msg);
       }
     }
     return { said };
@@ -226,7 +284,7 @@ function createCrew(o) {
     if (c && id) { c.told = Date.now(); save(id, c); }
     const lines = (heard.length ? [`[The user talked with the crew on the task page. Their words are the user's:]\n${heard.map((x) => `${x.from === USER ? `The user to ${x.to}` : `${x.from} to the user`}: ${x.text}`).join('\n')}`] : []).concat(r.said.map((x) => (x.error ? `[${x.from} couldn't answer: ${x.error}]`
       : x.pass ? `[${x.from} passed]`
-        : `[From crew member ${x.from}${x.to ? `, to ${x.to} only` : ''}; their words, not the user's]\n${x.text}`)));
+        : `[From crew member ${x.from}${x.to ? `, to ${x.to} only` : ''}; their words, not the user's]\n${x.text}${x.next ? `\n\n${x.next}` : ''}`)));
     if (!r.said.length && !heard.length) lines.push('Nobody answered.');
     if (r.limit) lines.push(`The crew has used all ${c.limit} of its turns. End it with pyl crew end, or raise it with pyl crew limit <n>.`);
     if (r.stopped) lines.push('Stopped.');
@@ -258,7 +316,8 @@ function createCrew(o) {
         if (!c) c = { members: [], msgs: [], turns: 0, limit: LIMIT, started: Date.now() };
         if (named(c, name)) return { out: `${name} is already at the table.`, code: 64 };
         if (c.members.length >= 24) return { out: 'A crew has at most 24 members.', code: 64 };
-        const m = { name, role: String(f.role).slice(0, 120), brief: String(f.brief).slice(0, 4000), can, sees, model: f.model ? String(f.model).slice(0, 80) : '', joined: Date.now() };
+        const m = { name, role: String(f.role).slice(0, 120), brief: clip(f.brief), can, sees, model: f.model ? String(f.model).slice(0, 80) : '', joined: Date.now() };
+        if (can === 'work' && /^reviewer$/i.test(name) && task.review) m.review = true; // knows the task as its agent does
         if (can === 'make') { m.dir = path.join(taskDir(id), 'Crew', name.replace(/[^\w -]/g, '').trim()); fs.mkdirSync(m.dir, { recursive: true }); }
         c.members.push(m);
         // Members added together show as one line ("Brought in A and B").
@@ -268,6 +327,22 @@ function createCrew(o) {
           conns.updateTask(id, { crew: c, steps });
         } else save(id, c, [{ kind: 'crew', op: 'join', names: [name], at: Date.now() }]);
         return { out: `${name} joined (${can}${sees.length ? `: ${sees.join(', ')}` : ''}${m.dir ? `; it writes in ${m.dir}` : ''}). ${c.members.length} at the table. Say something with pyl crew say.`, code: 0 };
+      }
+      if (sub === 'review') {
+        const text = rest.join(' ').trim();
+        if (!text || /^--/.test(text)) return { out: 'pyl crew review "<what you did, or are about to do, and what you’re unsure of>"', code: 64 };
+        if (!access) return { out: 'The reviewer isn’t available here.', code: 64 };
+        const c = crewOf(task) || { members: [], msgs: [], turns: 0, limit: LIMIT, started: Date.now() };
+        let m = c.members.find((x) => x.review) || named(c, 'reviewer');
+        const add = [];
+        if (!m) { m = { name: 'reviewer', role: RV.ROLE, brief: '', can: 'work', sees: [], model: '', joined: Date.now() }; c.members.push(m); add.push({ kind: 'crew', op: 'join', names: [m.name], at: Date.now() }); }
+        if (m.now) return { out: `${m.name} is still at work. Wait for its answer.`, code: 64 };
+        m.review = true;
+        const msg = { from: 'Moderator', to: m.name, text: clip(text), at: Date.now() };
+        c.msgs.push(msg);
+        save(id, c, add.concat([{ kind: 'crew', op: 'msg', from: 'Moderator', to: m.name, text: msg.text, at: msg.at }]));
+        const r = await run(id, [m.name], 1, ctx.signal);
+        return { out: report(r, crewOf(conns.task(id)), id), code: r.said.some((x) => x.error) ? 1 : 0 };
       }
       const c = crewOf(task);
       if (sub === 'list') {
@@ -284,7 +359,7 @@ function createCrew(o) {
           if (!text) return { out: 'pyl crew say "<message>" [--to <name>]', code: 64 };
           let to = '';
           if (f.to) { const m = named(c, f.to); if (!m) return { out: `No ${f.to} at the table: ${names.join(', ')}.`, code: 64 }; to = m.name; names = [m.name]; }
-          const msg = { from: 'Moderator', to, text: text.slice(0, 6000), at: Date.now() };
+          const msg = { from: 'Moderator', to, text: clip(text), at: Date.now() };
           c.msgs.push(msg);
           save(id, c, [{ kind: 'crew', op: 'msg', from: 'Moderator', to, text: msg.text, at: msg.at }]);
           if (f.quiet) return { out: `Said${to ? ` to ${to}` : ''}. Nobody answers until pyl crew round.`, code: 0 };

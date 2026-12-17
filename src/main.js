@@ -16,6 +16,7 @@ const agents = require('./agents');
 const SV = require('./services');
 const { countdown } = require('./countdown');
 const { ran } = require('./ran');
+const RV = require('./review');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
@@ -1819,13 +1820,15 @@ const questions = new Map(); // task id (or who) + question → the promise
 // (countdown.js), once nothing is in its way: `waits` says what is ("RunPod"), and the card too. Only Pylon's own questions have one (Update Pylon):
 // pyl ask has no way to ask for it.
 const counting = new Set(); // the countdowns there are now
-const TYPING_MS = 2 * 60 * 1000;
+const TYPING_MS = 2 * 60 * 1000; // writing goes on this long after a letter; Pylon untouched this long is left alone
 const touched = () => { for (const c of [...counting]) c.touch(); };
+let touchedAt = Date.now(); // the last key, click or scroll anywhere in Pylon
 let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing isn't leaving it alone
 // Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!input) return;
   if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) typedAt = Date.now();
+  if (/^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type)) touchedAt = Date.now();
   if (!counting.size) return;
   if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
 }));
@@ -1864,7 +1867,7 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
         count = countdown({ ms: auto.ms, canCount: () => {
           const w = (ask.writing && (ask.writing.page || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
-          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task));
+          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || Date.now() - touchedAt > TYPING_MS);
         },
           changed: (u) => { if (!!u !== !!until) trace('countdown ' + task, u ? 'counting' : `not counting: ${waits ? 'waits for ' + waits : 'not on show'}`); until = u; show(); },
           fire: () => {
@@ -3553,7 +3556,7 @@ function runTask(task, text, first, shown) {
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
   // Review on (or just turned off): the agent is told, once, with this turn.
-  const rv = now.review ? 'on' : 'off';
+  const rv = now.review ? REVIEW_ON : 'off';
   if (rv !== (now.reviewSaid || 'off')) { conns.updateTask(task.id, { reviewSaid: rv }); text = REVIEW_WORDS[rv] + '\n\n' + text; }
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
@@ -3668,8 +3671,9 @@ function onLive(id, it, keepDraft) {
   }
 }
 // Review (the toggle under a task's box): what the agent is told, and Pylon's check that it did.
+const REVIEW_ON = 'on2'; // its wording's version: a task told another is told again
 const REVIEW_WORDS = {
-  on: '[Review is on for this task (the user\'s choice): a second agent checks your work. Before each costly step (a long or paid run, spending money, sending, anything hard to undo) and before you say you\'re done, bring in a reviewer: pyl crew add reviewer --role "checks the work and finds what\'s wrong" --brief "<what to check and how: read the files, run the tests, try to break it; report concrete problems with where they are; don\'t fix them>" --can work, then pyl crew say "<what to check now>" --to reviewer. It has your rights (connections too). Fix what it finds and ask it again until it finds nothing that matters, then pyl crew end "<what was checked and fixed>". Say in your answer what the review found. Every turn that makes or changes something gets reviewed, however small; only a turn that just reads or answers needs none.]',
+  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>": with your plan when the task is a big one, before each costly step (a long or paid run, spending money, sending, anything hard to undo), and before you say you\'re done. It checks for real, so it can take some minutes: wait for it. It answers with what is left and what to do next: carry on with that in the same turn and call it again, until it says the task is complete. Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found. Every turn that makes or changes something gets reviewed, however small; only a turn that just reads or answers needs none.]',
   off: '[Review is off now (the user\'s choice): no reviewer is needed from here on.]',
 };
 // A task with Review on that ends a turn of real work without a reviewer: sent back once to get one.
@@ -3692,11 +3696,19 @@ function reviewCheck(id) {
   if (!worked) return;
   // A reviewer's word since the request counts, also in an earlier turn of it: a member's message,
   // not a crew only opened or closed.
-  if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) return;
+  if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) {
+    // The reviewer's last word was that something is left: the agent goes on with it (review.js, push).
+    const p = RV.push(t.reviewState, t.reviewPush, asked);
+    if (!p) return;
+    conns.updateTask(id, { reviewPush: p });
+    trace('review ' + id, 'sent on: not complete', { time: p.n, left: t.reviewState.musts.length });
+    try { runTask(t, `[From Pylon, not the user] The reviewer's last word was that this task isn't complete. Left to do:\n${t.reviewState.musts.map((x) => '- ' + x).join('\n') || '- what its last message says'}\nCarry on with it, then call pyl crew review again, until it says complete. If you did this already, let it check. If one of these waits for something (the user, another task, a long run), do all the rest, then say plainly what it waits for.`, false, { text: 'Pylon: The reviewer says it isn’t complete yet. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ }
+    return;
+  }
   if (t.reviewNudged === asked) return; // once per request
   conns.updateTask(id, { reviewNudged: asked });
   trace('review ' + id, 'sent back: no reviewer since the request');
-  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Bring one in now (pyl crew, as the review note said), fix what it finds, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
+  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Have it checked now: pyl crew review "<what you did>". Carry on with what it says is left until it says complete, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
 }
 // Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
 // Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong
@@ -5816,8 +5828,8 @@ async function pageCommand(t, cmd, arg) {
       conns.updateTask(t.id, { review: on });
       // Working: told between steps (as a message is); else with its next turn (runTask).
       if ((taskRunners.get(t.id) || {}).busy) {
-        const q = (conns.task(t.id).queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text: on ? 'Review on' : 'Review off', full: REVIEW_WORDS[on ? 'on' : 'off'], at: Date.now() }]);
-        conns.updateTask(t.id, { queue: q, reviewSaid: on ? 'on' : 'off' });
+        const q = (conns.task(t.id).queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text: on ? 'Review on' : 'Review off', full: REVIEW_WORDS[on ? REVIEW_ON : 'off'], at: Date.now() }]);
+        conns.updateTask(t.id, { queue: q, reviewSaid: on ? REVIEW_ON : 'off' });
       }
       return true;
     }
@@ -6844,10 +6856,12 @@ function memberAccess(taskId, name) {
   const r = newRunner('claude', task);
   const p = r.pyl;
   const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name });
-  return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings };
+  return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
   if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
+    how: (t) => (t.agent && t.agent !== 'claude' ? {} : { model: t.model || (settings.get('models') || {}).claude || claudeDefaultModel(), effort: t.effort || (settings.get('efforts') || {}).claude }),
+    given: (t) => taskPrompt(t, '', true).trim(),
     live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); } });
   return crew;
 }

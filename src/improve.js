@@ -328,13 +328,13 @@ function makeImprove(o) {
     const n = o.running ? o.running() : 0;
     // What changes, as said (one sentence or a few), then the question on a line of its own.
     const what = /[.!?…”"’)]$/.test(summary) ? summary : summary.replace(/[:;,]$/, '') + '.';
-    // The card updates by itself after 30 seconds on show (main's askUser, auto), but not for a
+    // The card updates by itself after 30 seconds on show, or with Pylon left alone (main's askUser, auto), but not for a
     // change the user said no to, nor after one that didn't start: those wait for a click.
     const at = (await git(['rev-parse', BRANCH])).out;
     const held = hold();
     const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', waits: () => (o.busyWith ? o.busyWith(ctx.task || '') : '') };
     const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
-    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : 'Not updated: the user said not yet.', code: 2 }; }
+    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : r && r.none ? 'Not updated: nobody answered in time. That is not a no: go on with other work and ask again later.' : 'Not updated: the user said not yet.', code: 2 }; }
     if (!r.auto) setHold(null);
     let m = await git(['merge', '--ff-only', BRANCH]);
     if (m.code) m = await git(['merge', '--no-edit', BRANCH]);

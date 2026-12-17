@@ -381,7 +381,8 @@ async function think(system, input, o) {
   // its PATH), Claude Code's own prompt with this one added: a crew member that works.
   const P = o.pyl;
   const args = P
-    ? ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    // P.session: a conversation it goes on with (resume) or starts and keeps; else none is kept.
+    ? ['-p', '--output-format', 'text', ...(P.session ? [P.resume ? '--resume' : '--session-id', P.session] : ['--no-session-persistence']), '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--allowedTools', ...P.allow, ...(P.deny.length ? ['--disallowedTools', ...P.deny] : []), ...(P.writable || []).flatMap((d) => ['--add-dir', d]),
       '--permission-mode', 'dontAsk', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
     : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
@@ -407,7 +408,8 @@ async function think(system, input, o) {
     let proc;
     const env = P ? Object.assign({}, c.env, P.env, { PATH: P.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     try { proc = spawn(c.path, args, { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
-    const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
+    let late = false;
+    const timer = setTimeout(() => { late = true; try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
@@ -415,7 +417,7 @@ async function think(system, input, o) {
       clearTimeout(timer);
       const a = answer(out);
       if (code === 0 && a) resolve(a);
-      else reject(new Error(explain(err || (pics.length ? '' : out)) || 'Claude Code didn’t answer.'));
+      else reject(Object.assign(new Error(late ? 'It ran out of time.' : explain(err || (pics.length ? '' : out)) || 'Claude Code didn’t answer.'), { late }));
     });
     proc.stdin.end(stdin);
   });

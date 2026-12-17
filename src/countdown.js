@@ -1,6 +1,6 @@
 'use strict';
 // A question that answers itself when nobody does (the Update Pylon card): it counts only while
-// the card is on show and nothing would be cut off, and starts over when they touch anything (a
+// the card is on show (or Pylon is left alone) and nothing would be cut off, and starts over when they touch anything (a
 // click, a key, a scroll) or look away and come back: it goes off once Pylon has been left alone that long.
 // The clock is here, in Pylon's main process; the page only draws it.
 //   ms: how long. canCount(): on show, nothing else working, and no message being written. changed(until): the time it goes
