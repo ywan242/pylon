@@ -472,7 +472,7 @@ function buildTask() {
   $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
     <div class="left" id="left" data-tips>
       <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
-      <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
+      <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
     </div>
@@ -1249,9 +1249,15 @@ const still = () => document.hidden || matchMedia('(prefers-reduced-motion: redu
 function glide(by) {
   const el = $('convo');
   if (T.still || !by || Math.abs(by) < 2 || Math.abs(by) > 600 || still() || !el.animate) return;
-  const left = T.glide && T.glide.playState === 'running' ? new DOMMatrix(getComputedStyle(el).transform).m42 : 0;
+  // One that never started: the page is off screen (it draws no frames there). Glides would add up
+  // into one long slide when it's back; it's simply where it should be.
+  if (T.glide && T.glide.pending && performance.now() - T.glideAt > 100) { T.glide.cancel(); T.glide = null; return; }
+  const p = T.glide && T.glide.effect.getComputedTiming().progress;
+  const left = p == null ? 0 : T.glideBy * (1 - p);
   if (T.glide) T.glide.cancel();
-  T.glide = el.animate([{ transform: `translateY(${by + left}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  T.glideBy = by + left;
+  T.glideAt = performance.now();
+  T.glide = el.animate([{ transform: `translateY(${T.glideBy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 // The row that was going on settles into what it came to; a new one comes in.
 function rowsMove(was) {
