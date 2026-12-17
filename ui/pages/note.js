@@ -53,12 +53,12 @@ const toMd = () => {
 };
 const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 
-// The note as a page.
-function draw(n) {
+// The note as a page. keep: what's there stays where it reads the same, so your cursor does too.
+function draw(n, keep) {
   const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(n.text || '');
   const tokens = marked.lexer((n.text || '').slice(front ? front[0].length : 0), { gfm: true });
   lead = front ? front[0] : '';
-  doc.textContent = '';
+  const page = document.createElement('div');
   let was = null;
   const blocks = [];
   for (const tok of tokens) {
@@ -69,13 +69,61 @@ function draw(n) {
     // Nothing to see (space, a comment, a link's address): kept where it was.
     if (!box.children.length && !box.textContent.trim()) { if (was) was.gap += tok.raw; else lead += tok.raw; continue; }
     const tail = /\s*$/.exec(tok.raw)[0];
-    if (el) { was = { i: blocks.length, raw: tok.raw.slice(0, tok.raw.length - tail.length), gap: tail, el }; blocks.push(was); doc.append(el); }
-    else { was = { i: blocks.length, gap: tail }; blocks.push(was); doc.append(...box.childNodes); }
+    if (el) { was = { i: blocks.length, raw: tok.raw.slice(0, tok.raw.length - tail.length), gap: tail, el }; blocks.push(was); page.append(el); }
+    else { was = { i: blocks.length, gap: tail }; blocks.push(was); page.append(...box.childNodes); }
   }
-  if (!doc.firstChild) doc.innerHTML = '<p><br></p>';
-  for (const c of doc.querySelectorAll('input[type=checkbox]')) { c.removeAttribute('disabled'); c.setAttribute('contenteditable', 'false'); }
-  for (const a of doc.querySelectorAll('a[href]')) a.setAttribute('data-href', a.getAttribute('href'));
+  if (!page.firstChild) page.innerHTML = '<p><br></p>';
+  for (const c of page.querySelectorAll('input[type=checkbox]')) { c.removeAttribute('disabled'); c.setAttribute('contenteditable', 'false'); }
+  for (const a of page.querySelectorAll('a[href]')) a.setAttribute('data-href', a.getAttribute('href'));
   for (const b of blocks) if (b.el) SRC.set(b.el, { i: b.i, raw: b.raw, gap: b.gap, html: b.el.outerHTML });
+  if (keep) into(page); else doc.replaceChildren(...page.childNodes);
+}
+// Someone else's version goes in block by block: the ones that read the same are left alone, also
+// the one you're in. When yours is one that changed, the cursor goes to the same place in it.
+function into(page) {
+  const md = (n) => { if (!isBlock(n)) return null; const s = SRC.get(n); return (s && s.html === n.outerHTML ? s.raw : blockMd(n.outerHTML)).trim(); };
+  const old = [...doc.childNodes], neu = [...page.childNodes], O = old.map(md), N = neu.map(md);
+  const stays = new Array(neu.length).fill(-1); // a new block → the one there that says the same
+  let a = 0, z = 0;
+  while (a < old.length && a < neu.length && O[a] !== null && O[a] === N[a]) { stays[a] = a; a++; }
+  while (z < old.length - a && z < neu.length - a && O[old.length - 1 - z] !== null && O[old.length - 1 - z] === N[neu.length - 1 - z]) { stays[neu.length - 1 - z] = old.length - 1 - z; z++; }
+  for (let j = a, i = a; j < neu.length - z; j++) { if (N[j] === null) continue; const at = O.indexOf(N[j], i); if (at >= 0 && at < old.length - z) { stays[j] = at; i = at + 1; } }
+  // Where the cursor is, when its block is one that goes.
+  const sel = getSelection();
+  let caret = null;
+  if (sel.rangeCount && doc.contains(sel.anchorNode) && sel.anchorNode !== doc) {
+    const i = old.findIndex((n) => n.contains(sel.anchorNode));
+    if (i >= 0 && !stays.includes(i)) {
+      let before = i; while (before >= 0 && !stays.includes(before)) before--;
+      const r = document.createRange(); r.selectNodeContents(old[i]); r.setEnd(sel.anchorNode, sel.anchorOffset);
+      let to = (before < 0 ? -1 : stays.indexOf(before)) + (i - before);
+      const last = neu.findIndex((n, j) => j >= to && stays[j] >= 0);
+      to = Math.max(0, Math.min(to, (last >= 0 ? last : neu.length) - 1));
+      caret = { to: neu[to], was: old[i].textContent, at: r.toString().length };
+    }
+  }
+  const kept = new Set(stays.filter((i) => i >= 0));
+  old.forEach((n, i) => { if (!kept.has(i)) n.remove(); });
+  let next = null;
+  for (let j = neu.length - 1; j >= 0; j--) {
+    if (stays[j] < 0) { doc.insertBefore(neu[j], next); next = neu[j]; continue; }
+    next = old[stays[j]];
+    const s = SRC.get(neu[j]);
+    if (s) SRC.set(next, Object.assign({}, s, { html: next.outerHTML }));
+  }
+  if (!caret || !doc.contains(caret.to)) return;
+  // The same place in its words as they are now: after what comes before it, or before what follows.
+  const now = caret.to.textContent, was = caret.was;
+  let p = 0, q = 0;
+  while (p < was.length && p < now.length && was[p] === now[p]) p++;
+  while (q < was.length - p && q < now.length - p && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+  let left = caret.at <= p ? caret.at : caret.at >= was.length - q ? now.length - (was.length - caret.at) : Math.min(caret.at, now.length - q);
+  const walk = document.createTreeWalker(caret.to, NodeFilter.SHOW_TEXT), r = document.createRange();
+  let t = null, n;
+  while ((n = walk.nextNode())) { t = n; if (left <= n.length) break; left -= n.length; }
+  if (t) r.setStart(t, Math.min(left, t.length)); else r.setStart(caret.to, 0);
+  r.collapse(true);
+  sel.removeAllRanges(); sel.addRange(r);
 }
 function chrome() {
   const n = S.note;
@@ -108,6 +156,8 @@ async function askDelete() {
 }
 async function load(force) {
   const n = await call('note-get', REL);
+  // You typed while it was on its way: after that's saved (with theirs in it), not over it.
+  if (!force && n && (S.dirty || S.saving)) { again(); return; }
   if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">Note not found.</p>'; return; }
   const same = S.note && n.text === S.text;
   // Someone else's change (an agent, someone it's shared with): their name, in their color.
@@ -120,7 +170,7 @@ async function load(force) {
     // Keep the reader's place when the note changes under them.
     const top = $('scroll').scrollTop;
     S.text = n.text;
-    draw(n);
+    draw(n, !force && !!doc.firstChild);
     $('scroll').scrollTop = top;
   }
   chrome();
@@ -273,11 +323,12 @@ let soon = null;
 api.on('notes', (d) => {
   if (!d || d.rel !== REL) return;
   clearTimeout(soon);
-  soon = setTimeout(function again() {
-    if (S.dirty || S.saving || Date.now() - S.typedAt < 1500) { soon = setTimeout(again, 800); return; }
-    load();
-  }, 120);
+  soon = setTimeout(again, 120);
 });
+function again() {
+  clearTimeout(soon);
+  if (S.dirty || S.saving || Date.now() - S.typedAt < 1500) soon = setTimeout(again, 800); else load();
+}
 setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
 // Shared, or not any more: whether it can be written may have changed.
 api.on('share', async () => { const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });

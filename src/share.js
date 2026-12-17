@@ -8,6 +8,13 @@
 // part, so the relay passes changes on without being able to read them. Each value carries a
 // clock: when two people change the same value, the later change wins on both sides. Each side
 // keeps a full copy and works without the other; they catch up when they meet again.
+//
+// A text two people write in (an adapter with merge) goes another way: a later version must not
+// take the place of one it doesn't hold. Each change says which one it was made on (its number in
+// the log, the same for everyone), and it counts only if that is the last that counted; otherwise
+// everyone leaves it, and its sender puts theirs into it and sends it again. One at a time is on its
+// way, with what was written meanwhile after it. s.text[key] = { v, on, by: the last that counted;
+// file: what our file was last known to hold; sent: the number of the one on its way; over }.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -94,8 +101,9 @@ class Share extends EventEmitter {
        title(ws, item) → string
        exists(ws, item) → bool
        norm(key, value) → value               (optional) the value as it reads once saved and opened again
-       merge(base, mine, theirs) → value      (optional) two changes to one value put together, null when they clash
-       keep(ws, item, key, value, by)         (optional) a clash: the other version, kept beside it
+       merge(base, mine, theirs) → { text, over }  (optional) two changes to one text put together; over: theirs
+                                              didn't fit in and has to be kept beside it
+       keep(ws, item, key, text, by)          (optional) keeps that other version
        saved(ws, item) → bool                 (optional) waits until it's on disk as it is now
        loose(ws, item) → bool                 (optional) its file doesn't keep all of it
      } and calls changed(app, ws, item, by) when one of its things changes here. */
@@ -232,6 +240,8 @@ class Share extends EventEmitter {
      file as it was last saved, with the shared value it had then: what the next start goes by. */
   markOf(s, k, v) { const a = this.apps.get(s.app), n = a && a.norm ? a.norm(k, v) : v; return n === null || n === undefined ? '' : mark(n); }
   marks(s, now) { const m = {}; for (const [k, v] of Object.entries(now)) { const x = this.markOf(s, k, v); if (x) m[k] = x; } return m; }
+  // What our file holds now, for the next change made in it.
+  inFile(s, now) { const a = this.apps.get(s.app); if (a && a.merge) for (const [k, v] of Object.entries(now)) if (typeof v === 'string') this.textOf(s, k).file = v; }
   stateMark(s, k) { return s.state[k] ? this.markOf(s, k, s.state[k].v) : ''; }
   edits(s, now, marks, since) {
     const ops = [];
@@ -271,55 +281,87 @@ class Share extends EventEmitter {
     let now;
     try { now = await a.read(s.ws, s.item); } catch (e) { return; }
     s.seen = this.marks(s, now);
-    if (s.disk) {
-      const file = (k) => { const d = s.disk[k]; return Array.isArray(d) ? d[0] : d || ''; }, had = (k) => { const d = s.disk[k]; return Array.isArray(d) ? d[1] : d || ''; };
+    // A text's record says what the file held, also before the first note of the rest.
+    const known = (k) => !!s.disk || ((s.text || {})[k] || {}).file !== undefined;
+    if (s.disk || s.text) {
+      const disk = s.disk || {};
+      const file = (k) => { const d = disk[k]; return Array.isArray(d) ? d[0] : d || ''; }, had = (k) => { const d = disk[k]; return Array.isArray(d) ? d[1] : d || ''; };
       if (this.canEdit(s) && !(a.loose && a.loose(s.ws, s.item))) {
         const was = {};
-        for (const k of Object.keys(s.disk)) if (file(k)) was[k] = file(k);
-        if (this.capture(s, this.edits(s, now, s.seen, was), '')) this.save(s);
+        for (const k of Object.keys(disk)) if (file(k)) was[k] = file(k);
+        for (const [k, T] of Object.entries(s.text || {})) if (T.file !== undefined) was[k] = this.markOf(s, k, T.file);
+        if (this.capture(s, this.edits(s, now, s.seen, was).filter(([k]) => known(k)), '')) this.save(s);
+        this.inFile(s, now);
       }
-      const keys = Object.keys(s.state).filter((k) => this.stateMark(s, k) !== had(k) && this.stateMark(s, k) !== (s.seen[k] || ''));
+      const keys = Object.keys(s.state).filter((k) => known(k) && ((s.text || {})[k] || this.stateMark(s, k) !== had(k)) && this.stateMark(s, k) !== (s.seen[k] || ''));
       if (keys.length) await this.apply(s, { keys, name: s.role === 'owner' ? this.name() : s.from, by: '' });
     }
     this.note(s);
   }
   // What changed here: sealed and sent. A title is the owner's to send.
-  capture(s, ops, by, other) {
+  capture(s, ops, by) {
     if (!ops.length && (s.role !== 'owner' || s.title === s.sentTitle)) return 0;
-    const t = ++s.clock, a = this.apps.get(s.app);
-    // For putting two people's changes together: what both had before this one, and that it's ours
-    // and not in the log yet (see take).
-    if (a && a.merge) for (const [k] of ops) {
-      s.common = s.common || {}; s.mine = s.mine || {};
-      if (!(k in s.common)) s.common[k] = s.state[k] ? s.state[k].v : null;
-      s.mine[k] = t;
+    const t = ++s.clock, send = [];
+    for (const [k, v] of ops) {
+      const T = typeof v === 'string' && this.textOf(s, k);
+      if (!T) { s.state[k] = { v, t: [t, this.me.id] }; send.push([k, v, [t, this.me.id]]); continue; }
+      // Written in the file as we last knew it: what came since and hasn't reached it stays.
+      const cur = s.state[k] ? s.state[k].v : undefined;
+      const r = typeof cur === 'string' && T.file !== undefined && cur !== T.file ? this.apps.get(s.app).merge(T.file, v, cur) : { text: v };
+      if (r.over && this.apps.get(s.app).keep) this.apps.get(s.app).keep(s.ws, s.item, k, cur, T.by);
+      s.state[k] = { v: r.text, t: [t, this.me.id] };
+      T.file = v;
+      if (by) T.who = by; else delete T.who;
+      const op = this.textOp(s, k);
+      if (op) send.push(op);
     }
+    this.put(s, send, by);
+    return ops.length;
+  }
+  // A text's own record (see the top); nothing for the rest.
+  textOf(s, k) {
+    const a = this.apps.get(s.app);
+    if (!a || !a.merge) return null;
+    s.text = s.text || {};
+    // on: 0 before anything is in the log; null when it isn't known (shared before Pylon kept this):
+    // basis() looks it up.
+    return s.text[k] || (s.text[k] = { v: s.state[k] ? s.state[k].v : null, on: s.state[k] ? null : 0, by: '' });
+  }
+  // Our text as a change to send, unless one is on its way or there's nothing new in it.
+  textOp(s, k) {
+    const T = this.textOf(s, k), x = s.state[k];
+    if (T.sent || T.on === null || !x || x.v === T.v) return null;
+    T.sent = rand(6);
+    x.t = [++s.clock, this.me.id];
+    return [k, x.v, x.t, { on: T.on, id: T.sent, ...(T.over ? { over: true } : {}) }];
+  }
+  // Seals changes ([key, value, clock, extra]) and sends them.
+  put(s, ops, by) {
+    if (!ops.length && (s.role !== 'owner' || s.title === s.sentTitle)) return;
     // The relay takes a message up to 1 MB: big values (a design's pictures) go in several, in order.
     // One too big for a message of its own (a page of HTML, a picture) goes in pieces, before the rest.
     const groups = [[]], big = [];
     let size = 0;
-    for (const [k, v] of ops) {
-      s.state[k] = { v, t: [t, this.me.id] };
+    for (const [k, v, t, more] of ops) {
       const json = JSON.stringify(v === undefined ? null : v), n = Buffer.byteLength(json) + k.length;
-      if (n > 600 * 1024) { big.push([k, json]); continue; }
+      if (n > 600 * 1024) { big.push([k, json, t, more]); continue; }
       if (size && size + n > 600 * 1024) { groups.push([]); size = 0; }
-      groups[groups.length - 1].push([k, v, [t, this.me.id]]);
+      groups[groups.length - 1].push(more ? [k, v, t, more] : [k, v, t]);
       size += n;
     }
     // What it's called goes first: a link opened while the rest is on its way opens.
     if (big.length && s.role === 'owner' && s.title !== s.sentTitle) { s.outbox.push(seal(this.keyOf(s), { from: this.me.id, name: this.name(), by, ops: [], title: s.title, app: s.app })); s.sentTitle = s.title; }
-    for (const [k, json] of big) {
+    for (const [k, json, t, more] of big) {
       const id = rand(6), of = Math.ceil(json.length / PIECE);
-      for (let i = 0; i < of; i++) s.outbox.push(seal(this.keyOf(s), { from: this.me.id, name: this.name(), by, ops: [], piece: { id, i, of, k, t: [t, this.me.id], d: json.slice(i * PIECE, (i + 1) * PIECE) } }));
+      for (let i = 0; i < of; i++) s.outbox.push(seal(this.keyOf(s), { from: this.me.id, name: this.name(), by, ops: [], piece: { id, i, of, k, t, more, d: json.slice(i * PIECE, (i + 1) * PIECE) } }));
     }
     groups.forEach((out, i) => {
       if (!out.length && big.length && s.title === s.sentTitle) return;
-      const msg = { from: this.me.id, name: this.name(), by, ops: out, ...(other && !i ? { other } : {}) };
+      const msg = { from: this.me.id, name: this.name(), by, ops: out };
       if (!i && s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
       s.outbox.push(seal(this.keyOf(s), msg));
     });
     this.flush(s);
-    return ops.length;
   }
   // by: who made the change here (an agent's name), '' for you.
   // Changes here are gathered for a moment, then sent. A change of ours that only put someone
@@ -347,6 +389,10 @@ class Share extends EventEmitter {
     const marks = this.marks(s, now), ops = this.edits(s, now, marks, s.seen);
     s.seen = marks;
     if (this.capture(s, ops, by)) this.save(s);
+    this.inFile(s, now);
+    // Put together with something that hadn't reached the file: into it.
+    const keys = Object.keys(s.text || {}).filter((k) => s.state[k] && now[k] !== undefined && s.state[k].v !== now[k]);
+    if (keys.length) await this.apply(s, { keys, name: s.role === 'owner' ? this.name() : s.from, by: '' });
     this.note(s);
   }
   async flush(s) {
@@ -386,32 +432,63 @@ class Share extends EventEmitter {
       got[p.i] = String(p.d);
       if (Object.keys(got).length === p.of) {
         delete s.pieces[p.id];
-        try { ops.push([p.k, JSON.parse(Array.from({ length: p.of }, (_, i) => got[i]).join('')), p.t]); } catch (e) { /* not whole */ }
+        try { ops.push([p.k, JSON.parse(Array.from({ length: p.of }, (_, i) => got[i]).join('')), p.t, p.more]); } catch (e) { /* not whole */ }
       }
     }
-    const keys = [], a = this.apps.get(s.app), own = x.from === this.me.id;
-    if (!own && !quiet && a && a.keep && x.other && x.other.v) a.keep(s.ws, s.item, x.other.k, x.other.v, x.other.by);
-    for (const [k, v, t] of ops) {
+    const keys = [];
+    for (const [k, v, t, more] of ops) {
       if (!Array.isArray(t)) continue;
       s.clock = Math.max(s.clock, Number(t[0]) || 0);
-      if (a && a.merge) {
-        const base = (s.common || {})[k], pending = !!(s.mine && s.mine[k]);
-        (s.common = s.common || {})[k] = v;
-        if (own) { if (pending && t[0] >= s.mine[k]) delete s.mine[k]; }
-        // Changed here too, before this came: both go in. The log's order is the same for everyone, so
-        // only the one whose change comes second does this, and the other gets the result.
-        else if (!quiet && pending && typeof base === 'string' && typeof v === 'string' && typeof s.state[k].v === 'string' && s.state[k].v !== v) {
-          const mine = s.state[k].v, both = a.merge(base, mine, v);
-          const other = both === null ? { k, v, by: x.name } : null;
-          if (other && a.keep) a.keep(s.ws, s.item, k, v, x.name);
-          this.capture(s, [[k, both === null ? mine : both]], x.by || '', other);
-          if (both !== null && both !== mine) keys.push(k);
-          continue;
-        }
+      if (typeof v === 'string' && this.textOf(s, k)) {
+        if (this.takeText(s, m.seq, k, v, t, more, x, quiet)) keys.push(k);
+        const op = quiet ? null : this.textOp(s, k);
+        if (op) this.put(s, [op], s.text[k].who || '');
+        continue;
       }
       if (later(t, s.state[k] && s.state[k].t)) { s.state[k] = { v, t }; keys.push(k); }
     }
     return keys.length ? { keys, name: x.name, by: x.by } : null;
+  }
+  // A change to a text, from the log. True when ours reads otherwise now.
+  takeText(s, seq, k, v, t, more, x, quiet) {
+    const T = this.textOf(s, k), a = this.apps.get(s.app);
+    const ours = !!(more && T.sent && more.id === T.sent);
+    if (ours) T.sent = '';
+    // Made on another than the last that counted: left by everyone; if it's ours, it goes again (take).
+    if (more && T.on !== null && more.on < T.on) return false;
+    // One that had no room for the last (both rewrote the same part): that one is kept beside it.
+    if (more && more.over && !quiet && a.keep && this.canEdit(s) && typeof T.v === 'string' && T.v !== v) a.keep(s.ws, s.item, k, T.v, T.by);
+    const base = typeof T.v === 'string' ? T.v : v, mine = s.state[k] && typeof s.state[k].v === 'string' ? s.state[k].v : base;
+    Object.assign(T, { v, on: seq, by: x.by ? `${x.name} · ${x.by}` : x.name });
+    if (ours) { T.over = false; return false; } // ours may read on from it already
+    const r = mine === base ? { text: v } : a.merge(base, mine, v);
+    if (r.over) T.over = true;
+    if (r.text === v) T.over = false;
+    s.state[k] = { v: r.text, t: [Math.max(Number(t[0]) || 0, s.clock), t[1]] };
+    return r.text !== mine;
+  }
+  // A text shared before Pylon kept which change counted last: looked up in the log, once.
+  async basis(s) {
+    const a = this.apps.get(s.app);
+    if (!a || !a.merge) return;
+    for (const [k, x] of Object.entries(s.state)) if (typeof x.v === 'string') this.textOf(s, k);
+    const keys = Object.entries(s.text || {}).filter(([, T]) => T.on === null).map(([k]) => k);
+    if (!keys.length) return;
+    const { log } = await this.api(s, 'GET', '/m?after=0');
+    await this.inTurn(s, async () => {
+      const tmp = { id: s.id, app: s.app, key: s.key, role: 'guest', state: {}, clock: 0, seq: 0, people: {} };
+      for (const m of log) if (m.seq <= s.seq) this.take(tmp, m, true);
+      const send = [];
+      for (const k of keys) {
+        const T = s.text[k], was = (tmp.text || {})[k];
+        if (T.on !== null) continue;
+        Object.assign(T, was ? { v: was.v, on: was.on, by: was.by } : { v: null, on: 0 });
+        const op = this.canEdit(s) && this.textOp(s, k);
+        if (op) send.push(op);
+      }
+      if (send.length) this.put(s, send, '');
+      this.save(s);
+    });
   }
   // Someone's change, put into the app's own thing; by: who, as the app shows it ("Ben · Codex").
   async apply(s, got) {
@@ -423,9 +500,10 @@ class Share extends EventEmitter {
     if (s.app === 'apps') return;
     // Now it reads as they made it: that's no edit of ours. One made here meanwhile still is.
     try {
-      const now = this.marks(s, await a.read(s.ws, s.item)), seen = s.seen || {}, theirs = new Set(got.keys);
+      const read = await a.read(s.ws, s.item), now = this.marks(s, read), seen = s.seen || {}, theirs = new Set(got.keys);
       for (const k of new Set(Object.keys(now).concat(Object.keys(seen)))) if (theirs.has(k) || !s.seen || (now[k] || '') === this.stateMark(s, k)) { if (now[k]) seen[k] = now[k]; else delete seen[k]; }
       s.seen = seen;
+      this.inFile(s, read);
     } catch (e) { /* gone */ }
     this.note(s);
   }
@@ -461,6 +539,7 @@ class Share extends EventEmitter {
       const r = await fetch(`${s.relay}/v1/s/${s.id}/live?after=${s.seq}`, { signal: ctl.signal });
       if (r.status === 410) return this.gone(s);
       if (!r.ok || !r.body) return again();
+      await this.basis(s);
       s.offline = false;
       this.hi(s);
       setTimeout(() => { if (s.conn === ctl) this.hi(s); }, 3000);
@@ -491,7 +570,7 @@ class Share extends EventEmitter {
           await this.inTurn(s, async () => {
             await this.sync(s);
             const got = this.take(s, m);
-            if (got) await this.apply(s, got);
+            if (got) { this.save(s); await this.apply(s, got); }
             this.save(s);
           });
           this.emit('change', s.id);

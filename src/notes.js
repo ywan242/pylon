@@ -5,6 +5,7 @@
 // noticed and shown.
 const fs = require('fs');
 const KEEP = require('./keep');
+const { mergeText } = require('./merge-text');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -107,19 +108,19 @@ class Notes extends EventEmitter {
     return rel;
   }
   // The user's text, from the page they write it on. base: the text the page began from. Changed by
-  // someone else since (an agent, another editor): both changes go in; where they touch the same
-  // lines the user's stays, and the other version is kept as a note beside it ({ copy: its title }).
+  // someone else since (an agent, another editor): both changes go in, words on the same line
+  // too; where both rewrote the same long part the user's stays, and the other version is kept as a
+  // note beside it ({ copy: its title }).
   save(rel, text, base) {
     let now = null;
     try { now = this.read(rel); } catch (e) { /* new, or removed */ }
     // Deleted by you with its last words still on their way here: it stays deleted.
     if (now === null && base !== null && this.gone.has(rel)) return {};
     if (base === null || now === null || now === base || now === text) { if (now !== text) this.write(rel, text, YOU); return {}; }
-    const m = merge3(base, text, now);
-    if (m !== null) { this.write(rel, m, YOU); return {}; }
-    const t = this.other(rel, now, this.info(rel).by || 'Pylon');
-    this.write(rel, text, YOU);
-    return { copy: t };
+    const m = mergeText(base, text, now);
+    const t = m.over ? this.other(rel, now, this.info(rel).by || 'Pylon') : '';
+    this.write(rel, m.text, YOU);
+    return t ? { copy: t } : {};
   }
   // Another version of a note, kept as a note beside it. Gives its title.
   other(rel, now, by) {
@@ -198,22 +199,6 @@ class Notes extends EventEmitter {
   }
 }
 
-// Two changes to one text, put together when they're to different lines; null when they aren't.
-function merge3(base, mine, theirs) {
-  const B = base.split('\n');
-  const span = (text) => {
-    const L = text.split('\n');
-    let a = 0, z = 0;
-    while (a < B.length && a < L.length && B[a] === L[a]) a++;
-    while (z < B.length - a && z < L.length - a && B[B.length - 1 - z] === L[L.length - 1 - z]) z++;
-    return { from: a, to: B.length - z, put: L.slice(a, L.length - z) };
-  };
-  const m = span(mine), t = span(theirs);
-  const [one, two] = m.from < t.from || (m.from === t.from && m.to <= t.to) ? [m, t] : [t, m];
-  if (one.to > two.from || (one.from === two.from && one.to === two.to)) return null;
-  return [...B.slice(0, one.from), ...one.put, ...B.slice(one.to, two.from), ...two.put, ...B.slice(two.to)].join('\n');
-}
-
 // A note's title (its first heading, else its file name), first lines and length.
 function summary(text, rel) {
   // Settings at the top (between ---) and comments aren't what it says.
@@ -226,4 +211,4 @@ function summary(text, rel) {
   return { title, snippet: body.slice(0, 160), words: (String(text).match(/\S+/g) || []).length };
 }
 
-module.exports = { Notes, summary, merge3, YOU };
+module.exports = { Notes, summary, YOU };
