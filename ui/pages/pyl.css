@@ -261,6 +261,11 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qcard .qlist { display: flex; flex-direction: column; gap: 2px; margin: var(--s-2) -4px 0; }
 .qcard .qi { display: flex; align-items: baseline; gap: 10px; padding: 6px var(--s-2); border: 0; border-radius: var(--r-lg); background: none; color: var(--ask-text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
 .qcard .qi.sel { background: var(--ask-soft); }
+/* Update Pylon counting down: the row fills behind its words, the seconds left on the right. */
+.qcard .qi { position: relative; overflow: hidden; }
+.qcard .qi > :not(.qfill) { position: relative; }
+.qcard .qfill { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--ask-soft) 84%, var(--ask-text)); transition: width 200ms linear; }
+.qcard .qt { margin-left: auto; padding-left: var(--s-3); flex: none; color: var(--ask-dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .qcard .qi:disabled { opacity: 0.4; }
 .qcard .qi .k { flex: none; width: 10px; color: var(--ask-dim); font-variant-numeric: tabular-nums; }
 .qcard .qi.sel .k, .qcard .qi.on .k { color: var(--ask-text); }

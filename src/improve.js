@@ -24,7 +24,7 @@ function git(args, cwd, ms) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeImprove(o) {
-  // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, agentName }
+  // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, quiet(task) → no other is, agentName }
   const base = path.join(o.filesRoot, '.Improve Pylon');
   const src = path.join(base, 'source');
   const testData = path.join(base, 'test-data');
@@ -301,6 +301,11 @@ function makeImprove(o) {
     stop();
     setTimeout(() => { o.app.relaunch(); o.app.quit(); }, 2500);
   }
+  // An update that waits for a click: { sha } the user said no to, or { failed } after one that
+  // didn't start, until the user clicks Update themselves.
+  const holdFile = path.join(o.dataDir, 'pylon-update-hold.json');
+  const hold = () => { try { return JSON.parse(fs.readFileSync(holdFile, 'utf8')) || {}; } catch (e) { return {}; } };
+  const setHold = (v) => { try { if (v) fs.writeFileSync(holdFile, JSON.stringify(v)); else fs.rmSync(holdFile, { force: true }); } catch (e) { console.error('Update hold:', e.message); } };
   async function update(summary, ctx, who) {
     await ensure();
     summary = String(summary || '').trim().replace(/\s+/g, ' ').slice(0, 300);
@@ -323,15 +328,21 @@ function makeImprove(o) {
     const n = o.running ? o.running() : 0;
     // What changes, as said (one sentence or a few), then the question on a line of its own.
     const what = /[.!?…”"’)]$/.test(summary) ? summary : summary.replace(/[:;,]$/, '') + '.';
-    const r = await o.askUser({ task: ctx.task || '', who, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
-    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : 'Not updated: the user said not yet.', code: 2 };
+    // The card updates by itself after 30 seconds on show (main's askUser, auto), but not for a
+    // change the user said no to, nor after one that didn't start: those wait for a click.
+    const at = (await git(['rev-parse', BRANCH])).out;
+    const held = hold();
+    const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', ok: () => !o.quiet || o.quiet(ctx.task || '') };
+    const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
+    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : 'Not updated: the user said not yet.', code: 2 }; }
+    if (!r.auto) setHold(null);
     let m = await git(['merge', '--ff-only', BRANCH]);
     if (m.code) m = await git(['merge', '--no-edit', BRANCH]);
     if (m.code) { await git(['merge', '--abort']); return { out: `It doesn't merge into the Pylon in use: ${m.err || m.out}\nBring the copy up to date (pyl pylon sync), fix what clashes, and update again.`, code: 1 }; }
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
     relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code });
-    return { out: `Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}. Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
+    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}. Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
   }
   async function undo(commit, ctx, who) {
     if (!available()) throw new Error(why());
@@ -362,7 +373,7 @@ function makeImprove(o) {
   // After a restart: what happened to the last update, once (boot.js left it).
   function afterStart() {
     const f = path.join(o.dataDir, FAILED);
-    try { const m = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return Object.assign({ failed: true }, m); } catch (e) { /* none */ }
+    try { const m = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); setHold({ failed: true }); return Object.assign({ failed: true }, m); } catch (e) { /* none */ }
     return null;
   }
   function started(m) { return m; }

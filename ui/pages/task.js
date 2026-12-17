@@ -663,7 +663,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}">`
       + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
       + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>`
-      + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}"><span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}</button>`).join('')}</div>` : '')
+      + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}">${qq.auto && qq.auto.pick === o.label ? '<span class="qfill"></span>' : ''}<span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}${qq.auto && qq.auto.pick === o.label ? '<span class="qt"></span>' : ''}</button>`).join('')}</div>` : '')
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
@@ -754,6 +754,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
     markQ();
+    countQ(qq && qq.auto);
   }
 }
 // Above the reply box: what this turn uses, in one dark pill (docs/DESIGN-SYSTEM.md, In use). While
@@ -1178,6 +1179,22 @@ function markQ() {
     if (T.q.q.multi) b.querySelector('.k').textContent = T.q.on.has(i) ? '✓' : '';
   }
 }
+// A question that answers itself (Update Pylon): its row fills as the time runs out. Main keeps
+// the clock and decides; any key or click there stops it. A message being written stops it too.
+function countQ(auto) {
+  clearInterval(T.qTimer);
+  if (!auto) return;
+  if (($('replyText') && $('replyText').value.trim()) || T.att.length) { call('ask-touch'); return; }
+  const draw = () => {
+    const f = document.querySelector('.qcard .qfill'), t = document.querySelector('.qcard .qt');
+    if (!f || !t) { clearInterval(T.qTimer); return; }
+    const left = Math.max(0, auto.until - Date.now());
+    f.style.width = `${Math.min(100, 100 * (1 - left / auto.ms)).toFixed(1)}%`;
+    t.textContent = `in ${Math.ceil(left / 1000)}s`;
+  };
+  draw();
+  T.qTimer = setInterval(draw, 200);
+}
 function pickQ(i) {
   if (!T.q) return;
   if (!T.q.q.multi) { sendQ([i]); return; }
@@ -1376,7 +1393,7 @@ document.addEventListener('paste', (e) => {
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qcard .qi'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
+document.addEventListener('input', (e) => { if (T.task && T.task.ask && T.task.ask.auto) call('ask-touch'); if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
 function sendState(r) {
   const b = $('sendBtn');
