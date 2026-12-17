@@ -38,9 +38,10 @@ function guess(d) {
   const ac = String(d.ac || '').toLowerCase().split(/\s+/).filter((t) => t && !/^(section-|shipping|billing|home|work|mobile|fax|pager|webauthn|on|off)/.test(t)).pop();
   if (ac && AC[ac]) return AC[ac];
   if (type === 'password') return /new|confirm|repeat|again/i.test(`${d.name} ${d.id} ${d.ac} ${d.label}`) ? 'new-password' : 'password';
-  const hay = `${d.name || ''} ${d.id || ''} ${d.label || ''} ${d.placeholder || ''}`.toLowerCase();
+  // Names as words: shippingCity and shipping_city are both "shipping city".
+  const hay = `${d.name || ''} ${d.id || ''} ${d.label || ''} ${d.placeholder || ''}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
   if (/one.?time|otp|verification.?code|2fa|totp/.test(hay)) return 'otp';
-  if (/card.?num|cc.?num|cardnumber|ccnum|card_no|credit.?card/.test(hay)) return 'cc-number';
+  if (/card.?num|cc.?num|cardnumber|ccnum|\bcard no\b|credit.?card/.test(hay)) return 'cc-number';
   if (/\bcvc|\bcvv|\bcsc|security.?code|card.?code|card.?verification/.test(hay)) return 'cc-csc';
   if (/name.?on.?card|card.?holder|cc.?name|cardholder/.test(hay)) return 'cc-name';
   if (/exp/.test(hay) && /month|\bmm\b/.test(hay) && !/yy/.test(hay)) return 'cc-exp-month';
@@ -51,8 +52,8 @@ function guess(d) {
   if (/phone|mobile|\btel\b/.test(hay) && /country.?code|dial.?code|calling.?code/.test(hay)) return 'tel-cc';
   if (type === 'tel' || /phone|mobile|\btel\b/.test(hay)) return 'tel';
   if (/user.?name|\blogin\b|user.?id|\buser\b|account.?name/.test(hay)) return 'username';
-  if (/first.?name|given.?name|\bfname\b|forename/.test(hay)) return 'given-name';
-  if (/last.?name|surname|family.?name|\blname\b/.test(hay)) return 'family-name';
+  if (/first.?name|given.?name|\bf.?name\b|forename/.test(hay)) return 'given-name';
+  if (/last.?name|surname|family.?name|\bl.?name\b/.test(hay)) return 'family-name';
   if (/full.?name|your.?name|^\s*name\s*$|\bname\b/.test(hay) && !/user|company|business|card/.test(hay)) return 'name';
   if (/address.?(line)?.?2|\bapt\b|apartment|suite|\bunit\b/.test(hay)) return 'line2';
   if (/address|street|addr/.test(hay) && !/e.?mail/.test(hay)) return 'line1';
@@ -104,8 +105,9 @@ function fromForm(fields) {
     if (!by[k]) by[k] = String(f.value).trim();
   }
   const offers = [];
-  const pw = by.password || by['new-password'];
-  if (pw) offers.push({ kind: 'login', fields: { username: by.username || by.email || '', password: pw } });
+  // A password being changed: the new one is what to keep; the old one says which sign-in it is.
+  const pw = by['new-password'] || by.password;
+  if (pw) offers.push({ kind: 'login', fields: { username: by.username || by.email || '', password: pw }, was: by.password && by.password !== pw ? by.password : '' });
   if (by['cc-number'] && digits(by['cc-number']).length >= 12) {
     let exp = by['cc-exp'] || '';
     if (!exp && by['cc-exp-month'] && by['cc-exp-year']) exp = `${by['cc-exp-month'].padStart(2, '0')}/${by['cc-exp-year'].slice(-2)}`;
@@ -203,7 +205,7 @@ class Vault {
 
   clean(kind, fields) {
     const out = {};
-    for (const [k] of KINDS[kind].fields) out[k] = String((fields || {})[k] || '').slice(0, 4000);
+    for (const [k] of KINDS[kind].fields) out[k] = String((fields || {})[k] || '').slice(0, 200000); // long enough for any key or note
     if (kind === 'card') out.number = digits(out.number);
     return out;
   }
@@ -266,7 +268,10 @@ class Vault {
   consider(offer, host) {
     const items = this.load();
     if (offer.kind === 'login') {
-      const same = items.find((i) => i.kind === 'login' && sameSite(i.site, host) && i.fields.username === offer.fields.username);
+      const here = items.filter((i) => i.kind === 'login' && sameSite(i.site, host)), pw = offer.fields.password;
+      let same = here.find((i) => i.fields.username === offer.fields.username);
+      // No name on the form: the one this password is (or was) of.
+      if (!same && !offer.fields.username) same = here.find((i) => i.fields.password === pw) || (offer.was && here.find((i) => i.fields.password === offer.was));
       if (same) return same.fields.password === offer.fields.password ? null : { update: same.id };
       return { add: true };
     }

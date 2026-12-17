@@ -7,7 +7,8 @@
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
-const { appFiles } = require('./builds');
+const crypto = require('crypto');
+const { appFiles, hashOf, keepCopy } = require('./builds');
 const { CMD_RE, RESERVED, APPS_API } = require('./apps');
 
 const MAX_BYTES = 700 * 1024; // what fits in one change on the relay, sealed
@@ -18,6 +19,7 @@ function writeJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); K
 // A file as a value: its text, or { b64 } when it isn't text.
 function fileValue(buf) { const s = buf.toString('utf8'); return Buffer.from(s, 'utf8').equals(buf) ? s : { b64: buf.toString('base64') }; }
 const fileBuf = (v) => (v && typeof v === 'object' && v.b64 ? Buffer.from(v.b64, 'base64') : Buffer.from(String(v), 'utf8'));
+const stampOf = (values) => crypto.createHash('sha256').update(JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)))).digest('hex').slice(0, 16);
 const filesOf = (values) => Object.entries(values).filter(([k]) => k.startsWith('f:')).map(([k, v]) => [k.slice(2), v]);
 // A path from someone else: only plain relative paths inside the app, never its data or Pylon's.
 const safeRel = (r) => typeof r === 'string' && r.length < 300 && !r.startsWith('/') && !r.includes('\\') && r.split('/').every((p) => p && p !== '.' && p !== '..' && !p.startsWith('.')) && !/^(data|assets)(\/|$)/.test(r);
@@ -95,7 +97,7 @@ function makeAppShare(M) {
     const cmd = cmdFor(St, String(meta.cmd || 'app'), by);
     putFiles(St, cmd, values);
     St.setLocal(cmd, Object.assign({}, St.local(cmd), { roles: (picks && picks.roles) || {} }));
-    writeJson(sharedFile(St, cmd), { from: by, cmd: meta.cmd, v: meta.v || 0, at: Date.now() });
+    writeJson(sharedFile(St, cmd), { from: by, cmd: meta.cmd, v: meta.v || 0, hash: hashOf(St.folder(cmd)), at: Date.now() });
     picks = null;
     return cmd;
   }
@@ -107,14 +109,18 @@ function makeAppShare(M) {
     if (!sh || !St.exists(cmd)) return;
     const meta = values.meta || {};
     if ((meta.v || 0) === sh.v && sh.v) return;
-    const need = needs(St, cmd, meta);
+    if (sh.kept && sh.kept === stampOf(values)) return; // theirs kept over this one
+    const need = needs(St, cmd, meta) || (changedHere(St, cmd, sh) ? { why: 'changed' } : null);
     if (need) { writeJson(sharedFile(St, cmd), Object.assign(sh, { pending: { v: meta.v || 0, why: need.why } })); M.changed(); offerUpdate(ws, cmd); return; }
+    if (!sh.hash) keepCopy(St.folder(cmd), meta.v); // came before Pylon noted what came: maybe changed since
     putFiles(St, cmd, values);
     delete sh.pending;
-    writeJson(sharedFile(St, cmd), Object.assign(sh, { v: meta.v || 0, at: Date.now() }));
+    writeJson(sharedFile(St, cmd), Object.assign(sh, { v: meta.v || 0, hash: hashOf(St.folder(cmd)), at: Date.now() }));
     M.changed();
     M.toast(`${meta.name || cmd} updated${meta.v ? ' to v' + meta.v : ''}`);
   }
+  // Whether the person here (or their agent) changed its files since they came.
+  const changedHere = (St, cmd, sh) => !!sh.hash && sh.hash !== hashOf(St.folder(cmd));
   // What a version needs that this Mac hasn't said yes to: a newer Pylon, or a role that's new or
   // now changes things.
   function needs(St, cmd, meta) {
@@ -133,7 +139,8 @@ function makeAppShare(M) {
     if (!sh || !sh.pending || !s || offered.has(ws + ':' + cmd)) return;
     const values = M.share().values(s);
     const meta = values.meta || {};
-    const need = needs(St, cmd, meta);
+    const mine = changedHere(St, cmd, sh);
+    const need = needs(St, cmd, meta) || (mine ? { why: 'changed', roles: [] } : null);
     if (!need) { write(ws, cmd, values, sh.from); return; }
     offered.add(ws + ':' + cmd);
     const done = () => offered.delete(ws + ':' + cmd);
@@ -142,18 +149,20 @@ function makeAppShare(M) {
       M.prompt({ from: sh.from, title: `${name} v${meta.v} needs a newer Pylon`, detail: `You keep v${sh.v} until you update.`, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, done);
       return;
     }
-    M.prompt({ from: sh.from, title: `Update ${name} to v${meta.v}?`, detail: meta.notes || '', tone: 'needs', plainRows: true,
+    M.prompt({ from: sh.from, title: `Update ${name}${meta.v ? ` to v${meta.v}` : ''}?`, detail: [mine ? 'You changed this app. Updating replaces your changes; a copy is kept.' : '', meta.notes || ''].filter(Boolean).join(' '), tone: 'needs', plainRows: true,
       fields: need.roles.map((r) => roleField(r, meta.uses[r])),
-      buttons: [{ id: 'update', label: 'Update', primary: true }, { id: 'keep', label: `Keep v${sh.v}` }] }, (choice, v) => {
+      buttons: [{ id: 'update', label: 'Update', primary: true }, { id: 'keep', label: mine ? 'Keep mine' : `Keep v${sh.v}` }] }, (choice, v) => {
       done();
+      if (choice === 'keep' && mine) { const x = sharedOf(St, cmd); if (x) { delete x.pending; writeJson(sharedFile(St, cmd), Object.assign(x, { kept: stampOf(values) })); M.changed(); } }
       if (choice !== 'update') return;
+      if (mine) keepCopy(St.folder(cmd), meta.v);
       St.setLocal(cmd, Object.assign({}, St.local(cmd), { roles: Object.assign({}, (St.local(cmd) || {}).roles, pickedRoles(v)) }));
       putFiles(St, cmd, values);
       const x = sharedOf(St, cmd);
       delete x.pending;
-      writeJson(sharedFile(St, cmd), Object.assign(x, { v: meta.v || 0, at: Date.now() }));
+      writeJson(sharedFile(St, cmd), Object.assign(x, { v: meta.v || 0, hash: hashOf(St.folder(cmd)), at: Date.now() }));
       M.changed();
-      M.toast(`${name} updated to v${meta.v}`);
+      M.toast(`${name} updated${meta.v ? ' to v' + meta.v : ''}`);
     });
   }
 

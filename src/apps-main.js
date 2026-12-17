@@ -4,9 +4,9 @@
 // pyl <cmd>, their entries in the left panel, events and notifications.
 const fs = require('fs');
 const path = require('path');
-const { pathToFileURL } = require('url');
-const { net, Notification, nativeImage } = require('electron');
+const { Notification, nativeImage } = require('electron');
 const { makeAppRunner } = require('./app-run');
+const { serveFile } = require('./serve-file');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 
@@ -144,7 +144,11 @@ function setupApps(M) {
     w.webContents.jobPage = true;
     j = { w, idle: null };
     j.ready = w.loadURL(urlOf(sp, cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
-    w.on('closed', () => { if (jobPages.get(k) === j) jobPages.delete(k); });
+    j.ready.catch(() => { try { w.destroy(); } catch (e) { /* gone */ } }); // the next job opens it again
+    w.on('closed', () => {
+      if (jobPages.get(k) === j) jobPages.delete(k);
+      for (const [id, x] of jobWaits) if (x.j === j) { jobWaits.delete(id); clearTimeout(x.timer); x.rej(new Error(`Its page closed while it worked on “${x.name}”.`)); }
+    });
     w.webContents.on('console-message', (e, level, text) => { if (level >= 2) log(wsOf(sp), cmd, { level: 'error', text: `page: ${String(text).slice(0, 1500)}` }); });
     w.webContents.on('render-process-gone', () => { try { w.destroy(); } catch (er) { /* gone */ } });
     jobPages.set(k, j);
@@ -159,11 +163,12 @@ function setupApps(M) {
     try {
       return await new Promise((res, rej) => {
         const timer = setTimeout(() => { jobWaits.delete(id); rej(new Error(`The page took over ${JOB_MS / 1000} s on “${name}”.`)); }, JOB_MS);
-        jobWaits.set(id, { res, rej, timer });
+        jobWaits.set(id, { res, rej, timer, j, name });
         j.w.webContents.send('app:job', { id, name, args });
       });
     } finally {
-      j.idle = setTimeout(() => { try { j.w.destroy(); } catch (e) { /* gone */ } }, JOB_IDLE);
+      clearTimeout(j.idle);
+      if (![...jobWaits.values()].some((x) => x.j === j)) j.idle = setTimeout(() => { try { j.w.destroy(); } catch (e) { /* gone */ } }, JOB_IDLE);
     }
   }
   function jobDone(a) {
@@ -242,11 +247,7 @@ function setupApps(M) {
       return new Response(html, { headers: Object.assign({ 'content-type': type }, head) });
     }
     // Big files (assets) stream, with ranges.
-    const r = await net.fetch(pathToFileURL(f).toString(), { headers: req.headers.get('range') ? { range: req.headers.get('range') } : {} });
-    const h = new Headers(r.headers);
-    for (const [k, v] of Object.entries(head)) h.set(k, v);
-    h.set('content-type', type);
-    return new Response(r.body, { status: r.status, headers: h });
+    return serveFile(f, type, req, head);
   }
 
   // An app's page.css is Pylon's system.css (src/design.js): the tokens, with this workspace's
@@ -579,7 +580,7 @@ function setupApps(M) {
     if (!fn || /^(help|--help|-h)$/.test(fn)) return { out: helpOf(app), code: 0 };
     const f = app.functions[fn];
     if (!f) return { out: `${app.name} has no function “${fn}”.\n\n${helpOf(app)}`, code: 64 };
-    if (rest.some((x) => /^(help|--help|-h)$/.test(x))) return { out: helpOf(app, fn), code: 0 };
+    if (rest[0] === 'help' && rest.length === 1 || rest.some((x) => /^(--help|-h)$/.test(x))) return { out: helpOf(app, fn), code: 0 };
     let args;
     try { args = argsOf(f, rest, readFrom(ctx)); } catch (e) { return { out: `${e.message}\n\n${helpOf(app, fn)}`, code: 64 }; }
     if (!(await h.appAllowed(app, f.does, who, `pyl ${cmd} ${fn} ${rest.join(' ')}`.trim().slice(0, 300), ctx))) return ctx.noAnswer ? { out: `No answer from the user about pyl ${cmd} ${fn} (the card ran out of time). That isn’t a no: ask them, then try again.`, code: 6 } : { out: `The user said no to pyl ${cmd} ${fn}.`, code: 2 };

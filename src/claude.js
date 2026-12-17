@@ -340,6 +340,7 @@ async function nameTask(text) {
     let proc;
     try { proc = spawn(c.path, args, { cwd: os.homedir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(''); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, 60000);
+    proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (d) => { out += d; });
     proc.on('error', () => { clearTimeout(timer); resolve(''); });
     proc.on('close', (code) => {
@@ -347,6 +348,7 @@ async function nameTask(text) {
       const name = cleanName(out);
       resolve(code === 0 && name ? name : '');
     });
+    proc.stdin.on('error', () => { /* it ended before it read everything: its close says why */ });
     proc.stdin.end(`<task>\n${String(text).slice(0, 4000)}\n</task>`);
   });
 }
@@ -405,7 +407,9 @@ async function think(system, input, o) {
     const quit = () => { try { proc.kill(); } catch (e) { /* gone */ } };
     if (o.signal) { if (o.signal.aborted) quit(); else o.signal.addEventListener('abort', quit, { once: true }); }
     const timer = setTimeout(() => { late = true; try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
+    proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (d) => { out += d; });
+    proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
@@ -416,6 +420,7 @@ async function think(system, input, o) {
       if (code === 0 && a) resolve(a);
       else reject(Object.assign(new Error(late ? 'It ran out of time.' : explain(err || (pics.length ? '' : out)) || 'Claude Code didn’t answer.'), { late }));
     });
+    proc.stdin.on('error', () => { /* it ended before it read everything: its close says why */ });
     proc.stdin.end(stdin);
   });
 }

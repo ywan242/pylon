@@ -5,12 +5,14 @@
 // and each bundle against the hash in the index, so only apps the catalog published get in.
 // Installing one is like installing a shared app: its files go in the workspace's Apps folder and
 // the user picks which connections fill its roles. New versions come in by themselves unless they
-// need a connection the user hasn't picked, or a newer Pylon: then they ask.
+// need a connection the user hasn't picked, or a newer Pylon, or the user has changed the app: then
+// they ask.
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { APPS_API } = require('./apps');
+const { hashOf, keepCopy } = require('./builds');
 
 const MAX_BUNDLE = 5 * 1024 * 1024;
 const FRESH = 24 * 3600 * 1000;         // look for new versions once a day
@@ -108,10 +110,14 @@ function makeCatalog(M) {
 
   function apply(St, cmd, e, b, roles) {
     const S = M.appShare();
+    const was = markOf(St, cmd);
+    if (was && was.hash !== hashOf(St.folder(cmd))) keepCopy(St.folder(cmd), e.v); // the user's own changes, or maybe so
     S.putFiles(St, cmd, b.values);
     if (roles) St.setLocal(cmd, Object.assign({}, St.local(cmd), { roles: Object.assign({}, (St.local(cmd) || {}).roles, roles) }));
-    writeJson(markFile(St, cmd), { id: e.id, v: e.v, icon: e.icon || '', at: Date.now() });
+    writeJson(markFile(St, cmd), { id: e.id, v: e.v, icon: e.icon || '', hash: hashOf(St.folder(cmd)), at: Date.now() });
   }
+  // Whether the user (or their agent) changed its files since they came from the catalog.
+  const changedHere = (St, cmd, m) => !!m.hash && m.hash !== hashOf(St.folder(cmd));
 
   // The Install card for one of the catalog's apps.
   async function offerInstall(id) {
@@ -152,10 +158,12 @@ function makeCatalog(M) {
       for (const a of St.list()) {
         const m = markOf(St, a.cmd);
         const e = m && entry(m.id);
-        if (!e || !(e.v > (m.v || 0)) || (m.pending && m.pending.v === e.v)) continue;
+        if (!e || !(e.v > (m.v || 0)) || m.kept === e.v) continue;
+        // Waiting already, unless it waited for a newer Pylon and this is it.
+        if (m.pending && m.pending.v === e.v && !(m.pending.why === 'pylon' && (e.api || 1) <= APPS_API)) continue;
         let b;
         try { b = await bundleOf(e); } catch (err) { console.error('catalog:', err.message); continue; }
-        const need = (e.api || 1) > APPS_API ? { why: 'pylon' } : M.appShare().needs(St, a.cmd, b.meta);
+        const need = (e.api || 1) > APPS_API ? { why: 'pylon' } : M.appShare().needs(St, a.cmd, b.meta) || (changedHere(St, a.cmd, m) ? { why: 'changed' } : null);
         if (need) { writeJson(markFile(St, a.cmd), Object.assign(m, { pending: { v: e.v, why: need.why } })); M.changed(); continue; }
         apply(St, a.cmd, e, b);
         M.changed();
@@ -176,12 +184,15 @@ function makeCatalog(M) {
     let b;
     try { b = await bundleOf(e); } catch (err) { done(); return; }
     const S = M.appShare();
-    const need = S.needs(St, cmd, b.meta);
+    const mine = changedHere(St, cmd, m);
+    const need = S.needs(St, cmd, b.meta) || (mine ? { roles: [] } : null);
     if (!need) { done(); apply(St, cmd, e, b); M.changed(); M.toast(`${e.name} updated to v${e.v}`); return; }
-    M.prompt({ from: '', title: `Update ${e.name} to v${e.v}?`, detail: e.notes || '', tone: 'needs', plainRows: true,
+    M.prompt({ from: '', title: `Update ${e.name} to v${e.v}?`, detail: [mine ? 'You changed this app. Updating replaces your changes; a copy is kept.' : '', e.notes || ''].filter(Boolean).join(' '), tone: 'needs', plainRows: true,
       fields: need.roles.map((r) => S.roleField(r, b.meta.uses[r])),
-      buttons: [{ id: 'update', label: 'Update', primary: true }, { id: 'keep', label: `Keep v${m.v}` }] }, (choice, v) => {
+      buttons: [{ id: 'update', label: 'Update', primary: true }, { id: 'keep', label: mine ? 'Keep mine' : `Keep v${m.v}` }] }, (choice, v) => {
       done();
+      // Theirs kept: not asked again for this version.
+      if (choice === 'keep' && mine) { const x = markOf(St, cmd); if (x) { delete x.pending; writeJson(markFile(St, cmd), Object.assign(x, { kept: e.v })); M.changed(); } }
       if (choice !== 'update') return;
       apply(St, cmd, e, b, S.pickedRoles(v));
       M.changed();

@@ -3,7 +3,7 @@
 // tools. Codex (signed in with ChatGPT) makes OpenAI images; Antigravity (signed in with Google)
 // makes Nano Banana images. Pylon asks one in a scratch folder, finds the picture it made, and
 // copies it where it was wanted. The images count against the person's own plans.
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +13,16 @@ const SOURCES = {
   nanobanana: { name: 'Nano Banana', via: 'Antigravity', agent: 'antigravity', sign: 'Google' },
 };
 const PICS = /\.(png|jpe?g|webp)$/i;
+// A name no other picture has or is about to have: several can be made at once.
+const claimed = new Set();
+function fresh(file) {
+  const ext = path.extname(file), stem = file.slice(0, -ext.length || undefined);
+  const taken = (s) => claimed.has(s) || ['.png', '.jpg', '.jpeg', '.webp'].some((e) => fs.existsSync(s + e));
+  let s = stem;
+  for (let n = 2; taken(s); n++) s = `${stem}-${n}`;
+  claimed.add(s);
+  return s + ext;
+}
 const SHAPES = { square: 'square (1:1)', wide: 'wide (16:9)', tall: 'tall (9:16)', landscape: 'landscape (3:2)', portrait: 'portrait (2:3)' };
 
 // Pictures under a folder changed since a time: where an agent put what it made.
@@ -34,14 +44,20 @@ function newPics(dir, since, depth) {
 
 function run(cmd, args, o) {
   return new Promise((resolve) => {
-    let out = '', p;
+    let out = '', p, late = false, hard = null;
+    const sig = o.signal;
+    if (sig && sig.aborted) { resolve({ code: -1, out: 'Stopped.' }); return; }
     try { p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, out: e.message }); return; }
-    p.stdout.on('data', (d) => { out = (out + d).slice(-20000); });
-    p.stderr.on('data', (d) => { out = (out + d).slice(-20000); });
-    const timer = setTimeout(() => { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } }, o.ms || 4 * 60 * 1000);
-    if (o.signal) o.signal.addEventListener('abort', () => { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } });
-    p.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: e.message }); });
-    p.on('exit', (code) => { clearTimeout(timer); resolve({ code, out }); });
+    let session = '';
+    const take = (d) => { out += d; if (!session) session = (/session id: ([0-9a-f-]{20,})/i.exec(out) || [])[1] || ''; out = out.slice(-20000); };
+    for (const s of [p.stdout, p.stderr]) { s.setEncoding('utf8'); s.on('data', take); }
+    const end = () => { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } if (!hard) hard = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 5000); };
+    const ms = o.ms || 4 * 60 * 1000;
+    const timer = setTimeout(() => { late = true; end(); }, ms);
+    if (sig) sig.addEventListener('abort', end);
+    const done = (code, text) => { clearTimeout(timer); clearTimeout(hard); if (sig) sig.removeEventListener('abort', end); resolve({ code, out: late ? `${text}\nNot done after ${Math.round(ms / 60000)} minutes.` : text, session }); };
+    p.on('error', (e) => done(-1, e.message));
+    p.on('exit', (code) => done(code, out));
   });
 }
 
@@ -81,7 +97,9 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     args.push(ask(prompt, o, 'Save it in the current folder as image.png.'));
     const started = Date.now();
     const r = await run(c.path, args, { cwd: dir, env: c.env, signal: o.signal });
-    const got = newPics(dir, started, 1).concat(newPics(path.join(os.homedir(), '.codex', 'generated_images'), started, 2));
+    // Its own conversation's folder, so two pictures made at the same time don't get swapped.
+    const kept = path.join(os.homedir(), '.codex', 'generated_images'), own = r.session && path.join(kept, r.session);
+    const got = newPics(dir, started, 1).concat(own && fs.existsSync(own) ? newPics(own, started, 1) : newPics(kept, started, 2));
     return { file: got[0] || '', out: r.out };
   }
   async function viaAgy(prompt, o, dir) {
@@ -94,7 +112,27 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     return { file: got[0] || '', out: r.out };
   }
 
-  // Makes a picture and saves it at out (its extension follows what was made). o: { size, like,
+  // Saved as asked, in the kind its name says; when it can't be made into that kind, as it came,
+  // beside it and never over another picture.
+  const kind = (f) => path.extname(f).slice(1).toLowerCase().replace('jpg', 'jpeg');
+  async function save(from, out) {
+    const stem = out.replace(PICS, ''), was = kind(from) || 'png';
+    const want = PICS.test(out) ? kind(out) : was;
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
+    if (want !== 'webp') {
+      const tmp = path.join(os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
+      const ok = await new Promise((res) => execFile('/usr/bin/sips', ['-s', 'format', want, from, '--out', tmp], { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
+      if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
+    }
+    const ext = path.extname(from).toLowerCase();
+    let to = stem + ext;
+    for (let n = 2; fs.existsSync(to); n++) to = `${stem}-${n}${ext}`;
+    fs.copyFileSync(from, to);
+    return to;
+  }
+
+  // Makes a picture and saves it at out. o: { size, like,
   // with: 'openai' | 'nanobanana', signal }. Tries the other source when the first fails.
   async function make(prompt, out, o) {
     o = o || {};
@@ -109,10 +147,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
         const started = Date.now();
         const r = k === 'openai' ? await viaCodex(prompt, o, dir) : await viaAgy(prompt, o, dir);
         if (r.file) {
-          const ext = path.extname(r.file).toLowerCase() || '.png';
-          const dest = out.replace(/\.(png|jpe?g|webp)$/i, '') + ext;
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          fs.copyFileSync(r.file, dest);
+          const dest = await save(r.file, out);
           return { file: dest, with: k, name: SOURCES[k].name, ms: Date.now() - started };
         }
         tried.push(`${SOURCES[k].name}: ${lastLine(r.out) || 'no picture came back'}`);
@@ -126,4 +161,4 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   return { ready, make, pick };
 }
 
-module.exports = { setUp, SOURCES, SHAPES };
+module.exports = { setUp, SOURCES, SHAPES, fresh };

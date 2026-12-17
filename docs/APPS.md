@@ -293,7 +293,7 @@ Sharing an app gives a link: anyone with it can install the app
   It runs on their Mac, with their data. A command they already have gets their name after it
   (`tally-alex`). `.pylon/shared.json` says whose it is.
 - **Updates:** each version you publish goes to everyone who has it. One that needs nothing new
-  comes in by itself. One with a new role (or a role that now changes things) asks first, and
+  comes in by itself. One with a new role (or a role that now changes things) asks first (so does one over an app you changed here: a copy of yours is kept), and
   one that needs a newer Pylon waits; until then they keep the version they have.
 - **Guests only receive.** They can't share it on, and their changes don't go back.
 - **Stop sharing:** they keep the version they have, without updates.
@@ -322,7 +322,7 @@ always there. Apps made later come from the catalog: a GitHub repo that Pylon re
   the workspace. Get shows the Install card: the roles, each with a pick from their connections.
   It installs in the workspace's Apps folder; `.pylon/catalog.json` says which catalog app and version.
 - **Updates:** Pylon looks once a day (and when All apps opens, at most hourly). Like a shared app's,
-  a version that needs nothing new comes in by itself; one with a new role, or one that needs a
+  a version that needs nothing new comes in by itself; one with a new role, one over an app you changed (a copy of yours is kept), or one that needs a
   newer Pylon, waits for a yes when the app is opened.
 - **Removing:** Remove… in its sidebar menu deletes it, data and all; it can be got again.
 

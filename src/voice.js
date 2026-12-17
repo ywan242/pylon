@@ -21,7 +21,7 @@ const DESK = [
 const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it. Signing in and approving are the user\'s to do on the page: never offer to do them. Once you hand off, say only that you\'re on it, then what the desk reports; ask only what the desk asks.';
 
 function setUp({ findCodex, run, acts, onEvent, log }) {
-  let proc = null, buf = '', id = 0, threadId = '', state = 'off', answerFor = null;
+  let proc = null, buf = '', id = 0, threadId = '', state = 'off', answerFor = null, turn = 0;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -78,11 +78,11 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     const p = m.params || {};
     if (p.threadId && p.threadId !== threadId) return;
     switch (m.method) {
-      case 'thread/realtime/sdp': if (answerFor) { answerFor.res(p.sdp); answerFor = null; } break;
+      case 'thread/realtime/sdp': if (answerFor) answerFor.res(p.sdp); break;
       case 'thread/realtime/started': setState('live'); break;
       case 'thread/realtime/transcript/done': say({ type: 'said', role: p.role, text: String(p.text || '').trim() }); break;
       case 'thread/realtime/error':
-        if (answerFor) { answerFor.rej(new Error(p.message)); answerFor = null; }
+        if (answerFor) answerFor.rej(new Error(p.message));
         log('Voice:', p.message);
         setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
         break;
@@ -98,9 +98,13 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     if (!c || !c.ok) c = await findCodex(true); // just started: look again rather than say it's missing
     if (!c || !c.ok) throw new Error('Voice needs Codex, signed in with ChatGPT.');
     proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const gone = (why) => { if (!proc) return; proc = null; buf = ''; threadId = ''; for (const w of waits.values()) w.rej(new Error(why)); waits.clear(); if (answerFor) answerFor.rej(new Error(why)); if (state !== 'off') setState('off', { reason: 'codex' }); };
+    proc.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone('Codex didn’t start.'); });
+    proc.stdin.on('error', () => { /* closed: exit says so */ });
+    proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });
     proc.stderr.on('data', (d) => { const s = String(d); if (/ERROR/.test(s)) log('Voice (Codex):', s.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)); });
-    proc.on('exit', () => { proc = null; buf = ''; threadId = ''; for (const w of waits.values()) w.rej(new Error('Codex stopped.')); waits.clear(); if (state !== 'off') setState('off', { reason: 'codex' }); });
+    proc.on('exit', () => gone('Codex stopped.'));
     await call('initialize', { clientInfo: { name: 'pylon', title: 'Pylon', version: '1' }, capabilities: { experimentalApi: true } });
     send({ jsonrpc: '2.0', method: 'initialized' });
   }
@@ -110,23 +114,42 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
   async function start(offer, now) {
     if (state === 'live' || state === 'starting') await stop();
     setState('starting');
+    // Stopped (or started again) before it was through: this one goes no further.
+    const mine = ++turn;
+    const still = () => { if (mine !== turn) throw Object.assign(new Error('Voice was stopped.'), { stopped: true }); };
+    let answer = null;
     try {
       await ensure();
+      still();
       const ml = await call('model/list', {}).catch(() => ({}));
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
       const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
         config: { model_reasoning_effort: 'low' }, developerInstructions: DESK, dynamicTools: TOOLS });
+      still();
       threadId = th.thread.id;
-      const answer = new Promise((res, rej) => { answerFor = { res, rej }; setTimeout(() => { if (answerFor) { answerFor.rej(new Error('Codex didn’t answer the call.')); answerFor = null; } }, 20000); });
+      answer = new Promise((res, rej) => {
+        const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
+        const done = (fn) => (v) => { clearTimeout(timer); if (answerFor === a) answerFor = null; fn(v); };
+        const a = answerFor = { res: done(res), rej: done(rej) };
+      });
+      answer.catch(() => {}); // said below
       await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE,
         initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null });
-      return await answer;
-    } catch (e) { setState('error', { message: e.message }); throw e; }
+      const sdp = await answer;
+      still();
+      return sdp;
+    } catch (e) {
+      if (e.stopped || mine !== turn) return '';
+      setState('error', { message: e.message });
+      throw e;
+    }
   }
   // reason: requested (the user stopped it), idle (nobody spoke for a while).
   async function stop(reason) {
     const id = threadId;
     threadId = '';
+    turn++;
+    if (answerFor) answerFor.rej(new Error('Voice was stopped.'));
     if (state !== 'off') setState('off', { reason: reason || 'requested' });
     if (id && proc) { try { await call('thread/realtime/stop', { threadId: id }); } catch (e) { /* closed already */ } }
   }

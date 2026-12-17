@@ -256,7 +256,7 @@ class Apps extends EventEmitter {
         const w = KEEP.watch(this.folder(cmd), { recursive: true }, (ev, f) => {
           // Its data changed by something other than its functions (an agent editing it directly):
           // its open pages show it again.
-          if (f && String(f).startsWith('data')) {
+          if (f && /^data([\\/]|$)/.test(String(f))) {
             const p = path.join(this.folder(cmd), String(f));
             if (Date.now() - (this.ours.get(p) || 0) < 2000) return;
             const rel = path.relative(path.join(this.folder(cmd), 'data'), p).split(path.sep).join('/');
@@ -306,7 +306,8 @@ function copyDir(from, to, subs) {
     if (e.isDirectory()) copyDir(a, b, subs);
     else {
       let t = fs.readFileSync(a, 'utf8');
-      for (const [k, v] of Object.entries(subs)) t = t.split(k).join(String(v).replace(/"/g, '\\"'));
+      const esc = /\.json$/.test(e.name) ? (v) => JSON.stringify(v).slice(1, -1) : /\.html$/.test(e.name) ? (v) => v.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) : (v) => v;
+      for (const [k, v] of Object.entries(subs)) t = t.split(k).join(esc(String(v).replace(/\s+/g, ' ').trim()));
       fs.writeFileSync(b, t);
     }
   }

@@ -76,6 +76,7 @@ const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.j
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
 const { makePylon, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const VOICE = require('./voice');
+const { serveFile, mediaType } = require('./serve-file');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
@@ -106,7 +107,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Pylon's own pages: browser://connection, task, term, settings, home.
 // Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
-protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 let cards;
@@ -2735,6 +2736,7 @@ function termStart(c, cols, rows) {
       tm.say(`\r\n\x1b[33mPylon: ${c.host} wants a key it accepts${k ? `, and “${k.title}” (${k.fingerprint}) isn’t it` : ', and this connection has none'}. Choose the key file on this connection’s page (Key), then sign in again.\x1b[0m\r\n`);
     }
   };
+  proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
   proc.stdout.on('data', out);
   proc.stderr.on('data', out);
   proc.stdin.on('error', () => {});
@@ -2831,6 +2833,7 @@ function localTermStart(taskId, cols, rows) {
     const m = DONE_MARK.exec(tm.pending.out);
     if (m) localTermDone(tm, Number(m[1]), tm.pending.out.slice(0, m.index));
   };
+  proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
   proc.stdout.on('data', out);
   proc.stderr.on('data', out);
   proc.stdin.on('error', () => {});
@@ -7034,7 +7037,7 @@ async function imageCmd(argv, who, ctx) {
   if (size && !IMAGES.SHAPES[size]) return { out: `--size is one of: ${Object.keys(IMAGES.SHAPES).join(', ')}.`, code: 64 };
   const want = flag('with');
   if (want && !IMAGES.SOURCES[want]) return { out: '--with is openai or nanobanana.', code: 64 };
-  const out = resolve(flag('out')) || path.join(base, `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.png`);
+  const out = resolve(flag('out')) || IMAGES.fresh(path.join(base, `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.png`));
   try {
     const r = await images.make(prompt, out, { size, like, with: want, signal: ctx.signal });
     return { out: `Made it with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
@@ -7057,7 +7060,7 @@ async function imageEdit(rest, flag, ctx) {
   const inPlace = rest.includes('--in-place');
   const stem = src.replace(/\.(png|jpe?g|webp)$/i, '');
   let out = flag('out') ? (path.isAbsolute(flag('out')) ? flag('out') : path.join(base, flag('out'))) : '';
-  if (!out && !inPlace) { out = `${stem}-edited.png`; for (let n = 2; fs.existsSync(out) || fs.existsSync(out.replace(/png$/, 'jpg')); n++) out = `${stem}-edited-${n}.png`; }
+  if (!out && !inPlace) out = IMAGES.fresh(`${stem}-edited.png`);
   if (inPlace) out = path.join(os.tmpdir(), `pylon-edit-${Date.now()}.png`);
   try {
     const r = await images.make(prompt, out, { like: src, edit: true, with: want, signal: ctx.signal });
@@ -7170,6 +7173,8 @@ function serveInternal() {
       if (!p) return new Response('Not found', { status: 404 });
       // Pictures Chromium can't show (HEIC from an iPhone, TIFF): shown as a JPEG made of them.
       if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => net.fetch(pathToFileURL(j || p).toString()));
+      const media = mediaType(p);
+      if (media && fs.existsSync(p)) return serveFile(p, media, req);
       return net.fetch(pathToFileURL(p).toString());
     }
     // PDF.js, for the PDF viewer: its library, viewer, and what text in other scripts needs (cmaps, fonts).

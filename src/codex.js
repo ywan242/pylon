@@ -200,6 +200,7 @@ async function codexThink(system, input, o) {
     let proc;
     try { proc = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (e) { reject(e); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
+    proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
@@ -209,6 +210,7 @@ async function codexThink(system, input, o) {
       if (code === 0 && text.trim()) resolve(text.trim());
       else reject(new Error((err.trim().split('\n').pop() || 'Codex didn’t answer.').slice(0, 300)));
     });
+    proc.stdin.on('error', () => { /* it ended before it read everything: its close says why */ });
     proc.stdin.end(`${system}\n\n---\n\n${input}`);
   });
 }

@@ -1450,7 +1450,8 @@ function makePylon(o) {
   const run = (args, ms, input, raw) => new Promise((resolve) => {
     const p = execFile('/usr/bin/ssh', args, { timeout: ms || 120000, maxBuffer: 200e6, encoding: raw ? 'buffer' : 'utf8' }, (err, stdout, stderr) =>
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: raw ? stdout : String(stdout || ''), stderr: String(stderr || ''), killed: err && err.killed }));
-    if (input !== undefined) p.stdin.end(input);
+    p.stdin.on('error', () => { /* it ended before it read everything: its close says why */ });
+    p.stdin.end(input); // nothing to send: closed, or a command that reads its input waits for ever
   });
   const SSH_MS = 15 * 60000;
   const shq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;

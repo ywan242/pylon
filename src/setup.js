@@ -6,6 +6,7 @@
 // data folder), so the next task knows they're here and another Mac can be set up the same way.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
+const KEEP = require('./keep');
 const os = require('os');
 const path = require('path');
 
@@ -51,7 +52,7 @@ const TOOLS = [
 function setUp({ dataDir, env, changed }) {
   const file = path.join(dataDir, 'setup-tools.json');
   const read = () => { try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(v.added) ? v : { added: [] }; } catch (e) { return { added: [] }; } };
-  const write = (v) => fs.writeFileSync(file, JSON.stringify(v, null, 2));
+  const write = (v) => KEEP.writeJson(file, v);
   const state = new Map(); // id → { state: 'installing' | 'waiting' | 'failed', message, log }
   const found = new Map(); // id → { ok, version }
   let queue = []; // Install all: what's left, in order
@@ -102,7 +103,7 @@ function setUp({ dataDir, env, changed }) {
     const tick = async () => {
       if (!state.has(t.id) || state.get(t.id).state !== 'waiting') { watching.delete(t.id); return; }
       if (await check(t)) { watching.delete(t.id); tell(); next(); return; }
-      if (Date.now() > until) { state.set(t.id, { state: 'failed', message: 'It didn’t finish. Try again.' }); watching.delete(t.id); tell(); return; }
+      if (Date.now() > until) { state.set(t.id, { state: 'failed', message: 'It didn’t finish. Try again.' }); watching.delete(t.id); tell(); next(); return; }
       setTimeout(tick, 4000);
     };
     setTimeout(tick, 4000);
@@ -116,7 +117,8 @@ function setUp({ dataDir, env, changed }) {
     if (s && (s.state === 'installing' || s.state === 'waiting')) return { ok: true, started: true };
     const missing = (t.needs || []).filter((n) => !has(n));
     if (missing.length) {
-      // Install what it needs first, then it (Install all goes in order).
+      // Install what it needs first, then it (Install all goes in order); one that failed, again.
+      for (const n of missing.concat(t.id)) if ((state.get(n) || {}).state === 'failed') state.delete(n);
       queue = missing.concat(t.id, queue.filter((q) => q !== t.id && !missing.includes(q)));
       return next();
     }
@@ -141,6 +143,7 @@ function setUp({ dataDir, env, changed }) {
     const ok = await new Promise((resolve) => {
       const p = spawn('/bin/bash', ['-c', t.install], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
       const add = (d) => { const s2 = state.get(t.id); if (s2) s2.log = (s2.log + d.toString()).slice(-4000); };
+      p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
       p.stdout.on('data', add); p.stderr.on('data', add);
       const timer = setTimeout(() => p.kill('SIGTERM'), 20 * 60 * 1000);
       p.on('error', () => resolve(false));
@@ -151,7 +154,7 @@ function setUp({ dataDir, env, changed }) {
     if (works) state.delete(t.id);
     else state.set(t.id, { state: 'failed', message: lastLine(log) || (ok ? `Installed, but ${t.cmd} isn’t found.` : 'It didn’t install.'), log });
     tell();
-    if (works) next();
+    next(); // what's left of Install all goes on, also when this one failed
     return works ? { ok: true } : { ok: false, message: state.get(t.id).message };
   }
   const lastLine = (log) => String(log).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => /error|fail|denied|not found|unable|can.t/i.test(l)).pop() || '';
@@ -173,6 +176,7 @@ function setUp({ dataDir, env, changed }) {
     // Each one's needs go before it.
     const order = [];
     const put = (id) => { if (order.includes(id) || has(id)) return; for (const n of (get(id) || {}).needs || []) put(n); order.push(id); };
+    for (const id of queue) if ((state.get(id) || {}).state === 'failed') state.delete(id); // try it again
     queue.forEach(put);
     queue = order;
     return next();

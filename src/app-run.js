@@ -6,9 +6,11 @@
 // notifications.
 const fs = require('fs');
 const path = require('path');
+const KEEP = require('./keep');
 const { fork } = require('child_process');
 const { checkValue } = require('./app-data');
 const { exportsOf } = require('./apps');
+const { fresh } = require('./images');
 
 const HOST = path.join(__dirname, 'app-host.js');
 const CALL_MS = 180000; // a page job (a render, a video) can take a while
@@ -21,6 +23,7 @@ function makeAppRunner(o) {
   // o: store(ws) → Apps; conn(app, role, method, path, body, call) → the parsed answer;
   //    emit(ws, app, event, values, call); notify(ws, app, title, body, item); log(ws, cmd, line)
   const hosts = new Map(); // ws:cmd → host
+  const all = new Set(); // every one running: also those with older code, finishing what they have
   const key = (ws, cmd) => `${ws}:${cmd}`;
 
   function start(ws, cmd) {
@@ -34,14 +37,18 @@ function makeAppRunner(o) {
       env: { ELECTRON_RUN_AS_NODE: '1', HOME: '/var/empty', PATH: '/usr/bin:/bin', TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || '', LANG: 'en_US.UTF-8' },
       cwd: '/', serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
-    const h = { ws, cmd, app, child, calls: new Map(), seq: 0, idle: null, dead: false };
+    const h = { ws, cmd, app, child, calls: new Map(), seq: 0, idle: null, dead: false, starting: 0 };
     h.ready = new Promise((res, rej) => { h.readyRes = res; h.readyRej = rej; });
+    h.ready.catch(() => {}); // whoever waits for it hears of it
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     const line = (level) => (b) => { for (const l of String(b).split('\n').filter(Boolean)) o.log(ws, cmd, { level, text: l.slice(0, 2000) }); };
     child.stdout.on('data', line('log'));
     child.stderr.on('data', line('error'));
     child.on('message', (m) => onMessage(h, m));
+    child.on('error', (e) => { o.log(ws, cmd, { level: 'error', text: `Its functions didn’t start: ${e.message}` }); h.readyRej(new Error(`Its functions didn’t start: ${e.message}`)); stop(h); });
     child.on('exit', (code, sig) => {
       h.dead = true;
+      all.delete(h);
       hosts.get(key(ws, cmd)) === h && hosts.delete(key(ws, cmd));
       h.readyRej(new Error(`Its functions stopped (${sig || 'exit ' + code}).`));
       for (const c of h.calls.values()) c.rej(new Error(c.timedOut ? `It ran over ${CALL_MS / 1000} s and was stopped.` : `Its functions stopped while it ran (${sig || 'exit ' + code}).`));
@@ -49,6 +56,7 @@ function makeAppRunner(o) {
     });
     h.load = code;
     hosts.set(key(ws, cmd), h);
+    all.add(h);
     return h;
   }
 
@@ -63,7 +71,7 @@ function makeAppRunner(o) {
       h.calls.delete(m.id);
       clearTimeout(c.timer);
       if (m.error) { o.log(h.ws, h.cmd, { level: 'error', text: `${c.fn}: ${m.error}${m.stack ? '\n' + m.stack : ''}` }); c.rej(new Error(m.error)); } else c.res(m.value);
-      if (h.stale && !h.calls.size) stop(h); else idleLater(h);
+      if (h.stale && !h.calls.size && !h.starting) stop(h); else idleLater(h);
       return;
     }
     if (m.t === 'emit') { const c = h.calls.get(m.call); if (h.app.events[m.event] === undefined) o.log(h.ws, h.cmd, { level: 'warn', text: `emit: “${m.event}” isn’t in its events (app.json); sent anyway.` }); o.emit(h.ws, h.app, m.event, m.values, c ? c.caller : {}); return; }
@@ -108,7 +116,8 @@ function makeAppRunner(o) {
       const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
       let want = a.file ? String(a.file) : a.op === 'edit' ? String(a.like).replace(/\.[a-z]+$/i, '') + '-edited.png' : `images/image-${stamp}.png`;
       if (!/\.(png|jpe?g|webp)$/i.test(want)) want += '.png';
-      const out = inData(want, 'file:');
+      let out = inData(want, 'file:');
+      if (!a.file) out = fresh(out);
       const r = await o.image(prompt, out, { size: String(a.size || ''), like, edit: a.op === 'edit' });
       if (S.ours) S.ours.set(r.file, Date.now());
       const rel = path.relative(path.join(S.folder(cmd), 'data'), r.file).split(path.sep).join('/');
@@ -130,7 +139,11 @@ function makeAppRunner(o) {
         const f = p(a.file);
         if (!fs.existsSync(f)) return a.fallback === undefined ? null : a.fallback;
         const b = fs.readFileSync(f);
-        if (/\.json$/i.test(f)) { try { return JSON.parse(b.toString('utf8')); } catch (e) { /* as text */ } }
+        if (/\.json$/i.test(f)) {
+          const s = b.toString('utf8');
+          // Damaged: said, or the function would take it for something else and write over it.
+          try { return JSON.parse(s); } catch (e) { if (/^\s*[[{]/.test(s)) throw new Error(`data/${a.file} isn’t valid JSON (${e.message}). Put it right, then try again.`); return s; }
+        }
         return /\.(txt|md|csv|html?|css|js|svg|xml|ya?ml)$/i.test(f) ? b.toString('utf8') : b;
       }
       if ((a.op === 'write' || a.op === 'remove') && (c.caller || {}).from === 'check') throw new Error('checkData only reads: it says what’s wrong, and the agent fixes it.');
@@ -148,10 +161,10 @@ function makeAppRunner(o) {
         }
         if (S.ours) S.ours.set(f, Date.now());
         if ((c.caller || {}).task && S.worked) S.worked(cmd, [path.relative(path.join(S.folder(cmd), 'data'), f).split(path.sep).join('/')], c.caller.task);
-        fs.writeFileSync(f, typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v) : JSON.stringify(v, null, 2));
+        KEEP.write(f, typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v) : JSON.stringify(v, null, 2));
         return null;
       }
-      if (a.op === 'list') { const d = p(a.folder || '.'); try { return fs.readdirSync(d).filter((n) => !n.startsWith('.')).sort(); } catch (e) { return []; } }
+      if (a.op === 'list') { const d = /^[./]*$/.test(String(a.folder || '')) ? path.join(S.folder(cmd), 'data') : p(a.folder); try { return fs.readdirSync(d).filter((n) => !n.startsWith('.')).sort(); } catch (e) { return []; } }
       if (a.op === 'remove') { const f = p(a.file); if (S.ours) S.ours.set(f, Date.now()); try { fs.rmSync(f, { recursive: true }); return true; } catch (e) { return false; } }
     }
     throw new Error(`ctx has no ${op}.${a.op || ''}`);
@@ -160,12 +173,14 @@ function makeAppRunner(o) {
   function idleLater(h) { clearTimeout(h.idle); if (!h.calls.size) h.idle = setTimeout(() => stop(h), IDLE_MS); }
   function stop(h) { if (!h || h.dead) return; h.dead = true; clearTimeout(h.idle); try { h.child.kill('SIGKILL'); } catch (e) { /* gone */ } if (hosts.get(key(h.ws, h.cmd)) === h) hosts.delete(key(h.ws, h.cmd)); }
 
+  // Waits for it to be ready; meanwhile a change to its files leaves it to this call (reload).
+  async function readyOf(h) { h.starting++; try { return await h.ready; } finally { h.starting--; } }
   // Calls one function. caller: { by: { name, agent, task }, me, from: 'page'|'pyl'|'schedule'|'trigger', task }.
   async function call(ws, cmd, fn, args, caller) {
     let h = hosts.get(key(ws, cmd));
     if (h && h.dead) h = null;
     if (!h) h = start(ws, cmd);
-    await h.ready;
+    await readyOf(h);
     if (!h.app.functions[fn]) throw new Error(`${h.app.name} has no function “${fn}”. pyl ${cmd} help lists them.`);
     clearTimeout(h.idle);
     const id = ++h.seq;
@@ -188,7 +203,7 @@ function makeAppRunner(o) {
       if (!exportsOf(src).has('checkData')) return [];
       h = start(ws, cmd);
     }
-    const names = await h.ready;
+    const names = await readyOf(h);
     if (!names.includes('checkData')) { idleLater(h); return []; }
     clearTimeout(h.idle);
     const id = ++h.seq;
@@ -200,9 +215,16 @@ function makeAppRunner(o) {
     });
     return Array.isArray(v) ? v.map(String).slice(0, 30) : v ? [String(v)] : [];
   }
-  // Its files changed (or it was removed): the next call starts it again with the new code.
-  function reload(ws, cmd) { const h = hosts.get(key(ws, cmd)); if (h && !h.calls.size) stop(h); else if (h) h.stale = true; }
-  function stopAll() { for (const h of [...hosts.values()]) stop(h); }
+  // Its files changed (or it was removed): the next call starts it again with the new code, and
+  // what's running now finishes with the code it began with.
+  function reload(ws, cmd) {
+    const h = hosts.get(key(ws, cmd));
+    if (!h) return;
+    if (!h.calls.size && !h.starting) { stop(h); return; }
+    h.stale = true;
+    hosts.delete(key(ws, cmd));
+  }
+  function stopAll() { for (const h of [...all]) stop(h); }
   return { call, checkData, reload, stopAll };
 }
 

@@ -29,7 +29,11 @@
     Object.assign(V, { pc: null, mic: null, ctx: null, audio: null, meter: null });
   };
   async function input(o) {
-    if (!o || !o.wav) { V.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); return V.mic; }
+    if (!o || !o.wav) {
+      const pc = V.pc, mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (V.pc === pc) V.mic = mic;
+      return mic;
+    }
     // A recording, played once into the call after a moment, then silence.
     V.ctx = new AudioContext();
     const dst = V.ctx.createMediaStreamDestination();
@@ -43,6 +47,8 @@
     V.said = [];
     const pc = V.pc = new RTCPeerConnection();
     const stream = await input(o);
+    // Stopped while macOS asked about the microphone: let go of it.
+    if (V.pc !== pc) { for (const t of stream.getTracks()) t.stop(); return false; }
     pc.addTrack(stream.getAudioTracks()[0], stream);
     V.meter = meter(stream);
     pc.createDataChannel('oai-events');
@@ -54,7 +60,13 @@
     await pc.setRemoteDescription({ type: 'answer', sdp });
     return true;
   }
-  async function stop() { stopMedia(); await api.invoke('voice-stop'); }
+  async function stop() {
+    stopMedia();
+    // The mic says so at once, also when Pylon hadn't begun yet.
+    V.state = 'off';
+    document.dispatchEvent(new CustomEvent('pylon-voice', { detail: { type: 'state', state: 'off' } }));
+    await api.invoke('voice-stop');
+  }
   api.on('voice', (e) => {
     if (!e) return;
     if (e.type === 'state') { V.state = e.state; if (e.state === 'off' || e.state === 'error') stopMedia(); if (e.message) V.error = e.message; }

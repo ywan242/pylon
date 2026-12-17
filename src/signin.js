@@ -31,6 +31,8 @@ class SignIn extends EventEmitter {
     const env = Object.assign({}, c.env, { BROWSER: this.openScript, PYLON_OPEN_FILE: file });
     const p = spawn(c.path, this.args, { env, cwd: os.homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
+    p.stdin.on('error', () => { /* it has closed: 'close' says how */ });
+    p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     const open = (u) => {
       if (!u || this.opened) return;
       this.opened = u; this.url = u;
