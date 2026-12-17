@@ -182,5 +182,37 @@
     if (v) img.parentNode.classList.add('plate-' + v);
   }, true);
 
-  window.ui = { version: 1, menu, closeMenu, popover, dialog, confirm, toast, place };
+  // Typing Chinese, Japanese or Korean: the keys that choose a word (Enter, the arrows, Escape) are
+  // the keyboard's, not the page's. A search box looks once the word is in: redrawing the page
+  // halfway would take the word away.
+  window.addEventListener('keydown', (e) => { if (e.isComposing || e.keyCode === 229) e.stopImmediatePropagation(); }, true);
+  const searching = (t) => t && t.matches && t.matches('input[type="search"]');
+  window.addEventListener('input', (e) => { if (e.isComposing && searching(e.target)) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('compositionend', (e) => { if (searching(e.target)) setTimeout(() => e.target.dispatchEvent(new Event('input', { bubbles: true })), 0); }, true);
+
+  // Part of a page drawn again while something is typed in it: the words, the cursor and the form
+  // around them stay. keeping(id, draw) is draw, done so.
+  const typed = 'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea';
+  const sign = (f) => [f.tagName, f.id, f.name, f.type, f.getAttribute('aria-label')].join('|');
+  function keeping(id, draw) {
+    return (...a) => {
+      const box = D.getElementById(id), at = D.activeElement;
+      if (!box || !at || !box.contains(at) || !at.matches(typed)) return draw(...a);
+      const form = at.form ? [...at.form.querySelectorAll(typed)] : [at];
+      const had = form.map((f) => [sign(f), f.value]), me = sign(at);
+      let sel = null;
+      try { sel = [at.selectionStart, at.selectionEnd]; } catch (e) { /* a date, a number: no cursor */ }
+      const r = draw(...a);
+      if (at.isConnected) return r;
+      const now = [...box.querySelectorAll(typed)];
+      const f = now.find((x) => sign(x) === me);
+      if (!f) return r;
+      for (const [s, v] of had) { const x = now.find((y) => sign(y) === s); if (x && x.value !== v) x.value = v; }
+      f.focus({ preventScroll: true });
+      if (sel && sel[0] != null) try { f.setSelectionRange(sel[0], sel[1]); } catch (e) { /* none */ }
+      return r;
+    };
+  }
+
+  window.ui = { version: 1, keeping, menu, closeMenu, popover, dialog, confirm, toast, place };
 })();

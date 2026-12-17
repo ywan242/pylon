@@ -155,7 +155,7 @@ class Notes extends EventEmitter {
     let soon = null;
     const changed = new Set();
     try {
-      this.watcher = fs.watch(this.dir, { recursive: true }, (ev, name) => {
+      this.watcher = KEEP.watch(this.dir, { recursive: true }, (ev, name) => {
         if (!name || name.split(path.sep).some((s) => s.startsWith('.')) || !/\.md$/i.test(name)) return;
         changed.add(name);
         clearTimeout(soon);
@@ -201,7 +201,8 @@ function merge3(base, mine, theirs) {
 
 // A note's title (its first heading, else its file name), first lines and length.
 function summary(text, rel) {
-  const lines = String(text).split('\n');
+  // Settings at the top (between ---) and comments aren't what it says.
+  const lines = String(text).replace(/^---\r?\n[\s\S]*?\n---[ \t]*(\r?\n|$)/, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
   const h = lines.find((l) => /^#\s+\S/.test(l));
   const title = h ? h.replace(/^#\s+/, '').trim() : path.basename(rel, '.md');
   const body = lines.filter((l) => l.trim() && l !== h && !/^#{1,6}\s/.test(l) && !/^\s*(\||-{3,}|```)/.test(l))

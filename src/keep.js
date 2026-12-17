@@ -35,4 +35,12 @@ function readJson(file, fallback, ok) {
 const isList = Array.isArray;
 const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-module.exports = { write, writeJson, readJson, isList, isMap };
+// A folder watched for changes. A watch can fail later on (its folder gone, too many files open):
+// said in the log and stopped, never an error that closes Pylon. Pages read the folder when opened.
+function watch(dir, opts, fn) {
+  const w = fs.watch(dir, opts, fn);
+  w.on('error', (e) => { console.error('Watching stopped:', dir, e.message); try { w.close(); } catch (err) { /* closed */ } });
+  return w;
+}
+
+module.exports = { watch, write, writeJson, readJson, isList, isMap };

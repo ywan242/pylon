@@ -2815,10 +2815,10 @@ function makePylon(o) {
         const act = pos[1], name = pos[2];
         if (!['add', 'rename', 'delete', 'freeze'].includes(act || '') || !name) return { out: 'pyl sheet tab <sheet> add <name> | rename <name> <new name> | delete <name> | freeze <name> <rows> [<cols>]', code: 64 };
         const r = await store.change(p, who, `${act[0].toUpperCase() + act.slice(1)} tab ${name}`, (b) => {
-          if (act === 'add') { if (b.sheet(name)) throw Object.assign(new Error(`There’s already a tab “${name}”.`), { code: 64 }); b.sheets.push(S.Book.newSheet(name.slice(0, 31))); }
+          if (act === 'add') b.sheets.push(S.Book.newSheet(S.tabName(b, name)));
           if (act === 'rename') {
-            const sh = b.sheetOr(name), to = String(pos[3] || '').slice(0, 31);
-            if (!to) throw Object.assign(new Error('pyl sheet tab <sheet> rename <name> <new name>'), { code: 64 });
+            if (!pos[3]) throw Object.assign(new Error('pyl sheet tab <sheet> rename <name> <new name>'), { code: 64 });
+            const sh = b.sheetOr(name), to = S.tabName(b, pos[3], sh);
             for (const other of b.sheets) for (const [k, cell] of other.cells) if (cell.f) { const f = S.renameInFormula(cell.f, sh.name, to); if (f !== cell.f) other.cells.set(k, Object.assign({}, cell, { f })); }
             sh.name = to;
           }

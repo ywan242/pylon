@@ -65,7 +65,8 @@ function openBook(file) {
   P.editor = mountSheet(el, { file, onCopy: (f) => { loadList().then(() => openBook(f)); } });
   history.replaceState(null, '', `?${new URLSearchParams({ id: params.get('id') || '', file })}`);
 }
-function closeBook() {
+async function closeBook() {
+  if (P.editor) await P.editor.leave(); // what is being typed in a cell is kept
   P.file = ''; P.editor = null;
   $('book').hidden = true; $('list').hidden = false;
   $('host').replaceChildren();

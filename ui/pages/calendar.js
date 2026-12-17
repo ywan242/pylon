@@ -344,15 +344,24 @@ function sheetHtml(f) {
         <span ${f.allDay ? '' : 'hidden'}>to</span><input class="ui-field" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
         <label><input type="checkbox" class="ui-check" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
       <label for="sRepeat">Repeats</label><div class="row"><select class="ui-field" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        ${isAgent ? `<select class="ui-field" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="ui-field" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
+        ${isAgent ? `<select class="ui-field" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="ui-field" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].concat([0, 5, 10, 30, 60, 1440].includes(Number(f.remind || 0)) ? [] : [[Number(f.remind), remindWords(Number(f.remind))]]).sort((x, y) => x[0] - y[0]).map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
     </div>
     <div class="ui-error err" id="sErr" role="alert"></div>`;
 }
+// The end's day: the next one for 22:00 – 02:00; as many days on as it was for an entry over several.
+function endAt(date, from, to) {
+  if (!to || !date) return '';
+  const on = S.span > 1 ? S.span : to <= from ? 1 : 0;
+  const d = new Date(date + 'T12:00');
+  d.setDate(d.getDate() + on);
+  return `${st(d).slice(0, 10)}T${to}`;
+}
+const remindWords = (m) => (m % 1440 === 0 ? `${m / 1440} days before` : m % 60 === 0 ? `${m / 60} hours before` : `${m} min before`);
 function fields() {
   const allDay = $('sAll') ? $('sAll').checked : false;
   const date = $('sDate').value;
   return { text: $('say') ? $('say').value : '', title: $('sTitle').value.trim(), cal: S.cal, allDay,
-    start: allDay ? date : `${date}T${$('sStart').value || '09:00'}`, end: allDay ? ($('sEndDay') && $('sEndDay').value > date ? $('sEndDay').value : '') : !$('sEnd') ? '' : `${date}T${$('sEnd').value || ''}`,
+    start: allDay ? date : `${date}T${$('sStart').value || '09:00'}`, end: allDay ? ($('sEndDay') && $('sEndDay').value > date ? $('sEndDay').value : '') : !$('sEnd') ? '' : endAt(date, $('sStart').value || '09:00', $('sEnd').value),
     repeat: $('sRepeat').value, remind: $('sRemind') ? Number($('sRemind').value) : 0, agent: $('sAgent') ? $('sAgent').value : '' };
 }
 function drawSheet(f) { $('sheet').innerHTML = sheetHtml(f); }
@@ -367,6 +376,7 @@ function openSheet(prefill, edit) {
   S.cal = (prefill && prefill.cal) || (C.data.cals.find((c) => !c.agents && !c.hidden) || C.data.cals[0]).id;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const f = Object.assign({ start: st(now), end: st(new Date(now.getTime() + 3600000)), repeat: '', remind: 0 }, prefill || {});
+  S.span = edit && f.end && !f.allDay ? Math.round((new Date(f.end.slice(0, 10) + 'T12:00') - new Date(f.start.slice(0, 10) + 'T12:00')) / 86400000) : 0;
   const body = document.createElement('div');
   body.id = 'sheet'; body.className = 'sheet';
   body.innerHTML = sheetHtml(f);

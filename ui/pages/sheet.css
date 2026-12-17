@@ -23,7 +23,7 @@
 
 /* The formula bar */
 .se-fx { display: flex; align-items: center; height: 32px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
-.se-name { width: 72px; height: 100%; border: 0; border-right: 1px solid var(--line); background: none; padding: 0 var(--s-3); font-weight: 500; color: var(--text); outline: none; font-variant-numeric: tabular-nums; }
+.se-name { width: 96px; height: 100%; border: 0; border-right: 1px solid var(--line); background: none; padding: 0 var(--s-3); font-weight: 500; color: var(--text); outline: none; font-variant-numeric: tabular-nums; }
 .se-name:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 .se-fxl { padding: 0 var(--s-2) 0 var(--s-3); color: var(--text-faint); font: var(--t-sm) var(--mono); }
 .se-bar-in { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 var(--s-2) 0 0; outline: none; color: var(--text); }

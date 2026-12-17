@@ -11,6 +11,7 @@
 //   .pylon/         what Pylon keeps for it: items.json (its items), local.json (which connection
 //                   fills each role, on this Mac)
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const { EventEmitter } = require('events');
 const AD = require('./app-data');
@@ -252,7 +253,7 @@ class Apps extends EventEmitter {
     const seen = new Set(this.cmds());
     for (const cmd of seen) if (!this.watchers.has(cmd)) {
       try {
-        const w = fs.watch(this.folder(cmd), { recursive: true }, (ev, f) => {
+        const w = KEEP.watch(this.folder(cmd), { recursive: true }, (ev, f) => {
           // Its data changed by something other than its functions (an agent editing it directly):
           // its open pages show it again.
           if (f && String(f).startsWith('data')) {

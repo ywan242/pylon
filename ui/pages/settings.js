@@ -17,8 +17,11 @@ const S = {
 const toast = (text) => window.ui.toast(text);
 // A path in the home folder, shortened: ~/Pylon/…
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~');
+const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
-  try { return await api.invoke(cmd, arg); } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; }
+  const p = api.invoke(cmd, arg);
+  CALLS.add(p);
+  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
 }
 
 /* ---------- Bits ---------- */
@@ -216,7 +219,7 @@ async function wsRename(input) {
 async function wsAdd() {
   const i = $('wsAdd'), name = i ? i.value.trim() : '';
   if (!name) { if (i) i.focus(); return; }
-  try { S.ws = await call('ws-add', name); renderWorkspaces(); toast(`Added ${name}`); } catch (e) { /* shown */ }
+  try { S.ws = await call('ws-add', name); i.value = ''; renderWorkspaces(); toast(`Added ${name}`); } catch (e) { /* shown */ }
 }
 document.addEventListener('keydown', (e) => {
   if (e.target.dataset && e.target.dataset.wsName !== undefined) { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { const w = S.ws.list.find((x) => x.id === e.target.dataset.wsName); e.target.value = w ? w.name : ''; e.target.blur(); } }
@@ -599,6 +602,19 @@ const seen = new IntersectionObserver((entries) => {
   for (const en of entries) if (en.isIntersecting) for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.s === en.target.id);
 }, { rootMargin: '-10% 0px -80% 0px' });
 for (const s of document.querySelectorAll('main section')) seen.observe(s);
+
+/* ---------- What you're typing ---------- */
+// These are drawn again when something changes elsewhere (an agent signs in, a key is saved).
+renderAgents = ui.keeping('agents', renderAgents);
+renderImages = ui.keeping('images', renderImages);
+renderSetup = ui.keeping('setup', renderSetup);
+renderWorkspaces = ui.keeping('workspaces', renderWorkspaces);
+renderSharing = ui.keeping('sharing', renderSharing);
+renderVault = ui.keeping('vault', renderVault);
+// Closing Settings counts as leaving the box you're in: it is saved first (src/tabs.js).
+document.addEventListener('input', () => { api.invoke('unsaved', true).catch(() => {}); });
+document.addEventListener('focusout', () => setTimeout(() => Promise.allSettled([...CALLS]).then(() => api.invoke('unsaved', false)).catch(() => {}), 0));
+window.pylonLeave = async () => { if (document.activeElement) document.activeElement.blur(); await Promise.allSettled([...CALLS]); };
 
 /* ---------- From the browser ---------- */
 function prefs(p) {

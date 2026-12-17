@@ -64,11 +64,17 @@ function move(from, to) {
     fs.rmSync(from, { recursive: true, force: true });
   }
 }
+// "Name (2).pdf", cut where it must be to fit in the 255 characters macOS allows a name.
+function numbered(name, n) {
+  let ext = path.extname(name);
+  if (ext.length > 20) ext = ''; // not a type: a full stop in a long title
+  const end = (n > 1 ? ` (${n})` : '') + ext;
+  return name.slice(0, name.length - ext.length).slice(0, 255 - end.length).replace(/[\ud800-\udbff]$/, '') + end;
+}
 // A free name in a folder: "Name (2).pdf" when "Name.pdf" is taken.
 function free(dir, name) {
-  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
-  let n = 1, out = name;
-  while (fs.existsSync(path.join(dir, out))) out = `${base} (${++n})${ext}`;
+  let n = 1, out = numbered(name, 1);
+  while (fs.existsSync(path.join(dir, out))) out = numbered(name, ++n);
   return out;
 }
 
@@ -101,17 +107,47 @@ class Files extends EventEmitter {
       create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
     this.histFile = path.join(this.meta, 'history.json');
     this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
-    for (const b of this.history) if (b.state === 'working') b.state = 'stopped';
     this.queue = [];
     this.working = null;
+    this.resume();
     this.scanning = null;
     this.ready = this.scan().catch((e) => console.error('Files scan:', e.message));
     try {
-      this.watcher = fs.watch(dir, { recursive: true }, (ev, f) => { if (f && !String(f).startsWith(META) && !this.working) this.soon(); });
+      this.watcher = KEEP.watch(dir, { recursive: true }, (ev, f) => { if (f && !String(f).startsWith(META) && !this.working) this.soon(); });
     } catch (e) { /* no watching: scans on open */ }
   }
+  // Files moved in but not placed when Pylon closed: sorted now. Twice interrupted (or stopped
+  // before this was done), they go in Inbox, where they're seen.
+  resume() {
+    const left = [];
+    for (const b of this.history) {
+      const was = b.state;
+      if (was === 'working') b.state = 'stopped';
+      const items = this.unplaced(b);
+      if (!items.length) continue;
+      b.tries = (b.tries || 0) + 1;
+      if (was === 'working' && b.tries < 3) { for (const it of items) it.state = 'waiting'; b.state = 'working'; left.push(b); } else this.rescue(b);
+    }
+    if (!left.length) return;
+    this.saveHistory();
+    setTimeout(() => { this.queue.push(...left); this.pump(); }, 4000).unref?.();
+  }
+  unplaced(b) { return (b.items || []).filter((it) => !it.to && it.stage && it.state !== 'undone' && fs.existsSync(it.stage)); }
+  // What wasn't placed goes in Inbox (or back where it came from): never left in the hidden folder.
+  rescue(b) {
+    for (const it of this.unplaced(b)) {
+      const inbox = path.join(this.dir, INBOX);
+      try { fs.mkdirSync(inbox, { recursive: true }); it.to = path.join(inbox, free(inbox, it.was)); move(it.stage, it.to); it.state = 'inbox'; } catch (e) {
+        it.to = ''; it.state = 'failed'; it.error = e.message;
+        try { move(it.stage, path.join(path.dirname(it.src), free(path.dirname(it.src), it.was))); } catch (err) { console.error('Files: left in', it.stage, err.message); }
+      }
+    }
+    rmEmpty(path.join(this.meta, 'incoming', b.id));
+    this.saveHistory();
+    this.soon();
+  }
   soon() { clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
-  saveHistory() { KEEP.writeJson(this.histFile, this.history.slice(-200)); }
+  saveHistory() { KEEP.writeJson(this.histFile, this.history.slice(-200).map((b) => Object.assign({}, b, { items: (b.items || []).map((it) => Object.assign({}, it, { parts: undefined })) }))); }
   changed() { clearTimeout(this.chTimer); this.chTimer = setTimeout(() => this.emit('change'), 150); }
 
   /* ---------- Where things are ---------- */
@@ -360,9 +396,8 @@ class Files extends EventEmitter {
         return;
       }
       if (!st.isFile()) return;
-      const ext = path.extname(src), base = path.basename(src, ext);
       let name = path.basename(src);
-      for (let n = 2; names.has(name.toLowerCase()); n++) name = `${base} (${n})${ext}`;
+      for (let n = 2; names.has(name.toLowerCase()); n++) name = numbered(path.basename(src), n);
       names.add(name.toLowerCase());
       b.items.push({ src, was: path.basename(src), stage: path.join(stage, name), state: 'waiting', to: '', summary: '' });
     };
@@ -377,7 +412,7 @@ class Files extends EventEmitter {
     // Moved now (so they're out of Downloads at once), placed when read.
     const dirs = new Set();
     for (const it of b.items) {
-      try { move(it.src, it.stage); dirs.add(path.dirname(it.src)); } catch (e) { it.state = 'failed'; it.error = e.message; }
+      try { move(it.src, it.stage); dirs.add(path.dirname(it.src)); } catch (e) { it.state = 'failed'; it.error = e.message; it.stage = ''; }
       if (it.src.startsWith(this.dir + path.sep)) this.forget(this.rel(it.src));
     }
     // A folder dropped in leaves nothing behind once its files are moved out (only empty folders go).
@@ -401,6 +436,7 @@ class Files extends EventEmitter {
     if (this.working || !this.queue.length) return;
     const b = this.working = this.queue.shift();
     try { await this.sort(b); } catch (e) { b.error = e.message; } finally {
+      if (!b.undone) this.rescue(b);
       b.state = b.undone ? 'undone' : 'done';
       this.working = null;
       this.saveHistory();
@@ -417,10 +453,11 @@ class Files extends EventEmitter {
     const todo = items.slice();
     const worker = async () => {
       for (let it; (it = todo.shift());) {
+        if (it.state === 'undone') continue;
         it.state = 'reading';
         this.emit('progress', this.view(b));
-        it.parts = await this.extract(it.stage);
-        it.state = 'placing';
+        try { it.parts = await this.extract(it.stage); } catch (e) { it.parts = []; }
+        if (it.state !== 'undone') it.state = 'placing';
       }
     };
     await Promise.all([worker(), worker(), worker()]);
@@ -437,6 +474,7 @@ class Files extends EventEmitter {
     const folderNotes = {};
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      if (it.state === 'undone') continue;
       const p = plan.find((x) => x.i === i + 1) || {};
       let folder = pin ? b.into : String(p.folder || '').replace(/^\/+|\/+$/g, '').split('/').map(clean).filter(Boolean).join('/');
       if (!folder || !this.abs(folder)) folder = b.into || INBOX;
@@ -450,12 +488,13 @@ class Files extends EventEmitter {
       for (let k = 1; k <= parts.length; k++) { const f = parts.slice(0, k).join('/'); if (!fs.existsSync(path.join(this.dir, f))) b.made.push(f); }
       fs.mkdirSync(dir, { recursive: true });
       const to = path.join(dir, free(dir, name));
-      try { move(it.stage, to); } catch (e) { it.state = 'failed'; it.error = e.message; continue; }
+      try { move(it.stage, to); } catch (e) { it.error = e.message; continue; } // to Inbox, by rescue()
       it.to = to;
+      this.saveHistory();
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
       const rel = this.rel(to);
-      await this.index(rel, { parts: it.parts, summary: it.summary });
+      try { await this.index(rel, { parts: it.parts, summary: it.summary }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
       this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by });
       this.emit('progress', this.view(b));
@@ -463,7 +502,6 @@ class Files extends EventEmitter {
     }
     for (const f of plan.filter((x) => x.folderAbout)) Object.assign(folderNotes, f.folderAbout);
     for (const [rel, about] of Object.entries(folderNotes)) if (rel && rel !== INBOX && fs.existsSync(path.join(this.dir, rel))) this.setAbout(rel, about);
-    try { fs.rmSync(path.join(this.meta, 'incoming', b.id), { recursive: true, force: true }); } catch (e) { /* left */ }
   }
   // The agent's plan for some files: [{i, name, folder, summary}], and what folders hold.
   async place(group, into, offset) {

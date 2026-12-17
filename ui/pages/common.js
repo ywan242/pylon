@@ -18,9 +18,23 @@ function popMenu(anchor, items, pick) {
   return window.ui.menu(anchor, items.map((x) => (x.sep ? 'sep' : { label: x.label, detail: x.hint, danger: x.danger, disabled: x.disabled, run: () => pick(x.id) })));
 }
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
+const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
-  try { return await api.invoke(cmd, arg); } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; }
+  const p = api.invoke(cmd, arg);
+  CALLS.add(p);
+  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
 }
+// Boxes that save when you leave them (a name, what it's for). Closing the page with one half
+// typed counts as leaving it: Pylon waits for pylonLeave (src/tabs.js). pylonEdit: the page's own.
+const SAVED_ON_LEAVING = '#cname, #about, #bname, [data-ws-name], [data-set-text], [data-model]';
+const savedOnLeaving = (t) => t && t.matches && t.matches(SAVED_ON_LEAVING);
+document.addEventListener('input', (e) => { if (savedOnLeaving(e.target)) api.invoke('unsaved', true).catch(() => {}); });
+document.addEventListener('focusout', (e) => { if (savedOnLeaving(e.target)) setTimeout(() => Promise.allSettled([...CALLS]).then(() => api.invoke('unsaved', false)).catch(() => {}), 0); });
+window.pylonLeave = async () => {
+  if (savedOnLeaving(document.activeElement)) document.activeElement.blur();
+  if (window.pylonEdit) await window.pylonEdit();
+  await Promise.allSettled([...CALLS]);
+};
 function applyPrefs(p) {
   if (!p) return;
   document.body.classList.toggle('small', p.uiText === 'small');

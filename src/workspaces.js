@@ -35,7 +35,7 @@ class Workspaces extends EventEmitter {
     this.current = saved && this.items.some((w) => w.id === saved.current) ? saved.current : (this.get(FIRST) || this.items[0]).id;
     this.saveCurrent();
     // A workspace.json edited, or a workspace folder added or gone: the list again.
-    try { fs.watch(root, { recursive: true }, (ev, f) => { if (/(^|[/\\])\.pylon[/\\]workspace\.json$/.test(String(f || '')) || !/[/\\]/.test(String(f || ''))) this.rescan(); }); } catch (e) { /* read at start only */ }
+    try { KEEP.watch(root, { recursive: true }, (ev, f) => { if (/(^|[/\\])\.pylon[/\\]workspace\.json$/.test(String(f || '')) || !/[/\\]/.test(String(f || ''))) this.rescan(); }); } catch (e) { /* read at start only */ }
   }
   // The folders in ~/Pylon that are workspaces, first the first, then by when they were made.
   scan() {

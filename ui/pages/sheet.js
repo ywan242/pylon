@@ -280,8 +280,17 @@ function mountSheet(root, opt) {
     try {
       const r = await call('sheet-op', Object.assign({ file: E.file, sheet: E.sheet }, o));
       return r;
-    } catch (e) { return null; }
+    } catch (e) {
+      // Said in a toast by call(). What was shown ahead of it goes back to what the sheet has.
+      load(false).catch(() => {});
+      return null;
+    }
   }
+  // Text being typed in a cell: Pylon is told, so closing, Back and quitting keep it.
+  let typing = false;
+  const unsaved = (on) => { if (typing === on) return; typing = on; call('unsaved', on).catch(() => {}); };
+  const leave = async () => { if (E.edit) await commit(); };
+  window.pylonEdit = leave; // closing the page waits for it (common.js)
   let toastT = 0;
 
   /* ---------- Selection ---------- */
@@ -371,6 +380,7 @@ function mountSheet(root, opt) {
   }
   async function commit(move) {
     if (!E.edit) return;
+    let kept = null;
     const e = E.edit;
     let text = E.edit.fromBar ? barIn.value : ed.value;
     E.edit = null; E.ref = null; ac.hidden = true;
@@ -389,8 +399,8 @@ function mountSheet(root, opt) {
       if (move === 'all' && ms) {
         const cells = [];
         for (let r = E.sel.r1; r <= E.sel.r2; r++) for (let c = E.sel.c1; c <= E.sel.c2; c++) cells.push([r, c, text]);
-        op({ op: 'set', cells });
-      } else op({ op: 'set', cells: [[e.r, e.c, text]] });
+        kept = op({ op: 'set', cells });
+      } else kept = op({ op: 'set', cells: [[e.r, e.c, text]] });
     }
     if (move === 'down') select(e.r + 1, e.c);
     else if (move === 'up') select(Math.max(0, e.r - 1), e.c);
@@ -398,8 +408,11 @@ function mountSheet(root, opt) {
     else if (move === 'left') select(e.r, Math.max(0, e.c - 1));
     else { draw(); showBar(); }
     focusGrid();
+    if (kept) await kept;
+    if (!E.edit) unsaved(false);
   }
   function cancel() {
+    unsaved(false);
     E.edit = null; E.ref = null; ac.hidden = true;
     ed.value = ''; ed.classList.remove('on');
     showBar(); draw(); focusGrid();
@@ -483,9 +496,12 @@ function mountSheet(root, opt) {
   // The block of filled cells around the active one (a table), for sorting.
   function region() {
     const s = E.sel;
-    if (s.r1 !== s.r2 || s.c1 !== s.c2) return Object.assign({}, s);
+    if (s.c1 !== s.c2) return Object.assign({}, s);
+    const alone = s.r1 === s.r2;
     let r1 = E.act.r, r2 = E.act.r, c1 = E.act.c, c2 = E.act.c;
     const filled = (r, c) => { const x = cellOf(r, c); return !!(x && x.t !== ''); };
+    // A whole column picked: its table, from the first cell filled.
+    if (!alone && s.r1 === 0 && s.r2 >= E.rows - 1) { r1 = 0; while (r1 < 5000 && !filled(r1, c1)) r1++; r2 = r1; }
     let grew = true;
     while (grew) {
       grew = false;
@@ -494,11 +510,20 @@ function mountSheet(root, opt) {
       if (c1 > 0) for (let r = r1; r <= r2; r++) if (filled(r, c1 - 1)) { c1--; grew = true; break; }
       for (let r = r1; r <= r2; r++) if (filled(r, c2 + 1)) { c2++; grew = true; break; }
     }
+    // Part of a column picked: those rows, across the table, so a row stays together.
+    if (!alone && s.r2 < E.rows - 1) return { r1: s.r1, r2: s.r2, c1, c2 };
     return { r1, r2, c1, c2 };
   }
   const looksHeader = (g) => {
+    if (g.r1 < E.freeze.r) return true; // a row kept in view is one
     const top = [], next = [];
     for (let c = g.c1; c <= g.c2; c++) { top.push(cellOf(g.r1, c)); next.push(cellOf(g.r1 + 1, c)); }
+    // A table of only text: its first row, when every column has a name there that isn't in it again.
+    if (g.r1 === 0 && g.c2 > g.c1 && g.r2 > 1 && top.every((x) => x && !x.n && x.t !== '') && new Set(top.map((x) => x.t)).size === top.length) {
+      let again = false;
+      for (let r = 1; r <= Math.min(g.r2, 2000) && !again; r++) for (let c = g.c1; c <= g.c2; c++) { const x = cellOf(r, c); if (x && x.t === top[c - g.c1].t) { again = true; break; } }
+      if (!again) return true;
+    }
     return top.every((x) => !x || (!x.n && x.t !== '')) && next.some((x) => x && x.n) || (top.some((x) => x && x.s && x.s.b) && !next.some((x) => x && x.s && x.s.b));
   };
   async function sortBy(desc) {
@@ -728,6 +753,7 @@ function mountSheet(root, opt) {
       ed.value = v;
       draw();
     }
+    unsaved(true);
     barIn.value = ed.value;
     E.refAt = null; E.ref = null;
     placeEditor();
@@ -739,7 +765,7 @@ function mountSheet(root, opt) {
     if (E.ro) return;
     if (!E.edit) { const cell = cellOf(E.act.r, E.act.c); E.edit = { r: E.act.r, c: E.act.c, was: cell ? (cell.f ? '=' + cell.f : cell.in !== undefined ? cell.in : '') : '', fromBar: true, keep: true }; } else E.edit.fromBar = true;
   });
-  barIn.addEventListener('input', () => { if (E.edit) { ed.value = barIn.value; E.refAt = null; suggest(); } });
+  barIn.addEventListener('input', () => { if (E.edit) { unsaved(true); ed.value = barIn.value; E.refAt = null; suggest(); } });
   barIn.addEventListener('keydown', (e) => {
     if (!ac.hidden && (e.key === 'Tab' || e.key === 'Enter')) { takeSuggestion(E.acList[E.acAt]); e.preventDefault(); return; }
     if (e.key === 'Enter') { commit('down'); e.preventDefault(); }
@@ -774,7 +800,7 @@ function mountSheet(root, opt) {
     // Kept with formulas and looks, for a paste in a Pylon sheet.
     const cells = [];
     for (let r = s.r1; r <= Math.min(s.r2, E.maxR); r++) { const row = []; for (let c = s.c1; c <= Math.min(s.c2, E.maxC); c++) { const x = cellOf(r, c); row.push(x && (x.f || x.in !== undefined || x.s) ? { f: x.f, in: x.in, s: x.s } : null); } cells.push(row); }
-    E.clip = { text, r: s.r1, c: s.c1, cells };
+    E.clip = { text, r: s.r1, c: s.c1, cells, cut: !!cut && { file: E.file, sheet: E.sheet } };
     window.__seClip = E.clip;
     if (cut) op({ op: 'clear', range: s, what: 'all' });
   }
@@ -787,7 +813,7 @@ function mountSheet(root, opt) {
     if (E.ro) return;
     const clip = window.__seClip;
     const s = E.sel;
-    if (clip && clip.text === text) { await op({ op: 'paste', r: s.r1, c: s.c1, clip: { r: clip.r, c: clip.c, cells: clip.cells } }); return; }
+    if (clip && clip.text === text) { const cut = !!clip.cut && clip.cut.file === E.file && clip.cut.sheet === E.sheet; await op({ op: 'paste', r: s.r1, c: s.c1, clip: { r: clip.r, c: clip.c, cells: clip.cells, cut } }); clip.cut = null; return; }
     if (!text) return;
     const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
     // One value into a bigger selection: every cell gets it.
@@ -843,7 +869,10 @@ function mountSheet(root, opt) {
     const inp = document.createElement('input');
     inp.className = 'ui-field se-tabin'; inp.value = t.dataset.tab; inp.setAttribute('aria-label', 'Sheet name');
     t.replaceWith(inp); inp.focus(); inp.select();
+    let over = false; // taking the box away blurs it: only the first Enter, Escape or click away counts
     const done = async (save) => {
+      if (over) return;
+      over = true;
       const to = inp.value.trim().slice(0, 31);
       if (save && to && to !== t.dataset.tab) { const r = await op({ op: 'tab-rename', sheet: t.dataset.tab, to }); if (r && E.sheet === t.dataset.tab) E.sheet = to; }
       tabs();
@@ -886,5 +915,5 @@ function mountSheet(root, opt) {
   // Shared, or not any more: whether it can be changed here may have changed.
   api.on('share', async () => { const v = await call('sheet-open', { file: E.file }).catch(() => null); if (v && !!v.readOnly !== E.ro) open(); });
   open().then(() => focusGrid()).catch((e) => { root.innerHTML = `<div class="ui-empty"><h2>Can’t open this sheet</h2><p>${esc(e.message || String(e))}</p></div>`; });
-  return { focus: focusGrid, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
+  return { focus: focusGrid, leave, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

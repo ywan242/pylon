@@ -4682,7 +4682,7 @@ async function sheetOp(p, a) {
     switch (a.op) {
       case 'set': { const t = sh(); for (const [r0, c0, v] of (a.cells || []).slice(0, 200000)) S.setCell(t, r0 | 0, c0 | 0, v); return null; }
       case 'rows': S.setRows(b, sh(), a.r | 0, a.c | 0, (a.rows || []).slice(0, 100000)); return null;
-      case 'paste': S.pasteCells(b, sh(), a.r | 0, a.c | 0, { r: a.clip.r | 0, c: a.clip.c | 0, cells: (a.clip.cells || []).map((row) => row.map((x) => (x ? Object.assign(x.f ? { f: x.f } : { v: S.parseInput(x.in === undefined ? null : x.in).v }, x.s ? { s: x.s } : {}) : null))) }); return null;
+      case 'paste': (a.clip.cut ? S.moveCells : S.pasteCells)(b, sh(), a.r | 0, a.c | 0, { r: a.clip.r | 0, c: a.clip.c | 0, cells: (a.clip.cells || []).map((row) => row.map((x) => (x ? Object.assign(x.f ? { f: x.f } : { v: S.parseInput(x.in === undefined ? null : x.in).v }, x.s ? { s: x.s } : {}) : null))) }); return null;
       case 'clear': S.clearRange(b, g(a.range), a.what || 'values'); return null;
       case 'format': S.formatRange(b, g(a.range), a.d || {}); return { full: true };
       case 'insert': case 'delete': S.shift(b, sh(), a.axis === 'c' ? 'c' : 'r', a.at | 0, (a.op === 'insert' ? 1 : -1) * Math.max(1, a.n | 0)); return { full: true };
@@ -4690,10 +4690,9 @@ async function sheetOp(p, a) {
       case 'fill': S.fillRange(b, g(a.src), g(a.dst)); return null;
       case 'width': { const t = sh(); for (const c of (a.cols || []).slice(0, 500)) t.colW[c | 0] = Math.max(24, Math.min(800, a.px | 0)); return { full: true }; }
       case 'freeze': sh().freeze = { r: Math.max(0, a.r | 0), c: Math.max(0, a.c | 0) }; return { full: true };
-      case 'tab-add': { const name = String(a.name || '').slice(0, 31); if (!name || b.sheet(name)) throw new Error('That sheet name is taken.'); b.sheets.push(S.Book.newSheet(name)); return { full: true }; }
+      case 'tab-add': b.sheets.push(S.Book.newSheet(S.tabName(b, a.name))); return { full: true };
       case 'tab-rename': {
-        const t = sh(), to = String(a.to || '').trim().slice(0, 31);
-        if (!to || (b.sheet(to) && b.sheet(to) !== t)) throw new Error('That sheet name is taken.');
+        const t = sh(), to = S.tabName(b, a.to, t);
         for (const other of b.sheets) for (const [k, cell] of other.cells) if (cell.f) { const f = S.renameInFormula(cell.f, t.name, to); if (f !== cell.f) other.cells.set(k, Object.assign({}, cell, { f })); }
         t.name = to; return { full: true };
       }
@@ -6239,6 +6238,7 @@ async function pageCommand(t, cmd, arg) {
     case 'app-add': if (/^cat:/.test(String(a)) && catalog) { catalog.offerInstall(String(a).slice(4)); return true; }
     // falls through: one of Pylon's own
     case 'app-add-own': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
+    case 'notes-search': return notes.search(String(a || '')).map((n) => ({ rel: n.rel, hit: n.hit }));
     case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
     case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { ws: wsNow(), locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
     // In the workspace it was opened in, whichever is shown by now.
@@ -7581,7 +7581,13 @@ let leftSaved = false;
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
-  if (un.length) { e.preventDefault(); leftSaved = true; Promise.all(un.map((t) => tabs.leave(t))).finally(() => app.quit()); return; }
+  const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
+  if (un.length || books.length) {
+    e.preventDefault();
+    leftSaved = true;
+    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()))), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    return;
+  }
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
   for (const r of taskRunners.values()) r.stop();

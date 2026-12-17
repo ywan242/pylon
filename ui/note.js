@@ -172,7 +172,7 @@ function submitQ(text, picked) {
   settle(Q.id, 'answer', { picked: idx.map((i) => Q.p.options[i].label), text: typed });
 }
 document.addEventListener('keydown', (e) => {
-  if (!Q || $('note').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!Q || $('note').hidden || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   const n = (Q.p.options || []).length;
   if (e.target && e.target.id === 'qOther') { if (e.key === 'ArrowUp' && n) { e.preventDefault(); e.target.blur(); Q.sel = n - 1; markQ(); } return; }
   if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); pickQ(Number(e.key) - 1); }

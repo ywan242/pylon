@@ -122,6 +122,7 @@ function renameInFormula(f, from, to) {
 /* ---------- Values ---------- */
 const EPOCH = Date.UTC(1899, 11, 30);
 const serialOf = (y, m, d, hh, mm, ss) => (Date.UTC(y, m - 1, d, hh || 0, mm || 0, ss || 0) - EPOCH) / 864e5;
+const realDay = (y, m, d) => { const x = new Date(Date.UTC(y, m - 1, d)); return x.getUTCMonth() === m - 1 && x.getUTCDate() === d; }; // not February 31
 const dateOfSerial = (n) => new Date(EPOCH + Math.round(n * 864e5));
 let SSF = null;
 const ssf = () => SSF || (SSF = require('xlsx').SSF);
@@ -139,6 +140,7 @@ function parseInput(x) {
   if (/^(true|false)$/i.test(t)) return { v: /^true$/i.test(t) };
   // Numbers, not codes: no leading zeros ("007"), not too long to keep exactly.
   let m;
+  if (/^\+\d{8,}$/.test(t)) return { v: s }; // a phone number: +14155550123
   if ((m = /^([-+]?)(\$|€|£)?\s?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(%)?$/.exec(t)) && !/^0\d/.test(m[3]) && m[3].replace(/\D/g, '').length <= 15) {
     let v = Number(m[3].replace(/,/g, '')) * (m[1] === '-' ? -1 : 1);
     const dec = (m[3].split('.')[1] || '').length;
@@ -148,10 +150,10 @@ function parseInput(x) {
     return { v };
   }
   if (/^[-+]?\d+(\.\d+)?e[-+]?\d+$/i.test(t)) return { v: Number(t) };
-  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(t)) && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) {
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(t)) && realDay(+m[1], +m[2], +m[3]) && !(+m[4] > 23) && !(+m[5] > 59) && !(+m[6] > 59)) {
     return { v: serialOf(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]), z: m[4] ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd' };
   }
-  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)) && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return { v: serialOf(+m[3], +m[1], +m[2]), z: 'm/d/yyyy' };
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)) && realDay(+m[3], +m[1], +m[2])) return { v: serialOf(+m[3], +m[1], +m[2]), z: 'm/d/yyyy' };
   return { v: s };
 }
 const isErr = (v) => !!(v && typeof v === 'object' && v.e);
@@ -198,6 +200,12 @@ function engine() {
   // Operators on ranges work item by item, as in today's Excel: B2:B9>200 is a column of TRUE/FALSE
   // (for FILTER), B2:B9*C2:C9 a column of products. The parser itself only takes the first item.
   const { Infix } = require('fast-formula-parser/formulas/operators');
+  const FNS = require('./sheet-fns')({ FormulaError, val, flat, parseInput });
+  if (!Infix.pylon) {
+    Infix.pylon = true;
+    const first = (x, is) => (is && Array.isArray(x) ? (Array.isArray(x[0]) ? x[0][0] : x[0]) : x);
+    Infix.compareOp = (a, op, b, isA, isB) => FNS.compare(first(a, isA), op, first(b, isB));
+  }
   for (const op of ['compareOp', 'concatOp', 'mathOp']) {
     const one = Infix[op];
     Infix[op] = (a, infix, b, isA, isB) => {
@@ -305,7 +313,8 @@ function engine() {
     return out;
   };
   functions.TOCOL =(arr) => { const A = val(arr); return Array.isArray(A) ? A.flat().filter((v) => v !== null).map((v) => [v]) : A; };
-  ENGINE = { FP, FormulaError, functions };
+  Object.assign(functions, FNS.functions);
+  ENGINE = { FP, FormulaError, functions, FNS };
   return ENGINE;
 }
 
@@ -350,7 +359,7 @@ class Book {
 
   /* Formulas: worked out again, all of them (about 10 µs each). */
   recalc() {
-    const { FP, FormulaError, functions } = engine();
+    const { FP, FormulaError, functions, FNS } = engine();
     const book = this;
     const wrap = (v) => (isErr(v) ? new FormulaError(v.e) : v);
     // The parser can't be used again while it's working, and a formula can need another's
@@ -359,8 +368,8 @@ class Book {
     this.parserAt = (d) => this.parsers[d] || (this.parsers[d] = this.makeParser());
     this.parser = true;
     this.depth = 0;
-    if (!this.makeParser) this.makeParser = () => new FP({
-        functions,
+    if (!this.makeParser) this.makeParser = () => FNS.ready(new FP({
+        functions, functionsNeedContext: FNS.context,
         onCell: ({ sheet, row, col }) => {
           const sh = book.sheet(sheet);
           if (!sh) return FormulaError.REF;
@@ -379,7 +388,7 @@ class Book {
           }
           return out;
         },
-      });
+      }));
     this.extentCache = new Map();
     // Spills are found again: a pass works them out, the next one sees them, until they settle.
     for (const sh of this.sheets) { sh.spill = new Map(); sh.spillOf = new Map(); }
@@ -500,17 +509,37 @@ function parseDelimited(text, sep) {
 const sepOf = (text, ext) => (ext === 'tsv' ? '\t' : ((text.split('\n')[0].match(/\t/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? '\t' : (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : ','));
 const argbOf = (c) => (c && typeof c.argb === 'string' && c.argb.length >= 6 ? '#' + c.argb.slice(-6).toUpperCase() : '');
 
+// A text file's words: UTF-8, UTF-16 with its mark, else as Windows and older Excel write it (José).
+function textOf(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1252').decode(buf); }
+}
+// What a cell of the file holds, as a cell here has it: its text without its looks, a date as its number.
+function plainValue(cell) {
+  let v = cell.value;
+  if (v && typeof v === 'object' && !(v instanceof Date)) {
+    if (cell.formula || v.formula || v.sharedFormula) v = null; else if (v.richText) v = v.richText.map((x) => x.text).join(''); else if ('text' in v) v = v.text && typeof v.text === 'object' && v.text.richText ? v.text.richText.map((x) => x.text).join('') : v.text; else if (v.error) v = v.error; else v = null;
+  }
+  if (v instanceof Date) v = (v.getTime() - EPOCH) / 864e5;
+  return v === undefined ? null : v;
+}
 async function load(book) {
   const ext = book.ext;
   if (ext === 'csv' || ext === 'tsv' || ext === 'txt') {
-    let text = fs.readFileSync(book.file, 'utf8');
-    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-    const sh = Book.newSheet(path.basename(book.file, path.extname(book.file)).slice(0, 31) || 'Sheet1');
-    const rows = parseDelimited(text, sepOf(text, ext));
+    let text = textOf(fs.readFileSync(book.file));
+    book.csv = { sep: '', bom: text.charCodeAt(0) === 0xfeff, eol: /\r\n/.test(text) ? '\r\n' : '\n' };
+    if (book.csv.bom) text = text.slice(1);
+    book.csv.sep = sepOf(text, ext);
+    const sh = Book.newSheet(path.basename(book.file, path.extname(book.file)).replace(/[\\/?*:[\]]+/g, ' ').trim().slice(0, 31) || 'Sheet1');
+    const rows = parseDelimited(text, book.csv.sep);
     rows.forEach((row, r) => row.forEach((s, c) => {
       if (s === '') return;
-      const p = parseInput(s.startsWith('=') ? "'" + s : s);
-      sh.cells.set(K(r, c), p.z ? { v: p.v, s: { z: p.z } } : { v: p.v });
+      const p = /^[='@]/.test(s) ? { v: s } : parseInput(s);
+      const cell = p.z ? { v: p.v, s: { z: p.z } } : { v: p.v };
+      // As it's written in the file (2.10, 12E5): saved like that again unless the cell changes.
+      if (cell.v !== s) cell.raw = s;
+      sh.cells.set(K(r, c), cell);
     }));
     book.sheets = [sh];
     if (ext === 'txt') book.readOnly = 'A text file opens as a table to read. Make an editable copy to change it.';
@@ -535,12 +564,11 @@ async function load(book) {
       ws.eachRow({ includeEmpty: false }, (row, rn) => row.eachCell({ includeEmpty: true }, (cell, cn) => {
         const r = rn - 1, c = cn - 1;
         const out = {};
-        let v = cell.value;
-        if (v && typeof v === 'object' && !(v instanceof Date)) {
-          if (cell.formula || v.formula || v.sharedFormula) { out.f = cell.formula || v.formula; v = null; } else if (v.richText) v = v.richText.map((x) => x.text).join(''); else if ('text' in v) v = typeof v.text === 'object' && v.text.richText ? v.text.richText.map((x) => x.text).join('') : v.text; else if (v.error) v = v.error; else v = null;
-        }
-        if (v instanceof Date) v = (v.getTime() - EPOCH) / 864e5;
-        if (!out.f) out.v = v === undefined ? null : v;
+        // Under a merged cell there's nothing of its own (the file says its first cell's value again).
+        if (cell.isMerged && cell.master !== cell) return;
+        const v = cell.value;
+        if (v && typeof v === 'object' && (cell.formula || v.formula)) out.f = cell.formula || v.formula;
+        else out.v = plainValue(cell);
         const s = {};
         const font = cell.font || {};
         if (font.bold) s.b = true;
@@ -598,13 +626,19 @@ function textRows(book, sh) {
   return rows;
 }
 function delimited(book, sh, sep) {
-  const lines = textRows(book, sh).map((row) => row.map((s) => (/["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s)).join(sep));
+  // A cell read from the file and not changed goes back as it was written.
+  const rows = textRows(book, sh);
+  if (book.csv) for (const [k, cell] of sh.cells) if (cell.raw !== undefined && !cell.f && rows[rOf(k)] && cOf(k) < rows[rOf(k)].length) rows[rOf(k)][cOf(k)] = cell.raw;
+  const lines = rows.map((row) => row.map((s) => (/["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s)).join(sep));
   return lines.join('\n') + (lines.length ? '\n' : '');
 }
 async function save(book) {
   const tmp = book.file + '.pyl-saving';
   if (book.ext === 'csv' || book.ext === 'tsv') {
-    fs.writeFileSync(tmp, delimited(book, book.sheets[0], book.ext === 'tsv' ? '\t' : ','));
+    const c = book.csv || {};
+    let text = delimited(book, book.sheets[0], c.sep || (book.ext === 'tsv' ? '\t' : ','));
+    if (c.eol === '\r\n') text = text.replace(/\r?\n/g, '\r\n');
+    fs.writeFileSync(tmp, (c.bom ? '\ufeff' : '') + text);
     fs.renameSync(tmp, book.file);
     return;
   }
@@ -621,6 +655,10 @@ async function save(book) {
   book.sheets.forEach((sh, i) => { const ws = wb.getWorksheet(sh.xlId); if (ws) ws.orderNo = i; });
   for (const sh of book.sheets) {
     const ws = wb.getWorksheet(sh.xlId);
+    // Merged cells are taken apart while the cells are written, and put together again after: one
+    // under a merge would write over its first. One that holds something of its own now stays apart.
+    for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range);
+    const merges = (sh.merges || []).filter((m) => { const g = parseRange(m); if (!g) return false; for (const [k, cell] of sh.cells) { const r0 = rOf(k), c0 = cOf(k); if ((r0 !== g.r1 || c0 !== g.c1) && r0 >= g.r1 && r0 <= g.r2 && c0 >= g.c1 && c0 <= g.c2 && (cell.f || (cell.v !== null && cell.v !== undefined))) return false; } return true; });
     // Cells Pylon no longer has: emptied (their borders stay).
     ws.eachRow({ includeEmpty: false }, (row, rn) => row.eachCell({ includeEmpty: false }, (cell, cn) => {
       if (!sh.cells.has(K(rn - 1, cn - 1))) { cell.value = null; }
@@ -629,8 +667,13 @@ async function save(book) {
       const x = ws.getCell(rOf(k) + 1, cOf(k) + 1);
       if (cell.f) {
         const v = sh.val.get(k);
-        x.value = { formula: cell.f, result: isErr(v) ? { error: v.e } : v === null || v === undefined ? undefined : v };
-      } else x.value = cell.v === undefined ? null : cell.v;
+        const was = x.value && x.value.shareType === 'array' && x.value.formula === cell.f ? { shareType: 'array', ref: x.value.ref } : {};
+        x.value = Object.assign(was, { formula: cell.f, result: isErr(v) ? { error: v.e } : v === null || v === undefined ? undefined : v });
+      } else {
+        // One not changed keeps what else the file has of it (a link, words in bold).
+        const want = cell.v === undefined ? null : cell.v;
+        if (x.formula || plainValue(x) !== want) x.value = want;
+      }
       const s = cell.s || {};
       const font = Object.assign({}, x.font || {});
       const want = { bold: !!s.b, italic: !!s.i, underline: !!s.u, strike: !!s.x };
@@ -650,6 +693,7 @@ async function save(book) {
       if ((x.numFmt || '') !== (s.z || '') && !(!s.z && x.numFmt === 'General')) x.numFmt = s.z || 'General';
     }
     for (const [c, w] of Object.entries(sh.colW)) ws.getColumn(Number(c) + 1).width = Math.max(1, (w - 5) / 7);
+    for (const m of merges) { try { ws.mergeCellsWithoutStyle(m); } catch (e) { /* over another: left apart */ } }
     ws.views = sh.freeze.r || sh.freeze.c ? [{ state: 'frozen', xSplit: sh.freeze.c, ySplit: sh.freeze.r }] : [];
   }
   await wb.xlsx.writeFile(tmp);
@@ -770,7 +814,7 @@ class Sheets extends EventEmitter {
     if (Math.abs(st.mtimeMs - b.savedAt) > 1 && !b.saving && !b.pending) {
       const nb = new Book(b.file);
       try { await load(nb); } catch (e) { return b; }
-      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
+      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
       b.recalc();
       b.version++;
       this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
@@ -815,18 +859,37 @@ class Sheets extends EventEmitter {
     this.emit('change', { file: b.file, by, full: !!full, formulas: changed });
     return changed;
   }
-  queueSave(b, by) {
+  queueSave(b, by, ms) {
     b.pending = true;
     clearTimeout(b.saveTimer);
-    b.saveTimer = setTimeout(async () => {
-      b.pending = false; b.saving = true;
-      try { await save(b); b.savedAt = fs.statSync(b.file).mtimeMs; b.saveError = ''; } catch (e) { b.saveError = e.message; this.emit('change', { file: b.file, by, error: e.message }); }
-      b.saving = false;
-      this.remember(b.file, { by, at: Date.now() });
-      this.emit('list');
-    }, 250);
+    b.saveTimer = setTimeout(() => this.saveNow(b, by).catch(() => {}), ms || 250);
   }
-  async flush(p) { const b = this.open.get(path.resolve(p)); if (!b || b instanceof Promise) return; if (b.pending) { clearTimeout(b.saveTimer); b.pending = false; b.saving = true; try { await save(b); b.savedAt = fs.statSync(b.file).mtimeMs; } finally { b.saving = false; } } }
+  // One save at a time: a change made while a big sheet is being written is saved right after it.
+  async saveNow(b, by) {
+    while (b.saving) await b.saving;
+    if (!b.pending) return;
+    clearTimeout(b.saveTimer);
+    b.pending = false;
+    const run = (async () => {
+      try { await save(b); b.savedAt = fs.statSync(b.file).mtimeMs; b.saveError = ''; return null; } catch (e) { return e; }
+    })();
+    b.saving = run;
+    const err = await run;
+    b.saving = null;
+    if (err) {
+      // Kept, and tried again: what's shown is never thrown away because the disk was full.
+      if (b.saveError !== err.message) this.emit('change', { file: b.file, by, error: err.message });
+      b.saveError = err.message;
+      if (!b.pending) this.queueSave(b, by, 15000);
+      throw err;
+    }
+    if (by) this.remember(b.file, { by, at: Date.now() });
+    this.emit('list');
+  }
+  async flush(p) { const b = this.open.get(path.resolve(p)); if (b && !(b instanceof Promise)) { await this.saveNow(b, ''); if (b.saving) await b.saving; } }
+  // Before Pylon quits: whatever isn't on disk yet.
+  unsaved() { return [...this.open.values()].filter((b) => !(b instanceof Promise) && (b.pending || b.saving)); }
+  saveAll() { return Promise.all(this.unsaved().map((b) => this.flush(b.file).catch((e) => console.error('Saving', path.basename(b.file) + ':', e.message)))); }
   async undo(p, by, redo) {
     const b = await this.get(p);
     const from = redo ? b.redoStack : b.undoStack, to = redo ? b.undoStack : b.redoStack;
@@ -838,6 +901,20 @@ class Sheets extends EventEmitter {
     this.after(b, by, null, true);
     return u.label;
   }
+}
+
+// A tab's name, as Excel takes it: checked here, or the file couldn't be saved. → the name
+function tabName(book, name, own) {
+  const n = String(name || '').trim();
+  const no = (why) => { throw Object.assign(new Error(why), { code: 64 }); };
+  if (!n) no('Give the tab a name.');
+  if (n.length > 31) no('A tab’s name is at most 31 characters.');
+  if (/[\\/?*:[\]]/.test(n) || /^'|'$/.test(n)) no('A tab’s name can’t have any of these: / \\ ? * : [ ]');
+  if (/^history$/i.test(n)) no('Excel keeps the name “History” for itself. Pick another.');
+  const twin = book.sheets.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  if (twin && twin !== own) no(`There’s already a tab “${twin.name}”.`);
+  if (!own && (book.ext === 'csv' || book.ext === 'tsv')) no(`A .${book.ext} file holds one tab. Export it as Excel to add more.`);
+  return n;
 }
 
 /* ---------- Operations (on a Book; Sheets.change runs them) ---------- */
@@ -918,9 +995,15 @@ function shift(book, sh, axis, at, n) {
   if (axis === 'r' && sh.freeze.r > at) sh.freeze.r = Math.max(at, sh.freeze.r + n);
   if (axis === 'c' && sh.freeze.c > at) sh.freeze.c = Math.max(at, sh.freeze.c + n);
   // Keep ExcelJS's own rows/columns (fonts, borders) moving the same way.
+  sh.merges = (sh.merges || []).map((m) => {
+    const f = shiftFormula(m, sh.name, sh.name, axis, at, n);
+    const g = /#REF!/.test(f) ? null : parseRange(f);
+    return g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? f : '';
+  }).filter(Boolean);
   const ws = book.xl && sh.xlId && book.xl.getWorksheet(sh.xlId);
   if (ws) {
     try {
+      for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range); // put together again when saved
       if (axis === 'r') { if (n > 0) ws.spliceRows(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceRows(at + 1, -n); } else if (n > 0) ws.spliceColumns(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceColumns(at + 1, -n);
     } catch (e) { /* its styles stay put */ }
   }
@@ -985,7 +1068,7 @@ function fillRange(book, src, dst) {
       const k = K(r, c);
       if (!base) { sh.cells.delete(k); continue; }
       if (base.f) sh.cells.set(k, Object.assign({}, base, { f: moveFormula(base.f, down ? p - (a.r1 + i) : 0, down ? 0 : p - (a.c1 + i)) }));
-      else if (nums && len > 1) sh.cells.set(k, Object.assign({}, base, { v: seed[0].v + step * off }));
+      else if (nums && len > 1) { const x = Object.assign({}, base, { v: seed[0].v + step * off }); delete x.raw; sh.cells.set(k, x); }
       else sh.cells.set(k, Object.assign({}, base));
       n++;
     }
@@ -1003,6 +1086,22 @@ function pasteCells(book, sh, r0, c0, clip) {
     if (!x.s) delete x.s;
     sh.cells.set(k, x);
   }));
+}
+
+// Cells cut and put elsewhere on the same sheet: they're moved, not copied, so what they point at
+// stays, and whatever pointed at them (in any formula) follows.
+function moveCells(book, sh, r0, c0, clip) {
+  const h = clip.cells.length, w = Math.max(0, ...clip.cells.map((r) => r.length));
+  const dr = r0 - clip.r, dc = c0 - clip.c;
+  const follow = (f, own) => mapRefs(f, (sheet, ref, pre) => {
+    if ((sheet || own).toLowerCase() !== sh.name.toLowerCase()) return undefined;
+    const ends = splitRef(ref);
+    if (ends.some((e) => e.r === null || e.c === null || e.r < clip.r || e.r >= clip.r + h || e.c < clip.c || e.c >= clip.c + w)) return undefined;
+    for (const e of ends) { e.r += dr; e.c += dc; }
+    return pre + ends.map(endStr).join(':');
+  });
+  pasteCells(book, sh, r0, c0, { r: r0, c: c0, cells: clip.cells });
+  for (const other of book.sheets) for (const [k, cell] of other.cells) if (cell.f) { const f = follow(cell.f, other.name); if (f !== cell.f) other.cells.set(k, Object.assign({}, cell, { f })); }
 }
 
 /* ---------- Reading for an agent ---------- */
@@ -1126,6 +1225,6 @@ function editText(v, z) {
   return String(v);
 }
 
-module.exports = { Sheets, Book, load, save, exportBook, textRows, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
-  moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, clearRange, formatRange, shift, sortRange, fillRange, pasteCells,
+module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
+  moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
   describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };

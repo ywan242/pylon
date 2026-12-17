@@ -8,6 +8,7 @@
 // A tile an agent makes or changes is "new" until the user keeps it; keeping it is what lets
 // Pylon run it on its own from then on.
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
@@ -423,7 +424,7 @@ Dashboards.prototype.watch = function watch() {
   if (this.watcher) return;
   const timers = new Map();
   try {
-    this.watcher = fs.watch(this.dir, { recursive: true }, (ev, name) => {
+    this.watcher = KEEP.watch(this.dir, { recursive: true }, (ev, name) => {
       const parts = String(name || '').split(path.sep);
       const item = parts[0];
       if (!item || item.startsWith('.') || parts[1] === 'data' || /\.tmp$|\.kept$/.test(name)) return;

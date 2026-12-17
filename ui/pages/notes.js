@@ -17,7 +17,7 @@ function render() {
   const c = N.conn;
   const counts = { all: N.notes.length, mine: N.notes.filter(mine).length, agents: N.notes.filter((n) => n.agent && !theirs(n)).length, shared: N.notes.filter(theirs).length };
   const q = N.q.trim().toLowerCase();
-  const shown = N.notes.filter((n) => (N.filter === 'all' || (N.filter === 'mine' ? mine(n) : N.filter === 'shared' ? theirs(n) : n.agent && !theirs(n))) && (!q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q)));
+  const shown = N.notes.filter((n) => (N.filter === 'all' || (N.filter === 'mine' ? mine(n) : N.filter === 'shared' ? theirs(n) : n.agent && !theirs(n))) && (!q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q) || (N.hitsFor === q && N.hits.has(n.rel))));
   const has = N.notes.length > 0;
   let h = `<header class="ui-page-head"><h1>Notes</h1>${has ? `<span class="ui-count">${counts.all}</span>` : ''}<span class="ui-spacer"></span>
     ${has ? `<label class="ui-search">${ICON.search}<input id="q" class="ui-field" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>` : ''}
@@ -28,7 +28,7 @@ function render() {
   } else {
     h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['mine', 'Mine'], ['agents', 'By agents']].concat(counts.shared ? [['shared', 'Shared']] : []).map(([k, l]) => `<button class="${N.filter === k ? 'on' : ''}" aria-pressed="${N.filter === k}" data-filter="${k}">${l}<span class="ui-count">${counts[k]}</span></button>`).join('')}</div>`;
     h += `<table class="ui-table ntable"><thead><tr><th>Title</th><th class="w-f">Folder</th><th class="w-e">Last edit</th><th class="w-w">Words</th></tr></thead><tbody>`;
-    h += shown.map((n) => `<tr data-rel="${esc(n.rel)}" tabindex="0"><td><div class="t">${esc(n.title)}${shareBadge(n.share)}</div><div class="s">${esc(n.snippet) || 'Empty'}</div></td>
+    h += shown.map((n) => `<tr data-rel="${esc(n.rel)}" tabindex="0"><td><div class="t">${esc(n.title)}${shareBadge(n.share)}</div><div class="s">${esc((q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet) || 'Empty'}</div></td>
       <td>${esc(n.folder) || '<span class="faint">—</span>'}</td><td>${esc(n.by)} · ${esc(short(n.at))}</td><td class="num">${n.words.toLocaleString()}</td></tr>`).join('');
     if (!shown.length) h += `<tr class="none"><td colspan="4">No matches</td></tr>`;
     h += '</tbody></table>';
@@ -41,11 +41,26 @@ function render() {
 }
 async function load() {
   const r = await call('notes-list');
+  N.hitsFor = ''; if (N.q) look();
   Object.assign(N, { notes: r.notes || [], dir: r.dir || '', conn: r.conn });
   N.trig = r.conn ? await call('triggers-list', r.conn.id) : null;
   render();
 }
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { N.q = e.target.value; render(); } });
+// What's in the notes themselves is looked up as you type; titles match at once.
+let looking = 0;
+async function look() {
+  const q = N.q.trim().toLowerCase();
+  if (!q || N.hitsFor === q) return;
+  const r = await call('notes-search', q).catch(() => []);
+  if (N.q.trim().toLowerCase() !== q) return;
+  N.hitsFor = q; N.hits = new Map(r.map((x) => [x.rel, x.hit.replace(/[#*_`>|]+/g, ' ').replace(/\s+/g, ' ').trim()]));
+  render();
+}
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'q') return;
+  N.q = e.target.value; render();
+  clearTimeout(looking); looking = setTimeout(look, 150);
+});
 document.addEventListener('click', (e) => {
   const f = e.target.closest('[data-filter]');
   if (f) { N.filter = f.dataset.filter; render(); return; }

@@ -172,12 +172,15 @@ class Calendar extends EventEmitter {
     const out = [];
     for (const e of this.entries) {
       const s0 = parseLocal(e.start); if (!s0) continue;
+      // Whole days are counted as days: one the clocks change on has 23 or 25 hours.
+      const days = e.allDay && e.end && parseLocal(e.end) ? Math.round((parseLocal(e.end) - s0) / 86400000) + 1 : 1;
+      const endOf = (at) => (e.allDay ? new Date(new Date(at.getFullYear(), at.getMonth(), at.getDate() + days) - 1) : new Date(at.getTime() + len));
       const len = e.allDay ? (e.end && parseLocal(e.end) ? Math.round((parseLocal(e.end) - s0) / 86400000) + 1 : 1) * 86400000 - 1 : Math.max(0, (parseLocal(e.end) || s0) - s0);
       let s = new Date(s0), guard = 0;
       // Jump close to the range for long repeats.
       while (e.repeat && s.getTime() + len < from.getTime() && guard++ < 5000) s = step(s, e.repeat, s0);
       for (let n = 0; n < 400 && s < to; n++) {
-        if (s.getTime() + Math.max(len, 1) > from.getTime()) out.push({ entry: e, start: new Date(s), end: new Date(s.getTime() + len) });
+        if (Math.max(endOf(s).getTime(), s.getTime() + 1) > from.getTime()) out.push({ entry: e, start: new Date(s), end: endOf(s) });
         if (!e.repeat) break;
         s = step(s, e.repeat, s0);
       }
@@ -192,7 +195,7 @@ function step(d, rep, first) {
   else if (rep === 'weekday') { do n.setDate(n.getDate() + 1); while (n.getDay() === 0 || n.getDay() === 6); }
   else if (rep === 'week') n.setDate(n.getDate() + 7);
   else if (rep === 'month') { n.setDate(1); n.setMonth(n.getMonth() + 1); n.setDate(Math.min(first.getDate(), new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); }
-  else if (rep === 'year') n.setFullYear(n.getFullYear() + 1);
+  else if (rep === 'year') { const y = n.getFullYear() + 1, mo = first.getMonth(); return new Date(y, mo, Math.min(first.getDate(), new Date(y, mo + 1, 0).getDate()), first.getHours(), first.getMinutes()); } // Feb 29 comes back
   return n;
 }
 
@@ -215,16 +218,18 @@ function parseText(text, now) {
   let s = ' ' + String(text || '').replace(/\s+/g, ' ').trim() + ' ';
   const took = (re, fn) => { const m = re.exec(s); if (!m) return null; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return fn ? fn(m) : m; };
   let repeat = '', date = null, t1 = null, t2 = null, onDay = -1, allDay = false;
+  let part = null; // "tonight", "every morning": the time, unless one is given
   // Repeats
   took(/\b(?:every|each)\s+(weekday|working day|work day)s?\b/i, () => { repeat = 'weekday'; });
   took(/\b(?:every|each)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)s?\b/i, (m) => { repeat = 'week'; onDay = dayIndex(m[1]); });
-  took(/\b(?:every ?day|daily|every morning|every evening)\b/i, (m) => { repeat = 'day'; if (/morning/i.test(m[0])) t1 = [8, 0]; if (/evening/i.test(m[0])) t1 = [18, 0]; });
+  took(/\b(?:every ?day|daily|every morning|every evening)\b/i, (m) => { repeat = 'day'; if (/morning/i.test(m[0])) part = [8, 0]; if (/evening/i.test(m[0])) part = [18, 0]; });
   took(/\b(?:every week|weekly)\b/i, () => { repeat = 'week'; });
   took(/\b(?:every month|monthly)\b/i, () => { repeat = 'month'; });
   took(/\b(?:every year|yearly|annually)\b/i, () => { repeat = 'year'; });
   // A range of days: "Nov 23 - Nov 27", "Dec 21 to Jan 1", "Apr 12-16"
   let last = null;
-  const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+  const MON = '(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\\.?'; // whole names only: “Mark 12:30” isn't March 12
+  const NOTIME = '(?!\\s*(?:[:.]\\d{2}|am\\b|pm\\b))';
   took(new RegExp(`\\b(?:from\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|until|through|thru)\\s*(?:${MON}\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`, 'i'), (m) => {
     date = mkDate(now, monthIndex(m[1]), +m[2], m[5]);
     last = new Date(m[5] ? +m[5] : date.getFullYear(), m[3] ? monthIndex(m[3]) : date.getMonth(), +m[4]);
@@ -234,18 +239,23 @@ function parseText(text, now) {
   took(/\b(\d{4})-(\d{2})-(\d{2})\s*(?:-|–|to|until|through)\s*(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); last = new Date(+m[4], +m[5] - 1, +m[6]); allDay = true; });
   // Dates
   if (!date) took(/\b(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); });
-  if (!date) took(/\b(?:on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i, (m) => { date = mkDate(now, monthIndex(m[1]), +m[2], m[3]); });
-  if (!date) took(/\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+(\d{4}))?\b/i, (m) => { date = mkDate(now, monthIndex(m[2]), +m[1], m[3]); });
+  if (!date) took(new RegExp(`\\b(?:on\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${NOTIME}(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mkDate(now, monthIndex(m[1]), +m[2], m[3]); });
+  if (!date) took(new RegExp(`(?<![:.\\d])\\b(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+${MON}\\b(?:\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mkDate(now, monthIndex(m[2]), +m[1], m[3]); });
   if (!date) took(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mkDate(now, +m[1] - 1, +m[2], m[3]); });
-  if (!date) took(/\b(today|tonight)\b/i, (m) => { date = new Date(now); if (/tonight/i.test(m[1])) t1 = t1 || [20, 0]; });
-  if (!date) took(/\btomorrow\b/i, () => { date = new Date(now); date.setDate(date.getDate() + 1); });
-  if (!date && onDay < 0) took(/\b(?:on\s+|next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/i, (m) => { onDay = dayIndex(m[1]); });
+  if (!date) took(/\b(today|tonight|this (?:morning|afternoon|evening))\b/i, (m) => { date = new Date(now); const p = /tonight|morning|afternoon|evening/i.exec(m[1]); if (p) part = readTime(PARTS[p[0].toLowerCase()]); });
+  if (!date) took(/\btomorrow(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { date = new Date(now); date.setDate(date.getDate() + 1); if (m[1]) part = readTime(PARTS[m[1].toLowerCase()]); });
+  if (!date && onDay < 0) took(/\b(?:on\s+|next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { onDay = dayIndex(m[1]); if (m[2]) part = readTime(PARTS[m[2].toLowerCase()]); });
   // Times: a range, one time, or a part of the day
   took(/\b(?:from\s+)?(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*(?:-|–|to|until)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\b/i, (m) => {
-    const b = readTime(m[2]); let a = readTime(m[1]);
+    let b = readTime(m[2]), a = readTime(m[1]);
+    // “9-5”, “11am-1”: the end is in the afternoon.
+    if (a && b && !/am|pm/i.test(m[2]) && b[0] < 12 && b[0] * 60 + b[1] <= a[0] * 60 + a[1] && b[0] + 12 > a[0]) b = [b[0] + 12, b[1]];
     if (a && b) { if (!/am|pm/i.test(m[1]) && /pm/i.test(m[2]) && a[0] < 12 && a[0] + 12 <= b[0]) a = [a[0] + 12, a[1]]; t1 = a; t2 = b; }
   });
-  if (!t1) took(/\b(?:at\s+)?(\d{1,2}[:.]\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i, (m) => { t1 = readTime(m[1]); });
+  if (!t1) took(/\b(?:at\s+)?(\d{1,2}[:.]\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i, (m) => { t1 = readTime(m[1]); if (t1 && part && part[0] >= 12 && t1[0] < 12 && !/am/i.test(m[1])) t1 = [t1[0] + 12, t1[1]]; }); // “tonight 7:30”
+  // “at 7”: in the evening, from 1 to 7 (or any hour, tonight).
+  if (!t1) took(/\bat\s+(\d{1,2})\b(?!\s*(?:%|\w))/i, (m) => { const h = +m[1]; if (h <= 23) t1 = [h >= 1 && (h <= 7 || (h < 12 && part && part[0] >= 18)) && !(part && part[0] < 12) ? h + 12 : h, 0]; });
+  if (!t1 && part) t1 = part;
   if (!t1) took(/\b(?:in the\s+|at\s+)?(morning|noon|afternoon|evening|night|tonight)\b/i, (m) => { t1 = readTime(PARTS[m[1].toLowerCase()]); });
   if (/\ball[ -]day\b/i.test(s)) { took(/\ball[ -]day\b/i); allDay = true; }
   // The day
@@ -262,7 +272,7 @@ function parseText(text, now) {
   const start = new Date(date);
   if (!allDay) start.setHours(t1[0], t1[1], 0, 0);
   let end = null;
-  if (!allDay) { end = new Date(start); if (t2) end.setHours(t2[0], t2[1], 0, 0); else end.setMinutes(end.getMinutes() + (agent ? 30 : 60)); if (end <= start) end = new Date(start.getTime() + 3600000); }
+  if (!allDay) { end = new Date(start); if (t2) end.setHours(t2[0], t2[1], 0, 0); else end.setMinutes(end.getMinutes() + (agent ? 30 : 60)); if (end <= start) end.setDate(end.getDate() + 1); } // “10pm-1am”: the next day
   return { title, start: allDay ? dayKey(start) : stamp(start), end: allDay ? (last && last > start ? dayKey(last) : '') : end ? stamp(end) : '', allDay, repeat, agent };
 }
 function dayIndex(w) { const k = w.toLowerCase().slice(0, 3); return DAYS.findIndex((d) => d.startsWith(k)); }

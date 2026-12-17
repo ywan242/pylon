@@ -8,6 +8,7 @@
 //   tokens.json   { light: {...}, dark: {...}, all: {...} }, only what differs from Pylon's
 //   history.json  the changes applied, newest first, each with the values before, so it can be undone
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 
 const SYS = path.join(__dirname, '..', 'ui', 'system');
@@ -172,10 +173,10 @@ function watch(ws, fn) {
   const dir = dirOf(ws);
   let w = null, t = null;
   const fire = () => { clearTimeout(t); t = setTimeout(fn, 120); };
-  try { fs.mkdirSync(dir, { recursive: true }); w = fs.watch(dir, (ev, name) => { if (!name || /^(tokens|proposal)\.json$/.test(name)) fire(); }); } catch (e) { /* no folder to watch */ }
+  try { fs.mkdirSync(dir, { recursive: true }); w = KEEP.watch(dir, {}, (ev, name) => { if (!name || /^(tokens|proposal)\.json$/.test(name)) fire(); }); } catch (e) { /* no folder to watch */ }
   // Pylon's own files too, while developing Pylon.
   let w2 = null;
-  try { w2 = fs.watch(SYS, () => fire()); } catch (e) { /* packaged */ }
+  try { w2 = KEEP.watch(SYS, {}, () => fire()); } catch (e) { /* packaged */ }
   return () => { clearTimeout(t); if (w) w.close(); if (w2) w2.close(); };
 }
 

@@ -106,7 +106,7 @@ class Connections extends EventEmitter {
     // A memo edited as a file (by an agent, or the user): its pages show it.
     try {
       fs.mkdirSync(this.connsDir, { recursive: true });
-      fs.watch(this.connsDir, { recursive: true }, (ev, f) => {
+      KEEP.watch(this.connsDir, { recursive: true }, (ev, f) => {
         const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
         if (m && this.get(m[1])) this.emit('memo', m[1]);
         // connection.json edited (its name, about, workspaces): Pylon applies it (main.js).
