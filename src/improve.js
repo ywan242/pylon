@@ -79,7 +79,8 @@ function makeImprove(o) {
   async function start(fresh) {
     await ensure();
     if (T.proc) return `The test copy is already running (since ${new Date(T.started).toLocaleTimeString()}). pyl pylon test restart to start it again with your latest changes.`;
-    if (T.gone) await Promise.race([T.gone, sleep(10000)]);
+    if (T.gone) await Promise.race([T.gone, sleep(5000)]);
+    await sweep();
     if (fresh) fs.rmSync(testData, { recursive: true, force: true }), fs.rmSync(testData + '-files', { recursive: true, force: true });
     T.port = 9400 + Math.floor(Math.random() * 400);
     T.logs = [];
@@ -91,6 +92,7 @@ function makeImprove(o) {
     T.started = Date.now();
     T.proc.stdout.on('data', log); T.proc.stderr.on('data', log);
     const p = T.proc;
+    if (p.pid) noted(p.pid);
     p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); T.proc = null; });
     for (let i = 0; i < 60; i++) {
       await sleep(500);
@@ -98,6 +100,32 @@ function makeImprove(o) {
       try { const ts = await targets(); if (ts.length) return `The test copy is running, with its own data (${testData.replace(require('os').homedir(), '~')}${fresh ? ', fresh' : ''}).\n${await pagesText()}`; } catch (e) { /* not yet */ }
     }
     return `The test copy didn't answer in 30 s. What it printed:\n${T.logs.slice(-60).join('\n')}`;
+  }
+  // Every test copy started is written down, in Pylon's own data folder (only Pylon writes there), so
+  // one that was lost track of (a quick restart, Pylon reopened) can still be closed. A number is
+  // given out again to another program in time: when it started says whether it's still ours.
+  const pidFile = path.join(o.dataDir, 'test-copies.json');
+  const pids = () => { try { const l = JSON.parse(fs.readFileSync(pidFile, 'utf8')); return Array.isArray(l) ? l.filter((x) => x && x.pid > 1 && x.born) : []; } catch (e) { return []; } };
+  const born = (pid) => { try { return require('child_process').execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { LC_ALL: 'C' } }).trim(); } catch (e) { return ''; } };
+  const keepPids = (l) => { try { fs.writeFileSync(pidFile, JSON.stringify(l), { mode: 0o600 }); } catch (e) { console.error('Test copies:', e.message); } };
+  const ours = (x) => born(x.pid) === x.born;
+  function noted(pid) { const b = born(pid); if (b) keepPids(pids().filter(ours).concat([{ pid, born: b }])); }
+  // Closes those still open, but the one running now; one that doesn't go when asked is ended. → their numbers
+  async function sweep() {
+    const left = pids().filter((x) => !(T.proc && T.proc.pid === x.pid) && ours(x));
+    const tell = (sig) => { for (const x of left.filter(ours)) { try { process.kill(x.pid, sig); } catch (e) { /* gone */ } } };
+    tell('SIGTERM');
+    for (let i = 0; i < 20 && left.some(ours); i++) await sleep(250);
+    if (left.some(ours)) { tell('SIGKILL'); await sleep(500); }
+    keepPids(pids().filter(ours));
+    return left.map((x) => x.pid);
+  }
+  // pyl pylon test stop: the one running, and any left over.
+  async function stopAll() {
+    const was = T.proc && T.proc.pid;
+    if (was) { stop(); await Promise.race([T.gone, sleep(5000)]); }
+    const more = (await sweep()).filter((pid) => pid !== was).length;
+    return (was ? 'Stopped the test copy.' : more ? '' : 'The test copy isn\'t running.') + (more ? `${was ? ' ' : ''}Closed ${more} left over from before.` : '');
   }
   function stop() {
     if (!T.proc) return 'The test copy isn\'t running.';
@@ -383,7 +411,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, gitDir, root: ROOT, start, stop, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, gitDir, root: ROOT, start, stop, stopAll, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, versions, sync, afterStart, started };
 }
 

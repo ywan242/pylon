@@ -2789,7 +2789,7 @@ function localTermDone(tm, code, raw) {
   const r = taskRunners.get(task.id);
   try {
     if (r && r.busy) { const q = (conns.task(task.id) || task).queue || []; conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text: shown, full, at: Date.now() }]) }); }
-    else runTask(conns.task(task.id), full, false, { text: shown });
+    else runTask(conns.task(task.id), full, false, { text: shown, ran: true });
   } catch (e) { console.error('command result:', e.message); }
   pushState();
 }
@@ -3133,7 +3133,12 @@ function improveAfterStart() {
   const note = bad
     ? `[Pylon couldn't start with the update “${m.summary}” (${id}). ${m.how === 'failed' ? 'Going back failed too: tell the user, with what to run.' : `It went back to the version before (${m.how === 'reverted' ? `the update is reverted${m.pushedBack ? ' and that pushed' : ', not pushed yet'}` : 'reset'}).`} What went wrong:\n${m.why}\nFind out why in your copy (pyl pylon sync first), fix it, try it in the test copy, and ask to update again.]`
     : `[Pylon reopened with the update “${m.summary}” (${id})${m.pushed ? '' : ', not pushed to GitHub'}. Check it started right (pyl pylon errors, pyl pylon state), then tell the user in a line or two.]`;
-  try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.`, by: 'pylon', ...(bad ? { fresh: true } : {}) }); } catch (e) { console.error('Improve Pylon: note', e); }
+  // The task may be at work already (the user wrote first): the note goes when that's done.
+  const tell = (left) => {
+    if ((taskRunners.get(t.id) || {}).busy) { if (left) setTimeout(() => tell(left - 1), 5000); return; }
+    try { runTask(conns.task(t.id) || t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.`, by: 'pylon', ...(bad ? { fresh: true } : {}) }); } catch (e) { console.error('Improve Pylon: note', e); }
+  };
+  tell(2000);
 }
 // After a restart: tasks that were working when Pylon closed (an update, a quit) go on by
 // themselves, told what was cut off, so it's checked before it's done again. One waiting on the
@@ -3222,8 +3227,8 @@ async function pylonCmd(argv, who, ctx) {
       const [what, page, ...more] = rest;
       const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
       if (what === 'start') return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 };
-      if (what === 'restart') { improve.stop(); await new Promise((r) => setTimeout(r, 1500)); return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
-      if (what === 'stop') return { out: improve.stop(), code: 0 };
+      if (what === 'restart') { improve.stop(); return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
+      if (what === 'stop') return { out: await improve.stopAll(), code: 0 };
       if (what === 'pages') return { out: await improve.pagesText(), code: 0 };
       if (what === 'logs') return { out: improve.logs(Number(flag('n')) || 80), code: 0 };
       if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
@@ -3553,7 +3558,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -3701,6 +3706,9 @@ function reviewCheck(id) {
   const steps = t.steps.filter((x) => (x.at || 0) >= from);
   const worked = steps.some((x) => x.kind === 'cmd' && !/^(pyl (tasks|memo|list|help|ask)\b|Read |Glob|Grep|ls |cat |sed -n|head |tail |grep )/.test(String(x.cmd || ''))) || (asked <= since && steps.some((x) => x.kind === 'files'));
   if (!worked) return;
+  // It only looked something up after the user ran a command it suggested: nothing to check.
+  const lastNote = [...t.steps].reverse().find((x) => x.kind === 'you');
+  if (lastNote && lastNote.ran && !steps.some((x) => x.kind === 'files' || x.kind === 'agent') && steps.every((x) => x.kind !== 'cmd' || RV.looksOnly(x.cmd))) return;
   // A reviewer's word since the request counts, also in an earlier turn of it: a member's message,
   // not a crew only opened or closed.
   if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) {
