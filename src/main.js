@@ -1008,7 +1008,8 @@ function taskPages(task) {
   const filesFocus = lastCmd && (/pyl files\b/.test(lastRan) || /--for files\b/.test(lastRan)) && pages.find((p) => p.kind === 'files');
   const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
-  return { pages, focus: f ? f.tab : '' };
+  // usedAt: when its agent last began something there; 0 while that still runs.
+  return { pages, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
 }
 // The panel's Tasks: those that need you first, then the newest.
 function taskList(keep) {
@@ -5874,7 +5875,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.task(String(a));
       if (!task) return null;
       const r = taskRunners.get(task.id);
-      const { pages, focus } = taskPages(task);
+      const { pages, focus, usedAt } = taskPages(task);
       // What it's waiting on: the connection of the command still running.
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
@@ -5885,7 +5886,7 @@ async function pageCommand(t, cmd, arg) {
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
         uses: turnUses(task), files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
-        pages, focus, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
+        pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
     }
     // The task's page says where the page beside it goes, and which; or that it's hidden.

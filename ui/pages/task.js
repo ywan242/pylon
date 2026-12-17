@@ -870,6 +870,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
 // moves: a new icon pops in, the words fade to the new ones.
 const ISL_MAX = 5;
 const ISL_LATELY = 60000;
+const TAB_LATELY = 15000; // a tab's working mark stays this long between two commands there
 function renderIsland(t) {
   const el = $('isl');
   if (!el) return;
@@ -1166,7 +1167,10 @@ function renderTask() {
   if (T.awayTab) put($('paway'), `<div>${esc(cur.name)} is in its own window.</div><div class="pawayb"><button class="ui-button" data-act="pwin">Show window</button><button class="ui-button quiet" data-act="pback">Bring back</button></div>`);
   // The tabs: its pages.
   if (paneOpen) {
-    const busy = t.status === 'running' ? t.focus : '';
+    // The agent is at work in one only while a command of it is (or was a moment ago), not for the whole turn.
+    const since = t.usedAt ? Date.now() - t.usedAt : 0, busy = t.status === 'running' && since < TAB_LATELY ? t.focus : '';
+    clearTimeout(T.tabT);
+    if (busy && t.usedAt) T.tabT = setTimeout(() => { if (T.task) renderTask(); }, TAB_LATELY - since + 50);
     const on = cur ? cur.tab : '';
     put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
     { const on = $('ptabs').querySelector('.ptab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // the one in front stays in view
