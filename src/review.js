@@ -31,7 +31,7 @@ Left to do:
 - could: <only if worth it>
 VERDICT: CONTINUE
 
-The verdict is one of: CONTINUE (a must is left that the agent can do and that you need to see done), FINISH (the work is right; only finishing steps are left that need no look from you: install it, commit, tell the user, remove temporary files; the musts say which. The agent does them and answers without calling you again), COMPLETE (no must is left: everything the user asked for is done and checked; leave the musts out), NEEDS USER (nothing is left that the agent can do without the user; the musts say what only the user can do or decide). Prefer FINISH to CONTINUE when all that's left is finishing: a round only to hear "done" wastes the user's time.`;
+The verdict is one of: CONTINUE (a must is left that the agent can do and that you need to see done), FINISH (the work is right; only finishing steps are left that need no look from you: install it, commit, tell the user, remove temporary files; the musts say which. The agent does them and answers without calling you again), COMPLETE (no must is left: everything the user asked for is done and checked; leave the musts out), NEEDS USER (nothing is left that the agent can do without the user; the musts say what only the user can do or decide). Prefer FINISH to CONTINUE when all that's left is finishing: a round only to hear "done" wastes the user's time. Telling the user (the answer, a summary, what the review found) is always finishing: never CONTINUE for it.`;
 
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)} … (${s.length - n} more characters)` : s; };
 const line = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
@@ -96,8 +96,18 @@ const NEXT = {
 // it stops when it was sent on twice for the very same list (it isn't getting anywhere, or waits
 // for something), and after SENDS, only a stop for a loop that never ends.
 const SENDS = 30;
+// A must that is only telling the user: all of it (but how it's checked) says so and nothing more. When in doubt it
+// isn't: a round too many costs less than work skipped ("give them a sheet", "explain, then fix").
+const tells = (m) => {
+  const first = String(m).split(/\(?\bdone when\b/i)[0].replace(/[.\s]+$/, ''); // how it's checked says no more
+  return /^\W*(answer|tell|reply|explain|say)\b/i.test(first) && /\b(user|them|they)\b/i.test(first)
+    && !/,|;|\.\s|\b(and|then|also|fix|make|build|add|create|put|update|write|send|install|sheet|note|file|commit)\b/i.test(first);
+};
 function push(state, before, asked) {
   if (!state || state.v !== 'continue' || (state.at || 0) < asked) return null;
+  // Only telling the user is left: that's finishing (the reviewer should have said so), and the agent
+  // answered when it stopped.
+  if (state.musts.length && state.musts.every(tells)) return null;
   const key = state.musts.join('\n').toLowerCase().replace(/\W+/g, ' ').trim() || 'x';
   const b = before && before.asked === asked ? before : { n: 0, key: '', same: 0 };
   const same = b.key === key ? b.same + 1 : 1;
