@@ -36,7 +36,7 @@ const IMAGES = require('./images');
 let updater = null;
 let setup = null; // src/setup.js: developer tools and agents to install
 let images = null; // src/images.js: pictures, made by the coding agents the person signed in to
-const { Notes } = require('./notes');
+const { Notes, merge3 } = require('./notes');
 const { Files } = require('./files');
 const SH = require('./sheets');
 const { Designs } = require('./designs');
@@ -1532,6 +1532,8 @@ function startSharing() {
     title: (ws, item) => { try { return bundle(ws).notes.get(item).title; } catch (e) { return path.basename(item, '.md'); } },
     exists: (ws, item) => { try { bundle(ws).notes.full(item); return fs.existsSync(path.join(bundle(ws).notes.dir, item)); } catch (e) { return false; } },
     read: (ws, item) => ({ text: bundle(ws).notes.read(item) }),
+    merge: merge3,
+    keep: (ws, item, k, text, by) => { bundle(ws).notes.other(item, text, by); },
     write: (ws, item, v, by) => { bundle(ws).notes.write(item, String(v.text || ''), by, null, true); },
     create: (ws, title, v, by) => { const N = bundle(ws).notes; const rel = N.create(title, '', '', by); N.write(rel, String(v.text || ''), by, null, true); return rel; },
   });

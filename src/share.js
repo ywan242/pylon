@@ -22,7 +22,7 @@ const HI_MS = 30000;
 const QUIET_MS = 50000; // the relay says something every 20 s: nothing for this long is a dead connection (after sleep, say)
 const MAX_MSG = 1 << 20; // what the relay takes in one message
 const PIECE = 200 * 1024; // characters of a value too big for one message, sent in pieces
-const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'seen', 'dirty', 'chain', 'flushing', 'offline']); // not kept
+const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'noteBy', 'seen', 'dirty', 'chain', 'flushing', 'offline']); // not kept
 
 function seal(key, obj) {
   const iv = crypto.randomBytes(12);
@@ -94,6 +94,8 @@ class Share extends EventEmitter {
        title(ws, item) → string
        exists(ws, item) → bool
        norm(key, value) → value               (optional) the value as it reads once saved and opened again
+       merge(base, mine, theirs) → value      (optional) two changes to one value put together, null when they clash
+       keep(ws, item, key, value, by)         (optional) a clash: the other version, kept beside it
        saved(ws, item) → bool                 (optional) waits until it's on disk as it is now
        loose(ws, item) → bool                 (optional) its file doesn't keep all of it
      } and calls changed(app, ws, item, by) when one of its things changes here. */
@@ -240,8 +242,12 @@ class Share extends EventEmitter {
   // Once it's on disk: what the file holds, for the next start.
   note(s) {
     if (s.app === 'apps') return;
+    // Waits for a pause, but no longer than a few seconds while changes keep coming.
+    const now = Date.now();
+    if (!s.noteBy || now > s.noteBy + 5000) s.noteBy = now + 5000;
     clearTimeout(s.noting);
     s.noting = setTimeout(() => this.inTurn(s, async () => {
+      s.noteBy = 0;
       const a = this.apps.get(s.app);
       if (!this.S.has(s.id)) return;
       if (this.canEdit(s)) await this.sync(s); else s.seen = null;
@@ -254,7 +260,7 @@ class Share extends EventEmitter {
       for (const k of new Set(Object.keys(now).concat(Object.keys(s.state)))) { const f = now[k] || '', t = this.stateMark(s, k); if (f || t) s.disk[k] = f === t ? f : [f, t]; }
       this.save(s);
       return undefined;
-    }), 1500);
+    }), Math.max(0, Math.min(1500, s.noteBy - now)));
     if (s.noting.unref) s.noting.unref();
   }
   // Pylon has just started. A file that isn't as it was saved then was edited since: that is sent.
@@ -278,9 +284,16 @@ class Share extends EventEmitter {
     this.note(s);
   }
   // What changed here: sealed and sent. A title is the owner's to send.
-  capture(s, ops, by) {
+  capture(s, ops, by, other) {
     if (!ops.length && (s.role !== 'owner' || s.title === s.sentTitle)) return 0;
-    const t = ++s.clock;
+    const t = ++s.clock, a = this.apps.get(s.app);
+    // For putting two people's changes together: what both had before this one, and that it's ours
+    // and not in the log yet (see take).
+    if (a && a.merge) for (const [k] of ops) {
+      s.common = s.common || {}; s.mine = s.mine || {};
+      if (!(k in s.common)) s.common[k] = s.state[k] ? s.state[k].v : null;
+      s.mine[k] = t;
+    }
     // The relay takes a message up to 1 MB: big values (a design's pictures) go in several, in order.
     // One too big for a message of its own (a page of HTML, a picture) goes in pieces, before the rest.
     const groups = [[]], big = [];
@@ -301,7 +314,7 @@ class Share extends EventEmitter {
     }
     groups.forEach((out, i) => {
       if (!out.length && big.length && s.title === s.sentTitle) return;
-      const msg = { from: this.me.id, name: this.name(), by, ops: out };
+      const msg = { from: this.me.id, name: this.name(), by, ops: out, ...(other && !i ? { other } : {}) };
       if (!i && s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
       s.outbox.push(seal(this.keyOf(s), msg));
     });
@@ -376,10 +389,26 @@ class Share extends EventEmitter {
         try { ops.push([p.k, JSON.parse(Array.from({ length: p.of }, (_, i) => got[i]).join('')), p.t]); } catch (e) { /* not whole */ }
       }
     }
-    const keys = [];
+    const keys = [], a = this.apps.get(s.app), own = x.from === this.me.id;
+    if (!own && !quiet && a && a.keep && x.other && x.other.v) a.keep(s.ws, s.item, x.other.k, x.other.v, x.other.by);
     for (const [k, v, t] of ops) {
       if (!Array.isArray(t)) continue;
       s.clock = Math.max(s.clock, Number(t[0]) || 0);
+      if (a && a.merge) {
+        const base = (s.common || {})[k], pending = !!(s.mine && s.mine[k]);
+        (s.common = s.common || {})[k] = v;
+        if (own) { if (pending && t[0] >= s.mine[k]) delete s.mine[k]; }
+        // Changed here too, before this came: both go in. The log's order is the same for everyone, so
+        // only the one whose change comes second does this, and the other gets the result.
+        else if (!quiet && pending && typeof base === 'string' && typeof v === 'string' && typeof s.state[k].v === 'string' && s.state[k].v !== v) {
+          const mine = s.state[k].v, both = a.merge(base, mine, v);
+          const other = both === null ? { k, v, by: x.name } : null;
+          if (other && a.keep) a.keep(s.ws, s.item, k, v, x.name);
+          this.capture(s, [[k, both === null ? mine : both]], x.by || '', other);
+          if (both !== null && both !== mine) keys.push(k);
+          continue;
+        }
+      }
       if (later(t, s.state[k] && s.state[k].t)) { s.state[k] = { v, t }; keys.push(k); }
     }
     return keys.length ? { keys, name: x.name, by: x.by } : null;

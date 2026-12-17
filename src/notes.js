@@ -117,12 +117,17 @@ class Notes extends EventEmitter {
     if (base === null || now === null || now === base || now === text) { if (now !== text) this.write(rel, text, YOU); return {}; }
     const m = merge3(base, text, now);
     if (m !== null) { this.write(rel, m, YOU); return {}; }
+    const t = this.other(rel, now, this.info(rel).by || 'Pylon');
+    this.write(rel, text, YOU);
+    return { copy: t };
+  }
+  // Another version of a note, kept as a note beside it. Gives its title.
+  other(rel, now, by) {
     const t = summary(now, rel).title + ' (other version)';
     let to = path.join(path.dirname(rel), slug(t) + '.md');
     for (let n = 2; fs.existsSync(path.join(this.dir, to)); n++) to = path.join(path.dirname(rel), `${slug(t)} ${n}.md`);
-    this.write(to, /^#\s/m.test(now) ? now.replace(/^(#\s.*?)\s*$/m, '$1 (other version)') : now, this.info(rel).by || 'Pylon');
-    this.write(rel, text, YOU);
-    return { copy: t };
+    this.write(to, /^#\s/m.test(now) ? now.replace(/^(#\s.*?)\s*$/m, '$1 (other version)') : now, by);
+    return t;
   }
   // A new note: "<folder>/<title>.md", starting with its title as a heading.
   create(title, folder, body, by, cause) {
