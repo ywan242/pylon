@@ -4,6 +4,7 @@
 // Artboards are drawn the way Designs shows them: no scripts, nothing from the network.
 const fs = require('fs');
 const path = require('path');
+const { loadHtml } = require('./draw-page');
 
 const FORMATS = {
   png: { label: 'PNG', ext: 'png' },
@@ -30,8 +31,7 @@ async function load(html, b, csp) {
   const vh = b.h || 800;
   const w = new BrowserWindow({ show: false, width: b.w, height: vh, useContentSize: true, enableLargerThanScreen: true,
     webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
-  w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }));
-  await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(csp(html)));
+  try { await loadHtml(w, csp(html)); } catch (e) { w.destroy(); throw e; }
   await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
   // Fonts and pictures (data: URLs) settle before anything is drawn.
   await w.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => 1)').catch(() => 0);
@@ -242,8 +242,7 @@ async function pdfOf(store, item, boards, csp) {
     boards.map((b, i) => `<div class="pg p${i}"><iframe sandbox="" srcdoc="${attr(keepColors(store.shown(item, b.id)))}"></iframe></div>`).join('') + '</body></html>';
   const w = new BrowserWindow({ show: false, width: Math.max(...boards.map((b) => b.w)), height: 900, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
   try {
-    w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob|about):/.test(d.url) }));
-    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(csp(html)));
+    await loadHtml(w, csp(html));
     await new Promise((r) => setTimeout(r, 300));
     return await w.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
   } finally { w.destroy(); }

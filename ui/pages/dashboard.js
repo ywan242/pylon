@@ -88,7 +88,7 @@ function spark(vals, tone) {
   const w = 120, h = 28, lo = Math.min(...vals), hi = Math.max(...vals);
   const p = vals.map((v, i) => `${i ? 'L' : 'M'}${((i / (vals.length - 1)) * w).toFixed(1)} ${(h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4)).toFixed(1)}`).join('');
   const c = tone === 'down' || tone === 'bad' ? 'var(--bad)' : tone === 'up' || tone === 'ok' ? 'var(--ok)' : PAL[0];
-  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${p}" fill="none" style="stroke:${c}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${p}" fill="none" style="stroke:${c}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
 const isNum = (s) => /^[\s$€£¥+-]*[\d,.]+\s*[%kKMB]?\s*$/.test(s);
 function body(t) {
@@ -149,7 +149,7 @@ function tileHtml(t) {
     h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} made this tile.`}</span>` +
       `<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
       `<button class="ui-button sm" data-act="askchange" data-id="${esc(t.id)}">Ask for changes</button>` +
-      (t.data ? `<button class="ui-button sm primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : '') + '</div>';
+      (t.data ? `<button class="ui-button sm primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : t.error ? '' : `<button class="ui-button sm primary" data-act="now" data-id="${esc(t.id)}"${t.busy || S.busy.has(t.id) ? ' disabled' : ''}>Get its data</button>`) + '</div>';
   } else if (broken) {
     h += `<div class="tbar"><span class="why"></span><button class="ui-button sm" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
   }

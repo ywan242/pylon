@@ -24,6 +24,7 @@ class Notes extends EventEmitter {
     for (const m of Object.values(this.meta.files)) delete m.pending;
     try { fs.rmSync(path.join(dir, SELF, 'before'), { recursive: true, force: true }); } catch (e) { /* none */ }
     this.gone = new Set(); // deleted by you while Pylon ran: a late save doesn't bring one back
+    this.known = new Set(this.list().map((n) => n.rel)); // there when Pylon last looked
     this.ours = new Map(); // rel → when Pylon itself last wrote it (so the watcher can tell)
     this.watch();
   }
@@ -81,9 +82,9 @@ class Notes extends EventEmitter {
 
   // Notes' events, for triggers: note.created, note.changed, note.deleted, with the note's path,
   // title, folder and who; cause: the task or trigger that made the change, if any.
-  happened(name, rel, by, cause, text) {
+  happened(name, rel, by, cause, text, outside) {
     const s = text !== undefined ? summary(text, rel) : { title: path.basename(rel, '.md') };
-    this.emit('event', name, { rel, title: s.title, folder: path.dirname(rel) === '.' ? '' : path.dirname(rel), by: by || YOU, task: (cause && cause.task) || '', trigger: (cause && cause.trigger) || '' });
+    this.emit('event', name, { rel, title: s.title, folder: path.dirname(rel) === '.' ? '' : path.dirname(rel), by: by || YOU, task: (cause && cause.task) || '', trigger: (cause && cause.trigger) || '', ...(outside ? { outside: true } : {}) });
   }
   // Writing: by the user (the editor) or by an agent.
   // shared: a change from someone it's shared with, which goes in even when it's locked here.
@@ -100,6 +101,7 @@ class Notes extends EventEmitter {
     Object.assign(m, { by: by || YOU, at: Date.now() });
     if (by && by !== YOU) m.agent = true;
     this.saveMeta();
+    this.known.add(rel);
     this.emit('change', rel);
     this.happened(existed ? 'note.changed' : 'note.created', rel, by, cause, String(text));
     return rel;
@@ -141,6 +143,7 @@ class Notes extends EventEmitter {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.renameSync(p, to);
     delete this.meta.files[rel];
+    this.known.delete(rel);
     this.saveMeta();
     this.emit('change', rel);
     this.happened('note.deleted', rel, by, cause, was);
@@ -169,14 +172,16 @@ class Notes extends EventEmitter {
             const ours = this.ours.get(rel) || 0;
             let mt = 0;
             try { mt = fs.statSync(path.join(this.dir, rel)).mtimeMs; } catch (e) { /* removed */ }
+            // An agent that asked to edit the files (pyl notes files) is named; else it's from outside.
+            const now = this.editing && this.editing.until > Date.now() ? this.editing : null, ed = now ? now.who : '';
+            if (!mt && this.known.delete(rel)) this.happened('note.deleted', rel, ed || 'Outside Pylon', now, undefined, true);
             if (mt && mt - ours > 1500) {
-              // An agent that asked to edit the files (pyl notes files) is named; else it's from outside.
-              const ed = this.editing && this.editing.until > Date.now() ? this.editing.who : '';
               if (ed) Object.assign(this.info(rel), { by: ed, at: mt, agent: true });
               else this.info(rel).outside = mt;
               let text;
               try { text = fs.readFileSync(path.join(this.dir, rel), 'utf8'); } catch (e) { /* gone */ }
-              this.happened('note.changed', rel, ed || 'Outside Pylon', null, text);
+              this.happened(this.known.has(rel) ? 'note.changed' : 'note.created', rel, ed || 'Outside Pylon', now, text);
+              this.known.add(rel);
             }
             this.emit('change', rel);
           }

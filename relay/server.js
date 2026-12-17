@@ -34,7 +34,10 @@ function load(id) {
   const log = [];
   let size = 0;
   try {
-    for (const line of fs.readFileSync(fileOf(id), 'utf8').split('\n')) { if (!line) continue; const m = JSON.parse(line); log.push(m); size += m.d.length; }
+    const text = fs.readFileSync(fileOf(id), 'utf8');
+    for (const line of text.split('\n')) { if (!line) continue; let m; try { m = JSON.parse(line); } catch (e) { continue; } log.push(m); size += m.d.length; }
+    // Cut off mid-line (a crash): the next one starts a line of its own.
+    if (text && !text.endsWith('\n')) fs.appendFileSync(fileOf(id), '\n');
   } catch (e) { /* empty */ }
   const s = { meta, log, size, live: new Set() };
   shares.set(id, s);
@@ -48,7 +51,7 @@ function body(req) {
   return new Promise((resolve, reject) => {
     const parts = [];
     let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > MAX_MSG) { reject(Object.assign(new Error('Too big'), { code: 413 })); req.destroy(); } else parts.push(c); });
+    req.on('data', (c) => { n += c.length; if (n > MAX_MSG) { req.pause(); reject(Object.assign(new Error('Too big'), { code: 413 })); } else parts.push(c); });
     req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
     req.on('error', reject);
   });
@@ -122,6 +125,7 @@ const server = http.createServer(async (req, res) => {
     }
     send(res, 405, { error: 'No' });
   } catch (e) {
+    if (e.code === 413) res.on('finish', () => req.destroy()); // the rest of it isn't read
     if (!res.headersSent) send(res, e.code === 413 ? 413 : 500, { error: e.code === 413 ? 'Too big' : 'Something went wrong' });
   }
 });

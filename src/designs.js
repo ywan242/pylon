@@ -205,7 +205,7 @@ class Designs extends EventEmitter {
       fs.copyFileSync(f, path.join(hist, `${b.id}.v${m.version}.html`));
     }
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, html);
+    KEEP.write(f, html);
     this.known(item, b.id, html);
     m.by = by || 'You'; m.at = Date.now();
     if (ctx && ctx.task) m.task = ctx.task;
@@ -217,10 +217,12 @@ class Designs extends EventEmitter {
     const m = this.meta(item), b = this.boardOf(item, name);
     if (!b) throw new Error(`No artboard “${name}”.`);
     m.boards = m.boards.filter((x) => x.id !== b.id);
+    m.removed = Object.assign({}, m.removed, { [b.id]: b }); // its title and size, for Undo
     m.version = (m.version || 0) + 1; m.by = by || 'You'; m.at = Date.now();
     const hist = path.join(this.full(item), 'history');
     fs.mkdirSync(hist, { recursive: true });
     try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${m.version}.html`)); } catch (e) { /* gone */ }
+    fs.rmSync(this.knownFile(item, b.id), { force: true });
     this.saveMeta(item, m);
     this.emit('change', { item, by, board: b.id, what: 'removed' });
     return b;
@@ -285,7 +287,7 @@ class Designs extends EventEmitter {
       fs.rmSync(this.boardFile(item, id), { force: true });
       removed.push(id);
     }
-    m.boards = m.boards.map((b) => ({ id: b.id, title: String(b.title).trim().slice(0, 80), w: Math.round(Number(b.w)), h: Math.round(Number(b.h) || 0) }));
+    m.boards = m.boards.map((b) => ({ id: b.id, title: String(b.title).trim().slice(0, 80), w: Math.round(Number(b.w)), h: Math.round(Number(b.h) || 0), ...(b.frame && require('./design-frame').KINDS.includes(b.frame.kind) ? { frame: b.frame } : {}) }));
     m.title = String(m.title).trim().slice(0, 80);
     const any = changed.length || added.length || removed.length;
     if (any) { m.version = v; m.by = by || m.by || 'You'; m.at = Date.now(); if (ctx && ctx.task) m.task = ctx.task; }
@@ -306,6 +308,12 @@ class Designs extends EventEmitter {
   // version v added it).
   restore(item, id, v, by) {
     const f = path.join(this.full(item), 'history', `${id}.v${v}.html`);
+    if (fs.existsSync(f) && !this.boardOf(item, id)) {
+      const m = this.meta(item), was = (m.removed || {})[id];
+      m.boards.push(Object.assign({ id, title: id, w: 480, h: 0 }, was));
+      if (was) delete m.removed[id];
+      this.saveMeta(item, m);
+    }
     if (fs.existsSync(f)) return this.writeBoard(item, id, fs.readFileSync(f, 'utf8'), {}, by);
     if (this.boardOf(item, id)) return this.removeBoard(item, id, by);
     return null;
@@ -393,8 +401,16 @@ class Designs extends EventEmitter {
         const f = this.boardFile(item, b.id);
         let cur = null;
         try { cur = fs.readFileSync(f, 'utf8'); } catch (e) { /* new */ }
-        if (cur !== html) fs.writeFileSync(f, html);
+        if (cur !== html) KEEP.write(f, html);
+        this.known(item, b.id, html); // not an agent's edit, when one checks the files
       }
+    }
+    for (const b of old.boards) if (!boards.some((x) => x.id === b.id)) {
+      // Taken out by someone it's shared with: kept in the history, like one taken out here.
+      const hist = path.join(this.full(item), 'history');
+      fs.mkdirSync(hist, { recursive: true });
+      try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${Number(meta.version) || 0}.html`)); } catch (e) { /* gone */ }
+      fs.rmSync(this.knownFile(item, b.id), { force: true });
     }
     this.saveMeta(item, { title: String(meta.title || old.title || item), boards, version: Number(meta.version) || old.version || 0, by: String(meta.by || by || ''), task: old.task || '', at: Number(meta.at) || Date.now() });
     const ch = Object.keys(v).filter((k) => k.startsWith('c:') && v[k] && typeof v[k] === 'object' && Array.isArray(v[k].msgs)).map((k) => v[k]).filter((c) => boards.some((b) => b.id === c.board));

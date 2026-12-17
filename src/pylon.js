@@ -603,7 +603,8 @@ the user; it shows on that connection's or app's page, and in the Calendar's Age
                                              its events (notes: note.created, note.changed,
                                              note.deleted, --if folder=, title~; a website:
                                              signed_out). The task gets what happened. Bursts of
-                                             events make one run. A task that isn't about one
+                                             events make one run (edits: once left alone a minute).
+                                             What its own run changes never sets it off. A task that isn't about one
                                              connection: pyl triggers add calendar ….
       … --run <function> [args…]             instead of a task: one of its functions (pyl run help)
       … --notify "<text>"                    instead of a task: tell the user
@@ -1914,7 +1915,7 @@ function makePylon(o) {
       // it may write them with any tool (Pylon notices each edit, shows it and names the agent).
       if (sub === 'files') {
         if (!(await change('Edit the note files directly'))) return no;
-        store.editing = { who, until: Date.now() + 2 * 3600000 };
+        store.editing = { who, task: ctx.task, trigger: ctx.trigger, until: Date.now() + 2 * 3600000 };
         return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it asks the user).`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
@@ -2406,7 +2407,7 @@ function makePylon(o) {
     if (at < 2) return { out: ON_USAGE, code: 64 };
     const head = argv.slice(1, at), tail = argv.slice(at + 1);
     const flag = (n) => valueOf(head, n);
-    const whenText = head.filter((a, i) => !a.startsWith('--') && !(head[i - 1] || '').startsWith('--')).join(' ');
+    const whenText = head.filter((a, i) => !a.startsWith('--') && !/^--[a-z]+$/.test(head[i - 1] || '')).join(' ');
     const ev = eventsOf(conn);
     let when, cond, act;
     try {
@@ -2450,6 +2451,7 @@ function makePylon(o) {
       if (!t) return { out: `No trigger “${argv[1] || ''}”. pyl triggers lists them.`, code: 64 };
       if (sub === 'off') { store.set(t.id, { on: false }); return { out: `Turned off ${t.id}.`, code: 0 }; }
       if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id}.`, code: 0 }; }
+      if (sub === 'on' && t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${TRIG.whenWords(t.when)}, which has passed. Add a new one.`, code: 64 };
       if (sub === 'on') { store.set(t.id, { on: true }); return { out: `Turned on ${t.id}.`, code: 0 }; }
       const r = await store.fire(t, [], `run by ${who}`);
       return { out: `${t.id}: ${r.ok ? 'ran' : 'didn’t run'}${r.result ? ': ' + r.result : ''}`, code: r.ok ? 0 : 1 };
@@ -2876,7 +2878,7 @@ function makePylon(o) {
         for (const p of paths) mayTouch(p, true);
         const into = flag('--into') || '';
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nMoved, not copied. Undo puts them back.`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
-        const b = store.add(paths, { into, by: who });
+        const b = store.add(paths, { into, by: who, task: ctx.task, trigger: ctx.trigger });
         // Wait for it to be sorted (a few minutes at most), so the agent can say where they went.
         const end = Date.now() + 5 * 60000;
         while (Date.now() < end && store.batches().find((x) => x.id === b.id).state === 'working') await new Promise((r) => setTimeout(r, 500));

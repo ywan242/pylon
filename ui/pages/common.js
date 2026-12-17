@@ -26,7 +26,7 @@ async function call(cmd, arg) {
 }
 // Boxes that save when you leave them (a name, what it's for). Closing the page with one half
 // typed counts as leaving it: Pylon waits for pylonLeave (src/tabs.js). pylonEdit: the page's own.
-const SAVED_ON_LEAVING = '#cname, #about, #bname, [data-ws-name], [data-set-text], [data-model]';
+const SAVED_ON_LEAVING = '#cname, #about, #bname, [data-ws-name], [data-set-text], [data-model], #tTitle';
 const savedOnLeaving = (t) => t && t.matches && t.matches(SAVED_ON_LEAVING);
 document.addEventListener('input', (e) => { if (savedOnLeaving(e.target)) api.invoke('unsaved', true).catch(() => {}); });
 document.addEventListener('focusout', (e) => { if (savedOnLeaving(e.target)) setTimeout(() => Promise.allSettled([...CALLS]).then(() => api.invoke('unsaved', false)).catch(() => {}), 0); });

@@ -386,7 +386,7 @@ class Files extends EventEmitter {
     o = o || {};
     const into = String(o.into || '').replace(/^\/+|\/+$/g, '');
     if (into && !this.abs(into)) throw new Error('No such folder.');
-    const b = { id: 'b' + id(), at: now(), by: o.by || 'You', into, state: 'working', items: [], made: [], error: '' };
+    const b = { id: 'b' + id(), at: now(), by: o.by || 'You', task: o.task || '', trigger: o.trigger || '', into, state: 'working', items: [], made: [], error: '' };
     const stage = path.join(this.meta, 'incoming', b.id);
     const names = new Set();
     const take = (src) => {
@@ -443,7 +443,7 @@ class Files extends EventEmitter {
       this.emit('progress', this.view(b));
       this.changed();
       const placed = b.items.filter((it) => it.to);
-      if (placed.length) this.emit('event', 'file.sorted', { count: placed.length, folders: [...new Set(placed.map((it) => path.dirname(this.rel(it.to))))].join(', '), by: b.by });
+      if (placed.length) this.emit('event', 'file.sorted', { count: placed.length, folders: [...new Set(placed.map((it) => path.dirname(this.rel(it.to))))].join(', '), by: b.by, task: b.task || '', trigger: b.trigger || '' });
       this.pump();
     }
   }
@@ -496,7 +496,7 @@ class Files extends EventEmitter {
       const rel = this.rel(to);
       try { await this.index(rel, { parts: it.parts, summary: it.summary }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
-      this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by });
+      this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by, task: b.task || '', trigger: b.trigger || '' });
       this.emit('progress', this.view(b));
       if (p.about) folderNotes[folder] = p.about;
     }

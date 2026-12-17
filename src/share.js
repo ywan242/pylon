@@ -19,7 +19,10 @@ const rand = (n) => b64u(crypto.randomBytes(n));
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const HERE_MS = 75000; // seen in this long: here now
 const HI_MS = 30000;
-const RUNTIME = new Set(['conn', 'retry', 'soon', 'dirty', 'chain', 'flushing', 'offline']); // not kept
+const QUIET_MS = 50000; // the relay says something every 20 s: nothing for this long is a dead connection (after sleep, say)
+const MAX_MSG = 1 << 20; // what the relay takes in one message
+const PIECE = 200 * 1024; // characters of a value too big for one message, sent in pieces
+const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'dirty', 'chain', 'flushing', 'offline']); // not kept
 
 function seal(key, obj) {
   const iv = crypto.randomBytes(12);
@@ -90,7 +93,7 @@ class Share extends EventEmitter {
        exists(ws, item) → bool
      } and calls changed(app, ws, item, by) when one of its things changes here. */
   register(app, adapter) { this.apps.set(app, adapter); }
-  find(app, ws, item) { for (const s of this.S.values()) if (s.app === app && s.ws === ws && s.item === item && !s.gone) return s; return null; }
+  find(app, ws, item) { for (const s of this.S.values()) if (s.app === app && s.ws === ws && s.item === item && !s.gone && !s.ending) return s; return null; }
   // What a list shows next to an item: whose it is and what you can do.
   badge(app, ws, item) {
     const s = this.find(app, ws, item);
@@ -131,6 +134,8 @@ class Share extends EventEmitter {
     // Everything it has, as the first change; then what it's called.
     this.capture(s, await a.read(ws, item), '');
     this.save(s);
+    // The link is given once it's all there to open.
+    while (s.flushing) await new Promise((r) => setTimeout(r, 50));
     this.connect(s);
     this.emit('change', s.id);
     return this.view(s);
@@ -145,11 +150,25 @@ class Share extends EventEmitter {
   }
   drop(s) {
     if (s.conn) s.conn.abort();
-    clearTimeout(s.retry);
+    for (const t of [s.retry, s.resend, s.soon]) clearTimeout(t);
+    clearInterval(s.idle);
     this.S.delete(s.id);
     try { fs.unlinkSync(path.join(this.dir, s.id + '.json')); } catch (e) { /* gone */ }
     this.emit('change', s.id);
   }
+
+  // One of yours was renamed here: it's still the one that's shared.
+  moved(app, ws, from, to) { const s = this.find(app, ws, from); if (!s) return; s.item = to; this.save(s); this.changed(app, ws, to, ''); }
+  // It was deleted here: yours stops being shared, one shared with you is left. Offline, as soon as
+  // the relay answers. (Others keep their copies; theirs never brings it back here.)
+  async removed(app, ws, item) {
+    const s = this.find(app, ws, item);
+    if (!s) return;
+    s.ending = true;
+    this.save(s);
+    await this.end(s);
+  }
+  end(s) { return this.stop(s.id).catch(() => { s.resend = setTimeout(() => this.end(s), 60000); if (s.resend.unref) s.resend.unref(); }); }
 
   /* Someone's link: what it is, before adding it. */
   async peek(link) {
@@ -204,16 +223,25 @@ class Share extends EventEmitter {
     if (!ops.length && s.title === s.sentTitle) return 0;
     const t = ++s.clock;
     // The relay takes a message up to 1 MB: big values (a design's pictures) go in several, in order.
-    const groups = [[]];
+    // One too big for a message of its own (a page of HTML, a picture) goes in pieces, before the rest.
+    const groups = [[]], big = [];
     let size = 0;
     for (const [k, v] of ops) {
       s.state[k] = { v, t: [t, this.me.id] };
-      const n = JSON.stringify(v === undefined ? null : v).length + k.length;
+      const json = JSON.stringify(v === undefined ? null : v), n = Buffer.byteLength(json) + k.length;
+      if (n > 600 * 1024) { big.push([k, json]); continue; }
       if (size && size + n > 600 * 1024) { groups.push([]); size = 0; }
       groups[groups.length - 1].push([k, v, [t, this.me.id]]);
       size += n;
     }
+    // What it's called goes first: a link opened while the rest is on its way opens.
+    if (big.length && s.role === 'owner' && s.title !== s.sentTitle) { s.outbox.push(seal(this.keyOf(s), { from: this.me.id, name: this.name(), by, ops: [], title: s.title, app: s.app })); s.sentTitle = s.title; }
+    for (const [k, json] of big) {
+      const id = rand(6), of = Math.ceil(json.length / PIECE);
+      for (let i = 0; i < of; i++) s.outbox.push(seal(this.keyOf(s), { from: this.me.id, name: this.name(), by, ops: [], piece: { id, i, of, k, t: [t, this.me.id], d: json.slice(i * PIECE, (i + 1) * PIECE) } }));
+    }
     groups.forEach((out, i) => {
+      if (!out.length && big.length && s.title === s.sentTitle) return;
       const msg = { from: this.me.id, name: this.name(), by, ops: out };
       if (!i && s.role === 'owner' && s.title !== s.sentTitle) { Object.assign(msg, { title: s.title, app: s.app }); s.sentTitle = s.title; }
       s.outbox.push(seal(this.keyOf(s), msg));
@@ -251,6 +279,8 @@ class Share extends EventEmitter {
     s.flushing = true;
     try {
       while (s.outbox.length) {
+        // Never taken by the relay (from before big values went in pieces): it would hold up all the rest.
+        if (s.outbox[0].length > MAX_MSG) { console.error('Sharing: a change too big to send was left out of', s.title); s.outbox.shift(); continue; }
         await this.api(s, 'POST', '/m', s.outbox[0], { 'x-write': s.write });
         s.outbox.shift();
         this.save(s);
@@ -259,8 +289,9 @@ class Share extends EventEmitter {
     } catch (e) {
       if (e.status === 410) return this.gone(s);
       s.offline = true;
-      clearTimeout(s.retry);
-      s.retry = setTimeout(() => this.flush(s), 5000);
+      // Its own timer: the one that listens again (connect) has to go on too.
+      clearTimeout(s.resend);
+      s.resend = setTimeout(() => this.flush(s), 5000);
     } finally { s.flushing = false; }
   }
   // A change from the log: values whose clock is later than ours win.
@@ -272,9 +303,19 @@ class Share extends EventEmitter {
     if (x.title && s.role !== 'owner') s.title = x.title;
     if (x.from !== this.me.id && !quiet && !(s.people[x.from] && !s.people[x.from].left)) this.hi(s); // someone new: say we're here
     if (x.from !== this.me.id) this.seen(s, x.from, x.name);
-    if (x.from === this.me.id) return null;
+    // Our own too: they're in the log when a link is opened again after leaving it. Those we have
+    // already are no later than ours, so nothing comes of them.
+    const ops = x.ops.slice(), p = x.piece;
+    if (p && p.id && p.of > 0 && p.of < 10000 && p.i >= 0 && p.i < p.of) {
+      const got = (s.pieces = s.pieces || {})[p.id] || (s.pieces[p.id] = {});
+      got[p.i] = String(p.d);
+      if (Object.keys(got).length === p.of) {
+        delete s.pieces[p.id];
+        try { ops.push([p.k, JSON.parse(Array.from({ length: p.of }, (_, i) => got[i]).join('')), p.t]); } catch (e) { /* not whole */ }
+      }
+    }
     const keys = [];
-    for (const [k, v, t] of x.ops) {
+    for (const [k, v, t] of ops) {
       if (!Array.isArray(t)) continue;
       s.clock = Math.max(s.clock, Number(t[0]) || 0);
       if (later(t, s.state[k] && s.state[k].t)) { s.state[k] = { v, t }; keys.push(k); }
@@ -284,6 +325,8 @@ class Share extends EventEmitter {
   // Someone's change, put into the app's own thing; by: who, as the app shows it ("Ben · Codex").
   async apply(s, got) {
     const a = this.apps.get(s.app);
+    // Gone from here (moved away outside Pylon): not made anew.
+    if (a.exists && !a.exists(s.ws, s.item)) return;
     try { await a.write(s.ws, s.item, this.values(s), got.by ? `${got.name} · ${got.by}` : got.name, got.keys); }
     catch (e) { console.error('Sharing:', e.message); }
   }
@@ -309,7 +352,12 @@ class Share extends EventEmitter {
     if (s.conn) s.conn.abort();
     const ctl = new AbortController();
     s.conn = ctl;
-    const again = () => { if (s.conn === ctl && this.S.has(s.id)) { s.offline = true; this.emit('change', s.id); s.retry = setTimeout(() => this.connect(s), 4000); } };
+    clearTimeout(s.retry);
+    clearInterval(s.idle);
+    let heard = Date.now(), dead = false;
+    const again = () => { if (s.conn === ctl && this.S.has(s.id)) { clearInterval(s.idle); s.offline = true; this.emit('change', s.id); clearTimeout(s.retry); s.retry = setTimeout(() => this.connect(s), 4000); } };
+    s.idle = setInterval(() => { if (Date.now() - heard > QUIET_MS) { dead = true; ctl.abort(); again(); } }, 10000);
+    if (s.idle.unref) s.idle.unref();
     try {
       const r = await fetch(`${s.relay}/v1/s/${s.id}/live?after=${s.seq}`, { signal: ctl.signal });
       if (r.status === 410) return this.gone(s);
@@ -322,6 +370,7 @@ class Share extends EventEmitter {
       const dec = new TextDecoder();
       let buf = '';
       for await (const chunk of r.body) {
+        heard = Date.now();
         buf += dec.decode(chunk, { stream: true });
         let i;
         while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -350,14 +399,20 @@ class Share extends EventEmitter {
         }
       }
       again();
-    } catch (e) { if (!ctl.signal.aborted) again(); }
+    } catch (e) { if (!ctl.signal.aborted && !dead) again(); }
   }
   startAll() {
-    for (const s of this.S.values()) { s.outbox = s.outbox || []; this.connect(s); }
-    this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.offline) this.hi(s); this.emit('change', ''); }, HI_MS);
+    for (const s of this.S.values()) {
+      s.outbox = s.outbox || [];
+      if (s.ending) { this.end(s); continue; }
+      // Changed just before Pylon closed, or while it was: sent now. (An app goes out when published.)
+      if (this.canEdit(s) && s.app !== 'apps') { s.dirty = { by: '' }; this.inTurn(s, () => this.sync(s)); }
+      this.connect(s);
+    }
+    this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.offline && !s.ending) this.hi(s); this.emit('change', ''); }, HI_MS);
     this.tick.unref();
   }
-  list() { return [...this.S.values()].map((s) => this.view(s)); }
+  list() { return [...this.S.values()].filter((s) => !s.ending).map((s) => this.view(s)); }
 }
 
 module.exports = { Share, parseLink, seal, open };

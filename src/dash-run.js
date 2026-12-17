@@ -58,7 +58,7 @@ function makeRunner(o) {
         (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
       const used = r.end() || {};
       if (out.e) {
-        const why = out.e.killed ? `It ran over ${RUN_MS / 1000} s and was stopped.` : errorOf(out.stderr) || out.e.message;
+        const why = out.e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'It printed over 2 MB. Print only the tile’s JSON.' : out.e.killed ? `It ran over ${RUN_MS / 1000} s and was stopped.` : errorOf(out.stderr) || out.e.message;
         throw Object.assign(new Error(why), { denied: used.denied });
       }
       const data = parseOut(out.stdout);
@@ -78,7 +78,7 @@ function makeRunner(o) {
     const sh = book.sheetOr((g && g.sheet) || tile.src.tab || undefined);
     if (!g) { const ex = book.extent(sh); g = { r1: 0, c1: 0, r2: Math.max(0, ex.r2), c2: Math.max(0, ex.c2) }; }
     g.sheet = sh.name;
-    return { data: JSON.parse(S.readRange(book, g, { json: true, max: 400 })) };
+    return { file: p, data: JSON.parse(S.readRange(book, g, { json: true, max: 401 })) };
   }
   // Runs a tile and keeps what came of it. run: who, ctx, quiet. Returns the data kept.
   async function refresh(store, item, tile, run, ws) {
@@ -90,14 +90,14 @@ function makeRunner(o) {
     try {
       if (tile.src.kind === 'sheet') {
         const r = await runSheet(tile, ws);
-        out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: fromRows(tile.as, r.data, tile.src.unit) };
+        out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, file: r.file, data: fromRows(tile.as, r.data, tile.src.unit) };
       } else {
         const r = await runScript(store, item, tile, range, run || {}, ws);
         out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, data: checkData(tile.as, r.data), calls: r.calls };
       }
     } catch (e) {
       // The last good data stays, marked with why this run failed.
-      out = { at: Date.now(), okAt: prev.okAt || 0, ms: Date.now() - started, range, data: prev.data || null, error: String(e.message || e).slice(0, 900), denied: e.denied || '' };
+      out = { at: Date.now(), okAt: prev.okAt || 0, ms: Date.now() - started, range, ...(prev.file ? { file: prev.file } : {}), data: prev.data || null, error: String(e.message || e).slice(0, 900), denied: e.denied || '' };
     }
     if (store.exists(item) && store.meta(item).tiles.some((t) => t.id === tile.id)) store.setData(item, tile.id, out);
     return out;

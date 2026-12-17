@@ -11,9 +11,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
-const EVENT_WORDS = { 'note.created': 'when a note is added', 'note.changed': 'when a note changes', 'note.deleted': 'when a note is deleted', signed_out: 'when it signs you out' };
+const EVENT_WORDS = { 'note.created': 'when a note is added', 'note.changed': 'when a note changes', 'note.deleted': 'when a note is deleted', signed_out: 'when it signs you out',
+  'file.added': 'when a file is added', 'file.sorted': 'when files have been sorted', 'sheet.changed': 'when a sheet changes', 'design.change': 'when you ask for a change to a design' };
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const BUNDLE_MS = 20000; // events this close together make one run
+const EDIT_MS = 60000; // a note or sheet being written: once it has been left alone this long
+const BUNDLE_MAX = 15 * 60000; // and however long they keep coming, a run at least this often
 const TICK_MS = 30000;
 
 // "every day 9:00", "every weekday 9:00", "every monday 9am", "every hour", "every 30 minutes",
@@ -23,18 +26,23 @@ function parseWhen(text, events) {
   if (!s) throw new Error('Say when: a time ("every weekday 9:00", "every hour", "at 2026-12-15 10:00") or an event.');
   if ((events || []).includes(s)) return { kind: 'event', event: s };
   const time = (t) => {
+    if (t === 'noon') return '12:00';
+    if (t === 'midnight') return '00:00';
     const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(String(t || '9:00').trim());
     if (!m) throw new Error(`Not a time of day: ${t}`);
-    let h = Number(m[1]) % 24; const min = Number(m[2] || 0);
+    let h = Number(m[1]); const min = Number(m[2] || 0);
+    if (h > 23 || (m[3] && (h < 1 || h > 12))) throw new Error(`Not a time of day: ${t}`);
     if (m[3] === 'pm' && h < 12) h += 12;
     if (m[3] === 'am' && h === 12) h = 0;
     if (min > 59) throw new Error(`Not a time of day: ${t}`);
     return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
   };
   let m;
-  if ((m = /^at (\d{4}-\d{2}-\d{2})(?: (.+))?$/.exec(s))) {
+  if ((m = /^at (\d{4}-\d{2}-\d{2})(?:[ t](?:at )?(.+))?$/.exec(s))) {
     const at = new Date(`${m[1]}T${time(m[2])}:00`);
-    if (isNaN(at)) throw new Error(`Not a date: ${m[1]}`);
+    // The 31st of a month without one would move into the next month.
+    if (isNaN(at) || at.getDate() !== Number(m[1].slice(8))) throw new Error(`Not a date: ${m[1]}`);
+    if (at.getTime() <= Date.now()) throw new Error(`That time has passed: ${m[1]} ${time(m[2])}. Give one to come.`);
     return { kind: 'time', once: at.getTime() };
   }
   if (s === 'every hour' || s === 'hourly') return { kind: 'time', everyMin: 60 };
@@ -50,9 +58,10 @@ function parseWhen(text, events) {
   throw new Error(`Can't read “${text}”. Times: "every day 9:00", "every weekday 9:00", "every monday 9:00", "every hour", "every 30 minutes", "at 2026-12-15 10:00".${events && events.length ? ` Events here: ${events.join(', ')}.` : ''}`);
 }
 // When a time trigger next runs, after a moment.
-function nextAt(when, after) {
+// from: when it was last due, so "every hour" keeps its minute instead of drifting a little each run.
+function nextAt(when, after, from) {
   if (when.once) return when.once > after ? when.once : 0;
-  if (when.everyMin) return after + when.everyMin * 60000;
+  if (when.everyMin) { const ms = when.everyMin * 60000; return from && from <= after ? from + (Math.floor((after - from) / ms) + 1) * ms : after + ms; }
   const [h, min] = when.at.split(':').map(Number);
   for (let i = 0; i < 9; i++) {
     const d = new Date(after);
@@ -68,7 +77,7 @@ function whenWords(w) {
   if (w.kind === 'event') return EVENT_WORDS[w.event] || `on ${w.event}`;
   if (w.once) return `at ${new Date(w.once).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
   if (w.everyMin) return w.everyMin % 60 === 0 ? `every ${w.everyMin === 60 ? 'hour' : w.everyMin / 60 + ' hours'}` : `every ${w.everyMin} minutes`;
-  return `every ${w.on} at ${w.at}`;
+  return `every ${DAYS.includes(w.on) ? w.on[0].toUpperCase() + w.on.slice(1) : w.on} at ${w.at}`;
 }
 function doWords(d) {
   if (d.kind === 'task') return `start a task: ${d.prompt}`;
@@ -90,12 +99,16 @@ const holds = (cond, data) => !cond || cond.every((c) => {
 });
 
 class Triggers extends EventEmitter {
-  // run(trigger, events) → Promise<{ ok, result, task? }>; busy(trigger) → its last run still going.
-  constructor(dir, { run, busy }) {
+  // run(trigger, events) → Promise<{ ok, result, task? }>; busy(trigger) → its last run still going;
+  // cause() → { task, trigger } of the command being carried out, for events that don't say;
+  // startedBy(task) → the triggers that led to a task.
+  constructor(dir, { run, busy, cause, startedBy }) {
     super();
     this.dir = dir;
     this.run = run;
     this.busy = busy || (() => false);
+    this.cause = cause || (() => null);
+    this.startedBy = startedBy || (() => []);
     fs.mkdirSync(dir, { recursive: true });
     this.items = new Map();
     for (const f of fs.readdirSync(dir)) {
@@ -104,6 +117,7 @@ class Triggers extends EventEmitter {
     }
     this.pending = new Map(); // id → { events, timer }
     this.running = new Set();
+    this.led = new Map(); // a trigger running → the triggers that led to it
   }
   save(t) { KEEP.writeJson(path.join(this.dir, t.id + '.json'), t); this.emit('change', t.owner); }
   list(owner) { return [...this.items.values()].filter((t) => !owner || t.owner === owner).sort((a, b) => a.created - b.created); }
@@ -119,7 +133,7 @@ class Triggers extends EventEmitter {
   set(id, patch) {
     const t = this.get(id);
     if (!t) return null;
-    if (patch.on !== undefined) { t.on = !!patch.on; if (!t.on) t.waiting = null; if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now()); }
+    if (patch.on !== undefined) { t.on = !!patch.on; if (!t.on) { t.waiting = null; this.drop(t.id); } if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now()); }
     this.save(t);
     return t;
   }
@@ -127,35 +141,63 @@ class Triggers extends EventEmitter {
     const t = this.get(id);
     if (!t) return false;
     this.items.delete(t.id);
+    this.drop(t.id);
     try { fs.unlinkSync(path.join(this.dir, t.id + '.json')); } catch (e) { /* gone */ }
     this.emit('change', t.owner);
     return true;
   }
+  // Every trigger behind a change: the one that made it, or that started the task that did, and the
+  // ones that led to those.
+  behind({ task, trigger }) {
+    const ids = new Set(task ? this.startedBy(task) : []);
+    if (trigger) { ids.add(trigger); for (const id of this.led.get(trigger) || []) ids.add(id); }
+    return ids;
+  }
+  drop(id) { const p = this.pending.get(id); if (p) { clearTimeout(p.timer); this.pending.delete(id); } }
   // Something happened in an app or a connection. data.task / data.trigger: what caused it, so a
-  // trigger's own run never sets it off again.
+  // trigger's own run never sets it off again, nor two triggers each other, round and round.
   event(owner, name, data) {
+    const from = data && data.task !== undefined ? data : this.cause() || {};
+    data = Object.assign({}, data, { task: from.task || '', trigger: from.trigger || '' });
+    let behind = null;
     for (const t of this.items.values()) {
       if (!t.on || t.owner !== owner || t.when.kind !== 'event' || t.when.event !== name) continue;
-      if (data && ((data.trigger && data.trigger === t.id) || (data.task && t.last && t.last.task === data.task))) continue;
-      if (!holds(t.if, data || {})) continue;
+      if (data.task && t.last && t.last.task === data.task) continue;
+      if ((behind = behind || [...this.behind(data)]).includes(t.id)) continue;
+      if (!holds(t.if, data)) continue;
       let p = this.pending.get(t.id);
-      if (!p) this.pending.set(t.id, (p = { events: [], timer: null }));
-      p.events.push(Object.assign({ event: name, at: Date.now() }, data));
+      if (!p) this.pending.set(t.id, (p = { events: [], timer: null, since: Date.now() }));
+      // The same thing again (a sheet, cell after cell): told once, with its latest time.
+      const key = JSON.stringify([name, data]);
+      p.events = p.events.filter((e) => e.key !== key).concat({ key, e: Object.assign({ event: name, at: Date.now() }, data, behind.length ? { behind } : {}) }).slice(-200);
       clearTimeout(p.timer);
-      p.timer = setTimeout(() => { this.pending.delete(t.id); this.fire(t, p.events, 'event'); }, BUNDLE_MS);
+      const quiet = /\.changed$/.test(name) ? EDIT_MS : BUNDLE_MS;
+      p.timer = setTimeout(() => { this.pending.delete(t.id); this.fire(t, p.events.map((x) => x.e), 'event'); }, Math.max(0, Math.min(quiet, p.since + BUNDLE_MAX - Date.now())));
     }
+  }
+  // Pylon is quitting: what was still being gathered runs when it's back.
+  flush() {
+    for (const [id, p] of this.pending) {
+      const t = this.get(id);
+      clearTimeout(p.timer);
+      if (t && t.on) { t.waiting = (t.waiting || []).concat(p.events.map((x) => x.e)).slice(-50); this.save(t); }
+    }
+    this.pending.clear();
   }
   // Run it: once at a time (a run due while the last is still going waits for it).
   async fire(t, events, why) {
     if (this.running.has(t.id) || this.busy(t)) {
       t.waiting = (t.waiting || []).concat(events || []).slice(-50);
+      this.save(t);
       return { ok: false, result: 'Its last run is still going; this one waits for it.' };
     }
     this.running.add(t.id);
+    this.led.set(t.id, new Set((events || []).flatMap((e) => e.behind || [])));
     const at = Date.now();
     let r;
     try { r = await this.run(t, events || [], why); } catch (e) { r = { ok: false, result: e.message }; }
     this.running.delete(t.id);
+    this.led.delete(t.id);
     if (!this.items.has(t.id)) return r;
     t.last = { at, ok: !!r.ok, result: String(r.result || '').slice(0, 300), task: r.task || '', why };
     t.history = [t.last].concat(t.history || []).slice(0, 20);
@@ -167,19 +209,19 @@ class Triggers extends EventEmitter {
     const now = Date.now();
     for (const t of this.items.values()) {
       if (!t.on || t.when.kind !== 'time') continue;
-      if (t.next && t.next <= now) { t.next = nextAt(t.when, now); this.save(t); this.fire(t, [], 'missed while Pylon was closed'); }
+      if (t.next && t.next <= now) { t.next = nextAt(t.when, now, t.next); if (t.when.once) t.on = false; this.save(t); this.fire(t, [], 'missed while Pylon was closed'); }
       else if (!t.next) { t.next = nextAt(t.when, now); this.save(t); }
     }
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
-  stop() { clearInterval(this.timer); this.timer = null; }
+  stop() { clearInterval(this.timer); this.timer = null; for (const id of [...this.pending.keys()]) this.drop(id); }
   tick() {
     const now = Date.now();
     for (const t of this.items.values()) {
       // A run that waited for the last one to end.
-      if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.fire(t, ev, 'waited for its last run'); }
+      if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.save(t); this.fire(t, ev, 'waited for its last run'); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;
-      t.next = nextAt(t.when, now);
+      t.next = nextAt(t.when, now, t.next);
       if (!t.next && t.when.once) t.on = false; // a one-time trigger, done
       this.save(t);
       this.fire(t, [], 'time');

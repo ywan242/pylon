@@ -35,11 +35,12 @@ const everyWords = (s) => (!s ? 'when asked' : s % 86400 === 0 ? `every ${s / 86
 // What a time range means now: from (inclusive) and to, as dates the script can use.
 function rangeDates(range, now) {
   const d = new Date(now || Date.now());
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
-  const to = d, today = day(d);
-  const from = range === 'today' ? today : range === '30d' ? new Date(today.getTime() - 29 * 86400000)
+  // Whole days back by the calendar: a day the clocks change isn't 24 hours long.
+  const day = (back) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+  const to = d;
+  const from = range === 'today' ? day(0) : range === '30d' ? day(29)
     : range === 'month' ? new Date(d.getFullYear(), d.getMonth(), 1) : range === 'year' ? new Date(d.getFullYear(), 0, 1)
-      : new Date(today.getTime() - 6 * 86400000);
+      : day(6);
   return { from, to };
 }
 
@@ -108,7 +109,7 @@ class Dashboards extends EventEmitter {
   }
   keptFile(item) { return path.join(this.keptDir, encodeURIComponent(item) + '.json'); }
   kept(item) { if (!this.keptDir) return null; try { return JSON.parse(fs.readFileSync(this.keptFile(item), 'utf8')); } catch (e) { return {}; } }
-  saveKept(item, rec) { if (this.keptDir) fs.writeFileSync(this.keptFile(item), JSON.stringify(rec)); }
+  saveKept(item, rec) { if (this.keptDir) KEEP.write(this.keptFile(item), JSON.stringify(rec)); }
   code(item, t) { const f = this.script(item, t); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch (e) { return null; } }
   fingerprint(item, t, code) { return crypto.createHash('sha256').update(canon(t.src || null) + '\0' + (code === undefined ? this.code(item, t) : code)).digest('hex'); }
   record(item, t) { const code = this.code(item, t); return { fp: this.fingerprint(item, t, code), tile: Object.assign({}, t, { prev: undefined, change: undefined }), code }; }
@@ -206,7 +207,7 @@ class Dashboards extends EventEmitter {
     fs.mkdirSync(dir, { recursive: true });
     const text = JSON.stringify(d);
     if (text.length > MAX_DATA) throw new Error('That tile’s data is over 1 MB: show less of it.');
-    fs.writeFileSync(path.join(dir, id + '.json'), text);
+    KEEP.write(path.join(dir, id + '.json'), text);
     this.emit('change', { item, what: 'data', tile: id });
   }
 

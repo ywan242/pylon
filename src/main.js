@@ -63,6 +63,7 @@ const { Builds } = require('./builds');
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
+const { loadHtml } = require('./draw-page');
 const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
@@ -632,7 +633,10 @@ function wsFor(ctx) { const t = ctx && ctx.task && conns.task(ctx.task); return 
 const inNow = (c) => inWs(c, wsNow());
 function bundle(id) {
   const w = workspaces.of(id);
-  if (WS.has(w.id)) return WS.get(w.id);
+  // Outside the command that first opens it: its watchers and timers aren't that command's.
+  return WS.get(w.id) || cmdScope.exit(() => openBundle(w));
+}
+function openBundle(w) {
   const dir = workspaces.dir(w.id);
   const B = { id: w.id, dir };
   const here = () => B.id === wsNow();
@@ -645,22 +649,28 @@ function bundle(id) {
   // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
   // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
   B.triggers = new TRIG.Triggers(path.join(dir, 'Triggers'), {
-    run: (t, events, why) => runTrigger(t, events, why, B.id),
+    // On its own, not as part of the command whose change set it off.
+    run: (t, events, why) => cmdScope.exit(() => runTrigger(t, events, why, B.id)),
+    cause: () => cmdScope.getStore(),
+    startedBy: (id) => {
+      const out = [];
+      for (let x = conns.task(id), n = 0; x && n < 20; x = x.under ? conns.task(x.under) : null, n++) out.push(...(x.byTrigger ? [x.byTrigger] : []), ...(x.behind || []));
+      return out;
+    },
     busy: (t) => { const k = t.last && t.last.task && conns.task(t.last.task); return !!k && ACTIVE.has(k.status); },
   });
-  B.notes.on('event', (name, data) => { const c = notesConn(); if (c) B.triggers.event(c.id, name, data); });
+  B.notes.on('event', (name, data) => { if (name === 'note.deleted' && share) noteGone(B, data); const c = notesConn(); if (c) B.triggers.event(c.id, name, data); });
   B.triggers.on('change', (owner) => { if (here()) { sendPages('triggers', owner); sendPages('calendar', null); } });
   B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
   B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
   B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
-  const sheetEvt = new Map();
   B.sheets.lockOf = (file) => (share ? share.lockOf('sheets', B.id, sheetItem(B, file)) : '');
   B.sheets.on('change', (ev) => {
     if (open()) sendPages('sheet', ev);
     if (share && !ev.error && sheetItem(B, ev.file)) share.changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
-    // A trigger can fire when a sheet changes (once in a while per sheet, not on every keystroke).
+    // A trigger can fire when a sheet changes (once it's left alone a while, not on every keystroke).
     const c = sheetsConn();
-    if (c && !ev.error && Date.now() - (sheetEvt.get(ev.file) || 0) > 30000) { sheetEvt.set(ev.file, Date.now()); B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
+    if (c && !ev.error) { B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
   });
   B.sheets.on('list', () => { if (here()) { sendPages('sheets', { list: true }); pushState(); } });
   B.files.on('change', () => { if (here()) { sendPages('files', { change: true }); pushState(); } });
@@ -674,6 +684,7 @@ function bundle(id) {
     if (here() && ev.what !== 'change') pushState();
     if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
     if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) changeEdited(B.designs, ev);
+    if (ev.what === 'deleted' && share) share.removed('designs', B.id, ev.item);
     if (ev.shared) pumpChanges(B.designs, ev.item);
     const c = designsConn();
     if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.triggers.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
@@ -1568,6 +1579,14 @@ function startSharing() {
     prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
   });
   share.startAll();
+}
+// A shared note deleted here stops being shared. One gone from its place outside Pylon was most likely
+// moved or renamed (its text is in another note now): that's the one shared from now on.
+function noteGone(B, data) {
+  if (!data.outside) { share.removed('notes', B.id, data.rel); return; }
+  const s = share.find('notes', B.id, data.rel), text = s && s.state.text && s.state.text.v;
+  const to = s && B.notes.list().find((n) => { try { return B.notes.read(n.rel) === text && !share.find('notes', B.id, n.rel); } catch (e) { return false; } });
+  if (to) share.moved('notes', B.id, data.rel, to.rel);
 }
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
 function shareRef(appName, ref) {
@@ -3133,7 +3152,7 @@ const fileUrl = (id, name) => `browser://file/?task=${encodeURIComponent(id)}&na
 // tell the user.
 function eventsWords(events) {
   if (!events.length) return '';
-  const one = (e) => `${e.event}${e.title ? ` “${e.title}”` : e.name ? ` (${e.name})` : ''}${e.rel ? ` (${e.rel})` : ''}${e.by ? ` by ${e.by}` : ''}`;
+  const one = (e) => `${e.event}${e.title || e.design ? ` “${e.title || e.design}”` : e.name ? ` (${e.name})` : ''}${e.rel ? ` (${e.rel})` : ''}${e.by ? ` by ${e.by}` : ''}`;
   return events.slice(0, 20).map(one).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
 }
 async function runTrigger(t, events, why, ws) {
@@ -3144,7 +3163,7 @@ async function runTrigger(t, events, why, ws) {
   const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
   if (t.do.kind === 'task') {
     const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
-    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(), byTrigger: t.id });
+    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(), byTrigger: t.id, behind: [...new Set(events.flatMap((e) => e.behind || []))] });
     runTask(task, prompt, true);
     return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
   }
@@ -3170,10 +3189,14 @@ async function runTrigger(t, events, why, ws) {
     const p = spawn(r.run.cmd[0], [...r.run.cmd.slice(1), ...(t.do.args || [])], { cwd: path.join(pylon.filesRoot, 'Connections', c.id), env });
     let buf = '';
     const add = (d) => { buf = (buf + d).slice(-4000); };
-    p.stdout.on('data', add); p.stderr.on('data', add);
-    const timer = setTimeout(() => p.kill('SIGTERM'), 30 * 60000);
-    p.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, buf: e.message }); });
-    p.on('exit', (code) => { clearTimeout(timer); resolve({ code: typeof code === 'number' ? code : 1, buf }); });
+    p.stdout.setEncoding('utf8').on('data', add); p.stderr.setEncoding('utf8').on('data', add);
+    let late = false;
+    const timer = setTimeout(() => { late = true; p.kill('SIGTERM'); setTimeout(() => p.kill('SIGKILL'), 10000).unref(); }, 30 * 60000);
+    const end = (code) => { clearTimeout(timer); resolve({ code, buf: late ? buf + '\nIt ran over 30 minutes and was stopped.' : buf }); };
+    p.on('error', (e) => { buf = e.message; end(127); });
+    p.on('close', (code) => end(typeof code === 'number' ? code : 1));
+    // Something it started and left running may hold its output open: its last words are in by now.
+    p.on('exit', (code) => setTimeout(() => end(typeof code === 'number' ? code : 1), 2000));
   });
   pylon.runEnd(r.run.key, out.code);
   const last = out.buf.trim().split('\n').filter(Boolean).slice(-1)[0] || '';
@@ -4906,6 +4929,7 @@ function dashRefresh(B, item, t, run) {
   dashBusy.set(k, p);
   return p;
 }
+const mtimeOf = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return 0; } };
 // Every 20 s: the kept tiles of open dashboards whose time has come (or whose time range changed).
 function dashTick() {
   if (!dashboards || !tabs) return;
@@ -4918,7 +4942,10 @@ function dashTick() {
       if (t.state !== 'kept' || t.paused || !t.src || !B.dashboards.trusted(item, t)) continue;
       const d = B.dashboards.data(item, t.id);
       const range = t.range && t.range !== 'follow' ? t.range : m.range;
-      if (d && d.at && Date.now() - d.at < (t.every || 900) * 1000 && (d.range === range || t.src.kind === 'sheet')) continue;
+      // One that failed is tried again within 5 minutes; a sheet's, as soon as the sheet has changed.
+      const wait = Math.min(t.every || 900, d && d.error ? 300 : Infinity) * 1000;
+      const changed = t.src.kind === 'sheet' ? !!(d && d.file) && mtimeOf(d.file) > d.at : !!d && d.range !== range;
+      if (d && d.at && Date.now() - d.at < wait && !changed) continue;
       dashRefresh(B, item, t).catch(() => {});
     }
   }
@@ -5042,8 +5069,7 @@ async function shotDesign(item, id, store) {
     const vh = b.h || (b.w <= 500 ? 844 : 900);
     const w = new BrowserWindow({ show: false, width: b.w, height: vh, useContentSize: true, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
     try {
-      w.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }));
-      await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(withCsp(S.shown(item, b.id))));
+      await loadHtml(w, withCsp(S.shown(item, b.id)));
       await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
       const full = b.h || Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => vh));
       const parts = Math.min(12, Math.ceil(full / vh));
@@ -5277,13 +5303,13 @@ a{color:#B4441E}input[type=checkbox]{margin-right:8px}li:has(> input[type=checkb
 function noteHtml(rel, store) {
   const { marked } = require('marked');
   const n = (store || notes).get(rel);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${marked.parse(n.text, { gfm: true })}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${marked.parse(n.text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, ''), { gfm: true })}</main></body></html>`;
 }
 async function renderNote(rel, fn, store) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
   try {
-    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(noteHtml(rel, store)));
+    await loadHtml(w, noteHtml(rel, store));
     return await fn(w);
   } finally { w.destroy(); }
 }
@@ -5328,7 +5354,7 @@ async function sheetPdf(book, sh, out, title) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
   try {
-    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    await loadHtml(w, html);
     fs.writeFileSync(out, await w.webContents.printToPDF({ printBackground: true, landscape: wide, pageSize: 'A4', margins: { marginType: 'default' } }));
   } finally { w.destroy(); }
 }
@@ -5339,7 +5365,7 @@ function calIcs(cal, only) {
   const pad = (n) => String(n).padStart(2, '0');
   const utc = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
   const day = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-  const txt = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const txt = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   // Lines of at most 75 octets, folded with a space (RFC 5545 3.1).
   const fold = (line) => {
     const out = []; let cur = '', n = 0;
@@ -6171,17 +6197,19 @@ async function pageCommand(t, cmd, arg) {
       if (!name) throw new Error('Give it a name.');
       const to = path.join(sheets.dir, name + path.extname(p));
       if (to === p) return { file: p };
-      if (fs.existsSync(to)) throw new Error(`There’s already a sheet “${name}”.`);
+      // Only its capitals changed: that's itself (macOS finds it under either).
+      if (fs.existsSync(to) && !(to.toLowerCase() === p.toLowerCase())) throw new Error(`There’s already a sheet “${name}”.`);
       await sheets.flush(p);
       fs.renameSync(p, to);
       const b = sheets.open.get(p);
       sheets.open.delete(p);
       if (b && !(b instanceof Promise)) { b.file = to; sheets.open.set(to, b); b.savedAt = fs.statSync(to).mtimeMs; }
       sheets.meta.books[to] = sheets.meta.books[p] || {}; delete sheets.meta.books[p]; sheets.saveMeta();
+      share.moved('sheets', wsNow(), path.basename(p), path.basename(to));
       return { file: to };
     }
     case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
-    case 'sheets-trash': { const p = sheetPath(String(a || '')); if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be moved to the Trash here.'); await shell.trashItem(p); sheets.open.delete(p); sendPages('sheets', { list: true }); return true; }
+    case 'sheets-trash': { const p = sheetPath(String(a || '')); if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be moved to the Trash here.'); await shell.trashItem(p); sheets.open.delete(p); share.removed('sheets', wsNow(), path.basename(p)); sendPages('sheets', { list: true }); return true; }
     case 'sheet-open': {
       const p = sheetPath(a && a.file);
       if (!p) throw new Error('That spreadsheet isn’t there any more.');
@@ -7544,7 +7572,7 @@ async function start() {
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: (body, src, signal, note) => {
-      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '' };
+      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '' };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, null); });
       return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], Object.assign(pylContext(body, note), { signal })));
     },
@@ -7625,6 +7653,7 @@ app.on('before-quit', (e) => {
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
   for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
   quitting = true;
+  for (const B of WS.values()) try { B.triggers.flush(); } catch (e) { console.error('Triggers:', e.message); }
   for (const r of taskRunners.values()) r.stop();
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
