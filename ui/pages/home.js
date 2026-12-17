@@ -140,7 +140,7 @@ function renderConns() {
       + (isOpen ? u.members.map((m) => connRowHtml(m, true)).join('') : '');
   }).join('');
   const needs = c.filter((x) => x.state === 'needs').length;
-  const count = c.length ? `${c.length}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
+  const count = c.length ? `${c.length} connection${c.length === 1 ? '' : 's'}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
   ORDER = c.map((x) => x.id);
   for (const id of [...SEL]) if (!ORDER.includes(id)) SEL.delete(id);
   const bar = SEL.size ? `<div class="pickbar"><b>${SEL.size} selected</b><button class="ui-button sm" data-act="pick-add" data-align="start" aria-haspopup="menu" aria-expanded="false">Add to${CHEVRON}</button><button class="ui-button sm" data-act="pick-move" data-align="start" aria-haspopup="menu" aria-expanded="false">Move to${CHEVRON}</button><span class="ui-spacer"></span>${SEL.size < ORDER.length ? '<button class="ui-button quiet sm" data-act="pick-all">Select all</button>' : ''}<button class="ui-button quiet sm" data-act="pick-done">Done</button></div>`
