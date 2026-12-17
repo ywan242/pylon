@@ -104,7 +104,7 @@ async function exportAs(as) {
   else if (r && r.saved) toast('Exported');
 }
 async function askDelete() {
-  if (await window.ui.confirm(`Delete “${document.title}”?`, 'It moves to the Trash.', 'Delete', { danger: true })) call('note-delete', REL);
+  if (await window.ui.confirm(`Delete “${document.title}”?`, 'It moves to the Trash.', 'Delete', { danger: true })) { clearTimeout(saveTimer); S.dirty = false; if (S.saving) await S.saving; await call('note-delete', REL); }
 }
 async function load(force) {
   const n = await call('note-get', REL);

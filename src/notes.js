@@ -23,6 +23,7 @@ class Notes extends EventEmitter {
     // Edits waiting for review (an earlier version had them): just edits now.
     for (const m of Object.values(this.meta.files)) delete m.pending;
     try { fs.rmSync(path.join(dir, SELF, 'before'), { recursive: true, force: true }); } catch (e) { /* none */ }
+    this.gone = new Set(); // deleted by you while Pylon ran: a late save doesn't bring one back
     this.ours = new Map(); // rel → when Pylon itself last wrote it (so the watcher can tell)
     this.watch();
   }
@@ -94,6 +95,7 @@ class Notes extends EventEmitter {
     const existed = fs.existsSync(p);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     KEEP.write(p, String(text));
+    this.gone.delete(rel);
     this.ours.set(rel, Date.now());
     Object.assign(m, { by: by || YOU, at: Date.now() });
     if (by && by !== YOU) m.agent = true;
@@ -108,6 +110,8 @@ class Notes extends EventEmitter {
   save(rel, text, base) {
     let now = null;
     try { now = this.read(rel); } catch (e) { /* new, or removed */ }
+    // Deleted by you with its last words still on their way here: it stays deleted.
+    if (now === null && base !== null && this.gone.has(rel)) return {};
     if (base === null || now === null || now === base || now === text) { if (now !== text) this.write(rel, text, YOU); return {}; }
     const m = merge3(base, text, now);
     if (m !== null) { this.write(rel, m, YOU); return {}; }
@@ -130,6 +134,7 @@ class Notes extends EventEmitter {
   // Deleting moves the note to .pylon/trash, never removes it.
   remove(rel, by, cause) {
     const p = this.full(rel);
+    if (!by || by === YOU) this.gone.add(rel);
     let was = '';
     try { was = fs.readFileSync(p, 'utf8'); } catch (e) { /* gone */ }
     const to = path.join(this.dir, SELF, 'trash', `${Date.now()}-${rel.replace(/[\\/]/g, '__')}`);

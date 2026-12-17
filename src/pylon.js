@@ -5,6 +5,7 @@
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
+const KEEP = require('./keep');
 const path = require('path');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs } = require('./connections');
@@ -683,13 +684,7 @@ function makePylon(o) {
   const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   // Files Pylon reads or writes for an agent: never where the agent itself may not go. Links are
   // followed first, so one can't lead there.
-  const real = (p) => {
-    const rest = [];
-    for (let d = p; ; d = path.dirname(d)) {
-      try { return path.join(fs.realpathSync(d), ...rest); } catch (e) { if (path.dirname(d) === d) return p; rest.unshift(path.basename(d)); }
-    }
-  };
-  const within = (p, dir) => p === dir || p.startsWith(dir + path.sep);
+  const { real, within } = KEEP;
   function mayTouch(file, writing) {
     const p = real(file), home = require('os').homedir(), data = real(dataDir);
     const no = (where) => { throw new Error(`${file} is in ${where}, which agents can't ${writing ? 'write to' : 'read'}.`); };

@@ -250,6 +250,8 @@ function parseText(text, now) {
     let b = readTime(m[2]), a = readTime(m[1]);
     // “9-5”, “11am-1”: the end is in the afternoon.
     if (a && b && !/am|pm/i.test(m[2]) && b[0] < 12 && b[0] * 60 + b[1] <= a[0] * 60 + a[1] && b[0] + 12 > a[0]) b = [b[0] + 12, b[1]];
+    // “3-5”: in the afternoon (“03:00-05:00” and “in the morning” say otherwise).
+    if (a && b && !/am|pm|^0|\b0\d/i.test(`${m[1]} ${m[2]}`) && a[0] >= 1 && a[0] <= 5 && b[0] < 12 && b[0] >= a[0] && !(part && part[0] < 12)) { a = [a[0] + 12, a[1]]; b = [b[0] + 12, b[1]]; }
     if (a && b) { if (!/am|pm/i.test(m[1]) && /pm/i.test(m[2]) && a[0] < 12 && a[0] + 12 <= b[0]) a = [a[0] + 12, a[1]]; t1 = a; t2 = b; }
   });
   if (!t1) took(/\b(?:at\s+)?(\d{1,2}[:.]\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i, (m) => { t1 = readTime(m[1]); if (t1 && part && part[0] >= 12 && t1[0] < 12 && !/am/i.test(m[1])) t1 = [t1[0] + 12, t1[1]]; }); // “tonight 7:30”

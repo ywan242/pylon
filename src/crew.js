@@ -10,6 +10,7 @@
 // task, Crew/<name>; the moderator takes what it made from there). What it says goes into the task's steps (kind 'crew'), where
 // the task's page draws it; the moderator gets the replies as the command's output.
 const fs = require('fs');
+const KEEP = require('./keep');
 const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
@@ -103,15 +104,13 @@ function createCrew(o) {
   function seen(p, ctx, task) {
     const abs = path.resolve(path.isAbsolute(p) ? p : path.join(taskDir(task.id), p));
     if (!fs.existsSync(abs)) throw new Error(`Nothing at ${abs}. A path without a leading / is in this task's folder.`);
-    let real = abs;
-    try { real = fs.realpathSync(abs); } catch (e) { /* as given */ }
-    const R = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
-    const inside = (d) => !!d && (real === R(d) || real.startsWith(R(d) + path.sep));
+    const real = KEEP.real(abs), R = KEEP.real;
+    const inside = (d) => !!d && KEEP.within(real, R(d));
     if (inside(dataDir) || (sshDir && inside(sshDir))) throw new Error('A member can’t read Pylon’s own data.');
     if (inside(taskDir(task.id)) || inside(filesRoot)) return abs;
     const home = R(os.homedir());
-    const rel = real.startsWith(home + path.sep) ? real.slice(home.length + 1) : null;
-    if (rel === null || /^\./.test(rel) || /^Library(\/|$)/.test(rel)) throw new Error(`${abs} is off limits to members: they read only in your home folder, not its hidden folders or Library.`);
+    const rel = KEEP.within(real, home) && real.length > home.length ? real.slice(home.length + 1) : null;
+    if (rel === null || /^\./.test(rel) || /^Library(\/|$)/i.test(rel)) throw new Error(`${abs} is off limits to members: they read only in your home folder, not its hidden folders or Library.`);
     return abs;
   }
 

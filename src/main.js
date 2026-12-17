@@ -6252,7 +6252,7 @@ async function pageCommand(t, cmd, arg) {
     case 'unsaved': t.unsaved = !!a; return true;
     case 'note-open': openNote(String(a)); return true;
     case 'note-new': { const rel = notes.create(a && a.title ? String(a.title) : 'Untitled', a && a.folder ? String(a.folder) : '', '', 'You'); openNote(rel); return rel; }
-    case 'note-delete': { const rel = String(a); const nt = noteTab(rel); notes.remove(rel); if (nt) closeTab(nt.id); return true; }
+    case 'note-delete': { const rel = String(a); const nt = noteTab(rel); if (nt) nt.unsaved = false; notes.remove(rel); if (nt) closeTab(nt.id); return true; }
     case 'note-reveal': shell.showItemInFolder(notes.full(String(a))); return true;
     case 'notes-folder': shell.openPath(notes.dir); return true;
     // Designs' pages.

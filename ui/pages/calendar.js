@@ -112,31 +112,37 @@ function week() {
   if (ad.length) h += `<div class="allday"><div class="lab">All day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
   h += `<div class="wscroll" id="wscroll"><div class="wgrid" style="--h:${HPX}px;height:${24 * HPX}px"><div class="hrs">${[...Array(23)].map((_, i) => `<span style="top:${(i + 1) * HPX}px">${i + 1}</span>`).join('')}</div><div class="lines"></div>`;
   for (const d of days) {
-    const dayItems = items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start));
+    // What's on that day: an entry over midnight ends at the foot of the day, and goes on at the top of the next.
+    const next = addDays(d, 1), dayItems = [];
+    for (const it of items) {
+      if (it.allDay) continue;
+      const s = parse(it.start), e = (it.end && parse(it.end)) || new Date(s.getTime() + 1800000);
+      if (s >= next || (e <= d && !sameDay(s, d)) || (it.kind === 'agent' && !sameDay(s, d))) continue;
+      dayItems.push({ it, s: s < d ? d : s, e: e > next ? next : e, from: s, to: e });
+    }
+    dayItems.sort((x, y) => x.s - y.s);
     // Side by side when they overlap.
     const lanes = [];
-    for (const it of dayItems) {
-      const s = parse(it.start), e = parse(it.end) || new Date(s.getTime() + 1800000);
-      it._s = s; it._e = e;
-      let lane = lanes.findIndex((l) => l <= s.getTime());
-      if (lane < 0) { lane = lanes.length; lanes.push(0); }
-      lanes[lane] = e.getTime();
-      it._lane = lane;
+    for (const x of dayItems) {
+      x.lane = lanes.findIndex((l) => l <= x.s.getTime());
+      if (x.lane < 0) { x.lane = lanes.length; lanes.push(0); }
+      lanes[x.lane] = x.e.getTime();
     }
     // Ones that overlap, directly or through another, share the width evenly: none covers another.
     for (let i = 0; i < dayItems.length;) {
       let j = i, end = 0, n = 1;
-      for (; j < dayItems.length && (j === i || dayItems[j]._s.getTime() < end); j++) { end = Math.max(end, dayItems[j]._e.getTime()); n = Math.max(n, dayItems[j]._lane + 1); }
-      for (; i < j; i++) dayItems[i]._n = n;
+      for (; j < dayItems.length && (j === i || dayItems[j].s.getTime() < end); j++) { end = Math.max(end, dayItems[j].e.getTime()); n = Math.max(n, dayItems[j].lane + 1); }
+      for (; i < j; i++) dayItems[i].n = n;
     }
     h += `<div class="col" data-day="${dk(d)}">`;
-    for (const it of dayItems) {
-      const c = cal(it.cal);
-      const top = (it._s.getHours() * 60 + it._s.getMinutes()) * HPX / 60;
-      const ht = Math.max(22, ((it._e - it._s) / 60000) * HPX / 60 - 2);
-      const w = 100 / it._n;
-      const sub = it.kind === 'agent' ? `${hm(it._s)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(it._s)} – ${hm(it._e)}`;
-      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it._n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
+    const at = (t) => (t >= next ? 1440 : t.getHours() * 60 + t.getMinutes()) * HPX / 60;
+    for (const x of dayItems) {
+      const it = x.it, c = cal(it.cal);
+      const top = Math.min(at(x.s), 24 * HPX - 24);
+      const ht = Math.max(22, at(x.e) - top - 2);
+      const w = 100 / x.n;
+      const sub = it.kind === 'agent' ? `${hm(x.from)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(x.from)} – ${hm(x.to)}`;
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
         <div class="t">${ownerChip(it)}<span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
     if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
