@@ -1272,6 +1272,7 @@ function foldStep(b, sel, on) {
   const now = document.querySelector(sel);
   if (!now) return;
   sc.scrollTop += now.getBoundingClientRect().top - y;
+  T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   const box = on && (now.closest('.srow') ? now.nextElementSibling : now.closest('.sgroup').querySelector('.sbox'));
   if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }

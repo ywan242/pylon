@@ -622,7 +622,7 @@ const AREA_OF = { on: 'triggers', trigger: 'triggers', remove: 'add', rm: 'add',
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
 // (a link to "How to pay" just opens a page). Long words are a row of text, not a button's.
-const risky = (l) => DANGER_WORDS.test(l.name) && l.name.length <= 60 && (!l.link || (l.name.length <= 30 && DANGER_WORDS.test(l.name.split(/\s+/).slice(0, 2).join(' '))));
+const risky = (l) => (l.link ? DANGER_WORDS.test(l.name) : DANGER_WORDS.test(l.name.slice(0, 60))) && (!l.link || (l.name.length <= 30 && DANGER_WORDS.test(l.name.split(/\s+/).slice(0, 2).join(' '))));
 const DANGER_WORDS = /\b(delete|remove|refund|pay|purchase|buy|place order|order now|send|post|publish|transfer|withdraw|unsubscribe|cancel (my )?(subscription|account)|close account|confirm)\b/i;
 const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'find', 'df', 'du', 'ps', 'top', 'uptime', 'whoami', 'id', 'uname', 'free', 'hostname', 'date', 'journalctl', 'pwd', 'which', 'stat', 'wc', 'sort', 'uniq', 'echo', 'env', 'printenv', 'file', 'lsblk', 'ip', 'ss', 'netstat', 'w', 'last', 'tree',
   'vm_stat', 'sw_vers', 'iostat', 'vmstat', 'nproc', 'lscpu', 'getconf', 'arch', 'cut', 'tr', 'column', 'nl', 'basename', 'dirname']);
@@ -1282,6 +1282,8 @@ function makePylon(o) {
       press = await tools.enterPresses(tab, args.submit ? args.ref : '');
       if (press && risky(press)) cls = 'danger'; else press = null;
     }
+    // ⌘Enter sends in many mail and chat apps, whatever has focus.
+    if (action === 'key' && /\b(cmd|command|meta|ctrl|control)\+(enter|return)\b/i.test(args.keys)) cls = 'danger';
     if (detail && action !== 'upload' && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
     const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
     const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
@@ -3930,7 +3932,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { mayTouch, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

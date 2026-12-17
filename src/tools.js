@@ -27,7 +27,7 @@ const KEYS = {
 };
 const MODS = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, command: 4, meta: 4, shift: 8 };
 
-function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve, offerSave, onStage }) {
+function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve, offerSave, onStage, mayRead }) {
   // Values the browser has put into pages from the vault this session. They are blanked out of
   // anything a tool sends back, whichever way an agent comes across them.
   const secrets = new Set();
@@ -463,7 +463,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     p = await aim(t, a, p);
     POINTER.click(t, p.x, p.y);
     // A file picker it opens is the user's Mac's, which an agent can't use: caught, and said.
-    const chooser = await t.catchChooser(a.ref && await sessionOf(t, a.ref)).catch(() => null);
+    const chooser = await t.catchChooser(a.ref && await sessionOf(t, a.ref)).catch(() => null), began = Date.now();
     await clickAt(t, p.x, p.y, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers) }).catch((e) => { if (!t.wc.isDestroyed()) throw e; });
     // It closed its own tab (a popup's Close): the click worked.
     const moved = await settle(t, before).catch((e) => { if (t.wc.isDestroyed()) return ''; throw e; });
@@ -477,6 +477,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const now = await page(t, `__cb.state(${JSON.stringify(a.ref)})`).catch(() => null);
       if (now && typeof now.on === 'boolean') note += now.on !== was.on ? ` It’s ${now.on ? 'checked' : 'unchecked'} now.` : now.on ? ' It was checked already, and still is.' : ' It’s still unchecked: the page didn’t take the click.';
     }
+    if (t.logs.some((l) => l.time >= began && /prompt\(\) is(?: and will)? not/.test(l.text))) note += ' The page asked for words in a pop-up box (prompt), which Pylon can’t show, so it got no answer. Look for another way to do this on the page.';
     if (t.stayed) note += ' It leads to another page, but this one asks before it’s left, as what was changed on it isn’t saved. Save it first, or open the other address with --leave.';
     return txt(`Clicked ${p.desc}.${note}${moved}`);
   });
@@ -577,7 +578,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     files: { type: 'array', items: { type: 'string' }, description: 'Full paths of the files.' },
   }, TAB), ['ref', 'files'], async (a, c) => {
     const t = pick(a); tabs.touch(t); await show(t);
-    const files = (a.files || []).map((f) => path.resolve(String(f)));
+    const files = (a.files || []).map((f) => { try { return mayRead(path.resolve(String(f).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.message); } }); // (never ~/.ssh or Pylon's own data, whoever calls)
     if (!files.length) throw new ToolError('Name the file to upload.');
     for (const f of files) { let s = null; try { s = fs.statSync(f); } catch (e) { /* none */ } if (!s || !s.isFile()) throw new ToolError(`${f} ${s ? 'is a folder, not a file' : 'isn’t there'}.`); }
     const names = files.map((f) => path.basename(f)).join(', ');
