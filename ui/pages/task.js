@@ -877,6 +877,11 @@ function renderIsland(t) {
     T.isl = mode;
   }
   const cur = uses[uses.length - 1];
+  const run = busy && [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
+  // While a crew member works, that's what is going on, and no app or site in particular.
+  const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
+  const at = crew && ((t.crew && t.crew.members) || []).find((m) => m.now), who = at ? at.name : '';
+  pill.dataset.who = who;
   const shown = uses.slice(-ISL_MAX);
   const stk = pill.firstElementChild;
   const want = shown.map((u) => u.id);
@@ -885,17 +890,14 @@ function renderIsland(t) {
     let n = [...stk.children].find((x) => x.dataset.id === u.id);
     if (!n) { n = document.createElement('span'); n.className = 'ic new'; n.dataset.id = u.id; n.innerHTML = chipOf(small(u), 20); }
     if (stk.children[i] !== n) stk.insertBefore(n, stk.children[i] || null);
-    n.classList.toggle('cur', busy && u === cur);
-    n.classList.toggle('old', busy && u !== cur);
-    n.title = u.name;
+    n.classList.toggle('cur', busy && !who && u === cur);
+    n.classList.toggle('old', busy && (who || u !== cur));
+    n.title = `Show ${u.name}`;
   });
   const extra = uses.length - shown.length;
   stk.dataset.more = extra > 0 ? '+' + extra : '';
   let text;
   if (busy) {
-    const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
-    // While a crew member works, that's what is going on, and no app or site in particular.
-    const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
     const d = crew || (run ? describe(run.cmd, run.out, run.desc).text : '');
     // Its words, and which one, when they don't say.
     const about = !crew && run && /^pyl\s+(web|api|ssh|run|memo|notes|sheet|files|calendar|designs|dashboards)\b/.test(pylPart(run.cmd)); // a step in one is about it
@@ -908,7 +910,7 @@ function renderIsland(t) {
     tx.className = 'tx' + (busy ? ' shim' : '');
     if (tx.animate) tx.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
   }
-  pill.title = busy ? 'Show it beside the task' : uses.map((u) => u.name).join(', ');
+  pill.title = who ? `Open ${who}` : `Show ${cur.name}`;
 }
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
 // the plan and the dock. It opens by itself when the task needs you. It tells main its size.
@@ -1282,15 +1284,17 @@ function markQ() {
   }
 }
 // A question that answers itself (Update Pylon): its row fills as the time runs out. Main keeps
-// the clock and decides; any key or click there stops it. A message being written stops it too.
+// the clock and decides; any key or click starts it over, and a message being written holds it.
 function countQ(auto) {
   clearInterval(T.qTimer);
   if (!auto) return;
-  if (!auto.until) { const t = document.querySelector('.qcard .qt'), f = document.querySelector('.qcard .qfill'); if (t) t.textContent = `waits for ${auto.waits}`; if (f) f.style.width = '0'; return; }
-  if (($('replyText') && $('replyText').value.trim()) || T.att.length) { call('ask-touch'); return; }
+  let said = null;
   const draw = () => {
     const f = document.querySelector('.qcard .qfill'), t = document.querySelector('.qcard .qt');
     if (!f || !t) { clearInterval(T.qTimer); return; }
+    const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length);
+    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing }); }
+    if (!auto.until) { f.style.width = '0'; t.textContent = `waits for ${auto.waits}`; return; }
     const left = Math.max(0, auto.until - Date.now());
     f.style.width = `${Math.min(100, 100 * (1 - left / auto.ms)).toFixed(1)}%`;
     t.textContent = `in ${Math.ceil(left / 1000)}s`;
@@ -1403,12 +1407,12 @@ document.addEventListener('click', async (e) => {
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
   if (act === 'isl') {
-    // The page of the one in use (or used last) beside the task.
-    const uses = (T.task && T.task.uses) || [];
-    for (let i = uses.length - 1; i >= 0; i--) {
-      const p = (T.task.pages || []).find((x) => x.conn === uses[i].id);
-      if (p) { T.pane.pick = p.tab; T.pane.open = true; renderTask(); return; }
-    }
+    // What it's on, beside the task: the icon clicked, else the one in use (or used last); a crew
+    // member at work opens as its own view.
+    const ic = el('.isl .ic'), uses = (T.task && T.task.uses) || [], last = uses[uses.length - 1];
+    if (!ic && b.dataset.who) { T.member = b.dataset.who; T.stick = true; renderTask(); return; }
+    const use = ic ? ic.dataset.id : last && last.id;
+    if (use) call('task-show', { id: T.id, use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err)));
     return;
   }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
@@ -1501,7 +1505,7 @@ document.addEventListener('paste', (e) => {
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qcard .qi'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (T.task && T.task.ask && T.task.ask.auto) call('ask-touch'); if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
 function sendState(r) {
   const b = $('sendBtn');

@@ -592,11 +592,15 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 /* In use: one dark pill above the reply box, with what the turn uses (renderIsland in task.js). */
 .islrow { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 var(--s-6) var(--s-2); flex: none; display: flex; }
 .isl { display: inline-flex; align-items: center; gap: 9px; height: 32px; max-width: 100%; padding: 0 14px 0 9px; border-radius: 16px; background: var(--ask); color: var(--ask-text); box-shadow: 0 0 0 1px var(--ask-ring), 0 1px 2px rgba(16,17,20,0.10), 0 6px 18px -6px rgba(16,17,20,0.35); white-space: nowrap; font: inherit; font-size: var(--t-sm); animation: isl-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; cursor: default; }
+.isl:not(.done):hover { background: color-mix(in srgb, var(--ask) 90%, var(--ask-text)); }
+.isl:active { opacity: 0.85; }
 .isl.done { background: none; box-shadow: none; color: var(--text-faint); padding-left: 2px; animation: none; }
 .isl .stk { display: flex; align-items: center; gap: 4px; flex: none; }
 .isl .stk[data-more]:not([data-more=""])::after { content: attr(data-more); color: var(--ask-dim); font-size: var(--t-xs); margin-left: 2px; }
 .isl .ic { position: relative; display: grid; transition: transform 300ms var(--ease-out), filter 300ms var(--ease-out), margin 300ms var(--ease-out); }
+.isl.done:hover .tx, .isl.done:hover .tx b { color: var(--text); }
 .isl .ic .chip { border-radius: 6px; }
+.isl .ic:hover { filter: none; transform: scale(1.08); }
 .isl .ic.new { animation: isl-pop 500ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 .isl .ic.old { transform: scale(0.8); margin: 0 -2px; filter: saturate(0.4) brightness(0.8); }
 .isl .ic.cur::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--ask); animation: isl-live 1.6s ease-in-out infinite; }

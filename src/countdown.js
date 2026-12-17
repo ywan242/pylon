@@ -1,9 +1,9 @@
 'use strict';
 // A question that answers itself when nobody does (the Update Pylon card): it counts only while
-// the user can see it and nothing would be cut off, starts over when they look away and come
-// back, and stops for good once they touch anything. The clock is here, in Pylon's main process;
-// the page only draws it.
-//   ms: how long. canCount(): on show, and nothing else working. changed(until): the time it goes
+// the card is on show and nothing would be cut off, and starts over when they touch anything (a
+// click, a key) or look away and come back: it goes off once Pylon has been left alone that long.
+// The clock is here, in Pylon's main process; the page only draws it.
+//   ms: how long. canCount(): on show, nothing else working, and no message being written. changed(until): the time it goes
 //   off, or 0 while it isn't counting. fire(): time's up.
 function countdown({ ms, canCount, changed, fire, every = 250 }) {
   let until = 0, over = false;
@@ -21,7 +21,7 @@ function countdown({ ms, canCount, changed, fire, every = 250 }) {
   let last = Date.now();
   const timer = setInterval(tick, every);
   return {
-    touch() { if (!over && until) { end(); set(0); } }, // seen and touched: it waits from here on
+    touch() { const now = Date.now(); if (!over && until && until - now < ms - 400) { last = now; set(now + ms); } }, // from the start again
     stop() { end(); },
   };
 }

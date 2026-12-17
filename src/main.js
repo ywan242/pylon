@@ -1327,6 +1327,26 @@ function showTab(t, taskId) {
   }
   if (!reveal(t)) tabs.select(t.id);
 }
+// Something a task uses, shown because the user asked (the pill above its reply box): its page beside
+// the task, opened again if it was closed; what has no page there (an API) opens as its own.
+const USE_KEYS = { notes: 'note:', sheets: 'sheet:', designs: 'design:', dashboards: 'dashboard:', calendar: 'cal', files: 'files' };
+async function showUse(task, use) {
+  const c = conns.get(use);
+  if (!c) return null;
+  const key = c.kind === 'app' ? USE_KEYS[c.app] || 'app:' + c.app : 'conn:' + c.id;
+  const its = (k) => k === key || (key.endsWith(':') && k.startsWith(key));
+  const find = () => { const { pages, focus } = taskPages(task), l = pages.filter((p) => its(p.key)); return l.find((p) => p.tab === focus) || l[l.length - 1]; };
+  let p = find();
+  if (!p) {
+    const shut = Object.keys(task.closedPanes || {}).filter(its).sort((x, y) => task.closedPanes[y] - task.closedPanes[x])[0];
+    if (shut) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[shut]; conns.saveTasks(); }
+    if (c.kind === 'web') await ensureWebTab(c);
+    p = find();
+  }
+  if (p) return { tab: p.tab };
+  openConn(c.id);
+  return { opened: true };
+}
 // What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
 // panel opening if it was closed, while that task is what's on screen.
 function beside(t, taskId) {
@@ -1674,6 +1694,8 @@ function taskOnShow(id) {
   const t = tabs && tabs.active;
   return !!(t && !awayNow() && kindOf(t) === 'task' && param(t, 'id') === id);
 }
+// The same, with another app in front too: its window is open, and this is what it shows.
+const taskUp = (id) => { const t = tabs && tabs.active; return !!(t && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && kindOf(t) === 'task' && param(t, 'id') === id); };
 function notifyAway(title, body, taskId) {
   if (!awayNow()) return;
   try {
@@ -1834,11 +1856,11 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
         let until = 0, waits = '';
         const show = () => { ask.auto = until || waits ? { until, waits, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); };
         count = countdown({ ms: auto.ms, canCount: () => {
-          const w = auto.waits();
+          const w = ask.writing ? 'your message' : auto.waits();
           if (w !== waits) { waits = w; show(); }
-          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskOnShow(task));
+          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task));
         },
-          changed: (u) => { until = u; show(); },
+          changed: (u) => { if (!!u !== !!until) trace('countdown ' + task, u ? 'counting' : `not counting: ${waits ? 'waits for ' + waits : 'not on show'}`); until = u; show(); },
           fire: () => {
             const t = conns.task(task);
             if (t) conns.updateTask(task, { steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: no answer in ${Math.round(auto.ms / 1000)} seconds. Went with “${auto.pick}”.`, at: Date.now() }]) });
@@ -6314,7 +6336,9 @@ async function pageCommand(t, cmd, arg) {
       if (w && w.card.buttons.some((b) => b.id === a.choice)) answer(w.id, a.choice);
       return true;
     }
-    case 'ask-touch': touched(); return true;
+    // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
+    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = !!a.on; return true; }
+    case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': {
       const q = asks.get(String(a.id));
       if (q && q.type === 'question') {
