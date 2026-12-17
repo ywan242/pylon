@@ -65,6 +65,13 @@ function readText(abs, max) {
   const as = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8';
   return new TextDecoder(as).decode(b);
 }
+// What may hold a key or a password: kept and sorted by its name, never read, searched or shown to an
+// agent. By its name, then by what's in it.
+const SECRET_NAME = /^\.?env(\..*)?$|\.env$|^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)|\.(pem|key|p12|pfx|ppk|kdbx?|jks|keystore|p8|asc|gpg|ovpn|agilekeychain|1pux|keychain(-db)?)$|^\.?(credentials?|secrets?|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)(\.[a-z]+)?$|access_?keys?( \(\d+\))?\.csv$|^rootkey.*\.csv$/i;
+const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File|\bsecret access key\s*(?:[,|\t]|$)|\baws_secret_access_key\s*[=:]|\b(?:sk-(?:ant|proj)-|sk_live_|rk_live_|ghp_|github_pat_|glpat-|xox[abp]-|AIza)[\w-]{16,}/im;
+const KEPT_UNREAD = 'Not read: it may hold a key or a password';
+// The types Files knows: a new name ending in one of these has its type already.
+const KNOWN = (ext) => PLAIN.has(ext) || SHEETS.has(ext) || IMAGES.has(ext) || TEXTUTIL.has(ext) || /^(pdf|docx|pptx|ppt|pages|key|zip|gz|tar|dmg|pkg|mp3|m4a|wav|mp4|mov|m4v|webm|svg|epub|ics|vcf|psd|ai)$/.test(ext);
 const MAX_BOOK = 80e6; // bytes of one spreadsheet, Word file or slides opened whole to read it
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u; // written without spaces between words
 // Moved, also from another disk (a rename can't cross one).
@@ -117,6 +124,7 @@ class Files extends EventEmitter {
     this.db.exec(`create table if not exists files (rel text primary key, name text, ext text, size int, mtime int, summary text default '', parts int default 0, added int);
       create table if not exists folders (rel text primary key, about text default '', pinned int default 0);
       create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
+    this.db.exec("delete from parts where text like '%PRIVATE KEY-----%'"); // read before keys were left out
     this.histFile = path.join(this.meta, 'history.json');
     this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
     this.queue = [];
@@ -236,7 +244,13 @@ class Files extends EventEmitter {
 
   /* ---------- Reading ---------- */
   // A file's text, in parts: a PDF by page, slides by slide, a spreadsheet by sheet, else in parts.
-  async extract(abs) {
+  async extract(abs, name) {
+    const no = Object.assign([], { secret: true });
+    if (SECRET_NAME.test(name || '') || SECRET_NAME.test(path.basename(abs))) return no;
+    const parts = await this.textOf(abs);
+    return SECRET_TEXT.test(parts.map((p) => p.text).join('\n')) ? no : parts;
+  }
+  async textOf(abs) {
     const ext = extOf(abs);
     try {
       const size = fs.statSync(abs).size;
@@ -300,7 +314,7 @@ class Files extends EventEmitter {
         if (ext === 'html' || ext === 'htm') text = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
         return chunks(text, 'part');
       }
-      // Another type, or none (README, .env, code): read when it is text after all.
+      // Another type, or none (README, code): read when it is text after all.
       if (size < 1e6) { const text = readText(abs, size); if (!/[\u0000\ufffd]/.test(text.slice(0, 8192))) return chunks(text, 'part'); }
     } catch (e) { return []; }
     return [];
@@ -357,7 +371,7 @@ class Files extends EventEmitter {
     ins.run(rel, '', name.replace(/[._-]+/g, ' '), '');
     for (const p of parts) ins.run(rel, p.loc, '', p.text);
     this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added) values (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || '', parts.length, (old && old.added) || now());
+      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || (parts.secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now());
     this.db.exec('commit');
     } catch (e) { this.db.exec('rollback'); throw e; }
     return parts;
@@ -480,7 +494,7 @@ class Files extends EventEmitter {
         if (it.state === 'undone') continue;
         it.state = 'reading';
         this.emit('progress', this.view(b));
-        try { it.parts = await this.extract(it.stage); } catch (e) { it.parts = []; }
+        try { it.parts = await this.extract(it.stage, it.was); } catch (e) { it.parts = []; }
         if (it.state !== 'undone') it.state = 'placing';
       }
     };
@@ -538,7 +552,7 @@ class Files extends EventEmitter {
     group.forEach((it, k) => {
       const text = (it.parts || []).map((p) => p.text).join('\n').slice(0, 2500);
       lines.push(`--- ${k + 1}. ${it.was} (${extOf(it.was) || 'no type'}, ${(fs.statSync(it.stage).size / 1024).toFixed(0)} KB)`);
-      lines.push(text ? text : '(no text could be read: decide from the name, or put it in Inbox)');
+      lines.push(text ? text : (it.parts || []).secret ? '(not read: it may hold a key. Name and file it by its name)' : '(no text could be read: decide from the name, or put it in Inbox)');
     });
     const system = [
       'You file documents for a person, into a tidy folder tree on their Mac. Answer with JSON only, no prose, in this shape:',
@@ -605,7 +619,7 @@ class Files extends EventEmitter {
     fs.mkdirSync(dir, { recursive: true });
     // A new name without its type keeps it ("Lease 2026" for "scan.pdf").
     let as = clean(name) || path.basename(from);
-    if (name && fs.statSync(from).isFile() && path.extname(from) && extOf(as) !== extOf(from)) as += path.extname(from);
+    if (name && fs.statSync(from).isFile() && path.extname(from) && extOf(as) !== extOf(from) && !KNOWN(extOf(as))) as += path.extname(from);
     // The same file under its own name, or with other capitals, isn't in its own way.
     let to = path.join(dir, as);
     try { const a = fs.statSync(to), f = fs.statSync(from); if (a.ino !== f.ino || a.dev !== f.dev) to = path.join(dir, free(dir, as)); } catch (e) { to = path.join(dir, free(dir, as)); }
