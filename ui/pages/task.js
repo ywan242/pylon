@@ -39,6 +39,31 @@ const ICONS = {
 };
 // Only touch what changed, so scrolling, focus and images stay put.
 function put(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
+// The same for the conversation, which changes all the time while an agent works: only what differs is
+// drawn again, the rest stays as it is (a card doesn't come in anew, selected text stays selected).
+// el._was: what was drawn, before anything on the page touched it, to compare with.
+function patch(el, html) {
+  if (el._html === html) return;
+  const now = document.createElement('template');
+  now.innerHTML = html;
+  if (el._was) patchKids(el, el._was, now.content); else el.replaceChildren(now.content.cloneNode(true));
+  el._html = html; el._was = now.content;
+}
+function patchKids(live, was, now) {
+  const L = [...live.childNodes], W = [...was.childNodes], N = [...now.childNodes];
+  if (L.length !== W.length) { live.replaceChildren(...N.map((n) => n.cloneNode(true))); return; }
+  let a = 0, z = 0;
+  while (a < W.length && a < N.length && W[a].isEqualNode(N[a])) a++;
+  while (z < W.length - a && z < N.length - a && W[W.length - 1 - z].isEqualNode(N[N.length - 1 - z])) z++;
+  const w = W.length - z, n = N.length - z, after = L[w] || null;
+  for (let i = a; i < Math.max(w, n); i++) {
+    if (i >= n) L[i].remove();
+    else if (i >= w) live.insertBefore(N[i].cloneNode(true), after);
+    else if (W[i].isEqualNode(N[i])) continue;
+    else if (W[i].nodeType === 1 && W[i].tagName !== 'BUTTON' && W[i].firstChild && N[i].nodeType === 1 && W[i].cloneNode(false).isEqualNode(N[i].cloneNode(false))) patchKids(L[i], W[i], N[i]);
+    else L[i].replaceWith(N[i].cloneNode(true));
+  }
+}
 function grow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
 // How long it took: seconds under a minute, then minutes, then hours and minutes.
 const took = (ms) => { const s = Math.round(ms / 1000), m = Math.round(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
@@ -1196,7 +1221,7 @@ function renderTask() {
   }
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
-  put($('convo'), h);
+  patch($('convo'), h);
   put($('plandock'), working && !member ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
