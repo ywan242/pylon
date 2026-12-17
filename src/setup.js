@@ -64,11 +64,13 @@ function setUp({ dataDir, env, changed }) {
 
   async function shellEnv() { return Object.assign({}, await env(), { HOMEBREW_NO_AUTO_UPDATE: '1', NONINTERACTIVE: '1' }); }
   function sh(script, e, ms) {
-    return new Promise((resolve) => execFile('/bin/bash', ['-c', script], { env: e, timeout: ms || 15000 }, (err, out) => resolve({ ok: !err, out: String(out || '').trim() })));
+    return new Promise((resolve) => execFile('/bin/bash', ['-c', script], { env: e, timeout: ms || 15000 }, (err, out) => resolve({ ok: !err, out: String(out || '').trim(), timedOut: !!(err && err.killed) })));
   }
   async function check(t, e) {
     // command -v first: a missing command answers quickly, without its own stand-in (Apple's git).
     const r = await sh(`command -v ${t.cmd} >/dev/null 2>&1 && { ${t.check}; }`, e || await shellEnv(), 10000);
+    // A look that ran out of time (a busy Mac) says nothing: what was found stands.
+    if (r.timedOut && found.has(t.id)) return found.get(t.id).ok;
     const ok = r.ok && !!r.out;
     found.set(t.id, { ok, version: ok ? ((r.out.split('\n')[0].match(/\d+(\.\d+)+/) || [''])[0]) : '' });
     if (ok && state.has(t.id) && state.get(t.id).state !== 'installing') state.delete(t.id);

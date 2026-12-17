@@ -42,15 +42,50 @@ async function loginEnv() {
   for (const flags of ['-ilc', '-lc']) {
     const r = await sh('/usr/bin/env', ['-i', ...base, shell, flags, "printf '\\n__BROWSER_ENV__\\n'; env -0"], { timeout: 8000 });
     const at = r.stdout.lastIndexOf('\n__BROWSER_ENV__\n');
-    if (r.code !== 0 || at < 0) continue;
+    if (r.code !== 0 || at < 0) {
+      // Only the interactive shell reads .zshrc, where nvm and the like put themselves on the PATH:
+      // when it fails or is slow (Pylon starting, a busy Mac), the last one that worked stands in.
+      if (flags === '-ilc') {
+        console.error(`Login shell (${shell} -ilc) failed: ${r.error && r.error.killed ? 'timed out' : 'exit ' + r.code} ${String(r.stderr).trim().split('\n').pop() || ''}`);
+        if (lastLogin) return Object.assign({}, lastLogin);
+      }
+      continue;
+    }
     const env = {};
     for (const pair of r.stdout.slice(at + 17).split('\0')) {
       const i = pair.indexOf('=');
       if (i > 0) env[pair.slice(0, i)] = pair.slice(i + 1);
     }
-    if (env.PATH) return env;
+    if (env.PATH) { if (flags === '-ilc') lastLogin = env; return env; }
   }
   return null;
+}
+let lastLogin = null;
+
+// Version managers' bins, for when the shell that sets them up wasn't read: nvm's default Node
+// (its alias, else the newest installed), Volta, asdf, mise, fnm.
+function managerBins() {
+  const home = os.homedir();
+  const out = [];
+  try {
+    const root = path.join(process.env.NVM_DIR || path.join(home, '.nvm'), 'versions/node');
+    const vs = fs.readdirSync(root).filter((v) => /^v\d/.test(v));
+    const num = (v) => v.slice(1).split('.').map(Number);
+    vs.sort((a, b) => { const x = num(a), y = num(b); return (y[0] - x[0]) || (y[1] - x[1]) || (y[2] - x[2]); });
+    // default → lts/* → lts/iron → v20: aliases name aliases, a few hops at most.
+    let want = 'default';
+    for (let i = 0; i < 5 && !/^v?\d/.test(want); i++) {
+      try { want = fs.readFileSync(path.join(root, '../../alias', want), 'utf8').trim(); } catch (e) { want = ''; break; }
+    }
+    want = want.replace(/^v?/, 'v');
+    const v = (/^v\d/.test(want) && vs.find((x) => x === want || x.startsWith(want + '.'))) || vs[0];
+    if (v) out.push(path.join(root, v, 'bin'));
+  } catch (e) { /* no nvm */ }
+  for (const d of ['.volta/bin', '.asdf/shims', '.local/share/mise/shims', '.fnm/aliases/default/bin', 'Library/Application Support/fnm/aliases/default/bin']) {
+    const p = path.join(home, d);
+    if (fs.existsSync(p)) out.push(p);
+  }
+  return out;
 }
 
 function cleanEnv(login) {
@@ -58,7 +93,7 @@ function cleanEnv(login) {
   // Never pass on another Claude Code session's settings.
   for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_') || k.startsWith('CLAUDE_AGENT_SDK') || k === 'ELECTRON_RUN_AS_NODE') delete env[k];
   if (!login) delete env.ANTHROPIC_BASE_URL;
-  const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+  const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', ...managerBins()]
     .filter(Boolean).join(':').split(':');
   env.PATH = Array.from(new Set(parts.filter(Boolean))).join(':');
   return env;

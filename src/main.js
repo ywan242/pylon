@@ -3757,6 +3757,14 @@ async function setupState() {
   if (s.needs !== setupNeeds) { setupNeeds = s.needs; pushState(); }
   return s;
 }
+// The tools found: looked at again when Pylon opens and, a minute on, when it comes to the front,
+// so one installed meanwhile (or a look that failed) doesn't stay "missing".
+let toolsAt = 0;
+function checkTools(now) {
+  if (!setup || (!now && Date.now() - toolsAt < 60000)) return;
+  toolsAt = Date.now();
+  setup.refresh().catch((e) => console.error('Tools:', e.message));
+}
 const checkSetup = () => setupState().then((s) => { sendPages('setupstate', s); return s; }).catch((e) => { console.error('Set up:', e.message); return null; });
 
 /* ---------- Pylon's pages ---------- */
@@ -7125,6 +7133,7 @@ async function start() {
     const now = l.filter((t) => t.kind === 'agent').map((t) => t.id + t.ok).join();
     if (now !== agentsWere) { agentsWere = now; agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   } });
+  setTimeout(() => checkTools(true), 5000);
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(calTick, 30000);
@@ -7186,7 +7195,7 @@ async function start() {
   } else newTask('');
 
   win.on('resize', layout);
-  win.on('focus', () => { checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); seenTask(); });
+  win.on('focus', () => { checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   setTimeout(checkSetup, 3000);
   checkPath().catch(() => {});
   win.on('closed', () => app.quit());
