@@ -798,13 +798,15 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const dock = $('dock');
   if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.keyFor = ''; }
   const card = $('dcard');
+  // A change in a card is drawn in place; its buttons, switched off by a click, work again then.
+  const draw = (html) => { if (card._html === html) return; patch(card, html); for (const x of card.querySelectorAll('button:disabled')) x.disabled = false; };
   if (!qq && !q && t.key) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
     if (T.keyFor !== k.title) {
       T.keyFor = k.title;
-      put(card, `<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
+      draw(`<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
         + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
         + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
@@ -822,7 +824,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const field = (f) => (f.options
         ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
         : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-      put(card, `<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
+      draw(`<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
         + `<div class="askq">${esc(p.title)}</div>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
         + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
@@ -840,7 +842,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
     const si = t.signin;
     const say = (si.title || `Sign in${w ? ` to ${w.name}` : ''}`) + (si.watching ? `. ${si.watching}.` : '');
-    put(card, `<div class="ask" role="dialog" aria-label="Sign in">`
+    draw(`<div class="ask" role="dialog" aria-label="Sign in">`
       + `<div class="askq wait"><span class="ui-spinner sm"></span><span>${esc(say)}</span></div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
       + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
   } else if (q) {
@@ -850,14 +852,14 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.opt >= opts.length) T.opt = 0;
     // The same card as the one in the corner of the window: who asks, the question, the one thing
     // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
-    put(card, `<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}">`
+    draw(`<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}" data-qid="${esc(q.id)}">`
       + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
       + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
   } else {
     T.keyFor = '';
     T.opts = null;
     T.opt = 0;
-    put(card, '');
+    draw('');
   }
   T.waitCard = qq ? '' : q ? 'approve' : t.key ? 'key' : t.pay ? 'pay' : t.signin ? 'signin' : '';
   {
@@ -868,7 +870,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
-    patch($('dbox'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    // The card and the chip each have a place of their own, so the box stays put as they come and go.
+    patch($('dbox'), `<div>${qhtml}</div><div>` + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span>${reviewBtn(!!t.review)}</div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
@@ -1456,7 +1459,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
-  else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch((err) => { b.disabled = false; toast(String((err && err.message) || err)); }); }
+  else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
