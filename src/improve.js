@@ -79,6 +79,7 @@ function makeImprove(o) {
   async function start(fresh) {
     await ensure();
     if (T.proc) return `The test copy is already running (since ${new Date(T.started).toLocaleTimeString()}). pyl pylon test restart to start it again with your latest changes.`;
+    if (T.gone) await Promise.race([T.gone, sleep(10000)]);
     if (fresh) fs.rmSync(testData, { recursive: true, force: true }), fs.rmSync(testData + '-files', { recursive: true, force: true });
     T.port = 9400 + Math.floor(Math.random() * 400);
     T.logs = [];
@@ -89,7 +90,8 @@ function makeImprove(o) {
     T.proc = spawn(exe, [src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
     T.started = Date.now();
     T.proc.stdout.on('data', log); T.proc.stderr.on('data', log);
-    T.proc.on('exit', (c) => { log(`[the test copy closed${c ? ' with code ' + c : ''}]`); T.proc = null; });
+    const p = T.proc;
+    p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); T.proc = null; });
     for (let i = 0; i < 60; i++) {
       await sleep(500);
       if (!T.proc) return `The test copy closed while starting. What it printed:\n${T.logs.slice(-60).join('\n')}`;
@@ -99,8 +101,11 @@ function makeImprove(o) {
   }
   function stop() {
     if (!T.proc) return 'The test copy isn\'t running.';
-    try { T.proc.kill(); } catch (e) { /* gone */ }
+    const p = T.proc;
     T.proc = null;
+    // The next start waits until this one is gone: two on the same data would shut each other out.
+    T.gone = new Promise((done) => p.once('exit', done));
+    try { p.kill(); } catch (e) { /* gone */ }
     return 'Stopped the test copy.';
   }
   async function pagesText() {

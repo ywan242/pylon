@@ -1832,8 +1832,15 @@ app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!counting.size) return;
   if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
 }));
+// Nobody is at Pylon: untouched, with another app in front; or in front, with the whole Mac untouched.
+function leftAlone() {
+  if (Date.now() - touchedAt < TYPING_MS) return false;
+  if (awayNow()) return true;
+  try { return require('electron').powerMonitor.getSystemIdleTime() > 300; } catch (e) { return false; }
+}
+// Other tasks at work, a crew member answering the user on a task's page too.
 function othersBusy(task) {
-  const l = conns.tasks.filter((t) => t.id !== task && (t.status === 'running' || t.status === 'needs'));
+  const l = conns.tasks.filter((t) => (t.id !== task && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
 function askUser({ task, who, question, options, multi, ms, auto }) {
@@ -1867,7 +1874,7 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
         count = countdown({ ms: auto.ms, canCount: () => {
           const w = (ask.writing && (ask.writing.page || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
-          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || Date.now() - touchedAt > TYPING_MS);
+          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || leftAlone());
         },
           changed: (u) => { if (!!u !== !!until) trace('countdown ' + task, u ? 'counting' : `not counting: ${waits ? 'waits for ' + waits : 'not on show'}`); until = u; show(); },
           fire: () => {
@@ -2940,7 +2947,7 @@ function newRunner(agent, task) {
   // Any pyl command can wait for the user (an approval, a sign-in, a guide), as long as Pylon waits
   // for an approval. Claude Code would give up on it after 10 minutes, move it to the background
   // and end its turn, so nothing would hear the user finish.
-  env.BASH_DEFAULT_TIMEOUT_MS = env.BASH_MAX_TIMEOUT_MS = String(approvalWait() + 60000);
+  env.BASH_DEFAULT_TIMEOUT_MS = env.BASH_MAX_TIMEOUT_MS = String(Math.max(approvalWait(), 32 * 60000) + 60000); // a review may take half an hour
   // The task's own folder (its files, shown on its page) and the connections' folders (scripts and
   // files kept between tasks): the agent works in the first and may write in both, and run scripts
   // there (node, python3, jq). Everything a site or server needs still goes through pyl.
@@ -7306,6 +7313,7 @@ async function start() {
     downloads,
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
+  try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: VOICE_ACTS,
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.

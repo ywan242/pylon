@@ -409,12 +409,17 @@ async function think(system, input, o) {
     const env = P ? Object.assign({}, c.env, P.env, { PATH: P.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     try { proc = spawn(c.path, args, { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
     let late = false;
+    // o.signal: whoever asked stopped waiting (Stop): so does this.
+    const quit = () => { try { proc.kill(); } catch (e) { /* gone */ } };
+    if (o.signal) { if (o.signal.aborted) quit(); else o.signal.addEventListener('abort', quit, { once: true }); }
     const timer = setTimeout(() => { late = true; try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
       clearTimeout(timer);
+      if (o.signal) o.signal.removeEventListener('abort', quit);
+      if (o.signal && o.signal.aborted) { reject(Object.assign(new Error('Stopped.'), { stopped: true })); return; }
       const a = answer(out);
       if (code === 0 && a) resolve(a);
       else reject(Object.assign(new Error(late ? 'It ran out of time.' : explain(err || (pics.length ? '' : out)) || 'Claude Code didn’t answer.'), { late }));

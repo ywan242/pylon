@@ -31,7 +31,7 @@ VERDICT: CONTINUE
 
 The verdict is one of: CONTINUE (a must is left that the agent can do), COMPLETE (no must is left: everything the user asked for is done and checked; leave the musts out), NEEDS USER (nothing is left that the agent can do without the user; the musts say what only the user can do or decide).`;
 
-const cut = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)} … (${s.length - n} more characters in the record's file)` : s; };
+const cut = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)} … (${s.length - n} more characters)` : s; };
 const line = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
 const when = (at) => (at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '');
 
@@ -47,7 +47,7 @@ function entries(task, since, whole) {
       const user = x.by !== 'pylon' && !x.from;
       add(x.at, user ? (x.answer ? 'THE USER, answering a question' : 'THE USER') : x.from ? `The task “${x.from.name}”` : 'Pylon', `${x.on ? `(about ${line(x.on, 200)}) ` : ''}${x.text || ''}${files(x.files)}`, user);
     } else if (x.kind === 'text') add(x.at, x.sub ? 'A subagent' : 'The agent', whole ? x.text : cut(x.text, 5000));
-    else if (x.kind === 'cmd') add(x.at, 'ran', `${x.desc ? x.desc + ' — ' : ''}${whole ? x.cmd : line(x.cmd, 300)}${x.state === 'error' ? ' (failed)' : ''}${x.out ? `\n    → ${whole ? cut(x.out, 4000) : line(x.out, 240)}` : ''}`);
+    else if (x.kind === 'cmd') add(x.at, 'ran', `${x.desc ? x.desc + ' — ' : ''}${whole ? x.cmd : line(x.cmd, 300)}${x.state === 'error' ? ' (failed)' : ''}${x.out ? `\n    → ${whole ? cut(x.out, 20000) : line(x.out, 240)}` : ''}`);
     else if (x.kind === 'agent') add(x.at, 'sent a subagent', `${x.title || ''}${x.out ? `\n    → ${whole ? x.out : line(x.out, 600)}` : ''}`);
     else if (x.kind === 'files') add(x.at, 'made or changed', (x.names || []).join(', '));
     else if (x.kind === 'crew' && x.op === 'msg' && whole) add(x.at, `In the crew, ${x.from}${x.to ? ` to ${x.to}` : ''}`, x.text);
@@ -90,13 +90,14 @@ const NEXT = {
 };
 // A task whose agent stopped: whether to send it on. state: the last verdict { v, musts, at }; push:
 // the sends so far for this request { asked, n, key, same }. It stops when it was sent on twice
-// for the very same list: it isn't getting anywhere, or waits for something.
+// for the very same list (it isn't getting anywhere, or waits for something), and after SENDS.
+const SENDS = 10;
 function push(state, before, asked) {
   if (!state || state.v !== 'continue' || (state.at || 0) < asked) return null;
   const key = state.musts.join('\n').toLowerCase().replace(/\W+/g, ' ').trim() || 'x';
   const b = before && before.asked === asked ? before : { n: 0, key: '', same: 0 };
   const same = b.key === key ? b.same + 1 : 1;
-  if (same > 2) return null;
+  if (same > 2 || b.n >= SENDS) return null;
   return { asked, n: b.n + 1, key, same };
 }
 

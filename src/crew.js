@@ -143,12 +143,12 @@ function createCrew(o) {
     return lines.join('\n\n');
   }
 
-  async function turn(task, c, m) {
-    if (m.review) return reviewTurn(task, c, m);
+  async function turn(task, c, m, signal) {
+    if (m.review) return reviewTurn(task, c, m, signal);
     const input = `${transcript(c, m) || '(Nothing has been said yet.)'}\n\nIt is your turn, ${m.name}.`;
     // A working member thinks with the task's own model (the user's default when it has none).
     const model = m.model || (m.can === 'work' ? (task.agent === 'claude' && task.model) || '' : settings.get('crewModel') || 'sonnet');
-    const opts = { model, ms: 240000 };
+    const opts = { model, ms: 240000, signal };
     const pat = (p) => { const d = fs.existsSync(p) && fs.statSync(p).isDirectory(); return d ? `/${p}/**` : `/${p}`; };
     const reads = (list) => list.flatMap((p) => [`Read(${pat(p)})`, `Glob(${pat(p)})`, `Grep(${pat(p)})`]);
     if (m.can === 'read' && m.sees.length) {
@@ -169,14 +169,15 @@ function createCrew(o) {
 
   // The reviewer's turn (review.js): the agent's own instructions and model, the record of the task (what's
   // new in it since its last turn, when its conversation goes on), then what was said to it.
-  async function reviewTurn(task, c, m) {
+  async function reviewTurn(task, c, m, signal) {
+    conns.updateTask(task.id, { reviewState: null }); // the last verdict is about the work before this
     const kept = task.reviewer || {};
     const file = path.join(os.tmpdir(), 'pylon-review', task.id + '.md');
     try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, RV.whole(task), { mode: 0o600 }); } catch (e) { console.error('Review record:', e.message); }
     const P = access(task.id, m.name);
     const how = o.how ? o.how(task) : {};
     const start = Date.now();
-    const ask = (session, resume, input, ms) => think([P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms });
+    const ask = (session, resume, input, ms) => think([P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms, signal });
     const input = (since) => {
       const rec = RV.record(task, since, file);
       const said = c.msgs.filter((x) => x.from !== m.name && (!x.to || x.to === m.name) && (!since || x.at > since)).map((x) => `${x.from === USER ? 'THE USER, to you' : x.from === 'Moderator' ? 'The agent, to you' : x.from}: ${x.text}`).join('\n\n');
@@ -260,7 +261,7 @@ function createCrew(o) {
         if (!m) continue;
         if (!turnsLeft(c)) return { said, limit: true };
         let text;
-        try { text = await turn(t, c, m); } catch (e) { text = ''; said.push({ from: m.name, error: e.message }); }
+        try { text = await turn(t, c, m, signal); } catch (e) { if (e.stopped) return { said, stopped: true }; text = ''; said.push({ from: m.name, error: e.message }); }
         const now = conns.task(id), c2 = crewOf(now);
         if (!c2) return { said };
         c2.turns = (c2.turns || 0) + 1;
@@ -397,7 +398,12 @@ function createCrew(o) {
     }
   }
 
-  return { cmd, talk };
+  // After a restart: nobody is at work any more, and no record is left behind (Pylon quit mid-turn).
+  function fresh() {
+    for (const t of conns.tasks) if (t.crew && (t.crew.members || []).some((m) => m.now)) { for (const m of t.crew.members) { delete m.now; delete m.nowAt; } save(t.id, t.crew); }
+    try { fs.rmSync(path.join(os.tmpdir(), 'pylon-review'), { recursive: true, force: true }); } catch (e) { /* none */ }
+  }
+  return { cmd, talk, fresh };
 }
 
 module.exports = { createCrew, HELP };
