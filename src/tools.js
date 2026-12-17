@@ -67,9 +67,11 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     if (r.err) throw new ToolError(r.err);
     return r.ok;
   };
+  // A page stuck in its own script never answers: say so, rather than wait for good.
+  const inTime = (p) => { let t; return Promise.race([p, new Promise((res, rej) => { t = setTimeout(() => rej(new Error('it has been busy for 30 s and doesn’t answer. Try again, or reload it.')), 30000); })]).finally(() => clearTimeout(t)); };
   const pageMain = async (t, call) => {
     let r;
-    try { r = await t.evalIsolated(wrap(call), 'pylon-tools'); }
+    try { r = await inTime(t.evalIsolated(wrap(call), 'pylon-tools')); }
     catch (e) { throw new ToolError('The page could not run that: ' + e.message); }
     return answer(r);
   };
@@ -80,7 +82,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   const FRAME_BASE = 100000;
   const inFrame = async (t, f, call) => {
     let r;
-    try { r = await t.evalFrame(f, wrap(call, f.no * FRAME_BASE), 'pylon-tools'); }
+    try { r = await inTime(t.evalFrame(f, wrap(call, f.no * FRAME_BASE), 'pylon-tools')); }
     catch (e) { throw new ToolError('The frame could not run that: ' + e.message); }
     return answer(r);
   };
@@ -148,8 +150,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     }
     return found;
   }
-  async function textAll(t, max) {
-    let s = await pageMain(t, `__cb.text(${max})`);
+  async function textAll(t, max, all) {
+    let s = await pageMain(t, `__cb.text(${max}, ${!!all})`);
     for (const f of await framesOf(t)) {
       if (s.length >= max) break;
       let sub = '';
@@ -178,6 +180,14 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     }
   }
 
+  // The debugger session a ref's frame runs in (none: the page's own), and the frame itself.
+  const frameOfRef = (ref) => Math.floor(Number(String(ref).replace(/^ref_/, '')) / FRAME_BASE) || 0;
+  async function sessionOf(t, ref) {
+    const no = frameOfRef(ref);
+    if (!no) return undefined;
+    const f = (await framesOf(t)).find((x) => x.no === no);
+    return f && f.session;
+  }
   async function target(t, a) {
     if (a.ref) return page(t, `__cb.point(${JSON.stringify(a.ref)})`);
     if (typeof a.x === 'number' && typeof a.y === 'number') {
@@ -271,8 +281,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     return { buf: img.toJPEG(80), mime: 'image/jpeg', size: img.getSize(), note: cs.height > 8000 ? ` The page is ${Math.ceil(cs.height)} px tall; this shows the first 8000.` : '' };
   }
 
+  const stays = (t) => new ToolError(`The page asks before it's left, as what was changed on it isn't saved: it's still ${where(t)}. Save it first, or leave it anyway with --leave.`);
   async function navigate(t, url) {
     const h = t.history();
+    t.stayed = false;
     if (url === 'back') { if (!h.canGoBack()) throw new ToolError('There is no page to go back to.'); h.goBack(); }
     else if (url === 'forward') { if (!h.canGoForward()) throw new ToolError('There is no page to go forward to.'); h.goForward(); }
     else if (url === 'reload') t.wc.reload();
@@ -280,12 +292,20 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       if (internal(normalize(url))) throw new ToolError('That is one of the browser’s own pages. Agents can’t open them; the user can, from the sidebar.');
       if (!/^(https?:|about:blank$)/i.test(normalize(url))) throw new ToolError('Only http and https addresses open here.');
       // Done when it has loaded, or shortly after its document is ready (some pages never finish).
+      const was = t.url, at = Date.now();
       const going = t.go(normalize(url));
       await sleep(150);
       const r = await Promise.race([going.then(() => 'done'), t.waitLoad(25000).then((ok) => (ok ? 'ready' : 'slow'))]);
-      if (r === 'slow') return txt(`Still loading after 25 s: ${where(t)}`);
+      if (r === 'slow') return txt(`${normalize(url)} hasn't answered after 25 s${t.url === was && was ? `; the tab still shows ${was}` : `: ${where(t)}`}. It may still come: wait, then read.`);
+      if (t.stayed) throw stays(t);
+      // A file, or an answer with no page: the tab stays where it was.
+      const err = await Promise.race([going, sleep(300)]);
+      if (err && !t.error && t.url === was && !t.wc.isLoadingMainFrame()) {
+        const d = t.got && t.got.at >= at ? t.got : null;
+        return txt(`${d ? `That address is a file, not a page: ${d.name} is downloading to the user's Downloads folder (${d.path})` : 'That address answered with no page to show'}. The tab is ${was ? `still on ${where(t)}` : 'still empty'}.`);
+      }
     }
-    if (['back', 'forward', 'reload'].includes(url)) { await sleep(150); await t.waitLoad(20000); }
+    if (['back', 'forward', 'reload'].includes(url)) { await sleep(150); await t.waitLoad(20000); if (t.stayed) throw stays(t); }
     if (t.error) return txt(`Could not open ${t.error.url}: ${t.error.desc} (${t.error.code}).`);
     return txt(`Loaded ${where(t)}${t.status ? `\nHTTP ${t.status}${t.statusText ? ' ' + t.statusText : ''}` : ''}${siteMemory(t)}`);
   }
@@ -367,8 +387,11 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   def('navigate', 'Go to an address in a tab, or pass "back", "forward" or "reload". Waits for the page to load, then gives its title, address and HTTP status.', Object.assign({
     url: { type: 'string', description: 'Address, or "back", "forward", "reload". A phrase becomes a web search.' },
+    leave: { type: 'boolean', description: 'Leave the page even if it has changes that aren’t saved.' },
   }, TAB), ['url'], async (a) => {
-    const t = pick(a); tabs.touch(t); return navigate(t, String(a.url).trim());
+    const t = pick(a); tabs.touch(t);
+    t.leaveOk = !!a.leave;
+    try { return await navigate(t, String(a.url).trim()); } finally { t.leaveOk = false; }
   });
 
   def('read_page', 'Read the page as an outline of headings, text, table rows, links, buttons and fields. Things you can act on carry a ref like ref_12 for click, type, hover, set_value and scroll. Use filter "interactive" for only the things you can click or fill. Prefer this to a screenshot for reading.', Object.assign({
@@ -392,10 +415,13 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   def('get_text', 'Get the visible text of the page, main content first.', Object.assign({
     max_chars: { type: 'number', description: 'Most characters to return. Default 50000.' },
+    all: { type: 'boolean', description: 'The whole page, not only its main part.' },
   }, TAB), [], async (a) => {
     const t = pick(a); tabs.touch(t);
     await t.waitLoad(10000);
-    return txt(`${where(t)}\n\n${await textAll(t, a.max_chars || 50000)}`);
+    const s = await textAll(t, a.max_chars || 50000, a.all);
+    const left = a.all ? 0 : await pageMain(t, '__cb.left()').catch(() => 0);
+    return Object.assign(txt(`${where(t)}\n\n${s}`), { left });
   });
 
   def('screenshot', 'Take a screenshot of what the tab shows. The image is in page pixels, so x and y read from it can go straight to click, hover or scroll. full_page captures the whole page instead (JPEG, up to 8000 px tall). The image comes back in the result and is also saved to a file, whose path is given.', Object.assign({
@@ -430,14 +456,29 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const t = pick(a); tabs.touch(t); await show(t);
     let p = await target(t, a);
     const before = t.url;
+    t.stayed = false;
+    const was = a.ref ? await page(t, `__cb.state(${JSON.stringify(a.ref)})`) : {};
+    if (was.off) throw new ToolError(`${p.desc} is disabled, so clicking it does nothing. Something else on the page has to be done first (a field to fill in, a box to tick).`);
     await POINTER.move(t, p.x, p.y, c.who);
     p = await aim(t, a, p);
     POINTER.click(t, p.x, p.y);
+    // A file picker it opens is the user's Mac's, which an agent can't use: caught, and said.
+    const chooser = await t.catchChooser(a.ref && await sessionOf(t, a.ref)).catch(() => null);
     await clickAt(t, p.x, p.y, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers) }).catch((e) => { if (!t.wc.isDestroyed()) throw e; });
     // It closed its own tab (a popup's Close): the click worked.
     const moved = await settle(t, before).catch((e) => { if (t.wc.isDestroyed()) return ''; throw e; });
+    const picker = chooser ? await chooser.end() : null;
     if (t.wc.isDestroyed()) return txt(`Clicked ${p.desc}.`);
-    return txt(`Clicked ${p.desc}.${p.covered ? ` Note: ${p.covered} was on top of it at that point.` : ''}${moved}`);
+    if (picker) return txt(`${p.desc} asks for a file. Give it one with: upload ${a.ref || '<ref>'} <path>`);
+    // Something over it took the click: not a click on it.
+    if (p.covered) return txt(`The click landed on ${p.covered}, which covers ${p.desc}. Close or move that first, then click again.${moved}`);
+    let note = was.says ? ' It’s marked as disabled, so it may have done nothing.' : '';
+    if (typeof was.on === 'boolean' && !moved) {
+      const now = await page(t, `__cb.state(${JSON.stringify(a.ref)})`).catch(() => null);
+      if (now && typeof now.on === 'boolean') note += now.on !== was.on ? ` It’s ${now.on ? 'checked' : 'unchecked'} now.` : now.on ? ' It was checked already, and still is.' : ' It’s still unchecked: the page didn’t take the click.';
+    }
+    if (t.stayed) note += ' It leads to another page, but this one asks before it’s left, as what was changed on it isn’t saved. Save it first, or open the other address with --leave.';
+    return txt(`Clicked ${p.desc}.${note}${moved}`);
   });
 
   def('type', 'Type text into the field with this ref (clicked first), or into whatever has focus. clear replaces what is in the field; submit presses Enter afterwards.', Object.assign({
@@ -447,8 +488,12 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     submit: { type: 'boolean', description: 'Press Enter after typing.' },
   }, TAB), ['text'], async (a, c) => {
     const t = pick(a); tabs.touch(t); await show(t);
-    let desc = 'the focused element';
+    let desc = 'the focused element', held = null;
+    const text = String(a.text);
     if (a.ref) {
+      const kind = await page(t, `__cb.typable(${JSON.stringify(a.ref)})`);
+      // A date, a time, a colour: the whole value at once, as its picker would put it.
+      if (kind.set) return txt(await page(t, `__cb.setValue(${JSON.stringify(a.ref)}, ${JSON.stringify(text.trim())})`) + '.');
       let p = await target(t, a);
       await POINTER.move(t, p.x, p.y, c.who);
       p = await aim(t, a, p);
@@ -457,10 +502,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       desc = p.desc;
       // Selected by the page and then by the keys themselves: code editors (Ace, Monaco, CodeMirror)
       // keep their text outside the field that has focus, so only ⌘A and Delete empty them.
-      if (a.clear) { await page(t, `__cb.select(${JSON.stringify(a.ref)})`); await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
+      if (a.clear) { await page(t, `__cb.select(${JSON.stringify(a.ref)})`); await page(t, `__cb.ready(${JSON.stringify(a.ref)})`); await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
+      held = (await page(t, `__cb.ready(${JSON.stringify(a.ref)})`)).held;
     } else if (a.clear) { await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
     // Typed a few letters at a time, so it can be watched (about a second, however long).
-    const text = String(a.text);
     await POINTER.field(t);
     await POINTER.typing(t, true);
     const step = Math.max(1, Math.ceil(text.length / 40));
@@ -471,8 +516,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     POINTER.typing(t, false);
     const before = t.url;
     let moved = '';
+    const took = a.ref ? await page(t, `__cb.typed(${JSON.stringify(a.ref)}, ${JSON.stringify(held)}, ${JSON.stringify(text.slice(0, 20000))})`).catch(() => '') : '';
     if (a.submit) { await pressKey(t, 'Enter'); moved = await settle(t, before); }
-    return txt(`Typed ${JSON.stringify(String(a.text).slice(0, 80))} into ${desc}${a.submit ? ' and pressed Enter' : ''}.${moved}`);
+    return txt(`Typed ${JSON.stringify(String(a.text).slice(0, 80))} into ${desc}${a.submit ? ' and pressed Enter' : ''}.${took}${moved}`);
   });
 
   def('key', 'Press keys: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "cmd+a", a single character, or several separated by spaces.', Object.assign({
@@ -495,12 +541,16 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const t = pick(a); tabs.touch(t); await show(t);
     if (a.ref) return txt(`Scrolled ${await page(t, `__cb.scrollTo(${JSON.stringify(a.ref)})`)} into view.`);
     const vp = await page(t, '__cb.viewport()');
+    if (a.direction && !['down', 'up', 'left', 'right'].includes(a.direction)) throw new ToolError(`Scroll down, up, left or right, not “${a.direction}”.`);
     const dir = a.direction || 'down', step = (a.amount || 5) * 100;
     const x = typeof a.x === 'number' ? a.x : Math.round(vp.w / 2), y = typeof a.y === 'number' ? a.y : Math.round(vp.h / 2);
+    const over = await page(t, `__cb.scrollMark(${x}, ${y})`);
     await mouse(t, 'mouseWheel', x, y, { deltaX: dir === 'left' ? -step : dir === 'right' ? step : 0, deltaY: dir === 'up' ? -step : dir === 'down' ? step : 0 });
     await sleep(250);
-    const after = await page(t, '__cb.viewport()');
-    return txt(`Scrolled ${dir}. The page is at ${after.y} of ${after.H} (viewport ${after.h} tall).`);
+    const now = await page(t, '__cb.scrollSaid()');
+    if (now) return txt(`Scrolled ${dir}. ${now}.`);
+    if (over.frame) return txt(`Scrolled ${dir} over a frame in the page. Read it to see where it is.`);
+    return txt(`Nothing scrolled: there's nothing more ${{ down: 'below', up: 'above', left: 'to the left', right: 'to the right' }[dir]} at that point. With a ref, that element is scrolled into view.`);
   });
 
   def('hover', 'Move the pointer over an element or point, to open menus or show tooltips.', Object.assign({}, POINT, TAB), [], async (a, c) => {
@@ -518,6 +568,40 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   }, TAB), ['ref', 'value'], async (a) => {
     const t = pick(a); tabs.touch(t);
     return txt(await page(t, `__cb.setValue(${JSON.stringify(a.ref)}, ${JSON.stringify(a.value)})`) + '.');
+  });
+
+  // A file field by its ref, or whatever opens the Mac's file picker (an "Upload" button): the
+  // files go in as if the user had picked them there.
+  def('upload', 'Put files from disk into a file field, or into the file picker that an upload button opens, by ref.', Object.assign({
+    ref: POINT.ref,
+    files: { type: 'array', items: { type: 'string' }, description: 'Full paths of the files.' },
+  }, TAB), ['ref', 'files'], async (a, c) => {
+    const t = pick(a); tabs.touch(t); await show(t);
+    const files = (a.files || []).map((f) => path.resolve(String(f)));
+    if (!files.length) throw new ToolError('Name the file to upload.');
+    for (const f of files) { let s = null; try { s = fs.statSync(f); } catch (e) { /* none */ } if (!s || !s.isFile()) throw new ToolError(`${f} ${s ? 'is a folder, not a file' : 'isn’t there'}.`); }
+    const names = files.map((f) => path.basename(f)).join(', ');
+    const was = await page(t, `__cb.state(${JSON.stringify(a.ref)})`);
+    if (was.off) throw new ToolError('That field is disabled now. Something else on the page has to be done first.');
+    const session = await sessionOf(t, a.ref);
+    if (was.file) {
+      if (files.length > 1 && !was.many) throw new ToolError('That field takes one file at a time.');
+      const f = session && (await framesOf(t)).find((x) => x.no === frameOfRef(a.ref)), before = t.url;
+      const desc = await page(t, `__cb.describe(${JSON.stringify(a.ref)})`);
+      const { result } = await t.cdp('Runtime.evaluate', { expression: `window.__cb.el(${JSON.stringify(a.ref)})`, contextId: f ? t.fworlds[f.frameId + '|pylon-tools'] : t.worlds['pylon-tools'] }, session);
+      await t.cdp('DOM.setFileInputFiles', { files, objectId: result.objectId }, session);
+      return txt(`Put ${names} in ${desc}.${await settle(t, before)}`);
+    }
+    const p = await target(t, a), before = t.url;
+    await POINTER.move(t, p.x, p.y, c.who);
+    const chooser = await t.catchChooser(session);
+    let got = null;
+    try { POINTER.click(t, p.x, p.y); await clickAt(t, p.x, p.y, {}); got = await chooser.wait(4000); } finally { if (!got) await chooser.end(); }
+    if (!got) throw new ToolError(`${p.desc} didn't ask for a file. Read the page: it may have opened a menu or a box with the upload button in it.`);
+    if (files.length > 1 && got.mode !== 'selectMultiple') { await chooser.end(); throw new ToolError('It takes one file at a time.'); }
+    await t.cdp('DOM.setFileInputFiles', { files, backendNodeId: got.backendNodeId }, got.session);
+    await chooser.end();
+    return txt(`Gave ${names} to ${p.desc}.${await settle(t, before)}`);
   });
 
   def('wait', 'Wait some seconds, or until text or a CSS selector appears on the page.', Object.assign({
@@ -739,13 +823,13 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     screenshot: ['Screenshot', READ], wait: ['Wait', READ], console: ['Read console', READ], network: ['Read network', READ],
     navigate: ['Navigate', MOVE], tab_new: ['New tab', MOVE], tab_select: ['Switch tab', MOVE], tab_close: ['Close tab', MOVE],
     scroll: ['Scroll', MOVE], hover: ['Hover', MOVE],
-    click: ['Click', ACT], type: ['Type', ACT], key: ['Press keys', ACT], set_value: ['Set field', ACT],
+    upload: ['Upload files', ACT], click: ['Click', ACT], type: ['Type', ACT], key: ['Press keys', ACT], set_value: ['Set field', ACT],
     javascript: ['Run JavaScript', ACT], http_request: ['HTTP request', ACT],
     vault_list: ['List vault', READ], vault_fill: ['Fill from vault', ACT], vault_offer_save: ['Offer to save', MOVE],
     memory_read: ['Read memory', READ], memory_add: ['Remember', MOVE], memory_forget: ['Forget memory', ACT],
   };
   // What asks first in the mode "Ask before changes" (Settings › Approval).
-  const ASKS = { click: 'act', type: 'act', key: 'act', set_value: 'act', javascript: 'script', http_request: 'script' };
+  const ASKS = { upload: 'act', click: 'act', type: 'act', key: 'act', set_value: 'act', javascript: 'script', http_request: 'script' };
   // Tools that may be used while the browser's own page is showing: they don't touch it.
   const ANY_PAGE = new Set(['tabs_list', 'tab_new', 'tab_select', 'tab_close', 'navigate', 'http_request', 'wait', 'memory_read', 'memory_add', 'memory_forget', 'vault_list']);
   const byName = new Map(list.map((d) => [d.name, d]));
@@ -770,7 +854,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
         if (cat && !c.gate && settings && approve && settings.get('mode') === 'changes') {
           const t = tabs.active;
           const where = t ? hostOf(t.url) : '';
-          const words = { click: ['Click', 'Don’t click'], type: ['Type it', 'Don’t type'], key: ['Press', 'Don’t press'], set_value: ['Change it', 'Don’t change'], javascript: ['Run it', 'Don’t run'], http_request: ['Send', 'Don’t send'] }[name] || [];
+          const words = { upload: ['Upload', 'Don’t upload'], click: ['Click', 'Don’t click'], type: ['Type it', 'Don’t type'], key: ['Press', 'Don’t press'], set_value: ['Change it', 'Don’t change'], javascript: ['Run it', 'Don’t run'], http_request: ['Send', 'Don’t send'] }[name] || [];
           const ok = await approve({ kind: cat, who: c.who, host: '', ask: `${HINTS[name][0]}${where ? ' on ' + where : ''}?`, what: name === 'http_request' ? `${(a.method || 'GET').toUpperCase()} ${a.url}` : name === 'type' ? String(a.text || '').slice(0, 200) : name === 'javascript' ? String(a.code || '').slice(0, 300) : name === 'key' ? String(a.keys || '') : '', mono: ['http_request', 'type', 'javascript', 'key'].includes(name), yes: words[0], no: words[1] });
           if (!ok) throw new ToolError('The user said no to that. Ask them how they would like to go on.');
         }
@@ -808,6 +892,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     },
     hideSecret: (v) => { if (v && String(v).length >= 4) secrets.add(String(v)); },
     inPage: page,
+    // A control's own words (asking the user about a click by ref), and what Enter would press.
+    labelOf: (t, ref) => page(t, `__cb.label(${JSON.stringify(ref)})`).catch(() => null),
+    enterPresses: (t, ref) => page(t, `__cb.enter(${JSON.stringify(ref || '')})`).catch(() => null),
     // Where a guide runs: the tab itself (no 0) and each frame from another site holding a ref.
     // run(code) runs code after the page tools in that part; show() brings the frame into view.
     frameNo: (ref) => Math.floor(Number(String(ref).replace(/^ref_/, '')) / FRAME_BASE) || 0,

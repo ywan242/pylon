@@ -801,29 +801,35 @@ const ACTIVE = new Set(['running', 'needs']);
 // ones its pyl commands went to.
 const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
 const pylCmds = (cmd) => [...ran(cmd).matchAll(new RegExp(PYL_CMD, 'g'))]; // all of them: one line can run several
+// What a step printed, to keep: its start and its end (what came of it is usually said last).
+const bothEnds = (s) => { s = s.trim(); if (s.length <= 1700) return s; const mid = s.slice(1000, -700); return `${s.slice(0, 1000)}\n… ${mid.split('\n').length} lines more …\n${s.slice(-700)}`; };
+// The apps and connections of each command (stepUses: step → ids), for the rows of steps on the
+// task's page, and what each is (used). A step that's done never changes, so it's read once.
+const usesOfStep = new WeakMap();
+function stepUses(task) {
+  const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
+  const at = {}, used = {};
+  task.steps.forEach((s, i) => {
+    if (s.kind !== 'cmd') return;
+    let names = usesOfStep.get(s);
+    if (!names) {
+      names = [];
+      // Every pyl call in it, in order (one shell line may run several).
+      if (/pyl /.test(s.cmd)) for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) names.push(m[1] ? { conn: m[2] } : { app: m[3] });
+      usesOfStep.set(s, names);
+    }
+    for (const n of names) {
+      let c = null;
+      try { c = n.conn ? conns.find(n.conn) : apps[n.app](); } catch (e) { /* no such app */ }
+      if (!c) continue;
+      at[i] = (at[i] || []).filter((id) => id !== c.id).concat(c.id);
+      if (!used[c.id]) used[c.id] = Object.assign({ id: c.id, name: c.name, app: c.kind === 'app' }, look(c));
+    }
+  });
+  return { stepUses: at, used };
+}
 // The connections a task uses. since: only its commands from then on (a running task's current
 // turn, so a connection it touched hours ago doesn't show as in use now).
-// What this turn used, in the order it last used each (the last one is the one in use now): the
-// connections of its pyl commands, and the apps it worked in. Shown above the reply box.
-function turnUses(task) {
-  const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
-  const out = [];
-  const add = (c, at) => {
-    if (!c) return;
-    const i = out.findIndex((x) => x.id === c.id);
-    if (i >= 0) out.splice(i, 1);
-    out.push(Object.assign({ id: c.id, name: c.name, kind: c.kind, at: at || 0 }, look(c)));
-  };
-  for (const s of task.steps) {
-    if (s.kind !== 'cmd' || (s.at || 0) < (task.turnAt || 0)) continue;
-    // Every pyl call in it, in order (one shell line may run several).
-    for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) {
-      if (m[1]) add(conns.find(m[2]), s.at);
-      else { try { add(apps[m[3]](), s.at); } catch (e) { /* no such app */ } }
-    }
-  }
-  return out;
-}
 function taskUses(task, since) {
   const out = new Set([task.connId, ...(task.mentions || [])].filter((id) => id && conns.get(id)));
   const steps = since ? task.steps.filter((s) => (s.at || 0) >= since) : task.steps;
@@ -1373,7 +1379,7 @@ function showTab(t, taskId) {
   }
   if (!reveal(t)) tabs.select(t.id);
 }
-// Something a task uses, shown because the user asked (the pill above its reply box): its page beside
+// Something a task uses, shown because the user asked (its icon in a row of steps): its page beside
 // the task, opened again if it was closed; what has no page there (an API) opens as its own.
 const USE_KEYS = { notes: 'note:', sheets: 'sheet:', designs: 'design:', dashboards: 'dashboard:', calendar: 'cal', files: 'files' };
 async function showUse(task, use) {
@@ -3900,7 +3906,7 @@ function wireTask(id, r) {
         }
         // Cut short by Stop (or Send now): Claude Code's "The user doesn't want to proceed…" is just that.
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
-        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text) : String(it.text || '')).slice(0, agentStep ? 8000 : 1200), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
+        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
         conns.updateTask(id, { steps });
       }
     } else if (it.kind === 'bg-end') {
@@ -6011,7 +6017,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        uses: turnUses(task), files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...stepUses(task), files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -6032,7 +6038,7 @@ async function pageCommand(t, cmd, arg) {
     case 'pane-nav': {
       const p = paneNow();
       if (!p || p.id !== a.tab) return false;
-      if (a.what === 'back' && p.history().canGoBack()) p.history().goBack();
+      if (a.what === 'back') p.step(-1);
       if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
       return true;
     }
@@ -6807,8 +6813,8 @@ async function command(cmd, arg) {
     }
     case 'voice-stop': return voice.stop();
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
-    case 'back': if (t && t.history().canGoBack()) t.history().goBack(); return true;
-    case 'forward': if (t && t.history().canGoForward()) t.history().goForward(); return true;
+    case 'back': if (t) t.step(-1); return true;
+    case 'forward': if (t) t.step(1); return true;
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
@@ -7339,6 +7345,7 @@ async function start() {
     // An agent's only when it came from its page, or a window that page opened: what you download
     // meanwhile is yours.
     const from = tabs.all().find((x) => x.wc === wc);
+    if (from) from.got = { at: Date.now(), name: item.getFilename() || 'a file', path: '' }; // told to an agent whose click or address it was
     const p = dlWait.pending && (!from || !dlWait.pending.tab || [from, from.opener].some((x) => x && x.id === dlWait.pending.tab.id)) ? dlWait.pending : null;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
@@ -7348,6 +7355,7 @@ async function start() {
       let f = path.join(dir, base);
       for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
       item.setSavePath(f);
+      if (from) from.got.path = f;
       item.once('done', (ev, state) => {
         // Said in the page it came from (a popup that closed itself: the page that opened it).
         const src = tabs.all().find((x) => x.wc === wc);
@@ -7440,6 +7448,8 @@ async function start() {
       },
       frameNo: (ref) => tools.frameNo(ref),
       guideParts: (t, refs) => tools.guideParts(t, refs),
+      labelOf: (t, ref) => tools.labelOf(t, ref),
+      enterPresses: (t, ref) => tools.enterPresses(t, ref),
     },
     showTab,
     onActivity: (e) => sendPages('activity', e),

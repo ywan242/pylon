@@ -6,7 +6,7 @@
 const T = {
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
-  picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), shots: {}, opt: 0, saidNo: false,
+  picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
   build: params.get('build') === '1', // Build an app: the agent builds one with the person
   improve: params.get('improve') === '1', // Improve Pylon's first message: the agent changes Pylon itself
@@ -228,6 +228,32 @@ function fitMenu() {
   m.style.right = `${Math.min(-6, Math.round(by.right - 8 - m.offsetWidth))}px`;
 }
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// The step running now, in words that say it's going on: "Editing task.js", not "Edited".
+const ING = { ran: 'Running', read: 'Reading', made: 'Making', took: 'Taking', wrote: 'Writing', sent: 'Sending', found: 'Finding', built: 'Building', put: 'Putting', set: 'Setting', got: 'Getting', went: 'Going', began: 'Beginning', drew: 'Drawing', kept: 'Keeping', left: 'Leaving', asked: 'Asking', brought: 'Bringing', had: 'Having', saw: 'Seeing', gave: 'Giving', chose: 'Choosing' };
+function ing(text) {
+  const m = /^([A-Za-z]+)(.*)$/s.exec(text || '');
+  if (!m) return text || '';
+  const w = m[1], l = w.toLowerCase();
+  const n = ING[l] || (/ied$/.test(l) ? w.slice(0, -3) + 'ying' : /[a-z]{2}ed$/.test(l) && !/eed$/.test(l) ? w.slice(0, -2) + 'ing' : w);
+  return n + m[2];
+}
+// What the row of the work going on says: the step running, else what the agent is doing between steps.
+function nowText(t) {
+  const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && !s.sub && s.state === 'run');
+  if (run && !/^pyl\s+crew\b/.test(pylPart(run.cmd))) {
+    const ms = Date.now() - (run.at || Date.now());
+    const ids = (t.stepUses || {})[t.steps.indexOf(run)] || [], u = (t.used || {})[ids[ids.length - 1]];
+    const said = ing(describe(run.cmd, run.out, run.desc).text);
+    return { text: u && !u.app && !said.toLowerCase().includes(u.name.toLowerCase()) ? `${said} · ${u.name}` : said, time: ms > 2000 ? clock(ms) : '', mark: u ? useChips(t, [t.steps.indexOf(run)]).replace(/^.*(<span class="ause")/, '$1') : '' };
+  }
+  // A crew member at work: its face, and what it's doing.
+  if (run && t.live) {
+    const m = ((t.crew && t.crew.members) || []).find((x) => x.now);
+    return { text: t.live.label, time: '', mark: m ? `<span class="ause" data-member="${esc(m.name)}" title="Open ${esc(m.name)}">${crewFace(m.name, 'busy')}</span>` : '' };
+  }
+  const [text, ...rest] = liveText(t).split(' · ');
+  return { text: text.replace(/…$/, '').replace(/^Working$/, 'Thinking'), time: rest.join(' · ') };
+}
 function liveText(t) {
   const L = t.live;
   if (!t.steps.length && !L) return 'Starting…';
@@ -448,7 +474,6 @@ function buildTask() {
       <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="convo" id="convo"></div></div>
       <div class="plandock" id="plandock"></div>
-      <div class="islrow" id="isl" hidden></div>
       <div class="dock" id="dock"></div>
     </div>
     <button class="ui-button ui-icon-button ptoggle" id="ptoggle" data-act="show" aria-label="Show the panel" hidden>${ICONS.split}</button>
@@ -519,6 +544,8 @@ const ICON_STEP = {
   vault: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
   shot: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><circle cx="8" cy="8" r="2.2"/>',
   add: '<path d="M8 3v10M3 8h10"/>',
+  edit: '<path d="M3 13l.7-2.9 6.9-6.9 2.2 2.2-6.9 6.9z"/>',
+  find: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>',
   file: '<path d="M4 1.8h6l3 3v9.4H4z"/>',
   steps: '<path d="M3 4.5h10M3 8h10M3 11.5h6"/>',
   chev: '<path d="M6 4l4 4-4 4"/>',
@@ -672,7 +699,7 @@ function sayHtml(text, t) {
   });
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
-function stepHtml(s, i, t, n, showWhere) {
+function stepHtml(s, i, t, n, one) {
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${fromLine(s.from)}${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
   // What a turn made, under its answer (the ones still there).
@@ -694,9 +721,55 @@ function stepHtml(s, i, t, n, showWhere) {
     if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; renderTask(); }).catch(() => { T.shots[shot[1]] = null; }); }
     if (src !== null) extra = `<button class="thumb" ${pg ? `data-ptab="${esc(pg.tab)}" title="Show the page"` : 'title="Screenshot"'}>${src ? `<img src="${esc(src)}" alt="Screenshot">` : '<span class="ph"></span>'}</button>`;
   }
-  const detail = open ? `<div class="sdet"><div class="scmd">${esc(s.cmd)}</div>${s.out ? `<div class="sout">${esc(String(s.out).trim())}</div>` : ''}</div>` : '';
-  return `<div class="st2 ${esc(s.state || 'ok')}${open ? ' open' : ''}"><button class="sline" data-exp="${i}" title="${open ? 'Hide' : 'Show'} details">`
-    + `<span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="sn">×${n}</span>` : ''}<span class="schev">${iconSvg('chev')}</span></button>${err && !open ? `<div class="serr">${esc(errLine)}</div>` : ''}${extra}${detail}</div>`;
+  const gist = err ? errLine : s.state === 'run' ? '' : gistOf(s, d);
+  const time = s.state === 'run' ? '<span class="ui-spinner sm"></span>' : s.ms >= 1000 ? `<span class="atm">${mins(s.ms)}</span>` : '';
+  const tip = `data-exp="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} details"`;
+  const name = `<span class="sic">${iconSvg(d.icon)}</span><span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="atm">×${n}</span>` : ''}`;
+  if (one) {
+    return `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" ${tip}>${useChips(t, [i])}${name}${err ? `<span class="sbad">${esc(errLine)}</span>` : ''}${CHEV}</button></div>${open ? `<div class="sbox">${detHtml(s, i, '')}</div>` : ''}${extra}</div>`;
+  }
+  return `<div class="srow${open ? ' open' : ''}"><button class="srb" ${tip}>${name}<span class="sgist${err ? ' sbad' : ''}">${esc(gist)}</span>${time}${CHEV}</button>${open ? detHtml(s, i, extra) : ''}</div>`;
+}
+// What came of a step, in one line: the last thing it printed that says something. What only reads
+// (a file, a page) says how much there was: its last line means nothing by itself.
+function gistOf(s, d) {
+  const out = String(s.out || '').trim();
+  if (!out || /^(read|edit|write|search) /.test(s.cmd)) return '';
+  const lines = out.split('\n').map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+  if (/^(Read|Looked|Listed|Searched|Found|Asked|Show|List|Find|Get|Check the code)\b/.test(d.text) && (s.lines || lines.length) > 1) return `${s.lines || lines.length} lines`;
+  const l = lines[lines.length - 1] || '';
+  return /^[\[{<]|[{;]$/.test(l) ? `${s.lines || lines.length} line${(s.lines || lines.length) === 1 ? '' : 's'}` : short(l, 120);
+}
+// What a command did, part by part, when one line does several things.
+const SHELL_WORD = /^(for|while|until|if|then|else|elif|do|done|fi|case|esac|in|function|return|exit|local|[(){}\[\]]+)$/;
+function didList(cmd) {
+  const out = [];
+  for (const p of parts(cmd)) {
+    const w = words(p), k = w.findIndex((x) => !SHELL_WORD.test(x) && !/^[A-Za-z_]\w*=/.test(x));
+    if (k < 0 || TRIVIAL.has(w[k]) || /^[#'"\\]/.test(p)) continue;
+    const said = describe(k ? w.slice(k).map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ') : p, '').text;
+    if (said && said !== 'Ran a command' && said !== out[out.length - 1]) out.push(said);
+  }
+  return out;
+}
+const tildes = (x) => String(x || '').replace(/\/Users\/[^/\s'"]+/g, '~');
+// A step, opened: what it did, what came back, and the command itself one click further.
+function detHtml(s, i, extra) {
+  const file = /^(read|edit|write|search) ([\s\S]+)$/.exec(s.cmd);
+  const did = file ? [] : didList(s.cmd), cmd = tildes(s.cmd).trim();
+  const small = cmd.length <= 140 && !cmd.includes('\n'), shown = small || T.cmds.has(i);
+  const out = String(s.out || '').trim();
+  let h = '<div class="sdet">';
+  if (did.length > 1) h += `<div class="slab">What it did</div><ol class="sdid">${did.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}${did.length > 8 ? `<li class="more">and ${did.length - 8} more</li>` : ''}</ol>`;
+  if (out && !file) h += `<div class="slab">What came back</div><div class="sout${s.state === 'error' ? ' sbad' : ''}">${esc(tildes(out))}</div>`;
+  if (shown) h += `<div class="slab">${file ? 'File' : 'Command'}</div><div class="scmd">${esc(file && file[1] !== 'search' ? tildes(file[2]) : cmd)}</div>`;
+  h += `${extra}<div class="sfoot">${small ? '' : `<button class="ui-button quiet sm" data-scmd="${i}">${shown ? 'Hide' : 'Show'} the command</button>`}<button class="ui-button quiet sm" data-scopy="${i}">Copy ${file ? 'path' : 'command'}</button></div>`;
+  return h + '</div>';
+}
+// The apps and sites some steps were in, by their icons; a click shows that one beside the task.
+function useChips(t, at) {
+  const ids = [...new Set(at.flatMap((i) => (t.stepUses || {})[i] || []))].filter((id) => (t.used || {})[id]);
+  return ids.slice(0, 4).map((id) => `<span class="ause" data-use="${esc(id)}" title="Show ${esc(t.used[id].name)}">${chipOf(small(t.used[id]), 18)}</span>`).join('');
 }
 // What a run of steps did, in a few words: "Ran 3 commands, read 2 files".
 const KIND = {
@@ -704,6 +777,17 @@ const KIND = {
   read: ['looked at', 'page', 'pages'], shot: ['took', 'screenshot', 'screenshots'], memo: ['used', 'memo note', 'memo notes'],
   vault: ['used', 'vault item', 'vault items'], add: ['added', 'connection', 'connections'], api: ['made', 'API call', 'API calls'], run: ['ran', 'command', 'commands'],
 };
+// The same for the row of steps in the conversation: each kind by its icon, "16 commands", "2 files".
+const NOUN = { click: ['click', 'clicks'], type: ['text typed', 'texts typed'], find: ['search', 'searches'], memo: ['memo', 'memo'], read: ['page read', 'pages read'], open: ['page opened', 'pages opened'], edit: ['edit', 'edits'] };
+function sumParts(items) {
+  const n = {}, order = [];
+  items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
+  const top = order.length > 4 ? order.slice(0, 3) : order, more = order.slice(top.length).reduce((a, k) => a + n[k], 0);
+  return top.map((k) => { const [one, many] = NOUN[k] || KIND[k].slice(1); return `<span class="akind">${iconSvg(k)}${k === 'memo' ? '' : `<b>${n[k]}</b> `}<span>${n[k] === 1 ? one : many}</span></span>`; }).join('') + (more ? `<span class="akind">+${more} more</span>` : '');
+}
+// The row itself: what the work going on is (filled in by tickLive, in place), or what it came to.
+const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
+const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr || ''}><span class="amk"><i></i></span><span class="alv"></span><span class="atm"></span>${attr ? CHEV : ''}</${attr ? 'button' : 'div'}>`;
 function sumText(items) {
   const n = {}, order = [];
   items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
@@ -864,73 +948,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     countQ(qq && qq.auto);
   }
 }
-// Above the reply box: what this turn uses, in one dark pill (docs/DESIGN-SYSTEM.md, In use). While
-// it works: the icons it used (the one in use now last, with a live dot) and, in words, what it's
-// doing. After the turn: the icons, quiet, and what it used. Nodes are kept, so only what changed
-// moves: a new icon pops in, the words fade to the new ones.
-const ISL_MAX = 5;
-const ISL_LATELY = 60000;
 const TAB_LATELY = 15000; // a tab's working mark stays this long between two commands there
-function renderIsland(t) {
-  const el = $('isl');
-  if (!el) return;
-  const busy = !!t && t.status === 'running';
-  const after = !!t && ['done', 'failed', 'stopped'].includes(t.status);
-  const run = busy && [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
-  // A crew member at work: that's what is going on, and no app or site in particular.
-  const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
-  const at = crew && ((t.crew && t.crew.members) || []).find((m) => m.now), who = at ? at.name : '';
-  // While it works, only what it's in: what the command running now uses, or one before it did
-  // less than a minute ago. After the turn, all it used.
-  let uses = (t && t.uses) || [];
-  const on = (u) => !!run && u.at >= run.at;
-  clearTimeout(T.islT);
-  if (busy) {
-    uses = crew ? [] : uses.filter((u) => on(u) || Date.now() - (u.at || 0) < ISL_LATELY);
-    if (uses.length && !uses.every(on)) T.islT = setTimeout(() => renderIsland(T.member ? null : T.task), ISL_LATELY);
-  }
-  if (!(uses.length || crew) || !(busy || after)) { el.hidden = true; el.innerHTML = ''; T.isl = ''; return; }
-  el.hidden = false;
-  const mode = busy ? 'busy' : 'done';
-  let pill = el.firstElementChild;
-  if (!pill || T.isl !== mode) {
-    el.innerHTML = `<button class="isl ${mode}" data-act="isl"><span class="stk"></span><span class="tx"></span></button>`;
-    pill = el.firstElementChild;
-    T.isl = mode;
-  }
-  pill.dataset.who = who;
-  const cur = uses[uses.length - 1], now = !!cur && on(cur);
-  const shown = crew ? [{ id: 'crew:' + (who || 'crew'), who: who || 'Crew' }] : uses.slice(-ISL_MAX);
-  const stk = pill.firstElementChild;
-  const want = shown.map((u) => u.id);
-  for (const n of [...stk.children]) if (!want.includes(n.dataset.id)) n.remove();
-  shown.forEach((u, i) => {
-    let n = [...stk.children].find((x) => x.dataset.id === u.id);
-    if (!n) { n = document.createElement('span'); n.className = 'ic new'; n.dataset.id = u.id; n.innerHTML = u.who ? crewFace(u.who) : chipOf(small(u), 20); }
-    if (stk.children[i] !== n) stk.insertBefore(n, stk.children[i] || null);
-    n.classList.toggle('cur', busy && !!(u.who || (now && u === cur)));
-    n.classList.toggle('old', busy && !u.who && u !== cur);
-    n.title = u.who ? `Open ${u.who}` : `Show ${u.name}`;
-  });
-  const extra = crew ? 0 : uses.length - shown.length;
-  stk.dataset.more = extra > 0 ? '+' + extra : '';
-  let text;
-  if (crew) text = esc(crew);
-  else if (busy && now) {
-    const d = describe(run.cmd, run.out, run.desc).text;
-    // Its words, and which one, when they don't say.
-    text = d.toLowerCase().includes(cur.name.toLowerCase()) ? esc(d).replace(esc(cur.name), `<b>${esc(cur.name)}</b>`) : `${esc(d)} · <b>${esc(cur.name)}</b>`;
-  } else if (busy) text = `Just used <b>${esc(cur.name)}</b>`;
-  else text = 'Used ' + andList(uses.map((u) => `<b>${esc(u.name)}</b>`));
-  const tx = pill.lastElementChild;
-  if (tx.dataset.h !== text) {
-    tx.innerHTML = text;
-    tx.dataset.h = text;
-    tx.className = 'tx' + (crew || now ? ' shim' : '');
-    if (tx.animate) tx.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-  }
-  pill.title = crew ? (who ? `Open ${who}` : '') : `Show ${cur.name}`;
-}
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
 // the plan and the dock. It opens by itself when the task needs you. It tells main its size.
 function renderFloat() {
@@ -1090,6 +1108,7 @@ function stepsHtml(t) {
     items.push(it); last = same ? it : null;
   });
   let html = '';
+  T.liveAt = '';
   for (let j = 0; j < items.length;) {
     html += until(items[j].s.at);
     if (!items[j].cmd) {
@@ -1099,19 +1118,18 @@ function stepsHtml(t) {
     }
     const run = [];
     while (j < items.length && items[j].cmd) run.push(items[j++]);
-    const line = (it, sw) => stepHtml(it.s, it.i, t, it.n, sw);
-    if (run.length < 2) { html += `<div class="sgroup">${run.map((it) => line(it, it.sw)).join('')}</div>`; continue; }
     const gid = run[0].i;
     const open = T.groups.has(gid);
-    const busy = run.find((it) => it.s.state === 'run');
-    const bad = run.filter((it) => it.s.state === 'error').length;
-    const ws = [...new Set(run.map((it) => it.d.where).filter(Boolean))];
-    html += `<div class="sgroup fold${open ? ' gopen' : ''}"><div class="st2 ok sum"><button class="sline" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">`
-      + `<span class="stx">${esc(sumText(run))}${bad ? `<span class="sbad"> · ${bad} failed</span>` : ''}</span><span class="schev">${iconSvg('chev')}</span></button></div>`;
-    // Open: every step, in a box. Shut: only the one working now, so you can see what it's doing.
-    if (open) html += `<div class="sbox">${run.map((it, k) => line(it, ws.length === 1 ? false : k === 0 || it.sw)).join('')}</div>`;
-    else if (busy) html += line(busy, ws.length !== 1);
-    html += '</div>';
+    // The last steps of a task at work: one row of the same height all along. It says what's going
+    // on (also between steps), and settles where it is into what it came to.
+    const live = t.status === 'running' && j >= items.length;
+    if (live) T.liveAt = String(gid);
+    if (live || run.length > 1) {
+      const n = run.filter((it) => it.s.state === 'error').length;
+      const tip = `data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps"`;
+      html += `<div class="sgroup${live ? ' now' : ''}${open ? ' gopen' : ''}"><div class="ahd">${live ? liveRow(tip) : `<button class="act" ${tip} aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${CHEV}</button>`}</div>`
+        + (open ? `<div class="sbox">${run.map((it) => stepHtml(it.s, it.i, t, it.n)).join('')}</div>` : '') + '</div>';
+    } else html += stepHtml(run[0].s, run[0].i, t, run[0].n, true);
   }
   return html + cards.map(changeCard).join('');
 }
@@ -1190,7 +1208,7 @@ function renderTask() {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
     h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
   } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
-  else if (t.status === 'running') h += `<div class="cline"><span class="ui-caret"></span><span class="livetxt">${esc(liveText(t))}</span></div>`;
+  else if (t.status === 'running' && !T.liveAt) { h += `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${fromLine(m.from)}${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
@@ -1206,11 +1224,14 @@ function renderTask() {
   }
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
+  if (member || t.status !== 'running') T.liveAt = '';
+  const tall = scroller.scrollHeight, was = T.liveWas;
   patch($('convo'), h);
+  rowsMove(was);
+  tickLive();
   put($('plandock'), working && !member ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
-  renderIsland(member ? null : t);
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
@@ -1218,9 +1239,41 @@ function renderTask() {
   put($('pbar'), paneOpen ? barHtml(cur) : '');
   $('pbar').hidden = !paneOpen;
   T.cur = cur;
-  if (atEnd || T.stick) { scroller.scrollTop = scroller.scrollHeight; T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
+  T.drawnOnce = true;
   sendPane();
   if (T.howOpen || T.modeOpen) fitMenu();
+}
+// At the end of the conversation, what comes in moves the rest up in one glide, not a jump.
+const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function glide(by) {
+  const el = $('convo');
+  if (T.still || !by || Math.abs(by) < 2 || Math.abs(by) > 600 || still() || !el.animate) return;
+  const left = T.glide && T.glide.playState === 'running' ? new DOMMatrix(getComputedStyle(el).transform).m42 : 0;
+  if (T.glide) T.glide.cancel();
+  T.glide = el.animate([{ transform: `translateY(${by + left}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+}
+// The row that was going on settles into what it came to; a new one comes in.
+function rowsMove(was) {
+  const now = T.liveAt;
+  T.liveWas = now;
+  if (still() || was === undefined || was === now) return;
+  const old = was && was !== 'end' && document.querySelector(`.act[data-grp="${was}"]:not(.live), .act[data-exp="${was}"]`);
+  if (old) for (const k of old.children) k.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  // (The row under what it just said, going on as the next steps' own, isn't a new one.)
+  const live = now && was !== 'end' && document.querySelector('.act.live');
+  if (live) live.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+}
+// Steps opened or closed under a row: the row stays where it is on screen, also when it was held at
+// the top far down a long list; what opens comes in under it.
+function foldStep(b, sel, on) {
+  const sc = $('scroller'), y = b.getBoundingClientRect().top;
+  T.still = true; renderTask(); T.still = false;
+  const now = document.querySelector(sel);
+  if (!now) return;
+  sc.scrollTop += now.getBoundingClientRect().top - y;
+  const box = on && (now.closest('.srow') ? now.nextElementSibling : now.closest('.sgroup').querySelector('.sbox'));
+  if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 const BAR_ICONS = {
   back: ICONS.back, reload: ICONS.reload,
@@ -1409,8 +1462,21 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-member]'))) { T.member = b.dataset.member; T.stick = true; renderTask(); const r = $('mtalkText'); if (r) r.focus(); return; }
   if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
-  if ((b = el('[data-grp]'))) { const g = Number(b.dataset.grp); if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
-  if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); if (T.expanded.has(i)) T.expanded.delete(i); else T.expanded.add(i); renderTask(); return; }
+  // An app's or site's icon in a row of steps: its page, beside the task.
+  if ((b = el('[data-use]'))) { call('task-show', { id: T.id, use: b.dataset.use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
+  if ((b = el('[data-grp]'))) {
+    const g = Number(b.dataset.grp), on = !T.groups.has(g);
+    if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
+    foldStep(b, `[data-grp="${g}"], .act[data-exp="${g}"]`, on);
+    return;
+  }
+  if ((b = el('[data-scmd]'))) { const i = Number(b.dataset.scmd); if (T.cmds.has(i)) T.cmds.delete(i); else T.cmds.add(i); foldStep(b, `[data-scmd="${i}"]`, false); return; }
+  if ((b = el('[data-scopy]'))) {
+    const s = T.task.steps[Number(b.dataset.scopy)], f = s && /^(?:read|edit|write) ([\s\S]+)$/.exec(s.cmd);
+    if (s) navigator.clipboard.writeText(f ? f[1] : s.cmd).then(() => toast('Copied.'), () => toast('Couldn’t copy it.'));
+    return;
+  }
+  if ((b = el('[data-exp]'))) { const i = Number(b.dataset.exp); const on = !T.expanded.has(i); if (on) T.expanded.add(i); else T.expanded.delete(i); foldStep(b, `[data-exp="${i}"]`, on); return; }
   if ((b = el('[data-nav]'))) { if (T.cur) call('pane-nav', { tab: T.cur.tab, what: b.dataset.nav }); return; }
   if ((b = el('[data-fr]'))) { const r = b.getBoundingClientRect(); if (T.cur) call('frame-act', { tab: T.cur.tab, id: b.dataset.fr, rect: { x: r.left, y: r.top, width: r.width, height: r.height } }); return; }
   if ((b = el('[data-creply]'))) {
@@ -1428,15 +1494,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
-  if (act === 'isl') {
-    // What it's on, beside the task: the icon clicked, else the one in use (or used last); a crew
-    // member at work opens as its own view.
-    const ic = b.dataset.who ? null : el('.isl .ic'), uses = (T.task && T.task.uses) || [], last = uses[uses.length - 1];
-    if (!ic && b.dataset.who) { T.member = b.dataset.who; T.stick = true; renderTask(); return; }
-    const use = ic ? ic.dataset.id : last && last.id;
-    if (use && !/^crew:/.test(use)) call('task-show', { id: T.id, use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err)));
-    return;
-  }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
@@ -1612,7 +1669,29 @@ api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live
 setInterval(tickLive, 1000);
 function tickLive() {
   if (!T.task || T.task.status !== 'running') return;
-  for (const el of document.querySelectorAll('.livetxt')) el.textContent = liveText(T.task);
+  const row = document.querySelector('.act.live');
+  if (!row) return;
+  const now = nowText(T.task), tx = row.querySelector('.alv'), tm = row.querySelector('.atm');
+  // Words that go by too fast to read only flicker: each stays a moment.
+  const wait = T.liveSaid && now.text !== T.liveSaid ? 450 - (Date.now() - T.liveSaidAt) : 0;
+  clearTimeout(T.liveT);
+  if (wait > 0) T.liveT = setTimeout(tickLive, wait);
+  const text = wait > 0 ? T.liveSaid : now.text;
+  const from = row.offsetWidth, had = tx.textContent, mk = row.querySelector('.amk');
+  const mark = wait > 0 ? T.liveMark || '' : now.mark || '';
+  if (mk._mark !== mark) {
+    mk._mark = T.liveMark = mark;
+    mk.innerHTML = mark || '<i></i>';
+    mk.classList.toggle('in', !!mark);
+    if (had && mark && !still()) mk.firstChild.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
+  }
+  if (tm.textContent !== (wait > 0 ? '' : now.time)) tm.textContent = wait > 0 ? '' : now.time;
+  if (had === text) return;
+  tx.textContent = text;
+  if (text !== T.liveSaid) { T.liveSaid = text; T.liveSaidAt = Date.now(); }
+  if (!had || still()) return;
+  tx.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  if (Math.abs(row.offsetWidth - from) > 2) row.animate([{ width: from + 'px' }, { width: row.offsetWidth + 'px' }], { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
 }
 api.on('pyl', reload);
 // The agent moved on to another of its pages: show that one.

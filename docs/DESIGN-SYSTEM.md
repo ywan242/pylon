@@ -188,8 +188,8 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 | `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
 | `--ease-move` | `cubic-bezier(0.4, 0, 0.2, 1)` | things moving from one place to another on screen |
 
-Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms. Those are
-the only two loops.
+Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms; the live row
+of steps has a light passing over its words and a ring around its dot. Those are the only loops.
 
 ### Layers
 
@@ -238,7 +238,7 @@ sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 pickers, a confirm under its button). A confirm says what will happen and has the danger button on
 the right.
 
-**In use** (`.isl`, task page). One dark pill above the reply box, at its left edge, while a task works: the icons of what this turn used (rounded squares, the one in use last with a small pulsing agent-colored dot, the earlier ones smaller and dimmed; past 5, +n), and in words what it's doing, with a soft light passing over them. It rises in once (420ms); after that only what changed moves: a new icon pops in, the words fade to the new ones. When the turn ends the pill lets go: the icons stay, quiet, with "Used A and B". Clicking it shows the page of the one in use beside the task. It's for what's happening, never for a question: those are action cards.
+**Steps** (`.sgroup`, task page). What the agent did between its words is one 28px row, never a list: the icons of the apps and sites it used (a click shows that page beside the task), then counts by icon ("2 commands", "3 edits") and what failed in `--bad`. While it works, the same row is live: the icon of what's in use with a small agent-colored dot, what it's doing in words (a soft light passes over them), and the time. Only the words and the icon change, so nothing under or above moves; it stays in view above the reply box while you read further up. Opened, the steps are one line each in a box (icon, what it did, what came of it, how long); a step opens what it did part by part, what came back, and the command one click further. The row stays at the top while you're anywhere in the box, so one click closes it, and it stays where it is on screen. It's for what's happening, never for a question: those are action cards.
 
 **Action card** `ask`: the one form for anything that asks the person to decide or do something:
 an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.

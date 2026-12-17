@@ -1,5 +1,5 @@
 'use strict';
-const { WebContentsView, Menu, clipboard } = require('electron');
+const { WebContentsView, Menu, clipboard, dialog } = require('electron');
 const path = require('path');
 
 const PARTITION = 'persist:browser';
@@ -103,6 +103,10 @@ class Tab {
     this.reqs = new Map();
     this.touched = 0;
     this.vaultFilled = false;
+    this.agents = 0; // agents' commands at work in it now
+    this.agentAt = 0;
+    this.said = []; // what the page's alerts said to an agent
+    this.dialog = null; // a question of the page's (confirm) waiting for its answer
     this.src = ''; // the connection whose tabs this one is among, when its address doesn't say
     this.wire();
     this.attach();
@@ -131,6 +135,69 @@ class Tab {
       if (!this.isNewTab()) this.wc.reload();
     } else this.attach();
     this.mgr.changed(true);
+  }
+
+  /* A page's own boxes (alert, confirm) stop everything on it until they're answered.
+     Yours show as usual. One an agent's command brought up is the agent's: an alert is closed and
+     told to it, a question waits for its answer (pyl web <conn> dialog), and after a minute
+     without one it's shown to you. (Electron has no prompt(): pages that ask that way get an error.) */
+  byAgent() { return this.agents > 0 || Date.now() - this.agentAt < 4000; }
+  onDialog(info, callback) {
+    const d = { type: info.dialogType || 'alert', message: String(info.messageText || '') };
+    d.answer = (ok) => {
+      if (d.done) return;
+      d.done = true;
+      clearTimeout(d.timer);
+      if (d.box) d.box.abort();
+      if (this.dialog === d) this.dialog = null;
+      callback(!!ok, '');
+    };
+    d.show = () => {
+      if (d.done || d.box || this.mgr.win.isDestroyed()) return;
+      d.box = new AbortController();
+      let host = '';
+      try { host = new URL(this.wc.getURL()).host; } catch (e) { /* none */ }
+      dialog.showMessageBox(this.mgr.win, { message: d.message || ' ', detail: host ? `From ${host}` : '', buttons: d.type === 'confirm' ? ['OK', 'Cancel'] : ['OK'], defaultId: 0, cancelId: d.type === 'confirm' ? 1 : 0, signal: d.box.signal })
+        .then((r) => { d.box = null; d.answer(r.response === 0); }, () => {});
+    };
+    this.dialog = d;
+    if (!this.byAgent()) { d.show(); return; }
+    if (d.type === 'alert') { this.said.push(d.message.slice(0, 500)); if (this.said.length > 20) this.said.shift(); d.answer(true); return; }
+    d.timer = setTimeout(d.show, 60000);
+    if (this.onAsk) this.onAsk(d);
+  }
+  // The print box, which stops the page too: kept closed while an agent works in it (also on the
+  // page a click of its goes to), and told to it. Yours opens as usual.
+  async holdPrint(on) {
+    if (this.manual || this.wc.isDestroyed()) return;
+    const code = (ms) => `(() => {
+      const until = Date.now() + ${ms};
+      if (window.__pylPrint) { window.__pylPrint.until = until; return; }
+      const real = window.print, o = { until };
+      Object.defineProperty(window, '__pylPrint', { value: o });
+      window.print = function print() { if (Date.now() < o.until) { try { window.__pylPasskey('{"kind":"print"}'); } catch (e) { /* not attached */ } return; } return real.call(window); };
+    })();`;
+    if (on) {
+      this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: code(8000) }).then((r) => { this.printHold = r.identifier; }).catch(() => {});
+      this.cdp('Runtime.evaluate', { expression: code(60000) }).catch(() => {});
+    } else {
+      if (this.printHold) this.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.printHold }).catch(() => {});
+      this.printHold = '';
+      this.cdp('Runtime.evaluate', { expression: 'window.__pylPrint && (window.__pylPrint.until = Date.now() + 2000)' }).catch(() => {});
+    }
+  }
+  // The Mac's file picker, kept from opening while an agent clicks: what asked for it instead.
+  async catchChooser(session) {
+    let got = null, wake = () => {};
+    const on = (e, method, p, s) => { if (method === 'Page.fileChooserOpened') { got = { backendNodeId: p.backendNodeId, mode: p.mode, session: s || undefined }; wake(got); } };
+    const dbg = this.wc.debugger;
+    dbg.on('message', on);
+    const set = (enabled) => this.cdp('Page.setInterceptFileChooserDialog', { enabled }, session);
+    try { if (session) await this.cdp('Page.enable', {}, session); await set(true); } catch (e) { dbg.off('message', on); throw e; }
+    return {
+      wait: (ms) => (got ? Promise.resolve(got) : new Promise((r) => { wake = r; setTimeout(() => r(got), ms); })),
+      end: async () => { if (!this.wc.isDestroyed()) { dbg.off('message', on); await set(false).catch(() => {}); } return got; },
+    };
   }
 
   attach() {
@@ -271,14 +338,20 @@ class Tab {
   wire() {
     const wc = this.wc;
     const changed = () => this.mgr.changed();
-    wc.on('page-title-updated', (e, t) => { this.title = t; changed(); });
+    wc.on('page-title-updated', (e, t) => { this.title = t; this.titled = true; changed(); });
     wc.on('page-favicon-updated', (e, f) => {
       this.favicon = (f && f[0]) || '';
       this.mgr.onFavicon(wc.getURL(), this.favicon);
       changed();
     });
     wc.on('did-start-loading', changed);
-    wc.on('dom-ready', () => { this.domReady = Date.now(); });
+    // A page with no title of its own doesn't keep the one before's.
+    wc.on('dom-ready', () => { this.domReady = Date.now(); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
+    wc.removeAllListeners('-run-dialog');
+    wc.on('-run-dialog', (info, callback) => this.onDialog(info, callback));
+    wc.removeAllListeners('-cancel-dialogs'); // the page that asked has gone
+    wc.on('-cancel-dialogs', () => { if (this.dialog) this.dialog.answer(false); });
+    wc.on('will-prevent-unload', (e) => this.onStay(e));
     wc.on('did-stop-loading', () => { changed(); this.mgr.onLoaded(this); });
     wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
       const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : mainFrame;
@@ -287,7 +360,7 @@ class Tab {
     });
     wc.on('did-navigate', (e, url, code, text) => {
       this.worlds = {}; this.fworlds = {};
-      this.status = code; this.statusText = text || '';
+      this.status = code; this.statusText = text || ''; this.titled = false;
       this.view.setBackgroundColor(this.mgr.background(url));
       this.mgr.onVisit(url);
       this.mgr.changed(true);
@@ -344,8 +417,8 @@ class Tab {
     if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, sep);
     else if (p.selectionText) items.push({ role: 'copy' }, sep);
     items.push(
-      { label: 'Back', enabled: h.canGoBack(), click: () => h.goBack() },
-      { label: 'Forward', enabled: h.canGoForward(), click: () => h.goForward() },
+      { label: 'Back', enabled: h.canGoBack(), click: () => this.step(-1) },
+      { label: 'Forward', enabled: h.canGoForward(), click: () => this.step(1) },
       { label: 'Reload', click: () => wc.reload() },
       sep,
       { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) },
@@ -359,10 +432,13 @@ class Tab {
   }
 
   onCdp(method, p) {
-    if (method === 'Runtime.bindingCalled') {
+    if (method === 'Page.frameNavigated') { if (p.frame && !p.frame.parentId) this.mainFrame = p.frame.id; }
+    else if (method === 'Page.frameRequestedNavigation') { if (!this.mainFrame || p.frameId === this.mainFrame) this.going = { url: p.url, at: Date.now() }; }
+    else if (method === 'Runtime.bindingCalled') {
       if (p.name === '__pylPasskey') {
         let m;
         try { m = JSON.parse(p.payload); } catch (e) { m = { kind: String(p.payload || 'get') }; }
+        if (m.kind === 'print') { this.said.push('(its print box, which was kept closed)'); return; }
         m.context = p.executionContextId;
         this.mgr.onPasskey(this, m);
       }
@@ -397,7 +473,33 @@ class Tab {
     }
   }
 
+  // The page asks to stay ("changes may not be saved"). Without an answer Chromium stays, and the
+  // link you clicked just seems dead: you're asked, and Leave goes where you were going.
+  onStay(e) {
+    if (this.leaveOk) { e.preventDefault(); return; }
+    this.stayed = true;
+    if (this.byAgent() || this.staying || this.mgr.win.isDestroyed() || !this.mgr.onScreen(this)) return;
+    this.staying = true;
+    const to = this.going && Date.now() - this.going.at < 3000 ? this.going : null;
+    dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }).then((r) => {
+      this.staying = false;
+      if (r.response !== 0 || this.wc.isDestroyed()) return;
+      this.leaveOk = true;
+      setTimeout(() => { this.leaveOk = false; }, 10000);
+      if (to && to.step) this.step(to.step); else if (to && to.url && to.url !== this.wc.getURL()) this.wc.loadURL(to.url).catch(() => {}); else this.wc.reload();
+    }, () => { this.staying = false; });
+  }
+
+  // Back (-1) or forward (1).
+  step(n) {
+    const h = this.history();
+    if (n < 0 ? !h.canGoBack() : !h.canGoForward()) return false;
+    this.going = { step: n, at: Date.now() };
+    if (n < 0) h.goBack(); else h.goForward();
+    return true;
+  }
   async go(url) {
+    this.going = { url, at: Date.now() };
     this.error = null;
     this.domReady = 0;
     this.wanted = url; // what it's going to, until the page says

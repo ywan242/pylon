@@ -362,26 +362,68 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rrow .when.live { color: var(--agent); }
 
-/* A task's steps: one quiet line each ("Clicked “Send” ›"), the command and its output on click;
-   several in a row fold into one ("Opened 2 pages, clicked once ›") that opens into a box. */
-.sgroup { display: flex; flex-direction: column; margin: -2px 0; }
-.st2 { display: flex; flex-direction: column; min-width: 0; }
-.sline { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0; border: 0; background: none; text-align: left; color: var(--text-faint); align-self: flex-start; transition: color var(--d-fast) var(--ease-out); }
-.sline:hover { color: var(--text); }
+/* A task's steps: one small row for each run of them, always 28px high. While they go on it says
+   what's happening now, in place; after, what they came to ("16 commands, 1 file"), each kind by
+   its icon. A click opens the steps under it, each with its command and output on a click. */
+.sgroup { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.sgroup > .sbox { align-self: stretch; }
+/* Little room and several kinds: each is its icon and its number. */
+.sgroup { container-type: inline-size; }
+@container (max-width: 520px) { .act:not([data-kinds="1"], [data-kinds="2"]) .akind > b + span { display: none; } }
+.akind b { font-weight: inherit; }
+.act { display: inline-flex; align-items: center; gap: var(--s-2); height: 28px; max-width: 100%; min-width: 0; padding: 0 9px 0 8px; border: 0; border-radius: var(--r-md); background: var(--bg-soft); color: var(--text-dim); font: var(--t-sm)/28px var(--font); white-space: nowrap; overflow: hidden; text-align: left; transition: color var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out); }
+button.act:hover { color: var(--text); background: color-mix(in srgb, var(--bg-soft) 92%, var(--text)); }
+.act .akind { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.act .akind svg, .sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
+.sic { display: grid; flex: none; }
+.act.live { background: var(--bg); box-shadow: var(--e-0), 0 1px 2px rgba(16,17,20,0.05); padding-right: 10px; }
+button.act.live:hover { background: var(--hover); }
+.act .alv { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(90deg, var(--text-dim) 0 38%, var(--text-faint) 45%, color-mix(in srgb, var(--text-faint) 45%, var(--bg)) 50%, var(--text-faint) 55%, var(--text-dim) 62% 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: act-light 2.6s linear infinite; }
+.act .atm:empty { display: none; }
+.amk { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
+.amk i { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
+.amk i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--agent); opacity: 0; animation: act-ring 1.8s ease-out infinite; }
+@keyframes act-light { from { background-position: 125% 0; } to { background-position: -25% 0; } }
+@keyframes act-ring { 0% { transform: scale(0.5); opacity: 0.7; } 100% { transform: scale(1.25); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .act .alv { animation: none; background: none; color: var(--text-dim); } .amk i::after { animation: none; } }
 .stx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stx.mono { font: var(--t-sm) var(--mono); }
-.st2.run .stx { color: var(--text-dim); }
-.sn { flex: none; font-size: var(--t-sm); color: var(--text-faint); }
 .schev { flex: none; display: grid; place-items: center; color: var(--text-faint); transition: transform var(--d-base) var(--ease-move); }
 .schev svg { width: 12px; height: 12px; }
-.st2.open > .sline .schev, .gopen > .sum .schev, .aopen > .ahead .schev, .popen > .phead .schev { transform: rotate(90deg); }
-.sbad { color: var(--bad); }
-.serr { color: var(--bad); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: -3px 0 3px; }
-.sdet { padding: 2px 0 var(--s-2); display: flex; flex-direction: column; gap: 6px; animation: pyl-in var(--d-base) var(--ease-out); }
-.scmd { font: var(--t-sm)/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; user-select: text; }
-.sout { font: var(--t-xs)/1.55 var(--mono); color: var(--text-faint); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; user-select: text; }
-.st2 .thumb { margin: 2px 0 var(--s-1); }
-.sbox { margin: 2px 0 6px; padding: var(--s-1) var(--s-3); box-shadow: var(--e-0); border-radius: var(--r-lg); display: flex; flex-direction: column; }
+.srow.open > .srb .schev, .gopen > .ahd .schev, .aopen > .ahead .schev, .popen > .phead .schev { transform: rotate(90deg); }
+.sbad { color: var(--bad); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Opened, the row stays at the top while you're anywhere in its steps: one click closes them. */
+.ahd { max-width: 100%; display: flex; }
+.gopen > .ahd { position: sticky; top: 0; z-index: 3; align-self: stretch; margin: -8px 0 -2px; padding: 8px 0; background: linear-gradient(var(--bg) 80%, transparent); }
+/* The one going on stays in view too, above the reply box, while you read further up. */
+.sgroup.now:not(.gopen) { position: sticky; bottom: 10px; z-index: 2; }
+.sbox { box-shadow: var(--e-0); border-radius: var(--r-lg); display: flex; flex-direction: column; min-width: 0; }
+.srow { display: flex; flex-direction: column; min-width: 0; }
+.srow + .srow, .srow > .sdet { border-top: 1px solid var(--line); }
+.srb { display: flex; align-items: center; gap: var(--s-2); height: 32px; width: 100%; min-width: 0; padding: 0 var(--s-3); border: 0; background: var(--bg); color: var(--text); font: var(--t-sm) var(--font); text-align: left; white-space: nowrap; transition: background-color var(--d-fast) var(--ease-out); }
+.srow:first-child > .srb { border-radius: var(--r-lg) var(--r-lg) 0 0; } .srow:last-child:not(.open) > .srb { border-radius: 0 0 var(--r-lg) var(--r-lg); } .srow:only-child:not(.open) > .srb { border-radius: var(--r-lg); }
+.srb:hover { background: color-mix(in srgb, var(--bg) 96%, var(--text)); }
+.srow.open > .srb { background: var(--bg-soft); }
+.sbox .srow.open > .srb { position: sticky; top: 42px; z-index: 2; }
+.srb .stx { max-width: 70%; }
+.srb .sgist { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
+.srb .sgist.sbad { color: var(--bad); }
+.srb .atm, .act .atm { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.sdet { padding: 10px 14px 10px 34px; display: flex; flex-direction: column; min-width: 0; }
+.sgroup > .sbox > .sdet { padding-left: 14px; }
+.slab { color: var(--text-faint); font-size: var(--t-xs); margin-bottom: 4px; }
+.sdid { margin: 0 0 10px; padding: 0; list-style: none; counter-reset: did; color: var(--text-dim); font-size: var(--t-sm); line-height: 22px; }
+.sdid li { counter-increment: did; display: flex; gap: var(--s-2); overflow-wrap: anywhere; }
+.sdid li::before { content: counter(did); color: var(--text-faint); font-variant-numeric: tabular-nums; min-width: 12px; text-align: right; }
+.sdid li.more { color: var(--text-faint); } .sdid li.more::before { content: ''; }
+.sout, .scmd { margin-bottom: 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--bg-soft); font: var(--t-xs)/1.6 var(--mono); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; user-select: text; }
+.sout.sbad { color: var(--bad); }
+.sfoot { display: flex; gap: var(--s-1); margin: 0 -8px; }
+.sdet .thumb, .sgroup > .thumb { margin: 2px 0 var(--s-2); }
+.ause { display: grid; flex: none; line-height: 1; transition: transform var(--d-base) var(--ease-out); }
+.ause + .ause { margin-left: -4px; }
+.amk.in { width: 18px; height: 18px; position: relative; }
+.amk.in::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--bg); }
 /* A subagent: a card with its steps and answer inside. */
 .acard { box-shadow: var(--e-0); border-radius: var(--r-lg); margin: var(--s-1) 0; display: flex; flex-direction: column; min-width: 0; }
 .ahead { display: flex; align-items: center; gap: 10px; padding: var(--s-2) var(--s-3); border: 0; background: none; color: var(--text); text-align: left; min-width: 0; width: 100%; border-radius: var(--r-lg); transition: background-color var(--d-fast) var(--ease-out); }
@@ -580,31 +622,6 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .msub { color: var(--text-dim); font-size: var(--t-sm); }
 .mlog { display: flex; flex-direction: column; gap: var(--s-4); }
 
-/* In use: one dark pill above the reply box, with what the turn uses (renderIsland in task.js). */
-.islrow { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 var(--s-6) var(--s-2); flex: none; display: flex; }
-.isl { display: inline-flex; align-items: center; gap: 9px; height: 32px; max-width: 100%; padding: 0 14px 0 9px; border-radius: 16px; background: var(--ask); color: var(--ask-text); box-shadow: 0 0 0 1px var(--ask-ring), 0 1px 2px rgba(16,17,20,0.10), 0 6px 18px -6px rgba(16,17,20,0.35); white-space: nowrap; font: inherit; font-size: var(--t-sm); animation: isl-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; cursor: default; }
-.isl:not(.done):hover { background: color-mix(in srgb, var(--ask) 90%, var(--ask-text)); }
-.isl:active { opacity: 0.85; }
-.isl.done { background: none; box-shadow: none; color: var(--text-faint); padding-left: 2px; animation: none; }
-.isl .stk { display: flex; align-items: center; gap: 4px; flex: none; }
-.isl .stk[data-more]:not([data-more=""])::after { content: attr(data-more); color: var(--ask-dim); font-size: var(--t-xs); margin-left: 2px; }
-.isl .ic { position: relative; display: grid; transition: transform 300ms var(--ease-out), filter 300ms var(--ease-out), margin 300ms var(--ease-out); }
-.isl.done:hover .tx, .isl.done:hover .tx b { color: var(--text); }
-.isl .ic .chip { border-radius: 6px; }
-.isl .ic:hover { filter: none; transform: scale(1.08); }
-.isl .ic.new { animation: isl-pop 500ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-.isl .ic.old { transform: scale(0.8); margin: 0 -2px; filter: saturate(0.4) brightness(0.8); }
-.isl .ic.cur::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--ask); animation: isl-live 1.6s ease-in-out infinite; }
-.isl .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ask-dim); }
-.isl .tx b { font-weight: 500; color: var(--ask-text); }
-.isl.done .tx, .isl.done .tx b { color: var(--text-faint); }
-.isl .tx.shim { background: linear-gradient(90deg, var(--ask-dim) 0%, var(--ask-dim) 35%, var(--ask-text) 50%, var(--ask-dim) 65%, var(--ask-dim) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: isl-shim 2.4s linear infinite; }
-.isl .tx.shim b { color: transparent; }
-@keyframes isl-rise { from { opacity: 0; transform: translateY(8px) scale(0.92); } to { opacity: 1; transform: none; } }
-@keyframes isl-pop { from { opacity: 0; transform: translateX(8px) scale(0.6); } to { opacity: 1; transform: none; } }
-@keyframes isl-live { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.6; } }
-@keyframes isl-shim { from { background-position: 100% 0; } to { background-position: -50% 0; } }
-@media (prefers-reduced-motion: reduce) { .isl, .isl .ic.new, .isl .ic.cur::after, .isl .tx.shim { animation: none; } .isl .tx.shim { background: none; color: var(--ask-dim); } }
 .ptab.on { flex-shrink: 0; max-width: 200px; }
 
 /* Set up (Home): what Pylon needs on this Mac, each with its state and one button (home.js renderSetup). */

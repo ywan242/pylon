@@ -395,20 +395,25 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
   pyl web <conn> open [path|url]             open the site, or a page on it
   pyl web <conn> read [--interactive]        the page as an outline; things to act on have refs (ref_12)
   pyl web <conn> text [--out <file>]         the page's visible text, an open dialog first
-                                             (--out: all of it, into a file)
+                                             (--out: into a file, however long; --all: also what's
+                                             around the main part, like menus and sidebars)
   pyl web <conn> find "<words>"              elements matching, with refs
   pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
   pyl web <conn> type <ref> "<text>" [--clear] [--submit]
                                              --clear replaces what the field holds (code editors too);
                                              --submit presses Enter after
   pyl web <conn> type <ref> --file <path> [--clear]   long text (a policy, a script) from a file
-  pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>)
+  pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>), or set a date,
+                                             a time, a slider
+  pyl web <conn> upload <ref|"text"> <file> [<file>…]
+                                             put files in a file field, or in what an Upload button opens
+  pyl web <conn> dialog ok|cancel            answer a question the page put up in a box
   pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
-  pyl web <conn> scroll [down|up]
+  pyl web <conn> scroll [down|up|<ref>]
   pyl web <conn> screenshot [--full] [--out <file>]
                                              saves a PNG and prints its path: read that file to see it
   pyl web <conn> wait <seconds|"text">
-  pyl web <conn> back | forward | reload
+  pyl web <conn> back | forward | reload     (these and open: --leave leaves unsaved changes behind)
 
 The page's own API calls:
   pyl web <conn> requests [--match <words>]  the calls the page made (after you click "Load more", search…)
@@ -615,6 +620,9 @@ the user; it shows on that connection's or app's page, and in the Calendar's Age
 const AREA_OF = { on: 'triggers', trigger: 'triggers', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
+// A control whose press is one of those: a button that says it; a link only when it starts with it
+// (a link to "How to pay" just opens a page). Long words are a row of text, not a button's.
+const risky = (l) => DANGER_WORDS.test(l.name) && l.name.length <= 60 && (!l.link || (l.name.length <= 30 && DANGER_WORDS.test(l.name.split(/\s+/).slice(0, 2).join(' '))));
 const DANGER_WORDS = /\b(delete|remove|refund|pay|purchase|buy|place order|order now|send|post|publish|transfer|withdraw|unsubscribe|cancel (my )?(subscription|account)|close account|confirm)\b/i;
 const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'find', 'df', 'du', 'ps', 'top', 'uptime', 'whoami', 'id', 'uname', 'free', 'hostname', 'date', 'journalctl', 'pwd', 'which', 'stat', 'wc', 'sort', 'uniq', 'echo', 'env', 'printenv', 'file', 'lsblk', 'ip', 'ss', 'netstat', 'w', 'last', 'tree',
   'vm_stat', 'sw_vers', 'iostat', 'vmstat', 'nproc', 'lscpu', 'getconf', 'arch', 'cut', 'tr', 'column', 'nl', 'basename', 'dirname']);
@@ -782,11 +790,13 @@ function makePylon(o) {
   const freshSignIn = new Map(); // connection id → when
   async function signedIn(tab, conn) {
     if (tab.wc.isDestroyed()) return false;
+    if (tab.dialog && !tab.dialog.done) return true; // it stopped to ask something: no answer now
     if (tab.wc.isLoading()) await tab.waitLoad(8000);
     if (signInUrl(tab.wc.getURL())) return false;
+    if (tab.wc.isLoadingMainFrame()) return true; // the next page hasn't answered yet: nothing to ask it
     if (conn && Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000) return true;
     try {
-      return !(await tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'));
+      return !(await Promise.race([tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
     } catch (e) { return true; }
   }
   // Wait for the user to sign in, with a card on the tab; carry on by itself once they have.
@@ -922,7 +932,7 @@ function makePylon(o) {
     open: { tool: 'navigate', cls: 'read' }, back: { tool: 'navigate', cls: 'read' }, forward: { tool: 'navigate', cls: 'read' }, reload: { tool: 'navigate', cls: 'read' },
     read: { tool: 'read_page', cls: 'read' }, text: { tool: 'get_text', cls: 'read' }, find: { tool: 'find', cls: 'read' },
     screenshot: { tool: 'screenshot', cls: 'read' }, scroll: { tool: 'scroll', cls: 'read' }, wait: { tool: 'wait', cls: 'read' },
-    click: { tool: 'click', cls: 'change' }, type: { tool: 'type', cls: 'change' }, key: { tool: 'key', cls: 'change' }, select: { tool: 'set_value', cls: 'change' },
+    upload: { tool: 'upload', cls: 'change' }, click: { tool: 'click', cls: 'change' }, type: { tool: 'type', cls: 'change' }, key: { tool: 'key', cls: 'change' }, select: { tool: 'set_value', cls: 'change' },
   };
   const textOf = (r) => (r.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 
@@ -936,6 +946,8 @@ function makePylon(o) {
   // script can page through a list this way and write it to a file.
   const SECRET_HEADER = /^(cookie|authorization|proxy-authorization)$|csrf|xsrf|token|secret|session|api[-_]?key|auth/i;
   const SKIP_HEADER = /^(cookie|host|content-length|connection|origin|referer|user-agent|accept-encoding|sec-|:)/i;
+  // Text to read, or a file (a PDF, a picture) whose bytes must stay as they are.
+  const isText = (type, buf) => /json|text|xml|javascript|html|csv|urlencoded|graphql/i.test(type || '') || (!/^(image|audio|video|font)\/|pdf|zip|office/i.test(type || '') && !buf.subarray(0, 4000).includes(0) && Buffer.from(buf.toString('utf8'), 'utf8').equals(buf));
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
     if (!(await allowed(conn, 'read', who, { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to reading ${conn.name}.`, code: 2 };
@@ -957,11 +969,14 @@ function makePylon(o) {
       const x = id && tab.reqs.get(id);
       if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
       const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
-      let body = '';
-      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); body = b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body; } catch (e) { body = ''; }
+      let body = '', buf = null;
+      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); buf = Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8'); body = buf.toString('utf8'); } catch (e) { /* not kept */ }
       const out = valueOf(argv, '--out');
       let tail;
-      if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, body); tail = `Response body (${body.length} chars) saved to ${p}`; }
+      const again = `${/^(GET|HEAD)$/.test(x.method) ? 'Get it again' : 'See it when the page makes the call again, or make it again'} with: pyl web ${conn.id} fetch --like ${id} --out <file>`;
+      if (!buf || (!buf.length && x.size > 4096)) { if (x.done || out) return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\n\nIts response isn't kept (too big, or it's still coming), so there's nothing to ${out ? 'save' : 'show'}. ${again}`, code: 1 }; }
+      if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); tail = `Response body (${buf.length} bytes) saved to ${p}`; }
+      else if (buf && buf.length && !isText(x.mime, buf)) tail = `Response body: ${x.mime || 'a file'}, ${buf.length} bytes, not shown. Save it with --out <file>.`;
       else { let s = body; if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } } tail = s ? `Response body${s.length > 20000 ? ' (first 20000 chars; --out <file> for all of it)' : ''}:\n${s.slice(0, 20000)}` : '(no response body kept)'; }
       return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${x.post}` : ''}\n\n${tail}`, code: 0 };
     }
@@ -984,16 +999,28 @@ function makePylon(o) {
     if (body === undefined && base && base.post && !positional[0]) body = base.post;
     const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' ? 'danger' : 'change';
     if (cls !== 'read' && !(await allowed(conn, cls, who, { ask: `Send to ${conn.name}?`, what: `${method} ${url}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: 'Send', no: 'Don’t send' }, ctx))) return { out: `The user said no to: ${method} ${url}`, code: 2 };
-    const code = `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include'${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => ({ status: r.status, type: r.headers.get('content-type') || '', body: await r.text() }), (e) => ({ status: 0, type: '', body: '', error: String(e && e.message || e) }))`;
+    const code = `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
+      const u = new Uint8Array(await r.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+      return { status: r.status, type: r.headers.get('content-type') || '', b64: btoa(s) };
+    }).catch((e) => ({ status: 0, error: e && e.name === 'TimeoutError' ? 'no answer in 2 minutes' : String(e && e.message || e) }))`;
     let r;
     try { r = await tab.evalIsolated(code, 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
-    if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'} (a page on another site can't call this one: open a page of ${conn.name} first).`, code: 1 };
+    if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'}${r && /2 minutes/.test(r.error) ? '' : ` (a page on another site can't call this one: open a page of ${conn.name} first)`}.`, code: 1 };
     // The values Pylon added are never echoed back.
-    let text = String(r.body || '');
-    if (base) for (const [k, v] of Object.entries(base.headers || {})) if (SECRET_HEADER.test(k) && v && String(v).length >= 6) text = text.split(String(v)).join('••••');
+    let buf = Buffer.from(r.b64 || '', 'base64');
+    const plain = isText(r.type, buf);
+    let text = plain ? buf.toString('utf8') : '';
+    if (plain && base) {
+      let hid = false;
+      for (const [k, v] of Object.entries(base.headers || {})) if (SECRET_HEADER.test(k) && v && String(v).length >= 6 && text.includes(String(v))) { text = text.split(String(v)).join('••••'); hid = true; }
+      if (hid) buf = Buffer.from(text);
+    }
     const out = valueOf(argv, '--out');
-    const head = `HTTP ${r.status} · ${text.length} chars${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
-    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, text); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
+    const head = `HTTP ${r.status} · ${plain ? `${text.length} chars` : `${buf.length} bytes`}${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
+    if (!plain && !out) return { out: `${head}\n\nNot text, so not shown. Save it with --out <file>.`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
+    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
     let s = text;
     if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } }
     return { out: `${head}\n\n${s.length > 20000 ? s.slice(0, 20000) + '\n… (first 20000 chars; --out <file> for all of it)' : s}`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
@@ -1129,14 +1156,46 @@ function makePylon(o) {
   // once would click into each other's pages. The next waits for the one before; a guide (which
   // waits for the user) and wait don't hold the tab.
   const tabTurns = new Map();
+  const onCard = new Map(); // connection id → commands waiting for the user's yes: reading needn't wait for that
   function web(conn, argv, who, ctx) {
-    if (['guide', 'wait', 'manual', 'pay'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (['guide', 'wait', 'manual', 'pay', 'dialog'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
     const tail = mine.catch(() => {});
     tabTurns.set(conn.id, tail);
     tail.then(() => { if (tabTurns.get(conn.id) === tail) tabTurns.delete(conn.id); });
     return mine;
+  }
+  // A question a page put up (confirm) and stopped for: told to the agent, which answers it.
+  const dialogWords = (conn, d) => `The page is asking: “${clip(d.message, 600)}”. Nothing else works on it until that's answered: pyl web ${conn.id} dialog ok, or pyl web ${conn.id} dialog cancel.`;
+  const alertWords = (tab) => { const s = tab.said.splice(0); return s.length ? `\nThe page said: ${s.map((x) => `“${clip(x, 500)}”`).join(', ')}` : ''; };
+  async function dialogNow(conn, tab, argv, who, ctx) {
+    const d = tab.dialog, how = argv[0];
+    if (!['ok', 'cancel'].includes(how)) return { out: d ? dialogWords(conn, d) : `${conn.name}'s page isn't asking anything. (pyl web ${conn.id} dialog ok|cancel)`, code: d ? 4 : 64 };
+    if (!d || d.done) return { out: `${conn.name}'s page isn't asking anything now.`, code: 1 };
+    // Asked of you first, like the click on a button that says it.
+    if (how === 'ok' && DANGER_WORDS.test(d.message) && !(await cardFirst(conn, 'danger', who, { ask: `Answer OK on ${conn.name}?`, what: clip(d.message, 300), yes: 'OK', no: 'Don’t' }, ctx))) return { out: ctx.noAnswer ? `No answer from the user about it (the card ran out of time). That isn't a no: ask them, then try again.` : `The user said no. Answer it with: pyl web ${conn.id} dialog cancel`, code: ctx.noAnswer ? 6 : 2 };
+    if (d.done) return { out: 'It was answered meanwhile. Read the page.', code: 4 };
+    return busyIn(conn, tab, async () => { d.answer(how === 'ok'); await sleep(500); if (!tab.wc.isDestroyed() && tab.wc.isLoading()) await tab.waitLoad(12000); return { out: `Answered ${how === 'ok' ? 'OK' : 'Cancel'}. Read the page to see where it is now.`, code: 0 }; });
+  }
+  async function cardFirst(conn, cls, who, card, ctx) {
+    onCard.set(conn.id, (onCard.get(conn.id) || 0) + 1);
+    try { return await allowed(conn, cls, who, card, ctx); } finally { const n = onCard.get(conn.id) - 1; if (n > 0) onCard.set(conn.id, n); else onCard.delete(conn.id); }
+  }
+  // An agent's work in a tab, ended early when the page stops to ask something.
+  async function busyIn(conn, tab, fn) {
+    tab.agents++;
+    tab.holdPrint(true);
+    const before = tab.onAsk;
+    try {
+      const asked = new Promise((r) => { tab.onAsk = (d) => { r(d); if (before) before(d); }; });
+      const work = fn();
+      const r = await Promise.race([work, asked.then(async (d) => { await Promise.race([work, sleep(100)]); return d.done ? work : { out: dialogWords(conn, d), code: 4, asking: true }; })]);
+      work.catch(() => {});
+      const said = alertWords(tab);
+      return said && r && typeof r.out === 'string' ? Object.assign({}, r, { out: r.out + said }) : said && r && Array.isArray(r.content) ? Object.assign({}, r, { content: r.content.concat([{ type: 'text', text: said.trim() }]) }) : r;
+    } finally { tab.onAsk = before; tab.agents--; tab.agentAt = Date.now(); tab.holdPrint(false); }
   }
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
@@ -1147,14 +1206,32 @@ function makePylon(o) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
       if (!['open', 'read', 'text', 'screenshot', 'wait'].includes(action)) return { out: `The user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then repeat “${action}”.`, code: 4 };
     }
+    if (action === 'dialog') return dialogNow(conn, mt, argv.slice(1), who, ctx);
+    if (mt.dialog && !mt.dialog.done) return { out: dialogWords(conn, mt.dialog), code: 4 };
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'pay') return payHere(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
     if (action === 'save-secret' || action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
     if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
+    // A window the page opened a while after your last click (once a file was ready, say): reading
+    // goes on there, and says so.
+    const later = async () => {
+      const n = mt.actAt && !mt.wc.isDestroyed() && Date.now() - mt.actAt < 120000 && followTab ? followTab(conn, mt, mt.actAt) : null;
+      if (!n) return '';
+      mt.actAt = 0;
+      await n.waitLoad(15000).catch(() => {});
+      return `The page opened a new tab meanwhile: ${n.id} · ${n.title || '(no title)'} · ${n.url}. Your pyl web ${conn.id} commands work in it now; when it closes, they go back to ${mt.id}.\n`;
+    };
+    const moved = ['read', 'text', 'find', 'screenshot'].includes(action) ? await later() : '';
     const spec = WEB[action];
     if (!spec) throw new Error(`No web action “${action}”. See: pyl help`);
     // Options that take a value: --out <file>, --max-chars <n>.
+    if (action === 'upload') {
+      // <ref|"text"> <file…>: the files are the last words that name one.
+      const words = argv.slice(1).filter((a) => !a.startsWith('--'));
+      if (words.length < 2) throw new Error('pyl web <conn> upload <ref|"text"> <file> [<file>…]');
+      argv = ['upload', words[0]].concat(words.slice(1).map((f) => inPath(f, ctx)));
+    }
     const outFile = valueOf(argv, '--out'), maxChars = Number(valueOf(argv, '--max-chars')) || 0, fromFile = valueOf(argv, '--file');
     const valued = new Set([outFile, valueOf(argv, '--max-chars'), fromFile].filter((x) => x !== undefined));
     const flags = argv.filter((a) => a.startsWith('--'));
@@ -1167,13 +1244,15 @@ function makePylon(o) {
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       detail = args.url;
-    } else if (['back', 'forward', 'reload'].includes(action)) args.url = action;
+      if (flags.includes('--leave')) args.leave = true;
+    } else if (['back', 'forward', 'reload'].includes(action)) { args.url = action; if (flags.includes('--leave')) args.leave = true; }
     else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
     // The whole page into a file (no length cap), or a longer answer.
+    if (action === 'text' && flags.includes('--all')) args.all = true;
     if ((action === 'text' || action === 'read') && (outFile || maxChars)) args.max_chars = outFile ? 50e6 : Math.min(maxChars, 50e6);
     else if (action === 'find') { args.query = rest.join(' '); if (!args.query) throw new Error('pyl web <conn> find "<words>"'); }
     else if (action === 'screenshot') { if (flags.includes('--full')) args.full_page = true; }
-    else if (action === 'scroll') args.direction = rest[0] || 'down';
+    else if (action === 'scroll') { if (/^ref_\d+$/.test(rest[0] || '')) args.ref = rest[0]; else args.direction = rest[0] || 'down'; }
     else if (action === 'wait') { if (/^\d+(\.\d+)?$/.test(rest[0] || '')) args.seconds = Number(rest[0]); else args.text = rest.join(' '); }
     else if (action === 'key') { args.keys = rest.join(' '); detail = args.keys; }
     else if (action === 'type') {
@@ -1188,26 +1267,42 @@ function makePylon(o) {
       if (!target) throw new Error('pyl web <conn> click <ref|"text">');
       args.ref = await refFor(conn, tab, target, who, ctx);
       detail = target;
-      if (DANGER_WORDS.test(target)) cls = 'danger';
+      // Its own words, not the ref an agent names it by: what you're asked about, and whether to ask.
+      const l = await tools.labelOf(tab, args.ref);
+      if (l && l.name && /^ref_\d+$/.test(target)) detail = l.name;
+      if (DANGER_WORDS.test(target) || (l && risky(l))) cls = 'danger';
+    } else if (action === 'upload') {
+      args.files = rest.slice(1);
+      args.ref = await refFor(conn, tab, rest[0], who, ctx);
+      detail = args.files.join('\n');
     }
-    if (detail && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
+    // Enter presses the button that has focus, or sends the form.
+    let press = null;
+    if ((action === 'key' && /(^|\s)(enter|return|space)(\s|$)/i.test(args.keys)) || args.submit) {
+      press = await tools.enterPresses(tab, args.submit ? args.ref : '');
+      if (press && risky(press)) cls = 'danger'; else press = null;
+    }
+    if (detail && action !== 'upload' && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
     const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
     const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
     const card = {
       open: { ask: `Open a page on ${conn.name}?`, what: detail, yes: 'Open', no: 'Don’t open' },
       click: { ask: `Click “${short(detail)}”?`, what: `On ${conn.name}`, yes: 'Click', no: 'Don’t click' },
-      type: { ask: `Type on ${conn.name}?`, what: args.text, mono: true, yes: 'Type it', no: 'Don’t type' },
-      key: { ask: `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
+      upload: { ask: `Upload to ${conn.name}?`, what: detail, mono: true, yes: 'Upload', no: 'Don’t upload' },
+      type: { ask: press ? `Type and press “${short(press.name)}”?` : `Type on ${conn.name}?`, what: args.text, mono: true, yes: 'Type it', no: 'Don’t type' },
+      key: { ask: press ? `Press “${short(press.name)}”?` : `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
     }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
-    if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
     const since = Date.now();
-    let r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+    let r = await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
+    if (r.asking) return { out: r.out, code: 4 };
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
       await sleep(400);
       opened = followTab(conn, tab, since);
+      tab.actAt = opened ? 0 : since;
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});
         return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now (read it next); when it closes, they go back to ${tab.id}.`, code: r.isError ? 1 : 0 };
@@ -1217,25 +1312,31 @@ function makePylon(o) {
     if (tab.wc.isDestroyed()) { const back = await ensureWebTab(conn); return { out: `${textOf(r)}\nThat closed the tab. Your pyl web ${conn.id} commands work in ${back.id} · ${back.title || '(no title)'} · ${back.url} again.`, code: r.isError ? 1 : 0 }; }
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
-    if (!(await signedIn(tab, conn)) && conn.manual) {
+    const isIn = await signedIn(tab, conn);
+    if (!isIn && conn.manual) {
       manualOn(conn, tab, Object.assign({ who }, ctx));
       return { out: `${conn.name} needs a sign-in, and this site refuses a browser an agent drives. ${manualTold(conn)}`, code: 0 };
     }
-    if (!(await signedIn(tab, conn))) {
+    if (!isIn) {
       waited = true;
       if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn), code: 3 };
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
-    let out = textOf(r);
+    let out = moved + textOf(r);
+    if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
+    // A file it sent down: where that is.
+    if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
+    const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
     if (waited) out = `${conn.name} asked for a sign-in; the user signed in, and Pylon keeps the session.\n` + out;
     let file = '';
     if (outFile && (action === 'text' || action === 'read') && !r.isError) {
       const p = outPath(outFile, ctx);
       fs.writeFileSync(p, out_body(out_text(r)));
-      return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}`, code: 0, file: p };
+      return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}${left > 40 ? `. It's the page's main part; ${left} characters around it (menus, sidebars) are left out: --all saves those too` : ''}`, code: 0, file: p };
     }
+    if (action === 'text' && left > 40) out += `\n\n(The page's main part. ${left} more characters around it, like menus and sidebars: text --all)`;
     if (action === 'screenshot') { const m = out.match(/saved to (\/.+?\.(png|jpe?g))/i); if (m) file = m[1]; // (its path has a space in it)
       if (file && outFile) { const p = outPath(outFile, ctx); fs.copyFileSync(file, p); return { out: `Screenshot saved: ${p}\nRead that file to see it.`, code: 0, file: p }; }
       out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
