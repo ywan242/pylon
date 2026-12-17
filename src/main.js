@@ -3871,7 +3871,7 @@ function reviewCheck(id) {
   if (!word) return;
   // Nothing new since its word. That something is left: the agent goes on with it (review.js, push),
   // as long as the list moves.
-  const p = RV.push(t.reviewState, t.reviewPush, asked);
+  const p = RV.push(t.reviewState, t.reviewPush, asked, steps.some((x) => x.kind === 'cmd' && RV.finishes(x.cmd)));
   if (!p) {
     const was = t.reviewPush;
     if (t.reviewState && t.reviewState.v === 'continue' && was && was.asked === asked && !was.told) {

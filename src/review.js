@@ -103,11 +103,21 @@ const tells = (m) => {
   return /^\W*(answer|tell|reply|explain|say)\b/i.test(first) && /\b(user|them|they)\b/i.test(first)
     && !/,|;|\.\s|\b(and|then|also|fix|make|build|add|create|put|update|write|send|install|sheet|note|file|commit)\b/i.test(first);
 };
-function push(state, before, asked) {
+// A must that is only finishing: every part of it installs, commits, looks at how it started,
+// cleans up or tells the user. A part that makes or changes anything isn't.
+const FIN_PART = /^\W*(?:(?:then|and|also|finally)\s+)?(install|commit|push|tell|answer|reply|say|explain|remove (?:the )?(?:temp|scratch)|delete (?:the )?(?:temp|scratch)|clean up|check (?:that )?\S*\s*(?:pyl pylon )?(?:errors|state)|confirm (?:it|that it) (?:started|reopened))\b/i;
+const MAKES = /\b(fix|make|build|add|create|put|write|edit|change|rewrite|test|run|send|sheet|note)\b/i;
+const finishing = (m) => {
+  const all = String(m).split(/\(?\bdone when\b/i)[0];
+  const parts = all.split(/,|;|\.\s|\bthen\b/i).map((p) => p.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => FIN_PART.test(p) && !MAKES.test(p));
+};
+// finished: since the reviewer's word the agent ran finishing commands (finishes) and nothing else.
+function push(state, before, asked, finished) {
   if (!state || state.v !== 'continue' || (state.at || 0) < asked) return null;
   // Only telling the user is left: that's finishing (the reviewer should have said so), and the agent
-  // answered when it stopped.
-  if (state.musts.length && state.musts.every(tells)) return null;
+  // answered when it stopped. Or only finishing steps, and the agent did them.
+  if (state.musts.length && (state.musts.every(tells) || (finished && state.musts.every(finishing)))) return null;
   const key = state.musts.join('\n').toLowerCase().replace(/\W+/g, ' ').trim() || 'x';
   const b = before && before.asked === asked ? before : { n: 0, key: '', same: 0 };
   const same = b.key === key ? b.same + 1 : 1;
