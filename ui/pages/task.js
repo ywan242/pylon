@@ -1382,6 +1382,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-runcmd]'))) {
     b.disabled = true;
     call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run }).then((r) => {
+      b.disabled = false; // the card stays as it is when nothing in it changed
       if (r && r.busy) toast('The terminal is still running a command.');
       if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; }
       reload();
@@ -1438,7 +1439,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-ctoggle]')) && !el('button')) { const k = b.dataset.ctoggle; if (T.openChanges.has(k)) { T.openChanges.delete(k); if (T.replyTo && T.replyTo.key === k) { T.replyTo = null; pointAt(''); } } else T.openChanges.add(k); renderTask(); return; }
-  if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).then(loadTask).catch(loadTask); return; }
+  if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if (!(b = el('[data-act]'))) return;
@@ -1455,7 +1456,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
-  else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }); }
+  else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch((err) => { b.disabled = false; toast(String((err && err.message) || err)); }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
