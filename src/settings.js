@@ -21,6 +21,7 @@ const DEFAULTS = {
   efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
   review: false,          // Review under a new task's box: a second agent checks the work
   crewModel: '',          // the model crew members use (pyl crew); empty: Sonnet
+  subagentModel: '',      // the model a Claude Code task's subagents use; empty: Sonnet; 'task': the task's own
   // What agents ask you before, in a new task (each task keeps its own): auto (nothing but what
   // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
   // clicks, writes or sends).
@@ -104,7 +105,7 @@ class Settings extends EventEmitter {
       if (ALLOWED[a] && !ALLOWED[a].includes(value)) throw new Error(`${key} can't be ${value}`);
       if (typeof DEFAULTS[a] === 'boolean') value = !!value;
       if (a === 'pageZoom') value = Math.max(50, Math.min(200, Math.round(Number(value) || 100)));
-      if (a === 'crewModel') value = String(value || '').trim().slice(0, 80);
+      if (a === 'crewModel' || a === 'subagentModel') value = String(value || '').trim().slice(0, 80);
       if (a === 'yourName') value = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
       if (a === 'shareRelay') { value = String(value || '').trim().replace(/\/+$/, ''); if (value && !/^https?:\/\/[^\s/]+$/.test(value)) throw new Error('A relay is an address like https://relay.example.com'); }
       if (a === 'vaultNever' || a === 'chromeSites') value = Array.from(new Set((value || []).map(String))).slice(0, 500);

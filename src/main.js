@@ -2973,8 +2973,9 @@ const TASK_SYSTEM = [
   'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
   'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message improve "<what and why>"` (Improve Pylon, where the user changes Pylon). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
-  'work on them at once. A subagent doesn\'t see these instructions: tell it to use `pyl` for websites, APIs and servers (pyl help), to',
-  'read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
+  'work on them at once; a few lookups you just do yourself. A subagent starts knowing nothing and doesn\'t see these instructions:',
+  'save what it should know with `pyl tasks brief > .brief.md` (in your task\'s folder) and tell it to read that file first, to use `pyl`',
+  'for websites, APIs and servers (pyl help), to read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
   'tab would click into each other\'s pages. Put what they report together yourself; your last message is the task\'s answer.',
   'Subagents are for splitting your own work. When other views should meet (agents to debate or argue, a second opinion, someone to review,',
   'critique or try to break what you made, players or a panel), use `pyl crew` instead (pyl crew help): the user sees each member and its',
@@ -3077,10 +3078,18 @@ function taskSystem(task) {
   return [TASK_SYSTEM, mem, idx].filter(Boolean).join('\n\n');
 }
 const taskRunners = new Map(); // task id → runner
+// The model a Claude Code task's own subagents use (Settings › Agents): Sonnet unless the user picks
+// another, or the task's own ('task'). Codex and Antigravity have none of these.
+function subagentEnv(agent) {
+  if (agent !== 'claude') return {};
+  const m = settings.get('subagentModel') || 'sonnet';
+  return m === 'task' ? {} : { CLAUDE_CODE_SUBAGENT_MODEL: m };
+}
 function newRunner(agent, task) {
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
   const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: conf.token }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
+  Object.assign(env, subagentEnv(agent));
   // Any pyl command can wait for the user (an approval, a sign-in, a guide), as long as Pylon waits
   // for an approval. Claude Code would give up on it after 10 minutes, move it to the background
   // and end its turn, so nothing would hear the user finish.
@@ -3497,7 +3506,7 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from, by: m.by })));
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
@@ -3506,7 +3515,7 @@ function takeInbox(id) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
-  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.from ? { from: m.from } : {}))) });
+  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
   trace('inbox ' + id, { messages: q.length });
   return q.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
 }
@@ -3826,15 +3835,16 @@ function onLive(id, it, keepDraft) {
   }
 }
 // Review (the toggle under a task's box): what the agent is told, and Pylon's check that it did.
-const REVIEW_ON = 'on3'; // its wording's version: a task told another is told again
+const REVIEW_ON = 'on4'; // its wording's version: a task told another is told again
 const REVIEW_WORDS = {
-  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections, and it remembers its earlier reviews. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>" at the points that matter: with your plan when the task is a big one, before a costly step (a long or paid run, spending money, sending, anything hard to undo), and when the work is done, before your answer. Not after each small step: do them, then have them checked together. A turn that only reads, answers, or finishes what it already checked (install, commit, reply, clean up) needs none. It answers with what is left: carry on with that in the same turn and call it again, until it says the task is complete, or ready to finish (then do those finishing steps and answer, without calling it again). Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found.]',
+  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections, and it remembers its earlier reviews. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>" at the points that matter: with your plan when the task is a big one, before a costly step (a long or paid run, spending money, sending, anything hard to undo), and when the work is done, before your answer. Not after each small step: do them, then have them checked together. For a check along the way (your plan, a part that\'s done) add --background: you carry on, and its answer comes to you as a message; the check before your answer is never in the background. A turn that only reads, answers, or finishes what it already checked (install, commit, reply, clean up) needs none. It answers with what is left: carry on with that in the same turn and call it again, until it says the task is complete, or ready to finish (then do those finishing steps and answer, without calling it again). Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found.]',
   off: '[Review is off now (the user\'s choice): no reviewer is needed from here on.]',
 };
 // A task with Review on that ends a turn of real work without a reviewer: sent back once to get one.
 function reviewCheck(id) {
   const t = conns.task(id);
   if (!t || !t.review || t.status !== 'done' || (t.queue || []).length || (taskRunners.get(id) || {}).busy) return;
+  if (crew && crew.reviewing(id)) return; // its answer, still to come, starts the next turn
   const since = t.turnAt || 0;
   // The request: the user's last message, or a note of Pylon's asking for a new fix (an update that
   // didn't start, edits that don't check). Not Pylon's notes that carry the same work on (reopened
@@ -7073,7 +7083,15 @@ function crewOn() {
   if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
     how: (t) => (t.agent && t.agent !== 'claude' ? {} : { model: t.model || (settings.get('models') || {}).claude || claudeDefaultModel(), effort: t.effort || (settings.get('efforts') || {}).claude }),
     given: (t) => taskPrompt(t, '', true).trim(),
-    live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); } });
+    live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); },
+    // A background review's answer: to the agent as a message, while it works or as its next turn.
+    deliver: (id, full) => {
+      const t = conns.task(id);
+      if (!t) return;
+      const text = 'Pylon: The reviewer answered.';
+      if ((taskRunners.get(id) || {}).busy) { conns.updateTask(id, { queue: (t.queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text, full, by: 'pylon', at: Date.now() }]) }); pushState(); return; }
+      try { runTask(t, full, false, { text, by: 'pylon' }); } catch (e) { console.error('Review answer:', e.message); }
+    } });
   return crew;
 }
 function crewCmd(argv, who, ctx) { return crewOn().cmd(argv, who, ctx); }

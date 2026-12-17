@@ -589,6 +589,10 @@ task the user started.
   pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
                                              and what came back
+  pyl tasks brief [<id>]                     what a subagent should know first: the user's own words,
+                                             where it stands, what's still open, the files changed and
+                                             the connections used. Save it and point the subagent at
+                                             it: pyl tasks brief > .brief.md
   pyl tasks status                           what's working, waiting for the user, or just done, a
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
@@ -2660,6 +2664,28 @@ function makePylon(o) {
       if (sender && o.messageTask) o.messageTask(sender, t, text);
       else o.replyTask(t, text);
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
+    }
+    if (sub === 'brief') {
+      // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
+      // user's own words in full (the latest when there are many), not the agent's summary of them.
+      const t = seen.find((x) => x.id === (argv[1] || ctx.task)) || (!argv[1] && ctx.task && conns.task(ctx.task));
+      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}.` : 'pyl tasks brief [<id>]: from a task, or with a task\'s id.', code: 64 };
+      const RV = require('./review');
+      const said = RV.entries(t, 0).filter((e) => e.user).map((e) => (e.text.length > 3000 ? e.text.slice(0, 3000) + ' …' : e.text));
+      let words = said.join('\n\n');
+      if (words.length > 40000) { let keep = []; let n = said[0].length; for (let i = said.length - 1; i > 0 && n + said[i].length < 40000; i--) { keep.unshift(said[i]); n += said[i].length; } words = [said[0], `(… ${said.length - 1 - keep.length} earlier messages left out …)`].concat(keep).join('\n\n'); }
+      const files = [...new Set(t.steps.filter((x) => x.kind === 'cmd').map((x) => /^(?:edit|write) (.+)$/.exec(String(x.cmd || ''))).filter(Boolean).map((m) => m[1]))].slice(-50);
+      const used = [...new Set(t.steps.filter((x) => x.kind === 'cmd').flatMap((x) => [...String(x.cmd || '').matchAll(/\bpyl\s+(?:web|api|run|ssh|memo)\s+([\w.-]+)/g)].map((m) => m[1])))].map((c) => conns.get(c)).filter(Boolean);
+      const st = t.reviewState;
+      const open = st && st.musts && st.musts.length && st.v !== 'complete' ? st.musts.map((m) => '- ' + m).join('\n') : '';
+      const out = [`# Brief: ${t.name || firstLine(t.prompt).slice(0, 80)} (${t.id})`, 'What the task you are helping with is about. The user\'s own words decide; do only the job you were given, and report what you found.',
+        '## What the user asked, in their own words (oldest first)', words || '(nothing yet)',
+        '## Where it stands: the agent\'s last answer', String(t.answer || '(none yet)').slice(0, 4000)];
+      if (open) out.push('## Still open (the reviewer\'s last word)', open);
+      if (files.length) out.push('## Files changed in this task', files.map((f) => '- ' + f).join('\n'));
+      if (used.length) out.push('## Connections it uses', used.map((c) => `- ${c.id}: ${c.name}${c.about ? ' · ' + firstLine(c.about).slice(0, 140) : ''}`).join('\n'));
+      out.push('## Working here', `- Websites, APIs and servers behind the user's sign-ins only through pyl (pyl help). Read a connection's memo first (pyl memo <conn>).\n- The task's folder: ${taskDir(t.id)}.`);
+      return { out: out.join('\n\n'), code: 0 };
     }
     if (sub === 'show' || sub === 'view') {
       // No id (or only --steps): the task asking.

@@ -126,7 +126,15 @@ function renderAgents() {
     const opt = (v, label) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
     const listed = !cur || o.models.some((m) => m.id === cur);
     h += '<div class="group">' + row('Crew members', 'The model for agents a task brings in to debate, review or test its work.',
-      `<select class="ui-field" data-set-select="crewModel" aria-label="Crew members' model">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${listed ? '' : opt(cur, cur)}</select>`) + '</div>';
+      `<select class="ui-field" data-set-select="crewModel" aria-label="Crew members' model">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${listed ? '' : opt(cur, cur)}</select>`)
+      // A Claude Code task's own subagents (its side jobs, run at once): a lighter model by default.
+      + (() => {
+        const sub = S.s.subagentModel || '';
+        const sopt = (v, label) => `<option value="${esc(v)}" ${v === sub ? 'selected' : ''}>${esc(label)}</option>`;
+        const known = !sub || sub === 'task' || o.models.some((m) => m.id === sub);
+        return row('Subagents', 'The default for side jobs a Claude Code task hands out, like reading many files at once. The agent can still pick another for one job.',
+          `<select class="ui-field" data-set-select="subagentModel" aria-label="Subagents' model">${sopt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => sopt(m.id, m.name)).join('')}${sopt('task', 'Same as the task')}${known ? '' : sopt(sub, sub)}</select>`);
+      })() + '</div>';
   }
   $('agents').innerHTML = h;
   const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;

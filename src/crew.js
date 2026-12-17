@@ -43,13 +43,16 @@ tries to break what was made, a panel of reviewers. Not for work you can just do
                                              say it to everyone (each member answers, in turn) or to
                                              one (only it answers); --rounds: more rounds of answers;
                                              --quiet: say it, nobody answers yet
-  pyl crew review "<what you did, or are about to do, and what you're unsure of>"
+  pyl crew review [--background] "<what you did, or are about to do, and what you're unsure of>"
                                              the reviewer: a second agent that knows this task as you
                                              do (all the user wrote, all you said and did; no brief
                                              needed), remembers it between reviews, checks the work
                                              for real and says what is left and what to do next.
                                              Carry on with that, and call it again, until it says the
-                                             task is complete. It can take some minutes: wait for it
+                                             task is complete. It can take some minutes: wait for it.
+                                             --background: you carry on, and its answer comes to you
+                                             as a message (for a check along the way; the one before
+                                             your answer is never in the background)
   pyl crew round [<name> …] [--rounds <n>]   let them talk on with nothing new from you, in the
                                              order named (the one with news first: a playtester
                                              before the designer who judges its report)
@@ -144,8 +147,8 @@ function createCrew(o) {
     return lines.join('\n\n');
   }
 
-  async function turn(task, c, m, signal) {
-    if (m.review) return reviewTurn(task, c, m, signal);
+  async function turn(task, c, m, signal, note) {
+    if (m.review) return reviewTurn(task, c, m, signal, note);
     const input = `${transcript(c, m) || '(Nothing has been said yet.)'}\n\nIt is your turn, ${m.name}.`;
     // A working member thinks with the task's own model (the user's default when it has none).
     const model = m.model || (m.can === 'work' ? (task.agent === 'claude' && task.model) || '' : settings.get('crewModel') || 'sonnet');
@@ -170,7 +173,7 @@ function createCrew(o) {
 
   // The reviewer's turn (review.js): the agent's own instructions and model, the record of the task (what's
   // new in it since its last turn, when its conversation goes on), then what was said to it.
-  async function reviewTurn(task, c, m, signal) {
+  async function reviewTurn(task, c, m, signal, note) {
     conns.updateTask(task.id, { reviewState: null }); // the last verdict is about the work before this
     const kept = task.reviewer || {};
     const file = path.join(recDir, task.id + '.md');
@@ -187,7 +190,7 @@ function createCrew(o) {
       const said = c.msgs.filter((x) => x.from !== m.name && (!x.to || x.to === m.name) && (!since || x.at > since)).map((x) => `${x.from === USER ? 'THE USER, to you' : x.from === 'Moderator' ? 'The agent, to you' : x.from}: ${x.text}`).join('\n\n');
       return [since ? '# New in the task since your last turn' : `# The task's record, oldest first (all of it, unshortened, is in ${file})`, rec || '(Nothing new.)',
         !since && o.given ? `# What Pylon told the agent with the first message\n${o.given(task)}` : '', !since && m.brief ? `# What the agent asked of you when it brought you in\n${m.brief}` : '',
-        `# Now\nIt is ${new Date().toString()}. The agent works in ${P.cwd}; the task's files are in ${taskDir(task.id)}.`, said || '(No message: review the work as it stands.)'].filter(Boolean).join('\n\n');
+        `# Now\nIt is ${new Date().toString()}. The agent works in ${P.cwd}; the task's files are in ${taskDir(task.id)}.${note ? ' ' + note : ''}`, said || '(No message: review the work as it stands.)'].filter(Boolean).join('\n\n');
     };
     busy(task.id, m.name, `${m.name} is working`);
     if (live) live(task.id, `${m.name} is working`);
@@ -254,7 +257,8 @@ function createCrew(o) {
   }
 
   // Each named member answers once per round, in order; each sees what the ones before it said.
-  async function run(id, names, rounds, signal) {
+  const bgReview = new Map(); // task id → a review going on in the background
+  async function run(id, names, rounds, signal, note) {
     const said = [];
     for (let r = 0; r < rounds; r++) {
       for (const n of names) {
@@ -265,7 +269,7 @@ function createCrew(o) {
         if (!m) continue;
         if (!turnsLeft(c)) return { said, limit: true };
         let text;
-        try { text = await turn(t, c, m, signal); } catch (e) { if (e.stopped) return { said, stopped: true }; text = ''; said.push({ from: m.name, error: e.message }); }
+        try { text = await turn(t, c, m, signal, note); } catch (e) { if (e.stopped) return { said, stopped: true }; text = ''; said.push({ from: m.name, error: e.message }); }
         const now = conns.task(id), c2 = crewOf(now);
         if (!c2) return { said };
         c2.turns = (c2.turns || 0) + 1;
@@ -334,8 +338,9 @@ function createCrew(o) {
         return { out: `${name} joined (${can}${sees.length ? `: ${sees.join(', ')}` : ''}${m.dir ? `; it writes in ${m.dir}` : ''}). ${c.members.length} at the table. Say something with pyl crew say.`, code: 0 };
       }
       if (sub === 'review') {
-        const text = rest.join(' ').trim();
-        if (!text || /^--/.test(text)) return { out: 'pyl crew review "<what you did, or are about to do, and what you’re unsure of>"', code: 64 };
+        const bg = rest.includes('--background');
+        const text = rest.filter((x) => x !== '--background').join(' ').trim();
+        if (!text || /^--/.test(text)) return { out: 'pyl crew review [--background] "<what you did, or are about to do, and what you’re unsure of>"', code: 64 };
         if (!access) return { out: 'The reviewer isn’t available here.', code: 64 };
         const c = crewOf(task) || { members: [], msgs: [], turns: 0, limit: LIMIT, started: Date.now() };
         let m = c.members.find((x) => x.review) || named(c, 'reviewer');
@@ -346,6 +351,17 @@ function createCrew(o) {
         const msg = { from: 'Moderator', to: m.name, text: clip(text), at: Date.now() };
         c.msgs.push(msg);
         save(id, c, add.concat([{ kind: 'crew', op: 'msg', from: 'Moderator', to: m.name, text: msg.text, at: msg.at }]));
+        if (bg && o.deliver) {
+          // In the background: the agent works on, and the answer comes to it as a message. It checks
+          // the work as it was when asked, and keeps off what the agent is using meanwhile.
+          const at = new Date().toTimeString().slice(0, 5);
+          bgReview.set(id, true);
+          run(id, [m.name], 1, null, `This review runs in the background while the agent keeps working. Check from the code, the files and the record, and with tests of your own that touch nothing shared: don't restart or drive the test copy, open tabs or pages, install anything or change files. Say what you couldn't check that way.`)
+            .then((r) => `[The reviewer's answer to your background review, asked at ${at}: it covers the work as it was then, not what you changed after.]\n\n${report(r, crewOf(conns.task(id)), id)}`,
+              (e) => `[The background review stopped: ${e.message}. Call pyl crew review again when you want it.]`)
+            .then((said) => { bgReview.delete(id); o.deliver(id, said); });
+          return { out: `${m.name} is checking in the background. Carry on: its answer comes to you as a message, and covers the work as it is now. Before your answer to the user, have the final state checked (pyl crew review, not in the background).`, code: 0 };
+        }
         const r = await run(id, [m.name], 1, ctx.signal);
         return { out: report(r, crewOf(conns.task(id)), id), code: r.said.some((x) => x.error) ? 1 : 0 };
       }
@@ -407,7 +423,7 @@ function createCrew(o) {
     for (const t of conns.tasks) if (t.crew && (t.crew.members || []).some((m) => m.now)) { for (const m of t.crew.members) { delete m.now; delete m.nowAt; } save(t.id, t.crew); }
     try { fs.rmSync(recDir, { recursive: true, force: true }); } catch (e) { /* none */ }
   }
-  return { cmd, talk, fresh };
+  return { cmd, talk, fresh, reviewing: (id) => bgReview.has(id) };
 }
 
 module.exports = { createCrew, HELP };
