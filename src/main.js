@@ -2383,7 +2383,7 @@ function pylContext(body, note) {
       // A sign-in that outlived its turn (the command ran out of time): it hears it can carry on.
       if (signedIn === true && (was === 'sign-in' || was === 'manual') && !(r && r.busy) && ['needs', 'done'].includes(now.status)) {
         const m = was === 'manual';
-        setTimeout(() => { try { runTask(conns.task(task.id), `[From Pylon, not the user] The user ${m ? 'handed the page back' : 'signed in'}, and the command you were waiting on carried on. Run it again if you need its output, then carry on with the task.`, false, { text: m ? 'Pylon: you handed the page back. Carrying on.' : 'Pylon: you signed in. Carrying on.' }); } catch (e) { /* busy */ } }, 1500);
+        setTimeout(() => { try { runTask(conns.task(task.id), `[From Pylon, not the user] The user ${m ? 'handed the page back' : 'signed in'}, and the command you were waiting on carried on. Run it again if you need its output, then carry on with the task.`, false, { text: m ? 'Pylon: you handed the page back. Carrying on.' : 'Pylon: you signed in. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ } }, 1500);
       }
     },
   };
@@ -2975,7 +2975,7 @@ function improveAfterStart() {
   const note = bad
     ? `[Pylon couldn't start with the update “${m.summary}” (${id}). ${m.how === 'failed' ? 'Going back failed too: tell the user, with what to run.' : `It went back to the version before (${m.how === 'reverted' ? `the update is reverted${m.pushedBack ? ' and that pushed' : ', not pushed yet'}` : 'reset'}).`} What went wrong:\n${m.why}\nFind out why in your copy (pyl pylon sync first), fix it, try it in the test copy, and ask to update again.]`
     : `[Pylon reopened with the update “${m.summary}” (${id})${m.pushed ? '' : ', not pushed to GitHub'}. Check it started right (pyl pylon errors, pyl pylon state), then tell the user in a line or two.]`;
-  try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.` }); } catch (e) { console.error('Improve Pylon: note', e); }
+  try { runTask(t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.`, by: 'pylon', ...(bad ? { fresh: true } : {}) }); } catch (e) { console.error('Improve Pylon: note', e); }
 }
 // After a restart: tasks that were working when Pylon closed (an update, a quit) go on by
 // themselves, told what was cut off, so it's checked before it's done again. One waiting on the
@@ -2997,7 +2997,7 @@ function resumeInterrupted() {
       .concat(waited ? [`You were waiting ${waited}: run that command again, so the user sees it again.`] : [])
       .concat(['Carry on where you left off.]']).join(' ');
     trace('resume ' + cur.id, { cmds: (c.cmds || []).length, waiting: c.waiting || '' });
-    try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
+    try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.', by: 'pylon' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
   }, 3000 + i * 2000));
 }
 // pyl pylon: Improve Pylon's own commands. Other tasks ask it for changes with pyl tasks message improve.
@@ -3395,7 +3395,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -3529,15 +3529,26 @@ function reviewCheck(id) {
   const t = conns.task(id);
   if (!t || !t.review || t.status !== 'done' || (t.queue || []).length || (taskRunners.get(id) || {}).busy) return;
   const since = t.turnAt || 0;
-  const steps = t.steps.filter((x) => (x.at || 0) >= since);
-  const worked = steps.some((x) => x.kind === 'cmd' && !/^(pyl (tasks|memo|list|help|ask)\b|Read |Glob|Grep|ls |cat |sed -n|head |tail |grep )/.test(String(x.cmd || ''))) || steps.some((x) => x.kind === 'files');
-  if (!worked || t.steps.some((x) => x.kind === 'crew' && (x.at || 0) >= since)) return;
-  const lastYou = [...t.steps].reverse().find((x) => x.kind === 'you' && !/^Pylon: /.test(String(x.text || '')));
+  // The request: the user's last message, or a note of Pylon's asking for a new fix (an update that
+  // didn't start, edits that don't check). Not Pylon's notes that carry the same work on (reopened
+  // after an update, restarted, signed in) nor an answer to a question the agent asked (Update
+  // Pylon). Records from before these were marked go by the notes' wording.
+  const lastYou = [...t.steps].reverse().find((x) => x.kind === 'you' && (x.by === 'pylon' ? x.fresh : !x.answer && !/^Pylon(: | reopened with “| restarted\. Carrying on)/.test(String(x.text || ''))));
   const asked = lastYou ? lastYou.at : t.created || 1; // the task's first prompt isn't a step
-  if (t.reviewNudged === asked) return; // once per request of the user's
+  // Work since the request: a message that came mid-turn (a thanks after the review) starts a new
+  // one, and only the commands after it count; the turn's list of edited files counts when the
+  // request began this turn.
+  const from = Math.max(since, asked);
+  const steps = t.steps.filter((x) => (x.at || 0) >= from);
+  const worked = steps.some((x) => x.kind === 'cmd' && !/^(pyl (tasks|memo|list|help|ask)\b|Read |Glob|Grep|ls |cat |sed -n|head |tail |grep )/.test(String(x.cmd || ''))) || (asked <= since && steps.some((x) => x.kind === 'files'));
+  if (!worked) return;
+  // A reviewer's word since the request counts, also in an earlier turn of it: a member's message,
+  // not a crew only opened or closed.
+  if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) return;
+  if (t.reviewNudged === asked) return; // once per request
   conns.updateTask(id, { reviewNudged: asked });
-  trace('review ' + id, 'sent back: no reviewer this turn');
-  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Bring one in now (pyl crew, as the review note said), fix what it finds, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.' }); } catch (e) { /* busy */ }
+  trace('review ' + id, 'sent back: no reviewer since the request');
+  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Bring one in now (pyl crew, as the review note said), fix what it finds, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
 }
 // Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
 // Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong
@@ -3551,7 +3562,7 @@ async function endCheck(id) {
   if (!c || !c.code) return;
   const now = conns.task(id), r = taskRunners.get(id);
   if (!now || now.status !== 'done' || (r && r.busy)) return;
-  try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}` }); } catch (e) { /* busy */ }
+  try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}`, by: 'pylon', fresh: true }); } catch (e) { /* busy */ }
 }
 function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
@@ -6184,7 +6195,7 @@ async function pageCommand(t, cmd, arg) {
           const t = conns.task(String(a.id));
           // Files sent with the answer: kept with the task, as a message's are, and named in the answer.
           const files = t ? attachMove(t, a.files) : [];
-          if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, ...(files.length ? { files } : {}), at: Date.now() }]) });
+          if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
           const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
           answer(q.id, 'answer', { picked: a.picked, text });
         }
