@@ -737,6 +737,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
   // A crew member's view: the box talks to that member.
   const mem = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (mem && !FLOAT) {
+    // Its question isn't drawn here, so it doesn't count down.
+    if (t.ask && t.ask.auto) { clearInterval(T.qTimer); call('ask-writing', { id: T.id, on: true }); }
     const keep = $('mtalkText') ? $('mtalkText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'mtalkText';
     put($('dock'), `<form class="bar2" id="mtalk"><textarea id="mtalkText" rows="1" spellcheck="true"></textarea><button class="send" aria-label="Send" data-tip="Send (↵)"${mem.now ? ' disabled' : ''}>${ICONS.up}</button></form>`);
@@ -861,13 +863,26 @@ function renderDock(t, cur, busy, working, w, signPage) {
 // doing. After the turn: the icons, quiet, and what it used. Nodes are kept, so only what changed
 // moves: a new icon pops in, the words fade to the new ones.
 const ISL_MAX = 5;
+const ISL_LATELY = 60000;
 function renderIsland(t) {
   const el = $('isl');
   if (!el) return;
-  const uses = (t && t.uses) || [];
   const busy = !!t && t.status === 'running';
   const after = !!t && ['done', 'failed', 'stopped'].includes(t.status);
-  if (!uses.length || !(busy || after)) { el.hidden = true; el.innerHTML = ''; T.isl = ''; return; }
+  const run = busy && [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
+  // A crew member at work: that's what is going on, and no app or site in particular.
+  const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
+  const at = crew && ((t.crew && t.crew.members) || []).find((m) => m.now), who = at ? at.name : '';
+  // While it works, only what it's in: what the command running now uses, or one before it did
+  // less than a minute ago. After the turn, all it used.
+  let uses = (t && t.uses) || [];
+  const on = (u) => !!run && u.at >= run.at;
+  clearTimeout(T.islT);
+  if (busy) {
+    uses = crew ? [] : uses.filter((u) => on(u) || Date.now() - (u.at || 0) < ISL_LATELY);
+    if (uses.length && !uses.every(on)) T.islT = setTimeout(() => renderIsland(T.member ? null : T.task), ISL_LATELY);
+  }
+  if (!(uses.length || crew) || !(busy || after)) { el.hidden = true; el.innerHTML = ''; T.isl = ''; return; }
   el.hidden = false;
   const mode = busy ? 'busy' : 'done';
   let pill = el.firstElementChild;
@@ -876,41 +891,38 @@ function renderIsland(t) {
     pill = el.firstElementChild;
     T.isl = mode;
   }
-  const cur = uses[uses.length - 1];
-  const run = busy && [...t.steps].reverse().find((s) => s.kind === 'cmd' && s.state === 'run');
-  // While a crew member works, that's what is going on, and no app or site in particular.
-  const crew = run && t.live && /^pyl\s+crew\b/.test(pylPart(run.cmd)) ? t.live.label : '';
-  const at = crew && ((t.crew && t.crew.members) || []).find((m) => m.now), who = at ? at.name : '';
   pill.dataset.who = who;
-  const shown = uses.slice(-ISL_MAX);
+  const cur = uses[uses.length - 1], now = !!cur && on(cur);
+  const shown = crew ? [{ id: 'crew:' + (who || 'crew'), who: who || 'Crew' }] : uses.slice(-ISL_MAX);
   const stk = pill.firstElementChild;
   const want = shown.map((u) => u.id);
   for (const n of [...stk.children]) if (!want.includes(n.dataset.id)) n.remove();
   shown.forEach((u, i) => {
     let n = [...stk.children].find((x) => x.dataset.id === u.id);
-    if (!n) { n = document.createElement('span'); n.className = 'ic new'; n.dataset.id = u.id; n.innerHTML = chipOf(small(u), 20); }
+    if (!n) { n = document.createElement('span'); n.className = 'ic new'; n.dataset.id = u.id; n.innerHTML = u.who ? crewFace(u.who) : chipOf(small(u), 20); }
     if (stk.children[i] !== n) stk.insertBefore(n, stk.children[i] || null);
-    n.classList.toggle('cur', busy && !who && u === cur);
-    n.classList.toggle('old', busy && (who || u !== cur));
-    n.title = `Show ${u.name}`;
+    n.classList.toggle('cur', busy && !!(u.who || (now && u === cur)));
+    n.classList.toggle('old', busy && !u.who && u !== cur);
+    n.title = u.who ? `Open ${u.who}` : `Show ${u.name}`;
   });
-  const extra = uses.length - shown.length;
+  const extra = crew ? 0 : uses.length - shown.length;
   stk.dataset.more = extra > 0 ? '+' + extra : '';
   let text;
-  if (busy) {
-    const d = crew || (run ? describe(run.cmd, run.out, run.desc).text : '');
+  if (crew) text = esc(crew);
+  else if (busy && now) {
+    const d = describe(run.cmd, run.out, run.desc).text;
     // Its words, and which one, when they don't say.
-    const about = !crew && run && /^pyl\s+(web|api|ssh|run|memo|notes|sheet|files|calendar|designs|dashboards)\b/.test(pylPart(run.cmd)); // a step in one is about it
-    text = !d ? `Working with <b>${esc(cur.name)}</b>` : d.toLowerCase().includes(cur.name.toLowerCase()) ? esc(d).replace(esc(cur.name), `<b>${esc(cur.name)}</b>`) : about ? `${esc(d)} · <b>${esc(cur.name)}</b>` : esc(d);
-  } else text = 'Used ' + andList(uses.map((u) => `<b>${esc(u.name)}</b>`));
+    text = d.toLowerCase().includes(cur.name.toLowerCase()) ? esc(d).replace(esc(cur.name), `<b>${esc(cur.name)}</b>`) : `${esc(d)} · <b>${esc(cur.name)}</b>`;
+  } else if (busy) text = `Just used <b>${esc(cur.name)}</b>`;
+  else text = 'Used ' + andList(uses.map((u) => `<b>${esc(u.name)}</b>`));
   const tx = pill.lastElementChild;
   if (tx.dataset.h !== text) {
     tx.innerHTML = text;
     tx.dataset.h = text;
-    tx.className = 'tx' + (busy ? ' shim' : '');
+    tx.className = 'tx' + (crew || now ? ' shim' : '');
     if (tx.animate) tx.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
   }
-  pill.title = who ? `Open ${who}` : `Show ${cur.name}`;
+  pill.title = crew ? (who ? `Open ${who}` : '') : `Show ${cur.name}`;
 }
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
 // the plan and the dock. It opens by itself when the task needs you. It tells main its size.
@@ -1293,7 +1305,7 @@ function countQ(auto) {
     const f = document.querySelector('.qcard .qfill'), t = document.querySelector('.qcard .qt');
     if (!f || !t) { clearInterval(T.qTimer); return; }
     const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length);
-    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing }); }
+    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing, float: FLOAT }); }
     if (!auto.until) { f.style.width = '0'; t.textContent = `waits for ${auto.waits}`; return; }
     const left = Math.max(0, auto.until - Date.now());
     f.style.width = `${Math.min(100, 100 * (1 - left / auto.ms)).toFixed(1)}%`;
@@ -1409,7 +1421,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'isl') {
     // What it's on, beside the task: the icon clicked, else the one in use (or used last); a crew
     // member at work opens as its own view.
-    const ic = el('.isl .ic'), uses = (T.task && T.task.uses) || [], last = uses[uses.length - 1];
+    const ic = b.dataset.who ? null : el('.isl .ic'), uses = (T.task && T.task.uses) || [], last = uses[uses.length - 1];
     if (!ic && b.dataset.who) { T.member = b.dataset.who; T.stick = true; renderTask(); return; }
     const use = ic ? ic.dataset.id : last && last.id;
     if (use) call('task-show', { id: T.id, use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err)));

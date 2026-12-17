@@ -15,6 +15,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const { countdown } = require('./countdown');
+const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
@@ -770,7 +771,7 @@ const ACTIVE = new Set(['running', 'needs']);
 // The connections a task uses: the one it was started from, the ones picked or @named, and the
 // ones its pyl commands went to.
 const PYL_CMD = /(?:^|[\s/])pyl (web|api|ssh|memo) (\S+)/;
-const pylCmds = (cmd) => [...String(cmd || '').matchAll(new RegExp(PYL_CMD, 'g'))]; // all of them: one line can run several
+const pylCmds = (cmd) => [...ran(cmd).matchAll(new RegExp(PYL_CMD, 'g'))]; // all of them: one line can run several
 // The connections a task uses. since: only its commands from then on (a running task's current
 // turn, so a connection it touched hours ago doesn't show as in use now).
 // What this turn used, in the order it last used each (the last one is the one in use now): the
@@ -787,7 +788,7 @@ function turnUses(task) {
   for (const s of task.steps) {
     if (s.kind !== 'cmd' || (s.at || 0) < (task.turnAt || 0)) continue;
     // Every pyl call in it, in order (one shell line may run several).
-    for (const m of s.cmd.matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) {
+    for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) {
       if (m[1]) add(conns.find(m[2]), s.at);
       else { try { add(apps[m[3]](), s.at); } catch (e) { /* no such app */ } }
     }
@@ -799,7 +800,7 @@ function taskUses(task, since) {
   const steps = since ? task.steps.filter((s) => (s.at || 0) >= since) : task.steps;
   for (const s of steps) if (s.kind === 'cmd') for (const m of pylCmds(s.cmd)) { const c = conns.find(m[2]); if (c) out.add(c.id); }
   const nc = notesConn();
-  if (nc && steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(s.cmd))) out.add(nc.id);
+  if (nc && steps.some((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl notes\b/.test(ran(s.cmd)))) out.add(nc.id);
   return out;
 }
 // The pages a task works in, to show beside its conversation: a website's tab, an SSH host's
@@ -830,7 +831,7 @@ function taskPages(task) {
   // Pages the user closed in the panel stay closed, until the task uses them again.
   const closed = task.closedPanes || {};
   const shut = (key, at) => !!closed[key] && closed[key] >= (at || 0);
-  const lastAt = (re) => { let at = 0; for (const st of task.steps) if (st.kind === 'cmd' && re.test(st.cmd)) at = Math.max(at, st.at || 0); return at; };
+  const lastAt = (re) => { let at = 0; for (const st of task.steps) if (st.kind === 'cmd' && re.test(ran(st.cmd))) at = Math.max(at, st.at || 0); return at; };
   const used = {};
   for (const s of task.steps) {
     if (s.kind === 'cmd') for (const m of pylCmds(s.cmd)) {
@@ -881,7 +882,7 @@ function taskPages(task) {
       if (st.kind !== 'cmd') continue;
       const re = /pyl notes (?:new|add|edit|append|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
       let m;
-      while ((m = re.exec(st.cmd))) { const r = TB.notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
+      while ((m = re.exec(ran(st.cmd)))) { const r = TB.notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
   }
@@ -903,7 +904,7 @@ function taskPages(task) {
   // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
   // folder where what it added went (from the "… → Folder/name" lines pyl printed).
   const fc = filesConn();
-  const fsteps = task.steps.filter((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl files\b|--for files\b/.test(st.cmd));
+  const fsteps = task.steps.filter((st) => st.kind === 'cmd' && /(?:^|[\s/])pyl files\b|--for files\b/.test(ran(st.cmd)));
   if (fc && fsteps.length && !shut('files', Math.max(...fsteps.map((st) => st.at || 0)))) {
     const dests = [];
     for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
@@ -922,7 +923,7 @@ function taskPages(task) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const p = TB.sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
+      while ((m = re.exec(ran(st.cmd)))) { const p = TB.sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
     for (const p of seen) {
@@ -940,7 +941,7 @@ function taskPages(task) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const it = TB.designs.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+      while ((m = re.exec(ran(st.cmd)))) { const it = TB.designs.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
     for (const it of seen) {
@@ -958,7 +959,7 @@ function taskPages(task) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { const it = TB.dashboards.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
+      while ((m = re.exec(ran(st.cmd)))) { const it = TB.dashboards.resolve(m[1] || m[2] || m[3]); if (it) at[it] = Math.max(at[it] || 0, st.at || 0); if (it && !seen.includes(it)) seen.push(it); }
     }
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'dashboard' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
     for (const it of seen) {
@@ -977,7 +978,7 @@ function taskPages(task) {
     for (const st of task.steps) {
       if (st.kind !== 'cmd') continue;
       let m;
-      while ((m = re.exec(st.cmd))) { at[m[1]] = Math.max(at[m[1]] || 0, st.at || 0); if (!seen.includes(m[1])) seen.push(m[1]); }
+      while ((m = re.exec(ran(st.cmd)))) { at[m[1]] = Math.max(at[m[1]] || 0, st.at || 0); if (!seen.includes(m[1])) seen.push(m[1]); }
     }
     for (const x of tabs.all()) { const c = !x.wc.isDestroyed() && x.taskOf === task.id && apps.hostOf(x.wc.getURL() || x.wanted || ''); if (c && !seen.includes(c)) seen.push(c); }
     for (const c of seen) {
@@ -995,14 +996,15 @@ function taskPages(task) {
     pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
   }
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(s.cmd));
-  const appFocus = lastCmd && /pyl apps (open|new|check)\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'userapp');
-  const designFocus = lastCmd && /pyl designs\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'design');
-  const dashFocus = lastCmd && /pyl dashboards?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'dashboard');
-  const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'sheet');
-  const noteFocus = lastCmd && /pyl notes\b/.test(lastCmd.cmd) && [...pages].reverse().find((p) => p.kind === 'note');
-  const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastCmd.cmd) && pages.find((p) => p.kind === 'app');
-  const filesFocus = lastCmd && (/pyl files\b/.test(lastCmd.cmd) || /--for files\b/.test(lastCmd.cmd)) && pages.find((p) => p.kind === 'files');
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
+  const lastRan = lastCmd ? ran(lastCmd.cmd) : '';
+  const appFocus = lastCmd && /pyl apps (open|new|check)\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'userapp');
+  const designFocus = lastCmd && /pyl designs\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'design');
+  const dashFocus = lastCmd && /pyl dashboards?\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'dashboard');
+  const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'sheet');
+  const noteFocus = lastCmd && /pyl notes\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'note');
+  const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastRan) && pages.find((p) => p.kind === 'app');
+  const filesFocus = lastCmd && (/pyl files\b/.test(lastRan) || /--for files\b/.test(lastRan)) && pages.find((p) => p.kind === 'files');
   const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   return { pages, focus: f ? f.tab : '' };
@@ -1817,11 +1819,15 @@ const questions = new Map(); // task id (or who) + question → the promise
 // (countdown.js), once nothing is in its way: `waits` says what is ("RunPod"), and the card too. Only Pylon's own questions have one (Update Pylon):
 // pyl ask has no way to ask for it.
 const counting = new Set(); // the countdowns there are now
+const TYPING_MS = 2 * 60 * 1000;
 const touched = () => { for (const c of [...counting]) c.touch(); };
-// Any key or click in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
+let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing isn't leaving it alone
+// Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
-  if (!counting.size || !input) return;
-  if (input.type === 'mouseDown' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
+  if (!input) return;
+  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) typedAt = Date.now();
+  if (!counting.size) return;
+  if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
 }));
 function othersBusy(task) {
   const l = conns.tasks.filter((t) => t.id !== task && (t.status === 'running' || t.status === 'needs'));
@@ -1856,7 +1862,7 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
         let until = 0, waits = '';
         const show = () => { ask.auto = until || waits ? { until, waits, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); };
         count = countdown({ ms: auto.ms, canCount: () => {
-          const w = ask.writing ? 'your message' : auto.waits();
+          const w = (ask.writing && (ask.writing.page || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
           return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task));
         },
@@ -5840,7 +5846,7 @@ async function pageCommand(t, cmd, arg) {
       const { pages, focus } = taskPages(task);
       // What it's waiting on: the connection of the command still running.
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
-      const m = run && run.cmd.match(PYL_CMD);
+      const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
@@ -6337,7 +6343,7 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
-    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = !!a.on; return true; }
+    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : 'page']: !!a.on }); return true; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': {
       const q = asks.get(String(a.id));
