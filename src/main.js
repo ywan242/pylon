@@ -3706,7 +3706,11 @@ function reviewCheck(id) {
   if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) {
     // The reviewer's last word was that something is left: the agent goes on with it (review.js, push).
     const p = RV.push(t.reviewState, t.reviewPush, asked);
-    if (!p) return;
+    if (!p) {
+      const was = t.reviewPush;
+      if (t.reviewState && t.reviewState.v === 'continue' && was && was.asked === asked && was.n >= RV.SENDS && !was.told) conns.updateTask(id, { reviewPush: Object.assign({}, was, { told: true }), steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: The reviewer still finds something left after ${was.n} rounds. Reply to go on.`, at: Date.now() }]) });
+      return;
+    }
     conns.updateTask(id, { reviewPush: p });
     trace('review ' + id, 'sent on: not complete', { time: p.n, left: t.reviewState.musts.length });
     try { runTask(t, `[From Pylon, not the user] The reviewer's last word was that this task isn't complete. Left to do:\n${t.reviewState.musts.map((x) => '- ' + x).join('\n') || '- what its last message says'}\nCarry on with it, then call pyl crew review again, until it says complete. If you did this already, let it check. If one of these waits for something (the user, another task, a long run), do all the rest, then say plainly what it waits for.`, false, { text: 'Pylon: The reviewer says it isn’t complete yet. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ }

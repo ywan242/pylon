@@ -101,4 +101,4 @@ function push(state, before, asked) {
   return { asked, n: b.n + 1, key, same };
 }
 
-module.exports = { ROLE, SYSTEM, NEXT, entries, record, whole, parse, push };
+module.exports = { ROLE, SYSTEM, NEXT, entries, record, whole, parse, push, SENDS };

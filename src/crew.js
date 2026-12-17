@@ -68,6 +68,8 @@ crew report, and their words there are the user's.`;
 function createCrew(o) {
   const { conns, think, settings, taskDir, live, filesRoot, dataDir, sshDir, access } = o;
 
+  // Where the reviewer finds a task's record while it works: this Pylon's own (a test copy has another).
+  const recDir = path.join(os.tmpdir(), 'pylon-review-' + crypto.createHash('sha1').update(String(dataDir || '')).digest('hex').slice(0, 8));
   const crewOf = (t) => (t.crew && !t.crew.ended ? t.crew : null);
   const crewAny = (t) => (t && t.crew && t.crew.members ? t.crew : null); // ended or not: the user can still talk to its members
   const named = (c, n) => c.members.find((m) => m.name.toLowerCase() === String(n || '').toLowerCase());
@@ -172,7 +174,7 @@ function createCrew(o) {
   async function reviewTurn(task, c, m, signal) {
     conns.updateTask(task.id, { reviewState: null }); // the last verdict is about the work before this
     const kept = task.reviewer || {};
-    const file = path.join(os.tmpdir(), 'pylon-review', task.id + '.md');
+    const file = path.join(recDir, task.id + '.md');
     try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, RV.whole(task), { mode: 0o600 }); } catch (e) { console.error('Review record:', e.message); }
     const P = access(task.id, m.name);
     const how = o.how ? o.how(task) : {};
@@ -401,7 +403,7 @@ function createCrew(o) {
   // After a restart: nobody is at work any more, and no record is left behind (Pylon quit mid-turn).
   function fresh() {
     for (const t of conns.tasks) if (t.crew && (t.crew.members || []).some((m) => m.now)) { for (const m of t.crew.members) { delete m.now; delete m.nowAt; } save(t.id, t.crew); }
-    try { fs.rmSync(path.join(os.tmpdir(), 'pylon-review'), { recursive: true, force: true }); } catch (e) { /* none */ }
+    try { fs.rmSync(recDir, { recursive: true, force: true }); } catch (e) { /* none */ }
   }
   return { cmd, talk, fresh };
 }
