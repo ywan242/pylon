@@ -1074,13 +1074,27 @@ function siteOf(c) {
 // Pylon's apps that live elsewhere now: Apps (once App Builder) is the Apps page, Cards is in
 // Settings. Both still answer pyl and open when asked; they're just not listed as apps.
 const OFF_SIDE = new Set(['builder', 'cards']);
+// The connections a working task is in now: what its running command uses, or one that began a moment ago.
+const USE_MS = 15000;
+let useTimer = null;
+function inUse(task) {
+  const out = new Set(), now = Date.now();
+  for (const s of task.steps) {
+    if (s.kind !== 'cmd' || (s.at || 0) < (task.turnAt || 0) || !(s.state === 'run' || now - (s.at || 0) < USE_MS)) continue;
+    for (const m of pylCmds(s.cmd)) { const c = conns.find(m[2]); if (c) out.add(c.id); }
+  }
+  return out;
+}
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
   const activeTask = cur && cur.kind === 'task' ? cur.task : '';
   const working = new Set();
   const waiting = cardsWaiting();
-  for (const t of conns.tasks) if (t.status === 'running') for (const id of taskUses(t, t.turnAt || 0)) working.add(id);
+  for (const t of conns.tasks) if (t.status === 'running') for (const id of inUse(t)) working.add(id);
+  // The mark goes by itself when its time is up.
+  clearTimeout(useTimer);
+  if (working.size) useTimer = setTimeout(pushState, USE_MS);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask, bare: bare(act),
     conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
