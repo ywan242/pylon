@@ -61,7 +61,7 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 @keyframes drain { to { transform: scaleX(0); } }
 
 /* What it asks: one sentence, the one thing it's about. */
-.ptitle { line-height: 1.5; color: var(--strong); margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.ptitle { line-height: 1.5; color: var(--strong); margin: 0; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .pdetail { color: var(--dim); margin: 2px 0 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pcode { display: block; font: var(--t-sm)/1.5 var(--mono); color: var(--ask-text); background: var(--ask-well); border-radius: var(--r-lg); padding: 7px 10px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; user-select: text; }
 .prows { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; padding: 7px 10px; border-radius: var(--r-lg); background: var(--ask-well); font-size: var(--t-sm); }

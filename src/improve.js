@@ -321,7 +321,9 @@ function makeImprove(o) {
     const dirty = (await git(['status', '--porcelain', '--', ...files])).out;
     if (dirty) return { out: `The Pylon in use has changes not saved yet in files this changes, so they'd clash:\n${dirty}\nAsk the user to commit or drop them in ${ROOT} first.`, code: 1 };
     const n = o.running ? o.running() : 0;
-    const r = await o.askUser({ task: ctx.task || '', who, question: `Update Pylon: ${summary}? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
+    // What changes, as said (one sentence or a few), then the question on a line of its own.
+    const what = /[.!?…”"’)]$/.test(summary) ? summary : summary.replace(/[:;,]$/, '') + '.';
+    const r = await o.askUser({ task: ctx.task || '', who, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
     if (!r || r.none || !(r.picked || []).includes('Update Pylon')) return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : 'Not updated: the user said not yet.', code: 2 };
     let m = await git(['merge', '--ff-only', BRANCH]);
     if (m.code) m = await git(['merge', '--no-edit', BRANCH]);
