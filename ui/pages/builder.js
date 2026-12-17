@@ -36,6 +36,8 @@ function row(b) {
 // On the Apps page (its Building tab) the list is a part of that page: home.js sets EMBED_BUILDS
 // to its own render (or false off that view) and takes the table from buildsTable().
 const EMBED = typeof window.EMBED_BUILDS === 'undefined' ? null : window.EMBED_BUILDS;
+// App Builder's own page is gone (an app is made in a task): a page of it kept from before opens Apps.
+if (EMBED === null && /^browser:\/\/builder/.test(location.href)) location.replace('browser://home/?view=apps');
 function buildsTable() {
   return L.list.length ? `<div class="btable ui-rows"><table class="ui-table"><thead><tr><th>Name</th><th>Version</th><th>Status</th><th>Latest</th><th>Updated</th><th></th></tr></thead><tbody>${L.list.map(row).join('')}</tbody></table></div>`
     : `<div class="ui-empty">${CUBE}<h2>Nothing being built</h2><p>Describe what you want: an app, a tool for agents, a web page, a game. An agent asks a few questions, then builds it.</p>${EMBED ? '' : `<button class="ui-button primary" data-act="new">${PLUS}Build one</button>`}</div>`;

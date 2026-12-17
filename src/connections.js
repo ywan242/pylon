@@ -29,7 +29,7 @@ const APPS = {
   sheets: { essential: true, blurb: 'Spreadsheets with formulas', cmd: 'sheet', about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: '' },
   designs: { essential: true, blurb: 'Screens and layouts to look at and comment on', cmd: 'designs', about: 'Designs: screens and layouts you draw as HTML for the user to look at and give feedback on', name: 'Designs', icon: '' },
   dashboards: { essential: true, blurb: 'Live numbers and charts from your connections', cmd: 'dashboards', about: 'Dashboards: live tiles (numbers, charts, tables) from the user\'s connections and sheets, refreshed by Pylon', name: 'Dashboards', icon: '' },
-  builder: { essential: true, blurb: 'Build your own apps with an agent', cmd: 'apps', about: 'App Builder: apps made for Pylon that you build with an agent, each with its design, a draft and versions', name: 'App Builder', icon: '' },
+  builder: { essential: true, blurb: 'Apps made for Pylon', cmd: 'apps', about: 'Apps made for Pylon: an agent makes or changes one in any task with pyl apps (its page, functions and data)', name: 'Apps', icon: '' },
   cards: { essential: true, blurb: 'Your cards, and what agents may pay with them', cmd: 'cards', about: 'Your saved payment cards and the limits you set: agents pay at a checkout with pyl web <conn> pay (you say yes each time), never by typing a number', name: 'Cards', icon: '' },
   notes: { essential: true, blurb: 'Notes you and agents write', cmd: 'notes', about: 'Your notes: summaries, plans and write-ups go here', name: 'Notes', icon: '' },
 };
@@ -121,7 +121,7 @@ class Connections extends EventEmitter {
       try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); fs.renameSync(from, from + '.moved'); } catch (e) { console.error('Moving the memo of', c.id, e.message); }
     }
     // An app's icon is always Pylon's current one (it was saved with the app when added).
-    for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; }
+    for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
     try { this.tasks = JSON.parse(fs.readFileSync(this.tasksFile, 'utf8')); } catch (e) { this.tasks = []; }
     // A task that was running when the app closed didn't finish: stopped, with what it was in the
     // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.

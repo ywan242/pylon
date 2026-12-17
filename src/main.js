@@ -484,10 +484,10 @@ function srcDefault(src, not) {
   return list.find((x) => !PINNED.has(kindOf(x))) || list[0] || null;
 }
 function showSource(src) {
-  // App Builder is the Apps page's Building tab now, and Cards a section of Settings.
+  // Apps (once App Builder) is the Apps page, and Cards a section of Settings.
   const ac = conns.get(src);
   if (ac && ac.kind === 'app' && ac.app === 'cards') { openSettings('cards'); return; }
-  if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps&tab=building'); return; }
+  if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
   else if (src === 'home') { if (setupNeeds) openPage(HOME); else newTask(''); }
@@ -1053,7 +1053,7 @@ function siteOf(c) {
   if (c.kind === 'ssh') return '';
   try { return new URL(c.kind === 'api' ? c.baseUrl : c.url).hostname.toLowerCase(); } catch (e) { return ''; }
 }
-// Pylon's apps that live elsewhere now: App Builder is the Apps page's Building tab, Cards is in
+// Pylon's apps that live elsewhere now: Apps (once App Builder) is the Apps page, Cards is in
 // Settings. Both still answer pyl and open when asked; they're just not listed as apps.
 const OFF_SIDE = new Set(['builder', 'cards']);
 function pylState() {
@@ -6992,6 +6992,11 @@ async function start() {
   improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length });
   setTimeout(improveAfterStart, 20000);
   setTimeout(resumeInterrupted, 8000);
+  // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
+  // change threads under them), working on live apps as any task does (no build: no draft), and
+  // kept where they were in the list.
+  const built = conns.tasks.filter((t) => t.build && !t.under);
+  if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
   // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.

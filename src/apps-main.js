@@ -23,9 +23,10 @@ function setupApps(M) {
   const isDraft = (sp) => String(sp).endsWith(DRAFT);
   const store = (sp) => (isDraft(sp) ? M.bundle(wsOf(sp)).drafts : M.bundle(sp).apps);
   const S = () => store(M.wsNow());
-  // The build a task is (App Builder), and so the draft its pyl commands work on.
+  // The build a task was in App Builder (now gone: no task is one any more), and so the draft its
+  // pyl commands work on.
   // A change's run (hidden under the build's task) works on the build's draft too.
-  const buildOf = (ctx) => { try { if (!ctx || !ctx.task) return null; const t = M.conns().task(ctx.task); return M.bundle(M.wsFor(ctx)).builds.byTask(t && t.under ? t.under : ctx.task); } catch (e) { return null; } };
+  const buildOf = (ctx) => { try { if (!ctx || !ctx.task) return null; const t = M.conns().task(ctx.task); const home = t && t.under ? M.conns().task(t.under) : t; return home && home.build ? M.bundle(M.wsFor(ctx)).builds.byTask(home.id) : null; } catch (e) { return null; } };
   const spaceFor = (ctx, cmd) => { const b = buildOf(ctx); return b && b.cmd === cmd ? M.wsFor(ctx) + DRAFT : M.wsFor(ctx); };
   const urlOf = (sp, cmd) => `app://${cmd}${isDraft(sp) ? '.draft' : ''}/`;
 

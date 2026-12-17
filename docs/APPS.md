@@ -167,7 +167,7 @@ button.onclick = async () => {
   what was asked and how it's going. Clicking the line opens the agent's reply and Reply. It
   opens by itself when the agent asks something.
 - **Which task it shows in:** the one the page is beside; else the task that last worked on those
-  files (called its functions or edited them); else, for a draft, the task building it; else a new
+  files (called its functions or edited them); else a new
   task, with the person's default agent and approval mode.
 - **What the agent gets:** the person's words, the app, its files (`files`: paths or folders in
   `data/`), and a picture of the page (`picture: true`) or of a part of it (`{ x, y, w, h }`).
@@ -284,7 +284,7 @@ Every app follows these rules:
 
 ### An app
 
-Share in an app's row in App Builder gives a link: anyone with it can install the app
+Sharing an app gives a link: anyone with it can install the app
 (src/app-share.js, over the share relay in docs/SHARING.md).
 
 - **What goes:** its files (not `data/`, `assets/` or `.pylon/`), up to 700 KB, and what it is:
@@ -306,7 +306,7 @@ Sheets, and every open page gets `item.changed`. Accepting one installs the app 
 
 ## The catalog
 
-Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Dashboards, App Builder) are bundled and
+Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Dashboards) are bundled and
 always there. Apps made later come from the catalog: a GitHub repo that Pylon reads (src/catalog.js).
 
 - **The repo:** `apps/<id>/` holds each app (its folder, as above) and a `catalog.json`:
@@ -423,7 +423,7 @@ It writes the answers as the design, then builds:
   (beside a task: the task's conversation, then the panel with Pylon's bar; give the bar
   `--bar-title`, `--bar-meta` and `--bar-actions`). Draw home and each main screen with
   `--frame window`, and the screens people use while an agent works with `--frame task`. Never
-  draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself.
+  draw Pylon's sidebar, bar, or a task's conversation yourself.
 
 Each "ask for a change", "approve" or "new" on the page hands the request to an agent with
 `pylon.agent.ask` (see Asking an agent), naming the files it's about, and shows it as that section
@@ -432,20 +432,9 @@ says: a ring on the part while it's made, nothing else on the page.
 To ask whether to build it, the builder asks "Build it?" with one option, Build it: the user
 types what to change in the same answer, so there's no second round trip.
 
-App Builder is one of Pylon's apps. Its page lists every app started there, with its version,
-status and the latest words in its conversation. Each one opens in a window of its own:
-
-- the conversation with the agent on the left;
-- **Design**: the design, in Designs;
-- **App**: the draft, running as it will in Pylon. Point at any part of it and ask for a change;
-  each runs as a change of its own beside the build's task (several at once), shown in the
-  conversation as one line, with a ring on the part while it's made;
-- **Files**: the draft's files, and its versions.
-
-The agent works on a draft in `<workspace>/App Builder/<cmd>`, with its own data, away from the
-live app. Home and the sidebar show only live apps. **Publish** copies the draft's files (not its
-data) to `Apps/<cmd>` as v1; after a change, **Update to vN** does the same and keeps the live
-app's data. Only the person publishes; the agent doesn't.
+An app is made or changed in a task, as anything else is: there's no builder of its own. In any
+task, pyl apps new <cmd> makes it in `<workspace>/Apps/<cmd>`, live from the start; pyl apps check,
+shot and play try it, and its page opens beside the task for the person to look at and point at.
 
 ### Testing
 
