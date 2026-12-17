@@ -24,7 +24,7 @@ function git(args, cwd, ms) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeImprove(o) {
-  // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, quiet(task) → no other is, agentName }
+  // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, busyWith(task) → the others that are, in words, agentName }
   const base = path.join(o.filesRoot, '.Improve Pylon');
   const src = path.join(base, 'source');
   const testData = path.join(base, 'test-data');
@@ -332,7 +332,7 @@ function makeImprove(o) {
     // change the user said no to, nor after one that didn't start: those wait for a click.
     const at = (await git(['rev-parse', BRANCH])).out;
     const held = hold();
-    const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', ok: () => !o.quiet || o.quiet(ctx.task || '') };
+    const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', waits: () => (o.busyWith ? o.busyWith(ctx.task || '') : '') };
     const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
     if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : 'Not updated: the user said not yet.', code: 2 }; }
     if (!r.auto) setHold(null);

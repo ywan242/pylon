@@ -1746,8 +1746,8 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
 // same question asked again (the agent's command ran out of time) joins the same wait.
 // Resolves to { picked: [labels], text } or null (skipped, or no answer in time: { none: true }).
 const questions = new Map(); // task id (or who) + question → the promise
-// `auto` ({ ms, pick, ok }): nobody answering picks `pick` after a countdown on the card
-// (countdown.js), while `ok` says it may. Only Pylon's own questions have one (Update Pylon):
+// `auto` ({ ms, pick, waits }): nobody answering picks `pick` after a countdown on the card
+// (countdown.js), once nothing is in its way: `waits` says what is ("RunPod"), and the card too. Only Pylon's own questions have one (Update Pylon):
 // pyl ask has no way to ask for it.
 const counting = new Set(); // the countdowns there are now
 const touched = () => { for (const c of [...counting]) c.touch(); };
@@ -1756,6 +1756,10 @@ app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!counting.size || !input) return;
   if (input.type === 'mouseDown' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
 }));
+function othersBusy(task) {
+  const l = conns.tasks.filter((t) => t.id !== task && (t.status === 'running' || t.status === 'needs'));
+  return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
+}
 function askUser({ task, who, question, options, multi, ms, auto }) {
   const key = (task || who || '') + '\n' + question;
   if (questions.has(key)) return questions.get(key);
@@ -1782,8 +1786,14 @@ function askUser({ task, who, question, options, multi, ms, auto }) {
       const ask = { id, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
       asks.set(task, ask);
       if (auto) {
-        count = countdown({ ms: auto.ms, canCount: () => asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskOnShow(task)) && auto.ok(),
-          changed: (until) => { ask.auto = until ? { until, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); },
+        let until = 0, waits = '';
+        const show = () => { ask.auto = until || waits ? { until, waits, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); };
+        count = countdown({ ms: auto.ms, canCount: () => {
+          const w = auto.waits();
+          if (w !== waits) { waits = w; show(); }
+          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskOnShow(task));
+        },
+          changed: (u) => { until = u; show(); },
           fire: () => {
             const t = conns.task(task);
             if (t) conns.updateTask(task, { steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: no answer in ${Math.round(auto.ms / 1000)} seconds. Went with “${auto.pick}”.`, at: Date.now() }]) });
@@ -6490,11 +6500,13 @@ async function testCommand(cmd, arg) {
     const id = String((arg && arg.task) || '');
     if (!conns.task(id)) return { error: 'No task ' + id };
     if (arg.blur) win.blur();
+    global.testWaits = arg.waits || '';
+    if (arg.waits) setTimeout(() => { global.testWaits = ''; }, 6000);
     const was = conns.task(id).status;
     conns.updateTask(id, { status: 'running' }); // a card shows on a task that's working
     return askUser({ task: id, who: 'Claude Code', question: 'A test of the countdown.\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens.', options: [{ label: 'Update Pylon' }, { label: 'Not yet' }],
       // front: as if its window were in front, so a test needn't take the keyboard from the user.
-      auto: { ms: Number(arg.ms) || 30000, pick: 'Update Pylon', ...(arg.front ? { seen: () => !!tabs.active && kindOf(tabs.active) === 'task' && param(tabs.active, 'id') === id } : {}), ok: () => !conns.tasks.some((t) => t.id !== id && (t.status === 'running' || t.status === 'needs')) } }).finally(() => conns.updateTask(id, { status: was }));
+      auto: { ms: Number(arg.ms) || 30000, pick: 'Update Pylon', ...(arg.front ? { seen: () => !!tabs.active && kindOf(tabs.active) === 'task' && param(tabs.active, 'id') === id } : {}), waits: () => String(global.testWaits || '') || othersBusy(id) } }).finally(() => conns.updateTask(id, { status: was }));
   }
   if (cmd === 'test-window') {
     // The window's views, bottom to top, each with its place and a picture of it.
@@ -7103,8 +7115,8 @@ async function start() {
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
   improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length,
-    // Nothing a reopen would cut off: no other task working, or waiting on the user.
-    quiet: (task) => !conns.tasks.some((t) => t.id !== task && (t.status === 'running' || t.status === 'needs')) });
+    // What a reopen would cut off: the other tasks working, or waiting on the user.
+    busyWith: (task) => othersBusy(task) });
   setTimeout(improveAfterStart, 20000);
   setTimeout(resumeInterrupted, 8000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the

@@ -1184,6 +1184,7 @@ function markQ() {
 function countQ(auto) {
   clearInterval(T.qTimer);
   if (!auto) return;
+  if (!auto.until) { const t = document.querySelector('.qcard .qt'), f = document.querySelector('.qcard .qfill'); if (t) t.textContent = `waits for ${auto.waits}`; if (f) f.style.width = '0'; return; }
   if (($('replyText') && $('replyText').value.trim()) || T.att.length) { call('ask-touch'); return; }
   const draw = () => {
     const f = document.querySelector('.qcard .qfill'), t = document.querySelector('.qcard .qt');
