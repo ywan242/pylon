@@ -235,6 +235,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .boxmenu .ui-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boxmenu .ui-detail { color: var(--text-faint); font-size: var(--t-sm); }
 .modemenu { right: -6px; width: 320px; }
+.boxmenu.howmenu { padding-bottom: 0; } /* its note sits on the very bottom: nothing shows under it */
 .modemenu > button { padding: 6px var(--s-2); }
 .modemenu .mt { flex: 1; display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .modemenu .md { color: var(--text-faint); font-size: var(--t-sm); }
