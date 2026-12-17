@@ -33,7 +33,8 @@
 .adbar { margin: 0 6px 0 4px; height: 22px; border-radius: var(--r-md); padding: 0 var(--s-2); display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 500; min-width: 0; text-align: left; }
 .adbar .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .allday .lab { font-size: var(--t-xs); color: var(--text-faint); padding-top: 4px; }
-.wscroll { flex: 1; min-height: 0; overflow-y: auto; }
+.wscroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; } /* a scroll bar would push the columns out of line with the days above */
+.wscroll::-webkit-scrollbar { display: none; }
 .wgrid { position: relative; display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); margin: 0 var(--s-6); }
 .wgrid .hrs { position: relative; font-size: var(--t-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .wgrid .hrs span { position: absolute; left: 0; transform: translateY(-50%); }
@@ -50,12 +51,15 @@
   .ev, .adbar, .mbar { background: color-mix(in srgb, var(--cc) 22%, transparent); color: color-mix(in srgb, var(--cc) 45%, var(--text)); }
   .ev:hover, .adbar:hover, .mbar:hover { background: color-mix(in srgb, var(--cc) 30%, transparent); }
 }
-.ev { position: absolute; border-radius: var(--r-md); padding: 6px var(--s-2); overflow: hidden; text-align: left; font-size: var(--t-sm); line-height: 16px; cursor: default; z-index: 2; }
+.ev { position: absolute; border-radius: var(--r-md); padding: 6px var(--s-2); overflow: hidden; text-align: left; font-size: var(--t-sm); line-height: 16px; cursor: default; z-index: 2; display: flex; flex-direction: column; }
+.ev.thin { padding-left: 4px; padding-right: 2px; }
+.ev.thin .t, .ev.thin .s { text-overflow: clip; }
+.ev.thin .t > span:last-child { text-overflow: clip; }
 .ev .t { display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev .t > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .ev .s { font-size: var(--t-xs); line-height: 14px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-.ev.short { display: flex; align-items: center; padding-top: 0; padding-bottom: 0; }
+.ev.short { flex-direction: row; align-items: center; padding-top: 0; padding-bottom: 0; }
 .ev.short .s { display: none; }
 .ev.paused { opacity: 0.5; }
 .ev .oi { width: 14px; height: 14px; border-radius: var(--r-sm); flex: none; display: grid; place-items: center; font-size: var(--t-xs); font-weight: 600; line-height: 1; overflow: hidden; }
@@ -85,7 +89,7 @@
 .mbar.goes { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .mgrid .c.out { background: var(--bg-soft); }
 .mgrid .c.out .n { color: var(--text-off); }
-.mgrid .c.wk .n { color: var(--text-faint); }
+.mgrid .c.wk:not(.out) .n { color: var(--text-faint); }
 .mgrid .c.today .n { background: var(--accent); color: var(--on-solid); border-radius: var(--r-full); min-width: 22px; text-align: center; font-weight: 600; }
 .mgrid .more { font-size: var(--t-xs); color: var(--text-faint); padding: 1px 6px; text-align: left; border-radius: var(--r-sm); transition: color var(--d-fast) var(--ease-out); }
 .mgrid .more:hover { color: var(--text); }

@@ -123,7 +123,12 @@ function week() {
       lanes[lane] = e.getTime();
       it._lane = lane;
     }
-    for (const it of dayItems) it._n = Math.max(1, ...dayItems.filter((o) => o._s < it._e && o._e > it._s).map((o) => o._lane + 1));
+    // Ones that overlap, directly or through another, share the width evenly: none covers another.
+    for (let i = 0; i < dayItems.length;) {
+      let j = i, end = 0, n = 1;
+      for (; j < dayItems.length && (j === i || dayItems[j]._s.getTime() < end); j++) { end = Math.max(end, dayItems[j]._e.getTime()); n = Math.max(n, dayItems[j]._lane + 1); }
+      for (; i < j; i++) dayItems[i]._n = n;
+    }
     h += `<div class="col" data-day="${dk(d)}">`;
     for (const it of dayItems) {
       const c = cal(it.cal);
@@ -131,7 +136,7 @@ function week() {
       const ht = Math.max(22, ((it._e - it._s) / 60000) * HPX / 60 - 2);
       const w = 100 / it._n;
       const sub = it.kind === 'agent' ? `${hm(it._s)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(it._s)} – ${hm(it._e)}`;
-      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${it._n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * it._lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
         <div class="t">${ownerChip(it)}<span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
     if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
@@ -146,7 +151,7 @@ function month() {
   const [a] = range();
   const today = new Date();
   const items = C.data.items.filter(shown);
-  const LANES = 3, ROW = 22;
+  const ROW = 22, ROWS = C.mRows = monthRows();
   let h = `<div class="mhead">${WD.map((w) => `<div>${w}</div>`).join('')}</div><div class="mscroll" id="mscroll"><div class="mgrid" id="mgrid">`;
   for (let wk = 0; wk < C.mWeeks; wk++) {
     const days = [...Array(7)].map((_, i) => addDays(a, wk * 7 + i));
@@ -162,20 +167,24 @@ function month() {
       if (l < 0) { l = lanes.length; lanes.push(-1); }
       lanes[l] = it._c1; it._lane = l;
     }
-    const used = Math.min(lanes.length, LANES);
-    h += `<div class="mweek" data-wk="${dk(days[0])}" style="grid-template-rows:28px ${`${ROW}px `.repeat(used)}minmax(0,1fr);--lanes:${used};--row:${ROW}px">`;
+    // What fits each day: its whole-day bars, then its entries; when not all do, its last line is
+    // "n more". A bar in that last line then goes too, on all its days.
+    const timed = days.map((d) => items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start)));
+    const on = (i) => ad.filter((it) => it._c0 <= i && it._c1 >= i);
+    const used = (i) => Math.max(0, ...on(i).filter((it) => !it._hid).map((it) => it._lane + 1));
+    const over = days.map((_, i) => Math.max(0, ...on(i).map((it) => it._lane + 1)) + timed[i].length > ROWS);
+    for (const it of ad) it._hid = it._lane >= ROWS || (it._lane === ROWS - 1 && over.slice(it._c0, it._c1 + 1).some(Boolean));
+    const bars = Math.max(0, ...ad.filter((it) => !it._hid).map((it) => it._lane + 1));
+    h += `<div class="mweek" data-wk="${dk(days[0])}" style="grid-template-rows:28px ${`${ROW}px `.repeat(bars)}minmax(0,1fr);--row:${ROW}px">`;
     days.forEach((d, i) => {
-      const hidden = ad.filter((it) => it._lane >= LANES && it._c0 <= i && it._c1 >= i).length;
-      const timed = items.filter((it) => !it.allDay && sameDay(parse(it.start), d)).sort((x, y) => parse(x.start) - parse(y.start));
-      const room = Math.max(0, LANES - used);
-      // When not all fit, the last line is "n more".
-      const fit = !hidden && timed.length <= room ? timed.length : Math.max(0, room - 1);
-      const more = hidden + timed.length - fit;
+      const hidden = on(i).filter((it) => it._hid).length, room = Math.max(0, ROWS - used(i));
+      const fit = !hidden && timed[i].length <= room ? timed[i].length : Math.max(0, room - 1);
+      const more = hidden + timed[i].length - fit;
       const out = d.getMonth() !== C.at.getMonth() || d.getFullYear() !== C.at.getFullYear();
-      h += `<div class="c ${i === 0 ? 'first' : ''} ${out ? 'out' : ''} ${i >= 5 ? 'wk' : ''} ${sameDay(d, today) ? 'today' : ''}" data-day="${dk(d)}" data-m="${d.getFullYear() * 12 + d.getMonth()}"><span class="n">${d.getDate() === 1 ? `${MON[d.getMonth()].slice(0, 3)} 1` : d.getDate()}</span><span class="lanes"></span>${timed.slice(0, fit).map(line).join('')}${more ? `<button class="more" data-goweek="${dk(d)}">${more} more</button>` : ''}</div>`;
+      h += `<div class="c ${i === 0 ? 'first' : ''} ${out ? 'out' : ''} ${i >= 5 ? 'wk' : ''} ${sameDay(d, today) ? 'today' : ''}" data-day="${dk(d)}" data-m="${d.getFullYear() * 12 + d.getMonth()}"><span class="n">${d.getDate() === 1 ? `${MON[d.getMonth()].slice(0, 3)} 1` : d.getDate()}</span><span class="lanes" style="--lanes:${used(i)}"></span>${timed[i].slice(0, fit).map(line).join('')}${more ? `<button class="more" data-goweek="${dk(d)}">${more} more</button>` : ''}</div>`;
     });
     for (const it of ad) {
-      if (it._lane >= LANES) continue;
+      if (it._hid) continue;
       const c = cal(it.cal);
       const cont = it.start.slice(0, 10) < first, goes = lastDay(it) > last;
       h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`;
@@ -186,6 +195,8 @@ function month() {
 }
 // Month, scrolling: each week a sixth of the view; the month named in the header is the one
 // filling most of it, and the days outside it are dimmed.
+// Lines a day has room for, under its number.
+function monthRows() { const sc = $('mscroll') || $('view'); return Math.max(2, Math.floor((Math.max(92, Math.floor((sc ? sc.clientHeight : 660) / 6)) - 34) / 22)); }
 function weekH() { const sc = $('mscroll'); return sc ? Math.max(92, Math.floor(sc.clientHeight / 6)) : 110; }
 function monthAt(sc) {
   const wh = weekH(), mid = sc.scrollTop + sc.clientHeight / 2;
@@ -199,6 +210,16 @@ function markMonth() {
   for (const c of document.querySelectorAll('#mgrid .c')) c.classList.toggle('out', Number(c.dataset.m) !== m);
   header();
 }
+// The week at the top, and how far into it: the place is kept by that when weeks are added before
+// it or the window's size changes, not by pixels.
+function mTop() {
+  const sc = $('mscroll'), w = sc && sc.querySelector('.mweek');
+  if (!w) return null;
+  const at = sc.scrollTop / (C.mWh || weekH());
+  return { day: addDays(parse(w.dataset.wk), 7 * Math.floor(at)), part: at % 1 };
+}
+function mTo(top) { const sc = $('mscroll'); sc.scrollTop = (Math.round((top.day - C.mFrom) / (7 * 86400000)) + top.part) * C.mWh; }
+function mSize() { C.mWh = weekH(); $('mscroll').style.setProperty('--wh', C.mWh + 'px'); }
 function toMonth(d, smooth) {
   const sc = $('mscroll');
   if (!sc) return;
@@ -208,7 +229,7 @@ function toMonth(d, smooth) {
 let mBusy = false;
 async function monthScroll() {
   const sc = $('mscroll');
-  if (!sc) return;
+  if (!sc || C.mWh !== weekH()) return; // being resized
   const m = monthAt(sc);
   if (m.getTime() !== new Date(C.at.getFullYear(), C.at.getMonth(), 1).getTime()) { C.at = m; markMonth(); }
   if (mBusy) return;
@@ -216,7 +237,7 @@ async function monthScroll() {
   if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 2 * wh) {
     mBusy = true; C.mWeeks += MORE; await load(); mBusy = false;
   } else if (sc.scrollTop < 2 * wh) {
-    mBusy = true; C.mFrom = addDays(C.mFrom, -7 * MORE); C.mWeeks += MORE; C.mShift = MORE * wh; await load(); mBusy = false;
+    mBusy = true; C.mFrom = addDays(C.mFrom, -7 * MORE); C.mWeeks += MORE; await load(); mBusy = false;
   }
 }
 
@@ -253,16 +274,14 @@ function render() {
   calsRow();
   const keep = C.view === 'week' && $('wscroll') ? $('wscroll').scrollTop : null;
   const keepY = C.view === 'year' && $('yscroll') ? $('yscroll').scrollTop : null;
-  const keepM = C.view === 'month' && $('mscroll') ? $('mscroll').scrollTop : null;
+  const keepM = C.view === 'month' ? mTop() : null;
   $('view').innerHTML = C.view === 'week' ? week() : C.view === 'month' ? month() : year();
   if (C.view === 'week') $('wscroll').scrollTop = keep !== null ? keep : 7.5 * HPX;
   if (C.view === 'month') {
-    const sc = $('mscroll');
-    sc.style.setProperty('--wh', weekH() + 'px');
-    if (C.mJump) { toMonth(C.mJump); C.mJump = null; }
-    else if (keepM !== null) sc.scrollTop = keepM + (C.mShift || 0);
-    C.mShift = 0;
-    sc.addEventListener('scroll', monthScroll, { passive: true });
+    mSize();
+    if (monthRows() !== C.mRows) { $('view').innerHTML = month(); mSize(); } // its room was a guess until it was there
+    if (C.mJump) { toMonth(C.mJump); C.mJump = null; } else if (keepM) mTo(keepM);
+    $('mscroll').addEventListener('scroll', monthScroll, { passive: true });
   }
   if (C.view === 'year') {
     const sc = $('yscroll');
@@ -502,4 +521,4 @@ if (params.get('for')) { document.body.classList.add('side'); C.view = 'month'; 
 else try { const v = localStorage.getItem('calView'); if (['week', 'month', 'year'].includes(v)) C.view = v; } catch (e) { /* first time */ }
 load();
 // A new size: each week stays a sixth of the view, on the same month.
-window.addEventListener('resize', () => { const sc = $('mscroll'); if (C.view !== 'month' || !sc) return; sc.style.setProperty('--wh', weekH() + 'px'); toMonth(C.at); });
+window.addEventListener('resize', () => { if (C.view !== 'month' || !$('mscroll')) return; const top = mTop(); mSize(); mTo(top); if (monthRows() !== C.mRows) render(); });

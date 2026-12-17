@@ -454,7 +454,13 @@ function srcOf(t) {
   if (k === 'settings' || k === 'look') return 'settings';
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }
-  if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) { const id = param(t, 'id'); return conns.get(id) ? id : 'home'; }
+  if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) {
+    const id = param(t, 'id');
+    if (conns.get(id)) return id;
+    // An app's page opened by its address alone is still that app's.
+    if (APP_PAGES.has(k)) { const c = conns.list().find((x) => x.kind === 'app' && x.app === k); return c ? c.id : 'allapps'; }
+    return k === 'connection' ? 'allconns' : 'home';
+  }
   if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
   if (k === 'design') { const c = designsConn(); return c ? c.id : 'home'; }
   if (k === 'dashboard') { const c = dashboardsConn(); return c ? c.id : 'home'; }
