@@ -3826,9 +3826,9 @@ function onLive(id, it, keepDraft) {
   }
 }
 // Review (the toggle under a task's box): what the agent is told, and Pylon's check that it did.
-const REVIEW_ON = 'on2'; // its wording's version: a task told another is told again
+const REVIEW_ON = 'on3'; // its wording's version: a task told another is told again
 const REVIEW_WORDS = {
-  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>": with your plan when the task is a big one, before each costly step (a long or paid run, spending money, sending, anything hard to undo), and before you say you\'re done. It checks for real, so it can take some minutes: wait for it. It answers with what is left and what to do next: carry on with that in the same turn and call it again, until it says the task is complete. Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found. Every turn that makes or changes something gets reviewed, however small; only a turn that just reads or answers needs none.]',
+  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections, and it remembers its earlier reviews. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>" at the points that matter: with your plan when the task is a big one, before a costly step (a long or paid run, spending money, sending, anything hard to undo), and when the work is done, before your answer. Not after each small step: do them, then have them checked together. A turn that only reads, answers, or finishes what it already checked (install, commit, reply, clean up) needs none. It answers with what is left: carry on with that in the same turn and call it again, until it says the task is complete, or ready to finish (then do those finishing steps and answer, without calling it again). Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found.]',
   off: '[Review is off now (the user\'s choice): no reviewer is needed from here on.]',
 };
 // A task with Review on that ends a turn of real work without a reviewer: sent back once to get one.
@@ -3842,35 +3842,47 @@ function reviewCheck(id) {
   // Pylon). Records from before these were marked go by the notes' wording.
   const lastYou = [...t.steps].reverse().find((x) => x.kind === 'you' && (x.by === 'pylon' ? x.fresh : !x.answer && !/^Pylon(: | reopened with “| restarted\. Carrying on)/.test(String(x.text || ''))));
   const asked = lastYou ? lastYou.at : t.created || 1; // the task's first prompt isn't a step
-  // Work since the request: a message that came mid-turn (a thanks after the review) starts a new
-  // one, and only the commands after it count; the turn's list of edited files counts when the
-  // request began this turn.
-  const from = Math.max(since, asked);
+  // The reviewer's last word on this request (also in an earlier turn of it): a member's message,
+  // not a crew only opened or closed. What was done after it is what nobody has looked at.
+  const word = [...t.steps].reverse().find((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked);
+  // Work: a subagent, a file edited, a command that changes something. Not one that only looks, nor
+  // one that only finishes what was checked (installs, commits, removes temporary files: review.js).
+  // Before any review, work since the request (a message mid-turn, a thanks after the review, starts
+  // a new one); after one, since its word. A turn's files count by when they changed.
+  const from = word ? word.at : Math.max(since, asked);
   const steps = t.steps.filter((x) => (x.at || 0) >= from);
-  const worked = steps.some((x) => x.kind === 'cmd' && !/^(pyl (tasks|memo|list|help|ask)\b|Read |Glob|Grep|ls |cat |sed -n|head |tail |grep )/.test(String(x.cmd || ''))) || (asked <= since && steps.some((x) => x.kind === 'files'));
-  if (!worked) return;
+  const QUIET = /^(pyl (tasks|memo|list|help|ask|crew)\b|(ToolSearch|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet|TaskStop|WebSearch|WebFetch|Skill)$)/;
+  const works = (x) => x.kind === 'agent' || (x.kind === 'cmd' && !QUIET.test(String(x.cmd || '')) && !RV.looksOnly(x.cmd) && !RV.finishes(x.cmd));
+  let worked = steps.some(works) || (!word && asked <= since && steps.some((x) => x.kind === 'files'));
+  if (!worked && word) { try { worked = taskFiles(t).some((f) => f.at > word.at); } catch (e) { /* no folder */ } }
   // It only looked something up after the user ran a command it suggested: nothing to check.
   const lastNote = [...t.steps].reverse().find((x) => x.kind === 'you');
-  if (lastNote && lastNote.ran && !steps.some((x) => x.kind === 'files' || x.kind === 'agent') && steps.every((x) => x.kind !== 'cmd' || RV.looksOnly(x.cmd))) return;
-  // A reviewer's word since the request counts, also in an earlier turn of it: a member's message,
-  // not a crew only opened or closed.
-  if (t.steps.some((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked)) {
-    // The reviewer's last word was that something is left: the agent goes on with it (review.js, push).
-    const p = RV.push(t.reviewState, t.reviewPush, asked);
-    if (!p) {
-      const was = t.reviewPush;
-      if (t.reviewState && t.reviewState.v === 'continue' && was && was.asked === asked && was.n >= RV.SENDS && !was.told) conns.updateTask(id, { reviewPush: Object.assign({}, was, { told: true }), steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: The reviewer still finds something left after ${was.n} rounds. Reply to go on.`, at: Date.now() }]) });
-      return;
-    }
-    conns.updateTask(id, { reviewPush: p });
-    trace('review ' + id, 'sent on: not complete', { time: p.n, left: t.reviewState.musts.length });
-    try { runTask(t, `[From Pylon, not the user] The reviewer's last word was that this task isn't complete. Left to do:\n${t.reviewState.musts.map((x) => '- ' + x).join('\n') || '- what its last message says'}\nCarry on with it, then call pyl crew review again, until it says complete. If you did this already, let it check. If one of these waits for something (the user, another task, a long run), do all the rest, then say plainly what it waits for.`, false, { text: 'Pylon: The reviewer says it isn’t complete yet. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ }
+  if (worked && !word && lastNote && lastNote.ran && !steps.some((x) => x.kind === 'files' || x.kind === 'agent') && steps.every((x) => x.kind !== 'cmd' || RV.looksOnly(x.cmd))) return;
+  if (worked) {
+    // Once for each point: the request, or the reviewer's word that the work went on from.
+    const point = word ? word.at : asked;
+    if (t.reviewNudged === point) return;
+    conns.updateTask(id, { reviewNudged: point });
+    trace('review ' + id, word ? 'sent back: changed after the review' : 'sent back: no reviewer since the request');
+    const why = word ? 'and the work changed after the reviewer\'s last word' : 'and no reviewer checked this work';
+    try { runTask(t, `[From Pylon, not the user] Review is on for this task, ${why}. Have it checked now: pyl crew review "<what you did>". Carry on with what it says is left until it says complete or ready to finish, then give your answer again with what the review found.`, false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
     return;
   }
-  if (t.reviewNudged === asked) return; // once per request
-  conns.updateTask(id, { reviewNudged: asked });
-  trace('review ' + id, 'sent back: no reviewer since the request');
-  try { runTask(t, '[From Pylon, not the user] Review is on for this task, and no reviewer checked this work. Have it checked now: pyl crew review "<what you did>". Carry on with what it says is left until it says complete, then give your answer again with what the review found.', false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
+  if (!word) return;
+  // Nothing new since its word. That something is left: the agent goes on with it (review.js, push),
+  // as long as the list moves.
+  const p = RV.push(t.reviewState, t.reviewPush, asked);
+  if (!p) {
+    const was = t.reviewPush;
+    if (t.reviewState && t.reviewState.v === 'continue' && was && was.asked === asked && !was.told) {
+      const stuck = was.n >= RV.SENDS ? `after ${was.n} rounds` : 'with the same list twice';
+      conns.updateTask(id, { reviewPush: Object.assign({}, was, { told: true }), steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: The reviewer still finds something left ${stuck}: ${t.reviewState.musts[0] ? t.reviewState.musts[0].replace(/\s+/g, ' ').slice(0, 160) : 'see its last message'}. Reply to go on.`, at: Date.now() }]) });
+    }
+    return;
+  }
+  conns.updateTask(id, { reviewPush: p });
+  trace('review ' + id, 'sent on: not complete', { time: p.n, left: t.reviewState.musts.length });
+  try { runTask(t, `[From Pylon, not the user] The reviewer's last word was that this task isn't complete. Left to do:\n${t.reviewState.musts.map((x) => '- ' + x).join('\n') || '- what its last message says'}\nCarry on with it, then call pyl crew review again, until it says complete or ready to finish. If one of these waits for something (the user, another task, a long run), do all the rest, then say plainly what it waits for.`, false, { text: 'Pylon: The reviewer says it isn’t complete yet. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ }
 }
 // Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
 // Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong

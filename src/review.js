@@ -1,4 +1,5 @@
 'use strict';
+const os = require('os');
 // The reviewer (the Review toggle under a task's box; pyl crew review): a crew member that knows the
 // task as its agent does. It gets the agent's own instructions and the record of the task (all the
 // user wrote, what the agent said and did), keeps its own conversation between its turns, and is
@@ -13,6 +14,7 @@ const SYSTEM = `You are the reviewer of this task: the second mind on it, as ans
 Work out what the user wants from their own words, all of them: later ones change earlier ones, standing wishes and rules count, and pictures they attached are worth opening. Never go by how the agent sums it up.
 
 Each time you are called:
+0. Fit the depth to what changed. Since your last turn, only what changed needs checking: what you checked before and nobody touched still holds. A plan, or a question before a costly step: answer it from what you know, testing nothing. A small change with little at stake (wording, a style, a few clear lines): read it and answer in a few lines. Test for real what can do harm or is hard to see from the code: data, money, secrets, sign-ins, what can't be undone, behaviour across several parts.
 1. Keep your own list of everything the user asked for, big and small, and whether each is truly done. What the agent doesn't mention is the first thing to look at.
 2. Check by doing: open it, run it, use it as the user would, try to break it. Don't take the agent's word for anything that matters. Say plainly what you couldn't check.
 3. Judge the result, not only its faults: is this what the user needs, done the best sensible way? When another way is better, say so early, with why.
@@ -29,7 +31,7 @@ Left to do:
 - could: <only if worth it>
 VERDICT: CONTINUE
 
-The verdict is one of: CONTINUE (a must is left that the agent can do), COMPLETE (no must is left: everything the user asked for is done and checked; leave the musts out), NEEDS USER (nothing is left that the agent can do without the user; the musts say what only the user can do or decide).`;
+The verdict is one of: CONTINUE (a must is left that the agent can do and that you need to see done), FINISH (the work is right; only finishing steps are left that need no look from you: install it, commit, tell the user, remove temporary files; the musts say which. The agent does them and answers without calling you again), COMPLETE (no must is left: everything the user asked for is done and checked; leave the musts out), NEEDS USER (nothing is left that the agent can do without the user; the musts say what only the user can do or decide). Prefer FINISH to CONTINUE when all that's left is finishing: a round only to hear "done" wastes the user's time.`;
 
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)} … (${s.length - n} more characters)` : s; };
 const line = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
@@ -70,28 +72,30 @@ const whole = (task) => entries(task, 0, true).map((e) => e.text).join('\n\n');
 // with text as the task's page shows it.
 function parse(said) {
   const s = String(said || '').trim();
-  const all = [...s.matchAll(/^[ \t>*_#]*VERDICT[ \t*_]*:[ \t*_]*(CONTINUE|COMPLETE|NEEDS[ _-]?USER)\b.*$/gim)];
+  const all = [...s.matchAll(/^[ \t>*_#]*VERDICT[ \t*_]*:[ \t*_]*(CONTINUE|COMPLETE|FINISH|NEEDS[ _-]?USER)\b.*$/gim)];
   const m = all[all.length - 1];
   if (!m) return { v: '', musts: [], text: s };
-  const v = { c: m[1][3].toLowerCase() === 't' ? 'continue' : 'complete', n: 'user' }[m[1][0].toLowerCase()];
+  const v = { c: m[1][3].toLowerCase() === 't' ? 'continue' : 'complete', f: 'finish', n: 'user' }[m[1][0].toLowerCase()];
   const musts = [];
   const heads = [...s.slice(0, m.index).matchAll(/^[ \t>*_#]*left to do\b.*$/gim)];
   const from = heads.length ? heads[heads.length - 1].index : m.index;
   for (const l of s.slice(from, m.index).split('\n')) { const x = /^\s*(?:[-*•]|\d+[.)])\s*(?:\[[ x]?\]\s*)?[*_]*must[*_]*\s*:[*_]*\s*(.+)$/i.exec(l); if (x) musts.push(x[1].trim()); else if (musts.length && /^\s{2,}\S/.test(l) && !/^\s*([-*•]|\d+[.)])\s/.test(l)) musts[musts.length - 1] += ' ' + l.trim(); }
   const head = s.slice(0, m.index).trimEnd().replace(/\n[ \t>*_#]*left to do[ \t*_]*:?[ \t*_]*$/i, '').trimEnd(); // a list with nothing in it goes
-  const words = { continue: '**Not complete yet.**', complete: '**Complete.**', user: '**The rest is up to you.**' }[v];
+  const words = { continue: '**Not complete yet.**', finish: '**Ready to finish.**', complete: '**Complete.**', user: '**The rest is up to you.**' }[v];
   return { v, musts, text: (head + '\n\n' + words + s.slice(m.index + m[0].length)).trim() };
 }
 // What the agent is told with it.
 const NEXT = {
   continue: '[Not complete yet. Carry on with the musts above now, in this same turn, then call pyl crew review again with what you did. If you think one is wrong, say why there. The user’s own words decide.]',
+  finish: '[Ready to finish: do the finishing steps above (no need to call the reviewer again), then give the user your answer, with what the review found in a line. If one of them doesn\'t go as it should (an update that doesn\'t go in, errors after it), or you change the work itself, that\'s new work: have it checked.]',
   complete: '[Complete. Give the user your answer, with what the review found in a line.]',
   user: '[What is left needs the user: ask them now (pyl ask), or say it plainly in your answer.]',
 };
 // A task whose agent stopped: whether to send it on. state: the last verdict { v, musts, at }; push:
-// the sends so far for this request { asked, n, key, same }. It stops when it was sent on twice
-// for the very same list (it isn't getting anywhere, or waits for something), and after SENDS.
-const SENDS = 10;
+// the sends so far for this request { asked, n, key, same }. It goes on as long as the list moves:
+// it stops when it was sent on twice for the very same list (it isn't getting anywhere, or waits
+// for something), and after SENDS, only a stop for a loop that never ends.
+const SENDS = 30;
 function push(state, before, asked) {
   if (!state || state.v !== 'continue' || (state.at || 0) < asked) return null;
   const key = state.musts.join('\n').toLowerCase().replace(/\W+/g, ' ').trim() || 'x';
@@ -101,6 +105,41 @@ function push(state, before, asked) {
   return { asked, n: b.n + 1, key, same };
 }
 
+// A command that only finishes what was checked: installs it (pyl pylon update, and looking at how
+// it started), commits and pushes it, stops the test copy, removes temporary files. When in doubt it
+// isn't: an edit made by a script or a copy is work, and an extra review costs less than a change
+// nobody looked at.
+const TEMP_DIRS = [os.tmpdir(), '/tmp/', '/private/tmp/', '$TMPDIR', '${TMPDIR}'];
+const SHOT_FILE = /\/Tasks\/t[0-9a-f]+\/Test copy [^/]*\.png$/; // a test copy's picture, looked at and removed
+function finishes(cmd) {
+  // A heredoc's lines are what it hands on, not commands: only the line it starts on counts (python3
+  // - <<EOF is work as python3 -, a commit's message is a commit).
+  const raw = String(cmd || '').replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '$3');
+  if (/<</.test(raw)) return false;
+  // A command run inside $( ) or backticks is one more command: work, but for $(cat <<EOF …) that
+  // hands a commit its message. (In single quotes they're only words.)
+  if (/\$\((?!cat\s*\))|`/.test(raw.replace(/'[^']*'/g, ''))) return false;
+  // What's quoted is words, not commands: kept aside, so a commit message's ';' splits nothing.
+  const q = [];
+  let s = raw.replace(/"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, (m) => `\u0000${q.push(m) - 1}\u0000`)
+    .replace(/\d?>\s*\/dev\/null|\d?>&\d/g, '');
+  const unq = (a) => a.replace(/\u0000(\d+)\u0000/g, (m, k) => q[k]).replace(/^["']|["']$/g, '');
+  const temp = (x) => !x.includes('..') && TEMP_DIRS.some((d) => x.startsWith(d));
+  // Writing a file: only a temporary one (a message to commit, a scratch file).
+  let bad = false;
+  s = s.replace(/\d?>>?\s*([^\s;&|]+)/g, (m, to) => { if (!temp(unq(to))) bad = true; return ''; });
+  if (bad || />/.test(s)) return false;
+  const back = (p) => p.replace(/\u0000(\d+)\u0000/g, (m, k) => q[k]);
+  const parts = s.split(/\s*(?:&&|\|\|?|;|\n)\s*/).map((p) => p.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => {
+    if (/^cd(\s+\S+)?$/.test(p) || /^(sleep|echo|true)\b/.test(p)) return true;
+    if (/^pyl\s+pylon\s+(update|errors|state|log|versions)\b/.test(p) || /^pyl\s+pylon\s+test\s+stop\b/.test(p)) return true;
+    if (/^git\s+(add|commit|push|status|log|diff|show|rev-parse|describe)\b/.test(p) || /^npm\s+run\s+check\b/.test(p)) return true;
+    const rm = /^rm\s+((?:-\w+\s+)*)(.+)$/.exec(p);
+    if (rm) return rm[2].split(/\s+/).every((a) => { const x = unq(a); return temp(x) || (!x.includes('..') && SHOT_FILE.test(x)); });
+    return looksOnly(back(p));
+  });
+}
 // A command that only looks: every program in it is one that reads, and nothing is written. When in
 // doubt it isn't, so the work gets checked.
 const READS = new Set(['echo', 'printf', 'sleep', 'for', 'done', 'fi', 'true', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'uniq', 'cut', 'tr', 'ps', 'lsof', 'date', 'pwd', 'stat', 'file', 'du', 'curl', 'pyl', 'git', 'sed', 'Read', 'read', 'Glob', 'Grep', 'search']);
@@ -113,4 +152,4 @@ function looksOnly(cmd) {
   return [...s.matchAll(/(?<=^|[;&|\n(`]\s*|\b(?:if|while|until|do|then|else)\s+)([^\s;&|()`]+)/g)].every((m) => READS.has(m[1]) || /^(if|while|until|do|then|else)$/.test(m[1]));
 }
 
-module.exports = { ROLE, looksOnly, SYSTEM, NEXT, entries, record, whole, parse, push, SENDS };
+module.exports = { ROLE, looksOnly, finishes, SYSTEM, NEXT, entries, record, whole, parse, push, SENDS };
