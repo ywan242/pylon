@@ -412,7 +412,7 @@ class Designs extends EventEmitter {
       try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${Number(meta.version) || 0}.html`)); } catch (e) { /* gone */ }
       fs.rmSync(this.knownFile(item, b.id), { force: true });
     }
-    this.saveMeta(item, { title: String(meta.title || old.title || item), boards, version: Number(meta.version) || old.version || 0, by: String(meta.by || by || ''), task: old.task || '', at: Number(meta.at) || Date.now() });
+    this.saveMeta(item, { ...(old.removed ? { removed: old.removed } : {}), title: String(meta.title || old.title || item), boards, version: Number(meta.version) || old.version || 0, by: String(meta.by || by || ''), task: old.task || '', at: Number(meta.at) || Date.now() });
     const ch = Object.keys(v).filter((k) => k.startsWith('c:') && v[k] && typeof v[k] === 'object' && Array.isArray(v[k].msgs)).map((k) => v[k]).filter((c) => boards.some((b) => b.id === c.board));
     this.saveChanges(item, ch.sort((a, b) => (a.n || 0) - (b.n || 0)));
     this.emit('change', { item, by, what: 'shared', shared: true });

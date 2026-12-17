@@ -64,6 +64,7 @@ const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
 const { loadHtml } = require('./draw-page');
+const SHS = require('./sheet-share');
 const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
@@ -1511,27 +1512,6 @@ let appShare, catalog = null; // apps shared over the relay (app-share.js)
 const shareBy = (by) => (!by || by === 'You' ? '' : by);
 // A sheet is shared by its name in its workspace's Sheets.
 function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
-// A book as named values: each sheet's layout ("s0", "s1"…) and each cell ("c", sheet, cell).
-function sheetValues(b) {
-  const v = {};
-  b.sheets.forEach((sh, i) => {
-    v['s' + i] = { name: sh.name, colW: sh.colW || {}, freeze: sh.freeze || { r: 0, c: 0 }, merges: sh.merges || [] };
-    for (const [k, c] of sh.cells) v[`c\t${sh.name}\t${k}`] = c;
-  });
-  return v;
-}
-function bookFrom(b, v) {
-  const metas = Object.keys(v).filter((k) => /^s\d+$/.test(k)).sort((x, y) => x.slice(1) - y.slice(1)).map((k) => v[k]).filter((m) => m && m.name);
-  if (!metas.length) return;
-  const old = new Map(b.sheets.map((x) => [x.name, x]));
-  b.sheets = metas.map((m) => Object.assign(SH.Book.newSheet(m.name), { xlId: old.has(m.name) ? old.get(m.name).xlId : undefined, colW: m.colW || {}, freeze: m.freeze || { r: 0, c: 0 }, merges: m.merges || [] }));
-  for (const [k, c] of Object.entries(v)) {
-    if (!k.startsWith('c\t') || !c) continue;
-    const [, name, key] = k.split('\t');
-    const sh = b.sheets.find((x) => x.name === name);
-    if (sh) sh.cells.set(Number(key), c);
-  }
-}
 function startSharing() {
   // Pylon's own relay unless you name another (Settings › Sharing).
   share = new Share(path.join(app.getPath('userData'), 'share'), { relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, me: () => ({ name: settings.get('yourName') }) });
@@ -1539,9 +1519,13 @@ function startSharing() {
     label: 'Sheet',
     title: (ws, item) => item.replace(/\.[^.]+$/, ''),
     exists: (ws, item) => fs.existsSync(path.join(bundle(ws).sheets.dir, item)),
-    read: async (ws, item) => sheetValues(await bundle(ws).sheets.get(path.join(bundle(ws).sheets.dir, item))),
-    write: async (ws, item, v, by) => { const S = bundle(ws).sheets; await S.change(path.join(S.dir, item), by, `Changes from ${by.split(' · ')[0]}`, (b) => { bookFrom(b, v); return { full: true }; }, { shared: true }); },
-    create: async (ws, title, v, by) => { const S = bundle(ws).sheets; const b = await S.create(title, { by }); const item = path.basename(b.file); await S.change(b.file, by, 'Added', (bk) => { bookFrom(bk, v); return { full: true }; }, { shared: true }); b.undoStack = []; return item; },
+    read: async (ws, item) => SHS.values(await bundle(ws).sheets.get(path.join(bundle(ws).sheets.dir, item))),
+    norm: SHS.norm,
+    // On disk; a .csv keeps neither styles nor formulas, so its file can't say what was edited.
+    saved: async (ws, item) => { const S = bundle(ws).sheets, p = path.join(S.dir, item), b = S.open.get(p); await S.flush(p); return !(b && (b.saveError || b.pending)); },
+    loose: (ws, item) => !/\.xlsx$/i.test(item),
+    write: async (ws, item, v, by, keys) => { const S = bundle(ws).sheets; await S.change(path.join(S.dir, item), by, `Changes from ${by.split(' · ')[0]}`, (b) => { SHS.put(b, v, keys); return { full: true }; }, { shared: true }); },
+    create: async (ws, title, v, by) => { const S = bundle(ws).sheets; const b = await S.create(title, { by }); const item = path.basename(b.file); await S.change(b.file, by, 'Added', (bk) => { SHS.put(bk, v); return { full: true }; }, { shared: true }); b.undoStack = []; return item; },
   });
   share.register('notes', {
     label: 'Note',

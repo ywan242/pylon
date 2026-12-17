@@ -22,7 +22,7 @@ const HI_MS = 30000;
 const QUIET_MS = 50000; // the relay says something every 20 s: nothing for this long is a dead connection (after sleep, say)
 const MAX_MSG = 1 << 20; // what the relay takes in one message
 const PIECE = 200 * 1024; // characters of a value too big for one message, sent in pieces
-const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'dirty', 'chain', 'flushing', 'offline']); // not kept
+const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'seen', 'dirty', 'chain', 'flushing', 'offline']); // not kept
 
 function seal(key, obj) {
   const iv = crypto.randomBytes(12);
@@ -40,7 +40,9 @@ function open(key, s) {
 }
 // A clock: [counter, who]; the larger wins, ties go by who.
 const later = (a, b) => (!b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A value as text, its keys in order: the same thing reads the same however it was put together.
+const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}` : JSON.stringify(v === undefined ? null : v));
+const mark = (v) => { const t = canon(v); return t.length < 40 ? t : crypto.createHash('sha1').update(t).digest('base64').slice(0, 16); };
 
 // https://relay/s/<id>#<key>[.<write>]
 function parseLink(link) {
@@ -91,6 +93,9 @@ class Share extends EventEmitter {
        create(ws, title, values, by) → item   a new one, for someone who accepts it
        title(ws, item) → string
        exists(ws, item) → bool
+       norm(key, value) → value               (optional) the value as it reads once saved and opened again
+       saved(ws, item) → bool                 (optional) waits until it's on disk as it is now
+       loose(ws, item) → bool                 (optional) its file doesn't keep all of it
      } and calls changed(app, ws, item, by) when one of its things changes here. */
   register(app, adapter) { this.apps.set(app, adapter); }
   find(app, ws, item) { for (const s of this.S.values()) if (s.app === app && s.ws === ws && s.item === item && !s.gone && !s.ending) return s; return null; }
@@ -132,7 +137,10 @@ class Share extends EventEmitter {
     await this.api(s, 'PUT', '', JSON.stringify({ write: hash(s.write), owner: hash(s.owner) }), { 'content-type': 'application/json' });
     this.S.set(s.id, s);
     // Everything it has, as the first change; then what it's called.
-    this.capture(s, await a.read(ws, item), '');
+    const now = await a.read(ws, item);
+    s.seen = this.marks(s, now);
+    this.capture(s, Object.entries(now), '');
+    this.note(s);
     this.save(s);
     // The link is given once it's all there to open.
     while (s.flushing) await new Promise((r) => setTimeout(r, 50));
@@ -150,7 +158,7 @@ class Share extends EventEmitter {
   }
   drop(s) {
     if (s.conn) s.conn.abort();
-    for (const t of [s.retry, s.resend, s.soon]) clearTimeout(t);
+    for (const t of [s.retry, s.resend, s.soon, s.noting]) clearTimeout(t);
     clearInterval(s.idle);
     this.S.delete(s.id);
     try { fs.unlinkSync(path.join(this.dir, s.id + '.json')); } catch (e) { /* gone */ }
@@ -207,6 +215,7 @@ class Share extends EventEmitter {
     for (const m of log) this.take(s, m, true);
     s.item = await a.create(ws, info.title, this.values(s), info.from);
     this.S.set(s.id, s);
+    if (s.app !== 'apps') { try { s.seen = this.marks(s, await a.read(ws, s.item)); } catch (e) { /* as it's read next */ } this.note(s); }
     this.save(s);
     this.connect(s);
     this.emit('change', s.id);
@@ -215,12 +224,62 @@ class Share extends EventEmitter {
 
   /* Keeping both the same. */
   values(s) { const v = {}; for (const [k, x] of Object.entries(s.state)) if (x.v !== null && x.v !== undefined) v[k] = x.v; return v; }
-  // What changed here since we last looked: sealed and sent.
-  capture(s, now, by) {
+  /* What's an edit made here: a value that reads otherwise than when we last looked (s.seen). Never
+     one that only differs from what's shared: a saved file says some things its own way (a color, a
+     width), and a change of someone's may not have reached the file yet. s.disk is the same for the
+     file as it was last saved, with the shared value it had then: what the next start goes by. */
+  markOf(s, k, v) { const a = this.apps.get(s.app), n = a && a.norm ? a.norm(k, v) : v; return n === null || n === undefined ? '' : mark(n); }
+  marks(s, now) { const m = {}; for (const [k, v] of Object.entries(now)) { const x = this.markOf(s, k, v); if (x) m[k] = x; } return m; }
+  stateMark(s, k) { return s.state[k] ? this.markOf(s, k, s.state[k].v) : ''; }
+  edits(s, now, marks, since) {
     const ops = [];
-    for (const [k, v] of Object.entries(now)) if (!s.state[k] || !same(s.state[k].v, v)) ops.push([k, v]);
-    for (const k of Object.keys(s.state)) if (!(k in now) && s.state[k].v !== null) ops.push([k, null]);
-    if (!ops.length && s.title === s.sentTitle) return 0;
+    for (const [k, m] of Object.entries(marks)) if ((!since || since[k] !== m) && this.stateMark(s, k) !== m) ops.push([k, now[k]]);
+    for (const k of Object.keys(since || s.state)) if (!marks[k] && this.stateMark(s, k)) ops.push([k, null]);
+    return ops;
+  }
+  // Once it's on disk: what the file holds, for the next start.
+  note(s) {
+    if (s.app === 'apps') return;
+    clearTimeout(s.noting);
+    s.noting = setTimeout(() => this.inTurn(s, async () => {
+      const a = this.apps.get(s.app);
+      if (!this.S.has(s.id)) return;
+      if (this.canEdit(s)) await this.sync(s); else s.seen = null;
+      let now;
+      try { if (a.saved && !(await a.saved(s.ws, s.item))) return this.note(s); now = this.marks(s, await a.read(s.ws, s.item)); } catch (e) { return undefined; }
+      if (!s.seen) s.seen = now;
+      // Edited again meanwhile: what's on disk isn't known until that is sent too.
+      if (s.dirty || Object.keys(now).some((k) => now[k] !== (s.seen || {})[k])) return this.note(s);
+      s.disk = {};
+      for (const k of new Set(Object.keys(now).concat(Object.keys(s.state)))) { const f = now[k] || '', t = this.stateMark(s, k); if (f || t) s.disk[k] = f === t ? f : [f, t]; }
+      this.save(s);
+      return undefined;
+    }), 1500);
+    if (s.noting.unref) s.noting.unref();
+  }
+  // Pylon has just started. A file that isn't as it was saved then was edited since: that is sent.
+  // A value shared since then that never reached the file (a crash) goes into it. Anything else is
+  // left alone, so an old value never goes out as if it were new.
+  async catchUp(s) {
+    const a = this.apps.get(s.app);
+    let now;
+    try { now = await a.read(s.ws, s.item); } catch (e) { return; }
+    s.seen = this.marks(s, now);
+    if (s.disk) {
+      const file = (k) => { const d = s.disk[k]; return Array.isArray(d) ? d[0] : d || ''; }, had = (k) => { const d = s.disk[k]; return Array.isArray(d) ? d[1] : d || ''; };
+      if (this.canEdit(s) && !(a.loose && a.loose(s.ws, s.item))) {
+        const was = {};
+        for (const k of Object.keys(s.disk)) if (file(k)) was[k] = file(k);
+        if (this.capture(s, this.edits(s, now, s.seen, was), '')) this.save(s);
+      }
+      const keys = Object.keys(s.state).filter((k) => this.stateMark(s, k) !== had(k) && this.stateMark(s, k) !== (s.seen[k] || ''));
+      if (keys.length) await this.apply(s, { keys, name: s.role === 'owner' ? this.name() : s.from, by: '' });
+    }
+    this.note(s);
+  }
+  // What changed here: sealed and sent. A title is the owner's to send.
+  capture(s, ops, by) {
+    if (!ops.length && (s.role !== 'owner' || s.title === s.sentTitle)) return 0;
     const t = ++s.clock;
     // The relay takes a message up to 1 MB: big values (a design's pictures) go in several, in order.
     // One too big for a message of its own (a page of HTML, a picture) goes in pieces, before the rest.
@@ -272,7 +331,10 @@ class Share extends EventEmitter {
     try { now = await a.read(s.ws, s.item); } catch (e) { return; }
     const t = a.title(s.ws, s.item);
     if (s.role === 'owner' && t && t !== s.title) s.title = t;
-    if (this.capture(s, now, by)) this.save(s);
+    const marks = this.marks(s, now), ops = this.edits(s, now, marks, s.seen);
+    s.seen = marks;
+    if (this.capture(s, ops, by)) this.save(s);
+    this.note(s);
   }
   async flush(s) {
     if (s.flushing || !s.outbox.length || !this.S.has(s.id)) return;
@@ -328,7 +390,15 @@ class Share extends EventEmitter {
     // Gone from here (moved away outside Pylon): not made anew.
     if (a.exists && !a.exists(s.ws, s.item)) return;
     try { await a.write(s.ws, s.item, this.values(s), got.by ? `${got.name} · ${got.by}` : got.name, got.keys); }
-    catch (e) { console.error('Sharing:', e.message); }
+    catch (e) { console.error('Sharing:', e.message); return; }
+    if (s.app === 'apps') return;
+    // Now it reads as they made it: that's no edit of ours. One made here meanwhile still is.
+    try {
+      const now = this.marks(s, await a.read(s.ws, s.item)), seen = s.seen || {}, theirs = new Set(got.keys);
+      for (const k of new Set(Object.keys(now).concat(Object.keys(seen)))) if (theirs.has(k) || !s.seen || (now[k] || '') === this.stateMark(s, k)) { if (now[k]) seen[k] = now[k]; else delete seen[k]; }
+      s.seen = seen;
+    } catch (e) { /* gone */ }
+    this.note(s);
   }
   seen(s, id, name, role) {
     if (!id) return;
@@ -405,8 +475,8 @@ class Share extends EventEmitter {
     for (const s of this.S.values()) {
       s.outbox = s.outbox || [];
       if (s.ending) { this.end(s); continue; }
-      // Changed just before Pylon closed, or while it was: sent now. (An app goes out when published.)
-      if (this.canEdit(s) && s.app !== 'apps') { s.dirty = { by: '' }; this.inTurn(s, () => this.sync(s)); }
+      // Changed just before Pylon closed, or while it was. (An app goes out when published.)
+      if (s.app !== 'apps') this.inTurn(s, () => this.catchUp(s));
       this.connect(s);
     }
     this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.offline && !s.ending) this.hi(s); this.emit('change', ''); }, HI_MS);
