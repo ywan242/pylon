@@ -39,7 +39,7 @@ const ICONS = {
 };
 // Only touch what changed, so scrolling, focus and images stay put.
 function put(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
-// The same for the conversation, which changes all the time while an agent works: only what differs is
+// The same for the conversation and the reply box, which change all the time while an agent works: only what differs is
 // drawn again, the rest stays as it is (a card doesn't come in anew, selected text stays selected).
 // el._was: what was drawn, before anything on the page touched it, to compare with.
 function patch(el, html) {
@@ -786,7 +786,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   let qhtml = '';
   if (qq) {
     if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
-    qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}">`
+    qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
       + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
       + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>`
       + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}">${qq.auto && qq.auto.pick === o.label ? '<span class="qfill"></span>' : ''}<span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}${qq.auto && qq.auto.pick === o.label ? '<span class="qt"></span>' : ''}</button>`).join('')}</div>` : '')
@@ -868,7 +868,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
-    put($('dbox'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    patch($('dbox'), qhtml + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `<form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span>${reviewBtn(!!t.review)}</div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
