@@ -409,7 +409,17 @@ function lib() {
   // The other places to click an element after the pointer moved onto it (a hover can show buttons
   // over it: a mail row's Archive), and whether a place is still the element itself.
   function spotsOf(r) { const el = handle(get(r)), o = offset(el); return spots(el, el.getBoundingClientRect()).slice(0, 14).map(([px, py]) => [Math.round(px + o.x), Math.round(py + o.y)]); }
-  function stillOn(r, px, py) { const el = handle(get(r)), o = offset(el); return ownAt(el, px - o.x, py - o.y); }
+  function stillOn(r, px, py) { const el = handle(get(r)), o = offset(el); return ownAt(el, px - o.x, py - o.y) && !overAt(el, px - o.x, py - o.y); }
+  // Something over the frame el is in, at el's point there: what it is ('' when nothing is).
+  function overAt(el, x, y) {
+    for (let w = el.ownerDocument.defaultView; w && w !== window && w.frameElement; w = w.parent) {
+      const fr = w.frameElement, b = fr.getBoundingClientRect();
+      x += b.left + fr.clientLeft; y += b.top + fr.clientTop;
+      const top = topAt(fr, x, y);
+      if (top && top !== fr && !within(top, fr) && !within(fr, top)) return describe(top);
+    }
+    return '';
+  }
   // What to press for an element: itself, or the label standing for a box the site hides.
   const handle = (el) => standIn(el) || el;
   // Where el's document starts in this window (it may be in a frame of the same site).
@@ -436,6 +446,7 @@ function lib() {
     let covered = '';
     const top = topAt(el, x, y);
     if (top && !within(el, top) && !within(top, el) && !Array.from(self.labels || []).some((l) => within(l, top))) covered = describe(top);
+    covered = covered || overAt(el, x, y);
     const o = offset(el);
     return { x: Math.round(x + o.x), y: Math.round(y + o.y), desc: describe(self), covered };
   }
@@ -706,12 +717,17 @@ function lib() {
     const b = el.getBoundingClientRect(), st = getComputedStyle(el);
     return { x: b.left + el.clientLeft + parseFloat(st.paddingLeft || 0), y: b.top + el.clientTop + parseFloat(st.paddingTop || 0), w: el.clientWidth, h: el.clientHeight };
   }
+  // The same for a frame from another site.
+  function overFrame(n, x, y) {
+    const el = deepAll(document).find((f) => f.tagName === 'IFRAME' && f.__pylFrame === n), top = el && topAt(el, x, y);
+    return top && top !== el && !within(top, el) && !within(el, top) ? describe(top) : '';
+  }
   function frameShow(n) {
     const el = deepAll(document).find((x) => x.tagName === 'IFRAME' && x.__pylFrame === n);
     if (el) { const b = el.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
     return !!el;
   }
-  window.__cb = { frameBox, frameShow, tree, find, point, spotsOf, stillOn, at, state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
+  window.__cb = { frameBox, overFrame, frameShow, tree, find, point, spotsOf, stillOn, at, state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }
 
 module.exports = { PAGE_LIB: '(' + lib.toString() + ')();' };

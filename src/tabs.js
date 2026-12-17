@@ -76,6 +76,7 @@ function passkeyScript(touchID) {
 })();`;
 }
 
+const PRINT_HELD = '(its print box, which was kept closed)';
 class Tab {
   // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
   // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
@@ -180,12 +181,25 @@ class Tab {
     if (on) {
       this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: code(8000) }).then((r) => { this.printHold = r.identifier; }).catch(() => {});
       this.cdp('Runtime.evaluate', { expression: code(60000) }).catch(() => {});
+      // Its frames, each in a window of its own (another site's runs apart): told when one asks.
+      for (const f of this.framesIn()) {
+        f.executeJavaScript(`(() => {
+          const real = window.__pylReal || window.print, o = window.__pylHold = { until: Date.now() + 60000 };
+          if (!window.__pylReal) Object.defineProperty(window, '__pylReal', { value: real });
+          return new Promise((res) => {
+            o.end = res; setTimeout(res, 60000);
+            window.print = function print() { if (window.__pylHold && Date.now() < window.__pylHold.until) { res('print'); return; } return real.call(window); };
+          });
+        })()`).then((x) => { if (x === 'print') this.said.push(PRINT_HELD); }, () => {});
+      }
     } else {
       if (this.printHold) this.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.printHold }).catch(() => {});
       this.printHold = '';
       this.cdp('Runtime.evaluate', { expression: 'window.__pylPrint && (window.__pylPrint.until = Date.now() + 2000)' }).catch(() => {});
+      for (const f of this.framesIn()) f.executeJavaScript("{ const o = window.__pylHold; if (o) { o.until = Date.now() + 2000; o.end(''); } } 0").catch(() => {});
     }
   }
+  framesIn() { try { const m = this.wc.mainFrame; return m.framesInSubtree.filter((f) => f !== m && !f.isDestroyed()).slice(0, 40); } catch (e) { return []; } }
   // The Mac's file picker, kept from opening while an agent clicks: what asked for it instead.
   async catchChooser(session) {
     let got = null, wake = () => {};
@@ -438,7 +452,7 @@ class Tab {
       if (p.name === '__pylPasskey') {
         let m;
         try { m = JSON.parse(p.payload); } catch (e) { m = { kind: String(p.payload || 'get') }; }
-        if (m.kind === 'print') { this.said.push('(its print box, which was kept closed)'); return; }
+        if (m.kind === 'print') { this.said.push(PRINT_HELD); return; }
         m.context = p.executionContextId;
         this.mgr.onPasskey(this, m);
       }

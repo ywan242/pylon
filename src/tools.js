@@ -106,6 +106,15 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     }
     return { x, y };
   }
+  // What lies over the frame there (a cookie banner, say), a point in the tab's viewport: '' when nothing does.
+  async function overFrames(t, fs, f, x, y) {
+    for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) {
+      const up = fs.find((u) => u.frameId === cur.owner), o = up ? await frameAt(t, fs, up) : { x: 0, y: 0 };
+      const over = await inOwner(t, fs, cur, `__cb.overFrame(${cur.no}, ${x - o.x}, ${y - o.y})`).catch(() => '');
+      if (over) return over;
+    }
+    return '';
+  }
   const page = async (t, call) => {
     const m = /"ref_(\d+)"/.exec(call);
     const no = m ? Math.floor(Number(m[1]) / FRAME_BASE) : 0;
@@ -116,9 +125,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) await inOwner(t, fs, cur, `__cb.frameShow(${cur.no})`).catch(() => {});
     // Points go in and out in the tab's viewport; inside, the frame has its own.
     const st = /^__cb\.stillOn\(("ref_\d+"), (-?[\d.]+), (-?[\d.]+)\)$/.exec(call);
-    if (st) { const o = await frameAt(t, fs, f); return inFrame(t, f, `__cb.stillOn(${st[1]}, ${Number(st[2]) - o.x}, ${Number(st[3]) - o.y})`); }
+    if (st) { const o = await frameAt(t, fs, f); if (await overFrames(t, fs, f, Number(st[2]), Number(st[3]))) return false; return inFrame(t, f, `__cb.stillOn(${st[1]}, ${Number(st[2]) - o.x}, ${Number(st[3]) - o.y})`); }
     const r = await inFrame(t, f, call);
-    if (/^__cb\.point\(/.test(call) && r) { const o = await frameAt(t, fs, f); return Object.assign({}, r, { x: Math.round(r.x + o.x), y: Math.round(r.y + o.y) }); }
+    if (/^__cb\.point\(/.test(call) && r) { const o = await frameAt(t, fs, f); const x = Math.round(r.x + o.x), y = Math.round(r.y + o.y); return Object.assign({}, r, { x, y, covered: r.covered || await overFrames(t, fs, f, x, y) }); }
     if (/^__cb\.spotsOf\(/.test(call) && Array.isArray(r)) { const o = await frameAt(t, fs, f); return r.map(([x, y]) => [Math.round(x + o.x), Math.round(y + o.y)]); }
     return r;
   };
@@ -902,6 +911,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     guideParts: async (t, refs) => {
       const nos = [...new Set([0].concat(refs.map((r) => Math.floor(Number(String(r).replace(/^ref_/, '')) / FRAME_BASE) || 0)))];
       const fs = nos.length > 1 ? await framesOf(t) : [];
+      const where = async (f, b) => { const o = await frameAt(t, fs, f); return { left: b.left + o.x, top: b.top + o.y, right: b.right + o.x, bottom: b.bottom + o.y }; };
       return nos.map((no) => {
         if (!no) return { no, run: (code) => t.evalIsolated(PAGE_LIB + '\n' + code, 'pylon-tools'), show: async () => {} };
         const f = fs.find((x) => x.no === no);
@@ -909,6 +919,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
         return {
           no,
           run: (code) => t.evalFrame(f, `window.__cbBase = ${no * FRAME_BASE};\n` + PAGE_LIB + '\n' + code, 'pylon-tools'),
+          where: (b) => where(f, b), // a box in the frame, in the tab's viewport
           show: async () => { for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) await inOwner(t, fs, cur, `__cb.frameShow(${cur.no})`).catch(() => {}); },
         };
       });

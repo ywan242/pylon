@@ -25,16 +25,41 @@ function guide() {
       return s.visibility !== 'hidden' && s.display !== 'none';
     };
     const name = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    // Each step's control, found by its ref; one a page drew again is found by its kind and words.
-    const steps = o.steps.map((s) => { if (!s.ref) return { say: s.say, el: null, tag: '', words: '', away: true }; let el = null; try { el = window.__cb.el(s.ref); } catch (e) { /* gone */ } return { say: s.say, el, tag: el ? el.tagName : '', words: el ? name(el) : '' }; });
+    // Text and choices a step is done by filling in, not by clicking into.
+    const isText = (el) => (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|submit|button|image|reset)$/i.test(el.type || '')) || el.isContentEditable || /^(textbox|searchbox|combobox|spinbutton|slider)$/.test(el.getAttribute('role') || '');
+    const valueIn = (el) => String('value' in el ? el.value : el.getAttribute('aria-valuenow') || el.innerText || '').trim();
+    // A box or a switch: whether it's on now; null when it's neither.
+    const onNow = (el) => {
+      if (/^(checkbox|radio)$/i.test(el.type || '')) return el.checked;
+      const a = el.getAttribute('aria-checked') || (el.getAttribute('role') === 'switch' ? el.getAttribute('aria-pressed') : null);
+      if (a) return a === 'true';
+      const c = el.tagName === 'LABEL' ? el.control : null;
+      return c && /^(checkbox|radio)$/i.test(c.type || '') ? c.checked : null;
+    };
+    const isRadio = (el) => /^radio$/i.test(el.type || '') || el.getAttribute('role') === 'radio' || !!(el.tagName === 'LABEL' && el.control && el.control.type === 'radio');
+    const alike = (s) => Array.from(s.root.querySelectorAll(s.tag)).filter((x) => name(x) === s.words);
+    // Each step's control, found by its ref; one a page drew again is found by its id, or by its
+    // kind and words (the same one of several alike).
+    const steps = o.steps.map((x) => {
+      const s = { say: x.say, el: null, tag: '', words: '', away: !x.ref };
+      if (!x.ref) return s;
+      try { s.el = window.__cb.el(x.ref); } catch (e) { /* gone */ }
+      if (!s.el) return s;
+      s.tag = s.el.tagName; s.words = name(s.el); s.root = s.el.getRootNode(); s.id = s.el.id; s.field = s.el.getAttribute('name') || '';
+      s.nth = Math.max(0, alike(s).indexOf(s.el));
+      s.was = valueIn(s.el); s.on = onNow(s.el);
+      return s;
+    });
     const elOf = (s) => {
       if (s.el && s.el.isConnected) return s.el;
       if (!s.tag) return null;
-      const again = Array.from(document.getElementsByTagName(s.tag)).find((x) => shown(x) && name(x) === s.words);
+      const named = (s.id && Array.from(s.root.querySelectorAll(s.tag)).find((x) => x.id === s.id))
+        || (s.field && !isRadio(s.el) && Array.from(s.root.querySelectorAll(s.tag)).find((x) => x.getAttribute('name') === s.field));
+      const l = named ? [] : alike(s).filter(shown), again = named || l[Math.min(s.nth, l.length - 1)];
       if (again) s.el = again;
       return again || null;
     };
-    const done = steps.map(() => false);
+    const done = steps.map((s, i) => !!(o.done && o.done[i]));
     let closed = false, said = false; // said: the user pressed Done
 
     const host = document.createElement('pyl-guide');
@@ -98,17 +123,44 @@ function guide() {
         root.querySelector('.foot').textContent = `${o.who} is carrying on`;
       }
     }
+    // Where a step's control shows: a box the site hides and draws itself shows as its label.
+    const spot = (el) => {
+      if (!el) return null;
+      const seen = shown(el) && Number(getComputedStyle(el).opacity) > 0.05;
+      return seen ? el : Array.from(el.labels || []).find(shown) || (shown(el) ? el : null);
+    };
+    const up = (n) => n.parentNode || n.host || null; // (out of a web component too)
+    const inside = (n, el) => { for (; n; n = up(n)) if (n === el) return true; return false; };
+    const topAt = (x, y) => { let t = document.elementFromPoint(x, y); while (t && t.shadowRoot) { const d = t.shadowRoot.elementFromPoint(x, y); if (!d || d === t) break; t = d; } return t; };
     // Under something else (a warning the page put over it): no ring, which would point at the
     // cover. It comes back when the cover goes.
-    const covered = (el) => {
+    const covered = (el, of) => {
       const b = el.getBoundingClientRect();
       return [0.5, 0.2, 0.8].every((x) => {
         const px = b.left + b.width * x, py = b.top + b.height / 2;
         if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) return false;
-        const t = document.elementFromPoint(px, py);
-        return !!t && t !== el && !el.contains(t) && !t.contains(el) && t !== host && !host.contains(t);
+        const t = topAt(px, py);
+        return !!t && !inside(t, el) && !inside(el, t) && !inside(t, host) && !Array.from(of.labels || []).some((l) => inside(t, l));
       });
     };
+    // The note never lies on what it asks for: it goes to another corner then.
+    const CORNERS = [['top', 'right'], ['bottom', 'right'], ['top', 'left'], ['bottom', 'left']];
+    let corner = 0, others = []; // others: where the frames' own steps are
+    function clear(own) {
+      const rects = own.concat(others);
+      if (!note || !rects.length) return;
+      const n = note.getBoundingClientRect(), f = host.getBoundingClientRect();
+      const hits = (k) => {
+        const [v, h] = CORNERS[k], top = v === 'top' ? f.top + 16 : f.bottom - 16 - n.height, left = h === 'right' ? f.right - 16 - n.width : f.left + 16;
+        return rects.some((r) => r.left < left + n.width + 14 && r.right > left - 14 && r.top < top + n.height + 14 && r.bottom > top - 14);
+      };
+      if (!hits(corner)) return;
+      const to = CORNERS.findIndex((c, k) => !hits(k));
+      if (to < 0) return;
+      corner = to;
+      const [v, h] = CORNERS[to];
+      Object.assign(note.style, { top: 'auto', bottom: 'auto', left: 'auto', right: 'auto', [v]: '16px', [h]: '16px' });
+    }
     // Outline every step still to do, following the page as it scrolls and redraws.
     function place() {
       settle();
@@ -116,66 +168,110 @@ function guide() {
       // Inside a dialog drawn with a transform, "fixed" is the dialog's box, not the window's.
       const o = host.getBoundingClientRect();
       let h = '';
+      const rects = [];
       steps.forEach((s, i) => {
         if (done[i]) return;
-        const el = elOf(s);
-        if (!shown(el) || covered(el)) return;
+        const its = elOf(s), el = spot(its);
+        if (!el || covered(el, its)) return;
+        rects.push(el.getBoundingClientRect());
         const b = el.getBoundingClientRect(), pad = 4, k = i === cur ? 'now' : 'later';
         const r = { left: b.left - o.left, top: b.top - o.top, width: b.width, height: b.height };
         h += `<div class="ring ${k}" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>`
           + `<div class="badge ${k}" style="left:${Math.max(2, r.left - pad - 10)}px;top:${Math.max(2, r.top - pad - 10)}px">${i + 1}</div>`;
       });
-      marks.innerHTML = h;
+      if (marks.was !== h) marks.innerHTML = marks.was = h;
+      clear(rects);
     }
-    // A step is done when the user does it: a click on it (or inside it), a box ticked, a field filled.
-    const stepOf = (t) => steps.findIndex((s, i) => !done[i] && (() => { const el = elOf(s); return el && (el === t || el.contains(t) || (t.labels && Array.from(t.labels).some((l) => l === el || el.contains(l)))); })());
-    let ending = false;
-    const after = () => { draw(); place(); if (now() < 0 && !ending) { ending = true; setTimeout(remove, 1800); } };
-    const mark = (i) => { if (i < 0) return; for (let j = 0; j <= i; j++) done[j] = true; after(); };
+    // A step is done when the user does it: a click on it (or inside it), a box changed, a field filled.
+    const stepOf = (e) => {
+      const path = e.composedPath(), t = path[0];
+      return steps.findIndex((s, i) => { if (done[i]) return false; const el = elOf(s); return !!el && (path.includes(el) || Array.from((t && t.labels) || []).some((l) => inside(l, el))); });
+    };
+    let ending = false, waits = [];
+    const told = () => { waits.forEach((f) => f()); waits = []; };
+    // The next one, when it's out of sight.
+    const reach = () => {
+      const s = steps[now()], el = s && !s.away && spot(elOf(s));
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    const after = () => { told(); draw(); place(); if (now() < 0 && !ending) { ending = true; setTimeout(remove, 1800); } else reach(); };
+    // Doing one says nothing of the ones before it, but a field that already holds its answer (or
+    // a box that's ticked) has nothing left to do once the user has gone past it.
+    const mark = (i) => {
+      if (i < 0 || done[i]) return;
+      done[i] = true;
+      for (let j = 0; j < i; j++) { const el = !done[j] && !steps[j].away && elOf(steps[j]); if (el && (onNow(el) === true || (onNow(el) === null && isText(el) && valueIn(el)))) done[j] = true; }
+      after();
+    };
     // What the other parts saw done.
     const sync = (all) => { let more = false; all.forEach((d, i) => { if (d && !done[i]) { done[i] = true; more = true; } }); if (more) after(); return true; };
     const onClick = (e) => {
-      const i = stepOf(e.target);
+      const i = stepOf(e);
       if (i < 0) return;
       const el = elOf(steps[i]);
-      const field = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|submit|button|image|reset)$/i.test(el.type || '');
-      if (!field) mark(i); // a field is done once it's filled in, not when it's clicked into
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true' || isText(el)) return; // a field is done once it's filled in, not when it's clicked into
+      const on = onNow(el);
+      if (on === null) mark(i);
+      else if (isRadio(el)) setTimeout(() => { if (onNow(elOf(steps[i]) || el)) mark(i); }, 60); // also one that was chosen already
+      // (a box: look() sees it change)
     };
     const onChange = (e) => {
-      const i = stepOf(e.target);
+      const i = stepOf(e);
       if (i < 0) return;
       const el = elOf(steps[i]);
-      if (el && /^(checkbox|radio)$/i.test(el.type || '') ? el.checked : String((el && el.value) || '').trim()) mark(i);
+      if (isText(el) && valueIn(el)) mark(i);
     };
+    // What no event tells of: a box changed from how it was (either way: the step may be to untick
+    // it), and a field the page itself filled from what the user picked, once they've left it.
+    function look() {
+      steps.forEach((s, i) => {
+        if (done[i] || s.away) return;
+        const el = elOf(s);
+        if (!el) return;
+        const on = onNow(el);
+        if (on !== null) { if (on !== s.on && (on || !isRadio(el))) mark(i); return; }
+        if (!isText(el)) return;
+        const v = valueIn(el);
+        if (v && v !== s.was && !el.matches(':focus, :focus-within') && el.getAttribute('aria-expanded') !== 'true') mark(i);
+      });
+    }
     document.addEventListener('click', onClick, true);
     document.addEventListener('change', onChange, true);
-    const timer = setInterval(place, 150);
+    const timer = setInterval(() => { look(); place(); }, 150);
     function remove() {
       clearInterval(timer);
+      setTimeout(told);
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('change', onChange, true);
       host.remove();
       // Closed or finished, its last state stays for the command to read; stopped, nothing does.
-      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, sync() { return true; }, state: () => ({ done: done.slice(), closed, said, here: steps.map(() => null) }) } : null;
+      if (window.__pylGuide === g) window.__pylGuide = closed || said || now() < 0 ? { remove() {}, sync() { return true; }, wait() { return Promise.resolve(); }, state: () => ({ done: done.slice(), closed, said, here: steps.map(() => null) }) } : null;
     }
     // gone: every step left has left the page (a dialog closed, or the page did the step itself,
     // like a code box that submits once it's full), so no one can do them any more.
     const gone = () => steps.some((s, i) => !done[i]) && steps.every((s, i) => done[i] || !elOf(s));
     // here: for each of this part's steps, whether its control is still on the page (null: another part's).
-    const g = window.__pylGuide = { remove, sync, state: () => ({ done: done.slice(), closed, said, gone: gone(), here: steps.map((s) => (s.away ? null : !!elOf(s))) }) };
+    const wait = (ms) => new Promise((res) => { waits.push(res); setTimeout(res, ms); });
+    // Where its steps left to do show, for the note (in the tab) to keep off them.
+    const at = () => steps.map((s, i) => { const el = !done[i] && !s.away && spot(elOf(s)); if (!el) return null; const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; });
+    const avoid = (l) => { others = l; place(); return true; };
+    const g = window.__pylGuide = { remove, sync, wait, at, avoid, state: () => ({ done: done.slice(), closed, said, gone: gone(), here: steps.map((s) => (s.away ? null : !!elOf(s))) }) };
     draw();
     place();
-    const firstEl = steps[0].away ? null : elOf(steps[0]);
-    if (firstEl && !shown(firstEl)) firstEl.scrollIntoView({ block: 'center' });
-    else if (firstEl) { const r = firstEl.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) firstEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    reach();
     return { done: done.slice(), missing: steps.map((s, i) => (s.el || s.away ? -1 : i)).filter((i) => i >= 0) };
   };
 }
 
 const start = (o) => `(${guide().toString()})(${JSON.stringify(o)})`;
-// The guide's state now; null when the page has gone (it moved on, or loaded again).
-const state = () => '(window.__pylGuide ? window.__pylGuide.state() : null)';
+// The guide's state, as soon as a step is done or the note closed (so a click that leaves the page is
+// still told), or after ms; null when the page has gone (it moved on, or loaded again).
+const state = (ms) => `(async () => { const g = window.__pylGuide; if (!g) return null; await g.wait(${ms}); return (window.__pylGuide || g).state(); })()`;
 const sync = (done) => `(window.__pylGuide ? window.__pylGuide.sync(${JSON.stringify(done)}) : null)`;
+const at = () => '(window.__pylGuide && window.__pylGuide.at ? window.__pylGuide.at() : null)';
+const avoid = (l) => `(window.__pylGuide && window.__pylGuide.avoid ? window.__pylGuide.avoid(${JSON.stringify(l)}) : null)`;
 const stop = () => '(() => { if (window.__pylGuide) window.__pylGuide.remove(); return true; })()';
 
-module.exports = { start, state, sync, stop };
+module.exports = { start, state, sync, at, avoid, stop };
