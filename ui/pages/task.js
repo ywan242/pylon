@@ -81,7 +81,6 @@ function buildNew() {
     <div class="thead"><span class="dragfill"></span></div>
     <div class="mid"><div class="pick"><h1>${T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : 'What do you need done?'}</h1><div id="pick"></div></div></div>
     <div class="dock">
-      <div class="withs" id="withs" role="group" aria-label="Connections to use"></div>
       <div class="bar2" id="box">
         <div class="attwrap" id="attsNew"></div>
         <button class="ui-button ui-icon-button ic" data-act="plus" aria-label="Add files or mention a connection" aria-haspopup="menu">${ICONS.plus}</button>
@@ -337,29 +336,9 @@ function youFiles(list) {
 const TASKI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>';
 const isOn = (id) => id === T.connId || T.picked.has(id);
 // A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
-// middle asks what to do and shows recent tasks (with none yet, a few to try); above the box, the
-// connections used most lately: a click has the task use one. @ in the box names one too, and a task
-// started from a connection's page has that one.
+// middle asks what to do and shows recent tasks (with none yet, a few to try). @ in the box names a
+// connection; a task started from a connection's page has that one (the box says so).
 const TRY = [['sheets', 'Put my subscriptions and what they cost in a sheet'], ['calendar', 'Add the due dates in these bills to my calendar'], ['notes', 'Compare three standing desks and write up the best one'], ['', 'Connect a site I use and show me what you can do there']];
-const WITHS = 5;
-function withRow() {
-  const own = T.conns.filter((c) => c.kind !== 'app').sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
-  const list = [], sites = new Set();
-  // A website and its API are one service here: the one used last stands for both.
-  for (const c of own) { const k = c.site || c.id; if (c.id !== T.connId && !isOn(c.id) && sites.has(k)) continue; sites.add(k); list.push(c); }
-  const shown = list.slice(0, WITHS).concat(list.slice(WITHS).filter((c) => isOn(c.id)));
-  return shown.map((c) => `<button class="with${isOn(c.id) ? ' on' : ''}" data-with="${esc(c.id)}" aria-pressed="${isOn(c.id)}">${chipOf(small(c))}<span>${esc(c.name)}</span></button>`).join('')
-    + (own.length > shown.length ? '<button class="with more" data-act="at">More</button>' : '');
-}
-// Click one: the task uses it, or (again) not; a mention of it in the box goes with it.
-function toggleWith(id) {
-  const c = T.conns.find((x) => x.id === id), p = $('prompt');
-  if (!c) return;
-  if (isOn(id)) { T.picked.delete(id); if (T.connId === id) T.connId = ''; p.value = p.value.split(`@${c.name} `).join(''); grow(p); sendable(); }
-  else T.picked.add(id);
-  renderPick();
-  toBox();
-}
 const WHEN = (r) => (r.status === 'running' ? `<span class="when live">${MARK('running')}Working</span>` : r.status === 'needs' ? `<span class="when live">${MARK('needs')}Needs you</span>` : r.status === 'failed' ? `<span class="when">${MARK('failed')}Failed</span>` : `<span class="when">${esc(ago(r.created))}</span>`);
 function renderPick() {
   let h = '';
@@ -374,7 +353,6 @@ function renderPick() {
     h += `<div class="rlist">${TRY.filter(([a]) => !a || app(a)).map(([a, t]) => `<button class="rrow" data-try="${esc(t)}"><span class="ruses">${a ? chipOf(app(a)) : TASKI}</span><span class="nm">${esc(t)}</span></button>`).join('')}</div>`;
   }
   put($('pick'), h);
-  put($('withs'), T.build || T.improve ? '' : withRow());
   const sel = T.conns.filter((x) => isOn(x.id));
   $('prompt').placeholder = T.build ? 'Describe the app' : T.improve ? 'Describe the change' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
@@ -454,7 +432,7 @@ async function run() {
   if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, review: !!T.review, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, review: !!T.review, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
     T.att = [];
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
@@ -1369,7 +1347,6 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
-  if ((b = el('[data-with]'))) { toggleWith(b.dataset.with); return; }
   if ((b = el('[data-try]'))) { const p = $('prompt'); p.value = b.dataset.try; grow(p); sendable(); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }

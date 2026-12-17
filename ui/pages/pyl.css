@@ -347,16 +347,6 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pick { width: 768px; max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
 .pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
 .pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
-/* Above the box: the connections used lately. One picked is filled, as a chosen chip. */
-.withs { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: var(--s-3); animation: pyl-in var(--d-slow) var(--ease-out); }
-.withs:empty { display: none; }
-.with { height: var(--h-md); max-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; border: 0; border-radius: var(--r-full); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-dim); font-size: var(--t-sm); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
-.with span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.with:hover { background: var(--hover); color: var(--text); }
-.with:active { background: var(--pressed); }
-.with.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px transparent; color: var(--accent-text); font-weight: 500; }
-.with.more { padding: 0 12px; }
-.with .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: 9px; }
 .pfoot { padding: 0 var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); }
 .rlist { display: flex; flex-direction: column; }
 .rrow { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
