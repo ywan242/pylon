@@ -126,6 +126,9 @@ async function runWith(body, r, cmd) {
   process.exit(code);
 }
 
+// Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
+function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null'); return a.isCharacterDevice() && a.rdev === b.rdev; } catch (e) { return false; } }
+
 (async () => {
   const argv = process.argv.slice(2);
   // pyl check-edits --hook: run by Claude Code's hooks, which say on stdin what the agent just did
@@ -151,7 +154,7 @@ async function runWith(body, r, cmd) {
       for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
   }
-  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd() };
+  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd(), quiet: quiet() };
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {
       if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }

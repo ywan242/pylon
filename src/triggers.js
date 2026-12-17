@@ -119,7 +119,7 @@ class Triggers extends EventEmitter {
   set(id, patch) {
     const t = this.get(id);
     if (!t) return null;
-    if (patch.on !== undefined) { t.on = !!patch.on; if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now()); }
+    if (patch.on !== undefined) { t.on = !!patch.on; if (!t.on) t.waiting = null; if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now()); }
     this.save(t);
     return t;
   }
@@ -177,7 +177,7 @@ class Triggers extends EventEmitter {
     const now = Date.now();
     for (const t of this.items.values()) {
       // A run that waited for the last one to end.
-      if (t.on && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.fire(t, ev, 'waited for its last run'); }
+      if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.fire(t, ev, 'waited for its last run'); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;
       t.next = nextAt(t.when, now);
       if (!t.next && t.when.once) t.on = false; // a one-time trigger, done

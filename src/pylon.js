@@ -3545,7 +3545,7 @@ function makePylon(o) {
     // Not after an app's own check: that has just said the same.
     const t = ctx.task && !['check-edits', 'ask'].includes(argv[0]) && argv[1] !== 'check' && conns.task(ctx.task);
     // Agents without hooks (Codex, Antigravity) get new messages with their next pyl command's answer.
-    if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && argv[0] !== 'tasks' && !ctx.crew && o.takeInbox) {
+    if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && argv[0] !== 'tasks' && !ctx.crew && !ctx.quiet && o.takeInbox) {
       const inbox = o.takeInbox(t.id);
       if (inbox) r = Object.assign({}, r, { inbox: inboxWords(inbox) });
     }

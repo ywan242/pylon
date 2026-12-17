@@ -2601,7 +2601,7 @@ function pylContext(body, note) {
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
-    crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '',
+    crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
       if (note) note(why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
@@ -7622,6 +7622,8 @@ app.on('before-quit', (e) => {
   }
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
+  // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
+  for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
   quitting = true;
   for (const r of taskRunners.values()) r.stop();
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
