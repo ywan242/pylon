@@ -653,7 +653,8 @@ function improverOf(t) {
   return builders.get(t.id);
 }
 // Pylon's source, where only the agent changing it writes, and only in its own copy: the Pylon in
-// use (all of it; its .git, which copies share, is opened again by the more exact allowWrite of one that changes Pylon), Improve
+// use (each thing in it but .git, which copies share and one that changes Pylon commits to: a deny
+// of the whole folder wins over a narrower allow inside it), Improve
 // Pylon's place and the other agents' copies. Else an agent anywhere could plant code there for
 // one that changes Pylon to put in.
 function sourcesShut(im) {
@@ -662,7 +663,7 @@ function sourcesShut(im) {
   const kids = (d, but) => { try { return fs.readdirSync(d).filter((n) => !but.includes(n)).map((n) => path.join(d, n)); } catch (e) { return []; } };
   if (!im) return [R, improve.base, B];
   const mineB = im === improve ? '' : path.basename(im.base);
-  return [R].concat(im === improve ? [] : [improve.base], im === improve ? [B] : kids(B, [mineB]));
+  return kids(R, ['.git']).concat(im === improve ? [] : [improve.base], im === improve ? [B] : kids(B, [mineB]));
 }
 // The user's own click (a workspace's ⋯ › Can change Pylon), never an agent's: pages can't reach it.
 function setPylonWs(id, on) {

@@ -156,8 +156,11 @@ function finishes(cmd) {
   const parts = s.split(/\s*(?:&&|\|\|?|;|\n)\s*/).map((p) => p.trim()).filter(Boolean);
   return parts.length > 0 && parts.every((p) => {
     if (/^cd(\s+\S+)?$/.test(p) || /^(sleep|echo|true)\b/.test(p)) return true;
-    if (/^pyl\s+pylon\s+(update|errors|state|log|versions)\b/.test(p) || /^pyl\s+pylon\s+test\s+stop\b/.test(p)) return true;
+    // The test copy has data of its own: trying the work there (pictures, clicks, eval) checks it, and changes nothing of it.
+    if (/^pyl\s+pylon\s+(update|errors|state|log|versions|test)\b/.test(p)) return true;
     if (/^git\s+(add|commit|push|status|log|diff|show|rev-parse|describe)\b/.test(p) || /^npm\s+run\s+check\b/.test(p)) return true;
+    const tc = /^touch\s+(.+)$/.exec(p);
+    if (tc) return tc[1].split(/\s+/).every((a) => temp(unq(a)));
     const rm = /^rm\s+((?:-\w+\s+)*)(.+)$/.exec(p);
     if (rm) return rm[2].split(/\s+/).every((a) => { const x = unq(a); return temp(x) || (!x.includes('..') && SHOT_FILE.test(x)); });
     return looksOnly(back(p));
@@ -167,7 +170,8 @@ function finishes(cmd) {
 // doubt it isn't, so the work gets checked.
 const READS = new Set(['echo', 'printf', 'sleep', 'for', 'done', 'fi', 'true', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'uniq', 'cut', 'tr', 'ps', 'lsof', 'date', 'pwd', 'stat', 'file', 'du', 'curl', 'pyl', 'git', 'sed', 'Read', 'read', 'Glob', 'Grep', 'search']);
 function looksOnly(cmd) {
-  const s = String(cmd || '').replace(/'[^']*'/g, "''").replace(/\d?>\s*(\/dev\/null|&\d)/g, '');
+  // Quoted words are words (a grep's "a\|b" is no pipe), but for a command run inside them.
+  const s = String(cmd || '').replace(/'[^']*'/g, "''").replace(/"(?:\\[\s\S]|[^"\\])*"/g, (m) => (/\$\(|`/.test(m) ? m : '""')).replace(/\d?>\s*(\/dev\/null|&\d)/g, '');
   if (/>/.test(s) || /\bsed\b.*\s-\w*i/.test(s) || /\bfind\b/.test(s)) return false;
   if (/\bcurl\b/.test(s) && /\s(-\w*[XdFTOK]|--(request|data|form|upload|json|remote|config)\S*|-\w*o(?!\s*\/dev\/null)|--output)/.test(s)) return false;
   for (const m of s.matchAll(/\bgit\s+(\S+)/g)) if (!/^(status|log|diff|show)$/.test(m[1])) return false;
