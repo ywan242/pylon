@@ -3180,10 +3180,14 @@ function agentMove(id, to) {
     if (ACTIVE.has(x.status) || (taskRunners.get(x.id) || {}).busy) throw new Error(`${x.name} is working. Move it once it's done.`);
   }
   for (const x of [t].concat(agentTeam(t.id))) {
-    const from = pylon.taskDir(x.id);
-    conns.updateTask(x.id, { ws: w.id, session: '', handoff: '' });
-    const into = pylon.taskDir(x.id);
-    try { fs.rmdirSync(into); fs.renameSync(from, into); } catch (e) { console.error('Moving the folder of', x.id, e.message); }
+    // Its folder first, under a name free there (an archived agent's folder may have its name);
+    // only once it's moved does the agent belong to the other workspace.
+    const from = pylon.taskDir(x.id), base = path.join(workspaces.dir(w.id), x.dir ? 'Agents' : 'Tasks');
+    let dir = x.dir || x.id;
+    for (let n = 2; fs.existsSync(path.join(base, dir)); n++) { if (!x.dir) throw new Error(`${x.name}'s folder is in ${w.name} already.`); dir = `${x.dir} ${n}`; }
+    try { fs.mkdirSync(base, { recursive: true }); fs.renameSync(from, path.join(base, dir)); }
+    catch (e) { throw new Error(`Couldn't move ${x.name}'s folder: ${e.message}`); }
+    conns.updateTask(x.id, Object.assign({ ws: w.id, session: '', handoff: '' }, x.dir ? { dir } : {}));
     taskRunners.delete(x.id);
   }
   if (t.parent && wsOfTask(conns.task(t.parent) || {}) !== w.id) conns.updateTask(t.id, { parent: '' });
