@@ -16,7 +16,7 @@ const GROUPS = ['light', 'dark', 'all'];
 // Text tokens and what they sit on, for the contrast check: text needs 4.5:1, so an edit can't make
 // it unreadable. (Text that is only for disabled things is left out.)
 const PAIRS = [['text', 'bg'], ['text', 'bg-soft'], ['text-dim', 'bg'], ['text-dim', 'bg-soft'], ['text-faint', 'bg'],
-  ['text-faint', 'bg-soft'], ['accent-text', 'bg'], ['on-solid', 'solid'], ['bad', 'bg'], ['ok', 'bg']];
+  ['text-faint', 'bg-soft'], ['accent-text', 'bg'], ['link', 'bg'], ['on-solid', 'solid'], ['bad', 'bg'], ['ok', 'bg']];
 const MIN = 4.5;
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };

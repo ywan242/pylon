@@ -70,7 +70,6 @@
 .doc pre { background: var(--bg-soft); padding: var(--s-3) 14px; border-radius: var(--r-lg); overflow: auto; }
 .doc pre code { background: none; padding: 0; }
 .doc blockquote { margin: 0 0 var(--s-3); padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--text-dim); }
-.doc a { color: var(--accent-text); }
 .doc hr { border: 0; height: 1px; background: var(--line-strong); margin: var(--s-5) 0; }
 
 /* Beside a task the panel draws the bar's actions; formatting stays here. */

@@ -82,9 +82,10 @@ thing is for, not what color it is.
 | `--selected` | `#E5E5E0` | the chosen row in a list or the sidebar |
 | `--solid` | `#16171A` | primary buttons, switches on, the toast |
 | `--on-solid` | `#FFFFFF` | text on `--solid` |
-| `--accent` | `#4F5BD5` | links, focus ring, selected cells and items, checkboxes, the current day |
+| `--accent` | `#4F5BD5` | focus ring, selected cells and items, checkboxes, the current day |
 | `--accent-soft` | `rgba(79,91,213,0.10)` | a selection's fill, a field's focus halo |
 | `--accent-text` | `#3F4AB8` | accent-colored text on white (7.3:1) |
+| `--link` | `#1F66E5` | a link in written words, with a thin underline (5.1:1) |
 | `--agent` | `#E8572B` | an agent running (the caret), something waiting on you (the dot); marks only, never text (3.6:1) |
 | `--agent-soft` | `rgba(232,87,43,0.12)` | behind the agent's live pill |
 | `--ok` | `#2F7D4A` | done, connected |
@@ -112,7 +113,7 @@ The same names, a second set of values under `prefers-color-scheme: dark`:
 `--line rgba(255,255,255,0.08)`, `--line-strong rgba(255,255,255,0.14)`,
 `--hover rgba(255,255,255,0.05)`, `--pressed rgba(255,255,255,0.09)`,
 `--selected rgba(255,255,255,0.09)`, `--solid #F2F2F0`, `--on-solid #111214`,
-`--accent #8D96F2`, `--accent-soft rgba(141,150,242,0.16)`, `--accent-text #A9B0F6`,
+`--accent #8D96F2`, `--accent-soft rgba(141,150,242,0.16)`, `--accent-text #A9B0F6`, `--link #7DB0FF`,
 `--agent #FF6B3D`, `--ok #6CCB84`, `--warn #E0A447`, `--bad #FF8A75`,
 `--scrim rgba(0,0,0,0.5)`. Shadows get darker and the 1px ring lighter (below).
 
