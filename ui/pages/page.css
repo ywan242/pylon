@@ -117,3 +117,7 @@ body.sidemove :is(.thead, .hhead, .chd, .fhd, .shd, .bhd, .ui-page-head) { trans
 /* An app's list with no tab row above it: its header moves the window. */
 body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head { -webkit-app-region: drag; }
 body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head > :not(.ui-spacer) { -webkit-app-region: no-drag; }
+
+/* Which workspace's notes (sheets, files…): beside the title, a quiet button that picks another. */
+.wspick { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); font: inherit; font-size: var(--t-sm); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }

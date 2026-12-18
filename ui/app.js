@@ -363,7 +363,7 @@ async function rowAct(act) {
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
   else if (act === 'agent-new') newAgent(id, '');
   else if (act === 'ws-memory') api.invoke('ws-memory', id);
-  else if (act === 'ws-conns') api.invoke('ws-switch', id).then(() => api.invoke('show-src', 'allconns'));
+  else if (act === 'ws-conns') api.invoke('conns-filter', id).then(() => api.invoke('show-src', 'allconns')); // its tab of Connections; the workspace shown stays
   else if (act === 'ws-reveal') api.invoke('ws-reveal', id);
   else if (act === 'ws-new') { WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); }
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
@@ -909,7 +909,8 @@ document.addEventListener('click', async (e) => {
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
-  if ((el = q('[data-src]'))) { api.invoke('show-src', el.dataset.src); return; }
+  // Connections at the top: all of them, in every workspace.
+  if ((el = q('[data-src]'))) { if (el.dataset.src === 'allconns') api.invoke('conns-filter', ''); api.invoke('show-src', el.dataset.src); return; }
   if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
   if (q('#addConn') || q('#emptyAdd')) { openAdd(); return; }
   if (q('#newTab')) { api.invoke('strip-plus'); return; }

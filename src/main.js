@@ -541,9 +541,12 @@ function onShown() {
 // The tab a source opens on: the one last shown there, else its first page (a website or a
 // terminal before the connection's own page), else its own page.
 function srcDefault(src, not) {
+  // An app's page opened for another workspace's task (…&ws=) isn't what its name opens here.
+  const here = (x) => !pageWs(x) || pageWs(x) === wsNow();
+  const app = conns.get(src) && conns.get(src).kind === 'app';
   const last = tabs.get(lastTab[src]);
-  if (last && last !== not && srcOf(last) === src && !isTask(last)) return last;
-  const list = srcTabs(src).filter((x) => x !== not);
+  if (last && last !== not && srcOf(last) === src && !isTask(last) && (!app || here(last))) return last;
+  const list = srcTabs(src).filter((x) => x !== not && (!app || here(x)));
   return list.find((x) => !PINNED.has(kindOf(x))) || list[0] || null;
 }
 function showSource(src) {
@@ -665,6 +668,8 @@ const wsNow = () => workspaces.current;
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
 function wsFor(ctx) { const t = ctx && ctx.task && conns.task(ctx.task); return t ? wsOfTask(t) : wsNow(); }
 const inNow = (c) => inWs(c, wsNow());
+// The Connections page's tab: all of them (''), or one workspace's.
+let connsFilter = '';
 function bundle(id) {
   const w = workspaces.of(id);
   // Outside the command that first opens it: its watchers and timers aren't that command's.
@@ -1169,14 +1174,15 @@ function pylState() {
   if (working.size) useTimer = setTimeout(pushState, USE_MS);
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask, bare: bare(act),
-    conns: conns.list().filter(inNow).filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    // Every connection, in every workspace (here: in the one shown); built-in apps are in all.
+    conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, here: inNow(c), name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     improve: improveView(activeTask),
-    tasks: taskList(activeTask), looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
-    svcs: Object.fromEntries([...SV.services(conns.list().filter(inNow), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
+    svcs: Object.fromEntries([...SV.services(conns.list(), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
   };
 }
 let stateTimer = null;
@@ -6020,7 +6026,7 @@ async function pageCommand(t, cmd, arg) {
     // Home's table and panels: per connection what its memo knows, what agents must ask about,
     // and when it was last used; recent pyl activity; the agents and their settings.
     case 'home-extra': {
-      const rows = conns.list().filter(inNow).map((c) => {
+      const rows = conns.list().map((c) => {
         const m = conns.memoParts(c.id);
         const n = (k) => (m[k] || []).length;
         const asks = c.askBefore === 'changes' ? ['changes'] : c.askBefore === 'risky' ? ['risky steps'] : [];
@@ -6077,6 +6083,18 @@ async function pageCommand(t, cmd, arg) {
     }
     // Workspaces, from Settings.
     case 'ws-list': return wsList();
+    // An app's page (Notes, Sheets…) shown for another workspace: Pylon switches to it, and the
+    // same app opens there.
+    case 'ws-here': {
+      const id = String(a || ''), u = new URL(t.wc.getURL());
+      if (!workspaces.get(id) || workspaces.isHidden(id)) return false;
+      u.searchParams.delete('ws');
+      if (id !== wsNow()) switchWs(id);
+      if (tabs.get(t.id) && pageWs(t) && pageWs(t) !== id) tabs.close(t.id);
+      const same = tabs.all().find((x) => !pageWs(x) && x.wc.getURL() === u.href);
+      if (same) tabs.select(same.id); else openPage(u.href);
+      return true;
+    }
     // Archived agents of the live workspaces (an archived workspace's come back with it).
     case 'archived-list': {
       const live = new Set(workspaces.list().map((w) => w.id));
@@ -6092,6 +6110,7 @@ async function pageCommand(t, cmd, arg) {
     case 'ws-add': { const w = workspaces.add(String(a || '')); bundle(w.id); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-rename': { workspaces.rename(String(a.id || ''), String(a.name || '')); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-switch': switchWs(String(a || '')); return wsList();
+    case 'conns-filter': connsFilter = String(a || ''); pushState(); return true;
     // Connections picked on the Connections page, added or moved to another workspace.
     case 'conns-ws': return connsWs(a);
     case 'conns-ws-check': return connsWsCheck(a);
@@ -7126,6 +7145,7 @@ async function command(cmd, arg) {
     case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
+    case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
     case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); sendPages('ws', null); return wsView(); }
     case 'ws-manage': openSettings('workspaces'); return true;
     case 'overlay': {

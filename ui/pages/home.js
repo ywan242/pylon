@@ -13,8 +13,8 @@ const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 const catOf = (a) => (a.isTool ? 'Tools' : a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
 // several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
-const head = (title, extra) => {
-  const ws = S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
+const head = (title, extra, all) => {
+  const ws = !all && S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
   return `<header class="ui-page-head hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}${title && ws ? `<span class="hws">in ${esc(ws.name)}</span>` : ''}</h1>${!title && ws ? `<button class="ui-button ui-icon-button sm" data-act="ws-more" data-align="start" aria-label="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>` : ''}<span class="ui-spacer"></span>${extra}</header>`;
 };
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
@@ -102,17 +102,37 @@ function ordered(list, p) {
 const LOOSE = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2 1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
 const CHEV = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>';
 const SORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M11.5 13.5v-11M9 5l2.5-2.5L14 5"/></svg>';
+// The workspaces a connection is in: a letter each, filled when it's in, dashed when not; a click
+// adds or takes it out. Only with more than one workspace.
+const WS_COLORS = ['#3B6FD8', '#1F8A5B', '#7A4E9C', '#B5602B', '#2C6E91', '#9C4E6A', '#5A6B2F', '#4E5A9C'];
+const wsList = () => (S.ws ? S.ws.list : []);
+function wsChips(members) {
+  if (wsList().length < 2) return '';
+  const ids = members.map((m) => m.id).join(' ');
+  return `<span class="wsc">${wsList().map((w, i) => {
+    const on = members.every((m) => (m.ws || []).includes(w.id));
+    return `<button class="wsb${on ? ' on' : ''}" data-wst="${esc(w.id)}" data-wids="${esc(ids)}" style="${on ? `background:${WS_COLORS[i % WS_COLORS.length]}` : ''}" title="${esc(on ? `In ${w.name}: click to take it out` : `Add to ${w.name}`)}" aria-pressed="${on}" aria-label="${esc(w.name)}">${esc((w.name[0] || '?').toUpperCase())}</button>`;
+  }).join('')}</span>`;
+}
+async function toggleWs(b) {
+  const ws = b.dataset.wst, ids = b.dataset.wids.split(' '), on = !b.classList.contains('on');
+  const c = S.conns.filter((x) => ids.includes(x.id));
+  if (!on && c.some((x) => (x.ws || []).length < 2 && (x.ws || []).includes(ws))) { toast('A connection is in at least one workspace.'); return; }
+  for (const id of ids) await call('conn-ws', { id, ws, on });
+}
 function connRowHtml(c, sub) {
   const r = X ? X.rows.find((x) => x.id === c.id) : null;
   const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
   const where = r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
   return `<div class="crow${sub ? ' sub' : ''}${st === 'off' && c.kind === 'ssh' ? ' dimrow' : ''}${SEL.has(c.id) ? ' picked' : ''}" data-conn="${esc(c.id)}" role="button" tabindex="0">
     ${pickBox([c.id], c.name)}${iconOf(c, 18)}<span class="nm">${esc(c.name)}</span>${c.working ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(KIND_WORD[c.kind] || c.kind)}</span><span class="where">${esc(where)}</span>
-    <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span></div>`;
+    <span class="ui-spacer"></span>${r && r.lastAt ? `<span class="used" title="Last used">${esc(short(r.lastAt))}</span>` : ''}<span class="stt"><span class="ui-dot ${st}"></span>${esc(STATE_WORD(c))}</span>${wsChips([c])}</div>`;
 }
 function renderConns() {
   const p = S.prefs || {};
-  const c = ordered(S.conns.filter((x) => x.kind !== 'app'), p);
+  // All of them, or one workspace's (its ⋯ › Connections in the side panel opens that tab).
+  const all = S.conns.filter((x) => x.kind !== 'app'), F = S.connsWs || '';
+  const c = ordered(all.filter((x) => !F || (x.ws || []).includes(F)), p);
   const grouped = p.sideGroup && p.sideGroup !== 'none';
   // A website and its APIs: one unit (not when grouped by kind, which keeps them apart).
   const svcs = p.sideGroup === 'kind' ? {} : S.svcs || {};
@@ -136,18 +156,18 @@ function renderConns() {
     const kinds = [...new Set(u.members.map((m) => KIND_WORD[m.kind] || m.kind))].join(' + ');
     const ids = u.members.map((m) => m.id);
     return gh + `<div class="crow svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}" data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" role="button" tabindex="0" aria-expanded="${isOpen}">${pickBox(ids, u.name)}${iconOf(lead, 18)}<span class="nm">${esc(u.name)}</span>${u.members.some((m) => m.working) ? '<span class="ui-caret" title="In use by a task"></span>' : ''}<span class="ckind">${esc(kinds)}</span><span class="ccount">${u.members.length}</span>${CHEV}`
-      + `<span class="ui-spacer"></span><span class="stt"><span class="ui-dot ${st}"></span>${esc(needs ? STATE_WORD(needs) : st === 'ok' ? 'Ready' : '')}</span></div>`
+      + `<span class="ui-spacer"></span><span class="stt"><span class="ui-dot ${st}"></span>${esc(needs ? STATE_WORD(needs) : st === 'ok' ? 'Ready' : '')}</span>${wsChips(u.members)}</div>`
       + (isOpen ? u.members.map((m) => connRowHtml(m, true)).join('') : '');
   }).join('');
   const needs = c.filter((x) => x.state === 'needs').length;
   const count = c.length ? `${c.length} connection${c.length === 1 ? '' : 's'}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}` : '';
   ORDER = c.map((x) => x.id);
   for (const id of [...SEL]) if (!ORDER.includes(id)) SEL.delete(id);
-  const bar = SEL.size ? `<div class="pickbar"><b>${SEL.size} selected</b><button class="ui-button sm" data-act="pick-add" data-align="start" aria-haspopup="menu" aria-expanded="false">Add to${CHEVRON}</button><button class="ui-button sm" data-act="pick-move" data-align="start" aria-haspopup="menu" aria-expanded="false">Move to${CHEVRON}</button><span class="ui-spacer"></span>${SEL.size < ORDER.length ? '<button class="ui-button quiet sm" data-act="pick-all">Select all</button>' : ''}<button class="ui-button quiet sm" data-act="pick-done">Done</button></div>`
+  const bar = SEL.size ? `<div class="pickbar"><b>${SEL.size} selected</b><button class="ui-button sm" data-act="pick-add" data-align="start" aria-haspopup="menu" aria-expanded="false">Add to${CHEVRON}</button>${S.connsWs ? `<button class="ui-button sm" data-act="pick-move" data-align="start" aria-haspopup="menu" aria-expanded="false">Move to${CHEVRON}</button>` : ''}<span class="ui-spacer"></span>${SEL.size < ORDER.length ? '<button class="ui-button quiet sm" data-act="pick-all">Select all</button>' : ''}<button class="ui-button quiet sm" data-act="pick-done">Done</button></div>`
     : count ? `<div class="ui-section-head"><span class="ui-count">${count}</span></div>` : '';
-  paint(head('Connections', `<button class="ui-button" data-act="order" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and group">${SORT}Sort and group</button><button class="ui-button primary" data-act="add">${PLUS}Add</button>`)
-    + `<div class="hbody"><section class="ui-section">${bar}`
-    + (c.length ? `<div class="ui-rows conns${SEL.size ? ' picking' : ''}">${rows}</div>` : '<p class="ui-hint">No connections yet.</p>') + '</section>'
+  paint(head('Connections', `<button class="ui-button" data-act="order" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and group">${SORT}Sort and group</button><button class="ui-button primary" data-act="add">${PLUS}Add</button>`, true)
+    + `<div class="hbody">${wsList().length > 1 ? `<div class="abar"><div class="ui-seg" role="tablist">${[['', 'All', all.length]].concat(wsList().map((w) => [w.id, w.name, all.filter((x) => (x.ws || []).includes(w.id)).length])).map(([k, l, n]) => `<button role="tab" aria-selected="${F === k}" class="${F === k ? 'on' : ''}" data-cws="${esc(k)}">${esc(l)} <span class="n">${n}</span></button>`).join('')}</div></div>` : ''}<section class="ui-section">${bar}`
+    + (c.length ? `<div class="ui-rows conns${SEL.size ? ' picking' : ''}">${rows}</div>` : `<p class="ui-hint">${F && all.length ? `None in ${esc(wsName(F))} yet. Click its letter on a connection under All to add it.` : 'No connections yet.'}</p>`) + '</section>'
     // Tabs on sites with no connection: one row, below the connections, that opens them.
     + (S.looseCount ? `<section class="ui-section"><div class="ui-rows conns"><div class="crow" data-act="loose" role="button" tabindex="0"><span class="lico">${LOOSE}</span><span class="nm">Not connected</span><span class="ckind">Pages on sites with no connection</span><span class="ui-spacer"></span><span class="ccount">${S.looseCount}</span></div></div></section>` : '')
     + '</div>');
@@ -170,7 +190,7 @@ const wsName = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: 
 const pickedLabel = (ids) => (ids.length === 1 ? (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name : `${ids.length} connections`);
 // The other workspaces, for Add to and Move to; with none, a way to make one.
 function wsItems(add) {
-  const ids = [...SEL], here = S.ws ? S.ws.cur : '';
+  const ids = [...SEL], here = S.connsWs || '';
   const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
   if (!others.length) return [{ id: 'new', label: 'New workspace…' }];
   return others.map((w) => {
@@ -186,7 +206,7 @@ async function addTo(to) {
   toast(`Added ${pickedLabel(r.added)} to ${wsName(to)}`, { action: 'Undo', run: () => call('conns-ws', { ids: r.added, remove: [to] }) });
 }
 async function moveTo(to) {
-  const ids = [...SEL], from = S.ws.cur, label = pickedLabel(ids), one = ids.length === 1;
+  const ids = [...SEL], from = S.connsWs, label = pickedLabel(ids), one = ids.length === 1;
   const check = await call('conns-ws-check', { ids, from }).catch(() => ({ breaks: [] }));
   if (check.breaks.length && !await ui.confirm(`Move ${label} to ${wsName(to)}?`,
     `${one ? 'It leaves' : 'They leave'} ${wsName(from)}. There, these stop working until you add ${one ? 'it' : 'them'} back: ${check.breaks.map((b) => `${b.name} (${b.what})`).join('; ')}.`, 'Move')) return;
@@ -207,7 +227,7 @@ document.addEventListener('contextmenu', (e) => {
   const el = document.querySelector(`.conns [data-conn="${CSS.escape(ids[0])}"], .conns [data-ids="${CSS.escape(ids.join(' '))}"]`);
   const items = wsItems(true);
   if (items[0].id === 'new') { popMenu(el, items, () => call('settings', 'workspaces')); return; }
-  popMenu(el, items.map((x) => Object.assign({}, x, { id: 'add:' + x.id, label: 'Add to ' + x.label })).concat([{ sep: true }], wsItems(false).map((x) => ({ id: 'move:' + x.id, label: 'Move to ' + x.label }))),
+  popMenu(el, items.map((x) => Object.assign({}, x, { id: 'add:' + x.id, label: 'Add to ' + x.label })).concat(S.connsWs ? [{ sep: true }].concat(wsItems(false).map((x) => ({ id: 'move:' + x.id, label: 'Move to ' + x.label }))) : []),
     (id) => { const [k, w] = id.split(':'); if (k === 'add') addTo(w); else moveTo(w); });
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SEL.size && VIEW === 'conns') { SEL.clear(); render(); } });
@@ -258,6 +278,10 @@ document.addEventListener('click', (e) => {
   if (tb) { H.tab = tb.dataset.tab; H.cat = ''; render(); return; }
   const ct = e.target.closest('[data-cat]');
   if (ct) { H.cat = ct.dataset.cat; render(); return; }
+  const wb = e.target.closest('[data-wst]');
+  if (wb) { e.stopPropagation(); toggleWs(wb).catch((er) => toast(er.message || String(er))); return; }
+  const cw = e.target.closest('[data-cws]');
+  if (cw) { SEL.clear(); call('conns-filter', cw.dataset.cws); return; }
   const pb = e.target.closest('[data-pick]');
   if (pb) { e.preventDefault(); pick(pb.dataset.pick.split(' '), e); return; }
   // While picking (or with ⌘ or ⇧), a click on a row picks it rather than opening it.
