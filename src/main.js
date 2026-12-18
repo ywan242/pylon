@@ -27,7 +27,7 @@ const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { Cards, money, WORDS: CARD_WORDS } = require('./cards');
 const MEM = require('./memory');
-const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
+const { Connections, APPS, isEssential, inWs, wsOf, seesAll } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const CHROME = require('./chrome');
@@ -45,6 +45,7 @@ const DB = require('./dashboards');
 const { Apps } = require('./apps');
 const { makeImprove } = require('./improve');
 let improve = null; // src/improve.js: Improve Pylon, where an agent changes Pylon itself
+let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
 // What went wrong in Pylon lately (the errors it printed), for Improve Pylon: pyl pylon errors.
 const RECENT_ERRORS = [];
 {
@@ -638,6 +639,28 @@ const WS = new Map(); // workspace id → its apps' stores
 // Improve Pylon's place (a workspace not in the list, in ~/Pylon/.Improve Pylon). It was in the
 // first workspace before: its conversation's folder, and the designs and notes it made there, move.
 const IMPROVE_WS = 'improve';
+// Workspaces whose agents change Pylon as Improve Pylon does (Overlord): each agent there gets its
+// own copy of the source (a branch agent/<id>), its own test copy and pyl pylon. Which ones is kept
+// in Pylon's settings, never in the workspace's folder, where agents write.
+const pylonWsIds = () => new Set((settings.get('pylonWs') || []).filter((id) => workspaces.get(id) && !workspaces.isHidden(id)));
+const buildsPylon = (t) => !!t && (!!t.improve || (t.kind === 'agent' && !t.archived && pylonWsIds().has(wsOfTask(t))));
+const builders = new Map(); // agent id → its own (src/improve.js)
+function improverOf(t) {
+  if (!t || !improve || !improve.available()) return null;
+  if (t.improve) return improve;
+  if (!buildsPylon(t)) return null;
+  if (!builders.has(t.id)) builders.set(t.id, makeImprove(Object.assign({}, improveOpts, { base: path.join(pylon.filesRoot, '.Builders', t.id), branch: `agent/${t.id}`, label: `the agent ${t.name}`, key: t.id })));
+  return builders.get(t.id);
+}
+// Overlord, made once; archived or renamed, it stays as the user left it.
+function makeOverlord() {
+  if (!improve || !improve.available() || settings.get('overlordMade')) return;
+  try {
+    const w = workspaces.list().find((x) => x.name.toLowerCase() === 'overlord') || workspaces.add('Overlord');
+    settings.set('pylonWs', Array.from(new Set((settings.get('pylonWs') || []).concat([w.id]))));
+    settings.set('overlordMade', true);
+  } catch (e) { console.error('Overlord:', e.message); }
+}
 function moveImprove() {
   if (!workspaces.get(IMPROVE_WS)) return;
   const to = workspaces.dir(IMPROVE_WS);
@@ -3140,7 +3163,8 @@ function agentSystem(task) {
     `Your own memory is the file ${f}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
-    'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.'].filter(Boolean).join('\n\n');
+    'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.',
+    buildsPylon(t) && improverOf(t) ? improvePrompt(improverOf(t)) : ''].filter(Boolean).join('\n\n');
 }
 // A workspace by its id or name (any case); none: null.
 const wsByName = (q) => { const k = String(q || '').trim().toLowerCase(); return k ? workspaces.list().find((w) => w.id === k || w.name.toLowerCase() === k) || null : null; };
@@ -3275,13 +3299,14 @@ function newRunner(agent, task) {
   const mine = workspaces.dir(wsOfTask(conns.task(task.id) || task));
   const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
   // Improve Pylon (a place of its own) reads every workspace, to see what tasks did; writes in none.
-  const readAll = !!(conns.task(task.id) || task).improve;
+  const readAll = buildsPylon(conns.task(task.id) || task);
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
   // Improve Pylon: the agent works in its copy of Pylon's source, and may write there (and in the
   // git folder the copy shares with the Pylon in use). That Pylon's own files stay read-only.
   let imp = false, wdir = dir;
-  if ((conns.task(task.id) || task).improve && improve && improve.available()) { try { wdir = improve.ensureSync(); imp = true; } catch (e) { console.error('Improve Pylon: no copy', e); } }
+  const im = improverOf(conns.task(task.id) || task);
+  if (im) { try { wdir = im.ensureSync(); imp = true; } catch (e) { console.error('Improve Pylon: no copy', e); } }
   // What a coding agent uses day to day: files anywhere but Pylon's own data, scripts in any
   // of the usual languages, git, the package managers, the web. Not: shells that run any string
   // (bash -c), ssh (servers go through pyl), the Keychain, or anything naming Pylon's data
@@ -3312,7 +3337,7 @@ function newRunner(agent, task) {
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
-      filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(imp ? [real(improve.src), real(improve.gitDir()), real(improve.base)] : [])] },
+      filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(imp ? [real(im.src), real(im.gitDir()), real(im.base)] : [])] },
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
@@ -3327,7 +3352,7 @@ function newRunner(agent, task) {
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
-  const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir].concat(imp ? [improve.src, improve.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
+  const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: [mine, cdir].concat(imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {
@@ -3429,8 +3454,9 @@ function taskFiles(task) {
 }
 // Improve Pylon (its button beside Settings, src/improve.js): one task that goes on, where an agent
 // changes Pylon itself with the person. Its first message carries this.
-function improvePrompt() {
-  return `[This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
+function improvePrompt(im) {
+  const own = im && im !== improve;
+  return `[${own ? 'You change Pylon itself with the user, as Improve Pylon does (fixes, improvements, new things), on your topic. Other agents in this workspace do too, each in a copy of its own: before you update, pyl pylon sync, so you build on what they put in.' : 'This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind.'} Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${im ? im.branch : require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
@@ -3502,7 +3528,7 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
-function pylonState() {
+function pylonState(im) {
   const out = [];
   const head = (h) => out.push('', h);
   out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')} · approval: ${settings.get('mode')}`);
@@ -3523,7 +3549,7 @@ function pylonState() {
   const w = conns.list().filter((c) => c.state === 'needs');
   if (w.length) { head('Needs the user:'); for (const c of w) out.push(`  ${c.name}: ${c.stateNote || 'needs you'}`); }
   head(`Errors lately: ${RECENT_ERRORS.length} (pyl pylon errors)`);
-  if (improve) out.push(`Test copy: ${improve.running() ? 'running' : 'not running'}`);
+  if (im || improve) out.push(`Test copy: ${(im || improve).running() ? 'running' : 'not running'}`);
   return out.join('\n');
 }
 async function pylonCmd(argv, who, ctx) {
@@ -3531,32 +3557,33 @@ async function pylonCmd(argv, who, ctx) {
   const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
   const words = (skip) => rest.filter((a, i) => !a.startsWith('--') && !skip.includes(rest[i - 1])).join(' ').trim();
   const t = ctx.task && conns.task(ctx.task);
-  if (!t || !t.improve) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings). To ask for a change to Pylon: pyl tasks message improve "<what and why>"', code: 3 };
+  const im = improverOf(t);
+  if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings) and the agents of a workspace that changes Pylon (Overlord). To ask for a change to Pylon: pyl tasks message improve "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
   if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the Improve Pylon agent itself asks to update.', code: 3 };
-  if (!improve || !improve.available()) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
+  if (!im) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
   try {
-    if (sub === 'state' || sub === 'status') return { out: pylonState(), code: 0 };
+    if (sub === 'state' || sub === 'status') return { out: pylonState(im), code: 0 };
     if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
     if (sub === 'log') { const g = flag('grep'); return { out: TRACE.filter((l) => !g || l.toLowerCase().includes(String(g).toLowerCase())).slice(-(Number(flag('n')) || 120)).join('\n') || 'Nothing traced since Pylon started.', code: 0 }; }
-    if (sub === 'sync') return await improve.sync();
-    if (sub === 'versions') return { out: await improve.versions(), code: 0 };
-    if (sub === 'update') return await improve.update(words([]), ctx, who);
-    if (sub === 'undo') return await improve.undo(rest[0] || '', ctx, who);
+    if (sub === 'sync') return await im.sync();
+    if (sub === 'versions') return { out: await im.versions(), code: 0 };
+    if (sub === 'update') return await im.update(words([]), ctx, who);
+    if (sub === 'undo') return await im.undo(rest[0] || '', ctx, who);
     if (sub === 'test') {
       const [what, page, ...more] = rest;
       const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
-      if (what === 'start') return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 };
-      if (what === 'restart') { improve.stop(); return { out: await improve.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
-      if (what === 'stop') return { out: await improve.stopAll(), code: 0 };
-      if (what === 'pages') return { out: await improve.pagesText(), code: 0 };
-      if (what === 'logs') return { out: improve.logs(Number(flag('n')) || 80), code: 0 };
-      if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await improve.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
-      if (what === 'eval') return { out: await improve.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
+      if (what === 'start') return { out: await im.start(more.includes('--fresh') || page === '--fresh'), code: 0 };
+      if (what === 'restart') { im.stop(); return { out: await im.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
+      if (what === 'stop') return { out: await im.stopAll(), code: 0 };
+      if (what === 'pages') return { out: await im.pagesText(), code: 0 };
+      if (what === 'logs') return { out: im.logs(Number(flag('n')) || 80), code: 0 };
+      if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await im.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
+      if (what === 'eval') return { out: await im.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
       const plain = more.filter((a, i) => !a.startsWith('--') && !['--width', '--height'].includes(more[i - 1]));
-      if (what === 'click' || what === 'hover') return { out: await improve.click(page || 'window', plain, { hover: what === 'hover', right: more.includes('--right'), double: more.includes('--double') }), code: 0 };
-      if (what === 'key') return { out: await improve.key(page || 'window', plain.join(' ')), code: 0 };
-      if (what === 'type') return { out: await improve.type(page || 'window', plain.join(' ')), code: 0 };
+      if (what === 'click' || what === 'hover') return { out: await im.click(page || 'window', plain, { hover: what === 'hover', right: more.includes('--right'), double: more.includes('--double') }), code: 0 };
+      if (what === 'key') return { out: await im.key(page || 'window', plain.join(' ')), code: 0 };
+      if (what === 'type') return { out: await im.type(page || 'window', plain.join(' ')), code: 0 };
       return { out: IMPROVE_USAGE, code: 64 };
     }
   } catch (e) { return { out: e.message, code: 1 }; }
@@ -3640,7 +3667,7 @@ function taskPrompt(task, text, first) {
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
   if (task.build) return BUILD_PROMPT + '\n\n' + text;
-  if (task.improve) return improvePrompt() + '\n\n' + text;
+  if (task.improve) return improvePrompt(improve) + '\n\n' + text;
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
@@ -6848,7 +6875,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (/^(pylonWs|overlordMade|improveTask)$/.test(String(a.key))) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
@@ -7682,9 +7709,10 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improve = makeImprove({ app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length,
+  improveOpts = { app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
-    busyWith: (task) => othersBusy(task) });
+    busyWith: (task) => othersBusy(task) };
+  improve = makeImprove(improveOpts);
   setTimeout(improveAfterStart, 20000);
   // Improve Pylon is told of its update by a note of its own; closed for any other reason, it goes on as the others do.
   const noted = ['MARK', 'FAILED'].map((k) => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), require('./improve')[k]), 'utf8')) || {}).task; } catch (e) { return ''; } }).find(Boolean) || '';
@@ -7698,6 +7726,8 @@ async function start() {
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
   // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.
   if (improve.available()) { workspaces.addHidden({ id: IMPROVE_WS, name: 'Improve Pylon', folder: '.Improve Pylon' }); try { moveImprove(); } catch (e) { console.error('Improve Pylon: move', e); } }
+  makeOverlord();
+  seesAll([...pylonWsIds()]);
   // A workspace's .pylon/workspace.json edited (its name), or a workspace's folder gone.
   workspaces.on('change', () => { if (tabs) { pushState(); sendPages('ws', null); } });
   watchDesign();
@@ -7710,7 +7740,7 @@ async function start() {
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask, agents: AGENTS,
+    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask, agents: AGENTS, buildsPylon: (t) => buildsPylon(t),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.

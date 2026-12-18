@@ -10,7 +10,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = (() => { try { return fs.realpathSync(path.join(__dirname, '..')); } catch (e) { return path.join(__dirname, '..'); } })();
-const BRANCH = 'pylon-improve';
+const DEFAULT_BRANCH = 'pylon-improve';
 const GIT_PATH = ['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin'].join(':');
 const MARK = 'pylon-update.json'; // in the data folder: the update Pylon is starting with (boot.js)
 const FAILED = 'pylon-update-failed.json'; // an update boot.js took back, for the task to hear
@@ -25,7 +25,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeImprove(o) {
   // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, busyWith(task) → the others that are, in words, agentName }
-  const base = path.join(o.filesRoot, '.Improve Pylon');
+  // Improve Pylon's, or (o.base, o.branch) an agent's of its own in a workspace that changes Pylon
+  // (Overlord): each its own copy, branch and test copy, so several work at once.
+  const base = o.base || path.join(o.filesRoot, '.Improve Pylon');
+  const BRANCH = o.branch || DEFAULT_BRANCH;
   const src = path.join(base, 'source');
   const testData = path.join(base, 'test-data');
   const shots = path.join(base, 'shots');
@@ -104,7 +107,7 @@ function makeImprove(o) {
   // Every test copy started is written down, in Pylon's own data folder (only Pylon writes there), so
   // one that was lost track of (a quick restart, Pylon reopened) can still be closed. A number is
   // given out again to another program in time: when it started says whether it's still ours.
-  const pidFile = path.join(o.dataDir, 'test-copies.json');
+  const pidFile = path.join(o.dataDir, o.key ? `test-copies-${o.key}.json` : 'test-copies.json');
   const pids = () => { try { const l = JSON.parse(fs.readFileSync(pidFile, 'utf8')); return Array.isArray(l) ? l.filter((x) => x && x.pid > 1 && x.born) : []; } catch (e) { return []; } };
   const born = (pid) => { try { return require('child_process').execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { LC_ALL: 'C' } }).trim(); } catch (e) { return ''; } };
   const keepPids = (l) => { try { fs.writeFileSync(pidFile, JSON.stringify(l), { mode: 0o600 }); } catch (e) { console.error('Test copies:', e.message); } };
@@ -349,7 +352,7 @@ function makeImprove(o) {
     // Everything in the copy goes in, as one change.
     await git(['add', '-A'], src);
     if ((await git(['diff', '--cached', '--quiet'], src)).code) {
-      const c = await git(['commit', '-q', '-m', `${summary}\n\nMade in Improve Pylon.`], src);
+      const c = await git(['commit', '-q', '-m', `${summary}\n\nMade in ${o.label || 'Improve Pylon'}.`], src);
       if (c.code) throw new Error(`Couldn't save the change in the copy: ${c.err || c.out}`);
     }
     const from = await head();
@@ -414,8 +417,8 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, gitDir, root: ROOT, start, stop, stopAll, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, versions, sync, afterStart, started };
 }
 
-module.exports = { makeImprove, ROOT, BRANCH, MARK, FAILED };
+module.exports = { makeImprove, ROOT, BRANCH: DEFAULT_BRANCH, MARK, FAILED };

@@ -40,8 +40,11 @@ const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app
 // The workspaces a connection is in: Pylon's apps are in every one; a connection from before
 // workspaces is in the first (workspaces.js).
 const wsOf = (c) => (c && Array.isArray(c.ws) && c.ws.length ? c.ws : ['personal']);
-// Improve Pylon's place (workspaces.js, hidden) uses every connection: it fixes Pylon for all of them.
-const inWs = (c, ws) => !!c && (c.kind === 'app' || ws === 'improve' || wsOf(c).includes(ws));
+// Improve Pylon's place (workspaces.js, hidden), and a workspace whose agents change Pylon
+// (Overlord, main's pylonWs), use every connection: they fix Pylon for all of them.
+let SEES_ALL = new Set(['improve']);
+const seesAll = (ids) => { SEES_ALL = new Set(['improve'].concat(ids || [])); };
+const inWs = (c, ws) => !!c && (c.kind === 'app' || SEES_ALL.has(ws) || wsOf(c).includes(ws));
 function nameFor(kind, spec) {
   if (kind === 'web') return hostPort(spec.url || '');
   if (kind === 'api') { const h = hostPort(spec.baseUrl || ''); return h && !/^api\./.test(h) ? h + ' API' : h; }
@@ -464,4 +467,4 @@ class Connections extends EventEmitter {
   }
 }
 
-module.exports = { APPS, isEssential, wsOf, inWs, Connections, slug, hostOf, KINDS, tidy };
+module.exports = { APPS, isEssential, wsOf, inWs, seesAll, Connections, slug, hostOf, KINDS, tidy };

@@ -10,6 +10,8 @@ const DEFAULTS = {
   theme: 'light',         // system | light | dark
   uiText: 'default',      // small | default | large
   pageZoom: 100,          // default zoom for web pages, in percent
+  pylonWs: [],            // workspaces whose agents change Pylon as Improve Pylon does (Overlord): here, where no agent writes
+  overlordMade: false,    // Overlord made once (archived, it stays so)
   improveTask: '',        // Improve Pylon's task (src/improve.js): the one conversation that goes on
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
   tabs: 'names',          // names | icons: the tab column

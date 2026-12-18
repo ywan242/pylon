@@ -2681,8 +2681,8 @@ function makePylon(o) {
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
     const ws = wsOf(ctx);
-    // Improve Pylon's agent sees every task, in every workspace.
-    const all = !!(ctx.task && conns.task(ctx.task) && conns.task(ctx.task).improve);
+    // Improve Pylon's agent (and an agent that changes Pylon, in Overlord) sees every task, in every workspace.
+    const all = !!(ctx.task && conns.task(ctx.task) && (conns.task(ctx.task).improve || (o.buildsPylon && o.buildsPylon(conns.task(ctx.task)))));
     const where = all ? '' : ' in this workspace';
     // The list leaves out the task asking; show finds it too, so an agent can read its own record.
     const seen = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws);
