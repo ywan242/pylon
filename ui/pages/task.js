@@ -583,7 +583,7 @@ function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
     <div class="left" id="left" data-tips>
-      <div class="thead on"><span class="twho" id="twho"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span><button class="ui-button ui-icon-button" id="tmore" data-act="amenu" aria-haspopup="menu" aria-expanded="false" aria-label="More" hidden>${ICONS.dots}</button></div>
+      <div class="thead on"><span class="twho" id="twho"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span><button class="ui-button ui-icon-button" id="tmore" data-act="amenu" data-align="end" aria-haspopup="menu" aria-expanded="false" aria-label="More" hidden>${ICONS.dots}</button></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
