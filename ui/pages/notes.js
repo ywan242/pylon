@@ -22,7 +22,7 @@ function render() {
   let h = `<header class="ui-page-head"><h1>Notes</h1>${has ? `<span class="ui-count">${counts.all}</span>` : ''}<span class="ui-spacer"></span>
     ${has ? `<label class="ui-search">${ICON.search}<input id="q" class="ui-field" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>` : ''}
     <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button>
-    ${has ? `<button class="ui-button primary" data-act="new">${ICON.plus}New note</button>` : ''}</header>`;
+    ${has ? `<button class="ui-button primary" data-act="new">${ICON.plus}New note</button>` : ''}</header><div class="nbody">`;
   if (!has) {
     h += `<div class="ui-empty page">${ICON.note}<h2>No notes yet</h2><p>Write one, or ask an agent in a task to take notes.</p><button class="ui-button primary" data-act="new">${ICON.plus}New note</button></div>`;
   } else {
@@ -33,7 +33,7 @@ function render() {
     if (!shown.length) h += `<tr class="none"><td colspan="4">No matches</td></tr>`;
     h += '</tbody></table>';
   }
-  h += triggersSection(N.trig);
+  h += triggersSection(N.trig) + '</div>';
   const had = document.activeElement && document.activeElement.id === 'q';
   const pos = had ? document.activeElement.selectionStart : 0;
   $('main').innerHTML = h;

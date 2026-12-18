@@ -8,7 +8,7 @@
 .chd .views { margin-left: var(--s-2); }
 
 /* The calendars: a square of each one's color and its name; click to hide or show it. */
-.cals { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-6) var(--s-2) calc(var(--s-6) - 6px); flex-wrap: wrap; min-height: 28px; }
+.cals { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--page-side) var(--s-2) calc(var(--page-side) - 6px); flex-wrap: wrap; min-height: 28px; }
 .cals button { height: var(--h-sm); padding: 0 6px; border-radius: var(--r-md); font-size: var(--t-sm); color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .cals button:hover { background: var(--hover); color: var(--text); }
 .cals .cd { width: 8px; height: 8px; border-radius: 2px; flex: none; }
@@ -21,21 +21,21 @@
 .cview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* Week */
-.wdays { flex: none; height: 40px; margin: var(--s-1) var(--s-6) 0; display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); align-items: center; border-bottom: 1px solid var(--line); }
+.wdays { flex: none; height: 40px; margin: var(--s-1) var(--page-side) 0; display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); align-items: center; border-bottom: 1px solid var(--line); }
 .wdays .d { padding-left: var(--s-2); display: flex; align-items: center; gap: 6px; cursor: default; color: var(--text-dim); }
 .wdays .d .w { font-size: var(--t-sm); }
 .wdays .d .n { min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--r-full); display: grid; place-items: center; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .wdays .d.wk, .wdays .d.wk .n { color: var(--text-faint); }
 .wdays .d.today { color: var(--accent-text); }
 .wdays .d.today .n { background: var(--accent); color: var(--on-solid); }
-.allday { flex: none; display: grid; grid-template-columns: 48px minmax(0, 1fr); margin: 0 var(--s-6); padding: var(--s-1) 0; border-bottom: 1px solid var(--line); }
+.allday { flex: none; display: grid; grid-template-columns: 48px minmax(0, 1fr); margin: 0 var(--page-side); padding: var(--s-1) 0; border-bottom: 1px solid var(--line); }
 .adgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px 0; grid-auto-flow: row dense; }
 .adbar { margin: 0 6px 0 4px; height: 22px; border-radius: var(--r-md); padding: 0 var(--s-2); display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 500; min-width: 0; text-align: left; }
 .adbar .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .allday .lab { font-size: var(--t-xs); color: var(--text-faint); padding-top: 4px; }
 .wscroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; } /* a scroll bar would push the columns out of line with the days above */
 .wscroll::-webkit-scrollbar { display: none; }
-.wgrid { position: relative; display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); margin: 0 var(--s-6); }
+.wgrid { position: relative; display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); margin: 0 var(--page-side); }
 .wgrid .hrs { position: relative; font-size: var(--t-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .wgrid .hrs span { position: absolute; left: 0; transform: translateY(-50%); }
 .wgrid .lines { position: absolute; left: 48px; right: 0; top: 0; bottom: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--h) - 1px), var(--line) calc(var(--h) - 1px), var(--line) var(--h)); }
@@ -70,11 +70,11 @@
 .chipline .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Month */
-.mhead { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: var(--s-1) var(--s-6) 0; padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); font-size: var(--t-sm); color: var(--text-faint); }
+.mhead { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: var(--s-1) var(--page-side) 0; padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); font-size: var(--t-sm); color: var(--text-faint); }
 .mhead div { padding: 0 var(--s-2); }
 .mscroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .mscroll::-webkit-scrollbar { display: none; }
-.mgrid { margin: 0 var(--s-6); display: flex; flex-direction: column; }
+.mgrid { margin: 0 var(--page-side); display: flex; flex-direction: column; }
 /* A week: its seven days, and over them the whole-day entries, each one bar across its days. */
 .mweek { flex: none; height: var(--wh, 110px); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .mgrid .c { grid-row: 1 / -1; border-bottom: 1px solid var(--line); padding: 6px 4px 4px; display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 0; overflow: hidden; transition: background-color var(--d-base) var(--ease-out); }
@@ -96,8 +96,8 @@
 
 /* Year: years one after another */
 .yscroll { flex: 1; min-height: 0; overflow-y: auto; }
-.ysec h2 { position: sticky; top: 0; z-index: var(--z-raised); margin: 0; padding: var(--s-3) var(--s-6) var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: 600; background: var(--bg); }
-.ygrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--s-10); row-gap: var(--s-8); padding: var(--s-1) var(--s-6) var(--s-10); }
+.ysec h2 { position: sticky; top: 0; z-index: var(--z-raised); margin: 0; padding: var(--s-3) var(--page-side) var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: 600; background: var(--bg); }
+.ygrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--s-10); row-gap: var(--s-8); padding: var(--s-1) var(--page-side) var(--s-10); }
 .ymon { text-align: left; display: flex; flex-direction: column; gap: var(--s-2); }
 .ymon .mn { font-weight: 600; transition: color var(--d-fast) var(--ease-out); }
 .ymon.past .mn { color: var(--text-faint); }

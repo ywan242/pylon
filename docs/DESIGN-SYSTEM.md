@@ -148,8 +148,15 @@ A 4px grid: `--s-1 4px`, `--s-2 8px`, `--s-3 12px`, `--s-4 16px`, `--s-5 20px`, 
 - Inside a control: 8 to 12px across.
 - Between controls in a row: 8px. Between a label and its field: 6px.
 - Between groups on a page: 24px. Between sections: 32px.
-- Page padding: 24px on the sides, 20px at the top; content up to 1080px wide, or the full width for
-  grids, calendars and sheets.
+- The page frame, the same on every page, so the title never jumps from one to the next:
+  `--page-max 1120px` (the content's widest; none for a grid, a calendar or a dashboard),
+  `--page-side 32px` (each side; 16px when the page is under 720px) and `--page-read 720px` (words
+  to read, forms and settings, and an agent's conversation with its message box). Always centered,
+  the sides always equal.
+- How: `.ui-page` on the page's `<html>` gives `--page-pad`, the side padding its header and its
+  content both use (`.wide`: no maximum). `.ui-scroll` on what scrolls keeps the scroll bar's 10px on
+  both sides and counts it in `--page-pad`. Padding on the scrolled element itself is
+  `calc(var(--page-pad) - var(--page-bar))`. No page sets a width or sides of its own.
 
 ### Size
 
@@ -296,11 +303,21 @@ above covers its top line. Use `ui-rows` for any list or table that can sit unde
 **Card** `ui-card`: `--bg`, `--e-0`, `--r-lg`, 16px padding. A card you can open lifts to `--e-1`
 on hover at `--d-fast`. Settings groups are cards of rows split by `--line`.
 
-**Page header** `ui-page-head`: one pattern for every app and Pylon page. 56px; the title
+**Page header** `ui-page-head`: one pattern for every app and Pylon page. 64px in the page
+frame (`.ui-page`), 56px in an editor's toolbar and in an app people build; the title
 (`--t-lg`), an optional count in `--text-faint`, then on the right the search, quiet buttons, a ⋯
 for the rest, and at most one primary button. No app icon, "APP" badge, "On this Mac" or folder path
 in the header; "Show in Finder" lives in the ⋯ menu. Views (All, Mine, By agents) sit under it as a
 `ui-seg`.
+
+**Mark** `ui-mark`: the first letter of an agent, a workspace or a person in an 18px gray tile (`sm`
+16px, in menus; `lg` 28px, on a page's header). Always gray: color is for what needs you.
+
+**Form** `ui-form`: fields one under the other, 16px apart, each a `ui-label` over its `ui-field`;
+`.two` puts a pair side by side; `ui-note` is a line under a field, `ui-error` what's wrong with it
+(the field takes `.error`). In a dialog it's 480px wide (`ui-dialog form`), ends in `ui-actions`
+(Cancel, then the one primary, off until it can be done), Return does it and Escape closes it. A
+click beside it closes it only while nothing is written. New agent is the model.
 
 **Section** `ui-section`: a `--t-md` title, an optional count and action on its right, 12px above
 its content, 32px from the section before.

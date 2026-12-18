@@ -65,12 +65,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .ui-field::placeholder { color: var(--text-faint); }
 .ui-field:focus, .ui-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
-.ui-field.error { border-color: var(--bad); }
+.ui-field.error, .ui-field.error:focus { border-color: var(--bad); }
+.ui-field.error:focus { box-shadow: 0 0 0 3px var(--bad-soft); }
 .ui-field:disabled { opacity: 0.4; }
 .ui-field.lg { height: var(--h-lg); }
 textarea.ui-field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
-select.ui-field { padding-right: 6px; }
+select.ui-field { padding: 0 6px; } /* the Mac adds 4px of its own */
 .ui-label { display: block; font-size: var(--t-sm); font-weight: 500; color: var(--text-dim); margin-bottom: 6px; }
+/* A form's fields, one under the other; .two: a pair side by side. A note under a field. */
+.ui-form { display: flex; flex-direction: column; gap: var(--s-4); }
+.ui-dialog h2 + .ui-form { margin-top: var(--s-4); }
+.ui-form .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.ui-note { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); margin-top: 6px; }
 .ui-error { font-size: var(--t-sm); color: var(--bad); margin-top: 4px; }
 .ui-search { position: relative; display: inline-flex; align-items: center; width: 240px; max-width: 100%; flex: none; }
 .ui-search > svg { position: absolute; left: 8px; width: 16px; height: 16px; color: var(--text-faint); pointer-events: none; }
@@ -115,10 +121,12 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 /* ---------- Dialog */
 .ui-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-slow) var(--ease-out); }
 .ui-dialog { width: 440px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto; background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-3); padding: var(--s-6); animation: ui-grow var(--d-slow) var(--ease-out); }
+.ui-dialog.form { width: 480px; }
 .ui-dialog.wide { width: 560px; }
 .ui-dialog h2, .ui-dialog .ui-title { margin: 0 0 8px; font-size: var(--t-md); line-height: 22px; font-weight: 600; }
 .ui-dialog p { margin: 0 0 16px; color: var(--text-dim); }
 .ui-dialog .ui-field { height: var(--h-lg); width: 100%; }
+.ui-dialog textarea.ui-field { height: auto; resize: none; }
 .ui-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--s-6); }
 
 /* ---------- Toast and tooltip */
@@ -163,6 +171,12 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-row .ui-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-row .ui-count { color: var(--text-faint); font-size: var(--t-sm); }
 
+/* ---------- Mark: an agent's, a workspace's or a person's first letter, always gray: color is for
+   what needs you. .lg on a page's header. */
+.ui-mark { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; flex: none; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-dim); font: 600 10px/1 var(--font); }
+.ui-mark.sm { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: 9px; }
+.ui-mark.lg { width: 28px; height: 28px; border-radius: var(--r-lg); font-size: 13px; }
+
 /* ---------- Table, card */
 .ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ui-table th { height: 32px; padding: 0 12px; text-align: left; font-size: var(--t-sm); font-weight: 500; color: var(--text-faint); border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--bg); position: sticky; top: 0; z-index: var(--z-raised); }
@@ -176,8 +190,19 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-rows { border-radius: var(--r-lg); border: 1px solid var(--line); }
 .ui-rows > * + * { border-top: 1px solid var(--line); }
 
+/* ---------- The page frame: one width, with equal sides, on every page. .ui-page goes on the page's
+   <html> (or the part that is the page); its header and its content both take --page-pad as their
+   side padding, so they line up and stay centered. .wide: no maximum (a grid, a calendar).
+   .ui-scroll goes on what scrolls: the scroll bar's 10px is kept on both sides, and counted in the
+   padding of what's inside. (Padding on the scrolled element itself: less --page-bar.) */
+.ui-page { --page-bar: 10px; --page-pad: max(var(--page-side), calc((100% - var(--page-max)) / 2)); }
+.ui-page.wide { --page-max: 100vw; }
+.ui-scroll { scrollbar-gutter: stable both-edges; --page-bar: 10px; --page-pad: max(calc(var(--page-side) - var(--page-bar)), calc((100% - var(--page-max)) / 2)); }
+@media (max-width: 719px) { :root { --page-side: 16px; } }
+
 /* ---------- Page header, section, empty state */
 .ui-page-head { height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 var(--s-6); position: sticky; top: 0; z-index: var(--z-sticky); background: var(--bg); }
+.ui-page .ui-page-head { height: 64px; padding: 0 var(--page-pad); }
 .ui-page-head h1, .ui-page-head .ui-title { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-page-head .ui-count { color: var(--text-faint); }
 .ui-page-head .ui-spacer, .ui-spacer { flex: 1; min-width: 0; }

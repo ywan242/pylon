@@ -95,7 +95,7 @@ function buildNew() {
       <div class="under">
         <span class="sp"></span>
         <input type="hidden" id="agent" value="${esc(agent)}"><span class="howwrap" id="howNew"></span>
-        <span class="modewrap" id="modeNew"></span><span id="reviewNew"></span>
+        <span class="modewrap" id="modeNew"></span>
       </div>
     </div>
   </div>`;
@@ -107,8 +107,6 @@ function buildNew() {
   T.mode = R.mode || 'risky';
   agentHow();
   put($('modeNew'), modePicker(T.mode));
-  T.review = !!R.review;
-  put($('reviewNew'), reviewBtn(T.review));
   renderPick();
   sendable();
   p.focus();
@@ -193,17 +191,6 @@ function toggleHow(which) {
 // The mode: what the agent asks you before. A new task starts in Settings › Approval's; each task
 // keeps its own, and its reply box can change it.
 const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before it clicks, writes or sends.']];
-// Review: a second agent (a crew member with the agent's own rights) checks the work before each
-// costly step and before the task says it's done. Kept as left for the next task.
-const REVIEW_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4l3 3M5.3 7.1l1.2 1.2 2.3-2.4"/></svg>';
-function reviewBtn(on) {
-  return `<button class="it reviewbtn${on ? ' on' : ''}" data-act="review" aria-pressed="${on}" data-tip="${on ? 'A second agent checks the work. Click to turn off' : 'Have a second agent check the work'}">${REVIEW_ICON}Review</button>`;
-}
-function toggleReview() {
-  if (T.task) { T.task.review = !T.task.review; call('task-review', { id: T.task.id, on: T.task.review }); renderTask(); }
-  else { T.review = !T.review; put($('reviewNew'), reviewBtn(T.review)); }
-  toBox();
-}
 function modePicker(mode) {
   const cur = MODES.find((m) => m[0] === mode) || MODES[1];
   return `<button class="it modebtn" data-act="mode" aria-haspopup="menu" aria-expanded="${T.modeOpen ? 'true' : 'false'}" title="What the agent asks you before">${esc(cur[1])}${ICONS.chev}</button>`
@@ -582,7 +569,7 @@ async function run() {
   if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, review: !!T.review, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
     T.att = [];
     T.id = t.id;
     history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
@@ -1060,7 +1047,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     patch($('dbox'), `<div>${qhtml}</div><div>` + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
-      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span>${reviewBtn(!!t.review)}</div>` : ''));
+      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
     T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
@@ -1299,7 +1286,6 @@ function renderTask() {
   }
   T.pane.drawn = true;
   $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
-  if (t.review) $('ttl').insertAdjacentHTML('beforeend', ' <span class="ui-badge accent rvb">Reviewed</span>');
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1668,7 +1654,6 @@ document.addEventListener('click', async (e) => {
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
   else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
   else if (act === 'mode') { T.howOpen = false; toggleMode(); }
-  else if (act === 'review') toggleReview();
   else if (act === 'how') toggleHow('model');
   else if (act === 'effort') toggleHow('effort');
   else if (act === 'add') call('add-conn', {});

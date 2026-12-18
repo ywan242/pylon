@@ -3,9 +3,10 @@
 .faint { color: var(--text-faint); } .dim { color: var(--text-dim); }
 
 /* The list */
-.notespage main { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--s-6) var(--s-10); max-width: 1280px; }
-.notespage main > .ui-page-head { margin: 0 calc(-1 * var(--s-6)); }
-.notespage main > .ui-seg { align-self: flex-start; }
+.notespage main { display: flex; flex-direction: column; }
+.nbody { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--page-pad) var(--s-10); }
+.nbody > .trigs { margin-top: var(--s-5); }
+.nbody > .ui-seg { align-self: flex-start; }
 .ui-seg .ui-count { color: var(--text-faint); font-weight: 400; margin-left: 2px; }
 .ntable td { height: 52px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; color: var(--text-dim); }
 .ntable td:first-child { color: var(--text); }

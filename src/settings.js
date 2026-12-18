@@ -20,7 +20,6 @@ const DEFAULTS = {
   agent: 'claude',        // which agent answers your requests: claude | codex | antigravity
   models: { claude: '', codex: '', antigravity: '' },
   efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
-  review: false,          // Review under a new task's box: a second agent checks the work
   crewModel: '',          // the model crew members use (pyl crew); empty: Sonnet
   subagentModel: '',      // the model a Claude Code task's subagents use; empty: Sonnet; 'task': the task's own
   // What agents ask you before, in a new task (each task keeps its own): auto (nothing but what

@@ -5,7 +5,7 @@
 
 /* ---------- The list */
 .dashlist main { display: flex; flex-direction: column; min-height: 100vh; }
-.dbody { padding: var(--s-1) var(--s-6) var(--s-10); display: flex; flex-direction: column; gap: var(--s-8); }
+.dbody { padding: var(--s-1) var(--page-pad) var(--s-10); display: flex; flex-direction: column; gap: var(--s-8); }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-4); }
 .dcard { display: flex; flex-direction: column; gap: var(--s-3); text-align: left; position: relative; min-height: 150px; }
 .dcard .t { font-weight: 600; padding-right: var(--s-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -31,7 +31,7 @@
 body.framed .dtop { display: none; }
 
 /* The grid: four columns, rows of 132px (ROW and GAP in dashboard.js). */
-.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); padding: var(--s-4) var(--s-6) var(--s-6); align-items: stretch; flex: 1; }
+.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); padding: var(--s-4) var(--page-side) var(--s-6); align-items: stretch; flex: 1; }
 @media (max-width: 1000px) { .dgrid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dgrid4 .tile { grid-column: span 2 !important; } .dgrid4 .tile.w1 { grid-column: span 1 !important; } }
 @media (max-width: 620px) { .dgrid4 { grid-template-columns: minmax(0, 1fr); } .dgrid4 .tile, .dgrid4 .tile.w1 { grid-column: auto !important; } }
 .dgrid4 .dempty { grid-column: 1 / -1; grid-row: span 3; align-self: center; }

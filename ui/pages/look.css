@@ -1,7 +1,7 @@
 /* The Design page: Pylon's look, a change waiting, its history, and a preview. */
 html, body { height: 100%; }
 body { display: flex; flex-direction: column; }
-.look { flex: 1; min-height: 0; display: flex; gap: var(--s-8); padding: 0 var(--s-6) var(--s-6); overflow: auto; }
+.look { flex: 1; min-height: 0; display: flex; gap: var(--s-8); padding: 0 calc(var(--page-pad) - var(--page-bar)) var(--s-6); overflow: auto; scrollbar-gutter: stable both-edges; }
 .look-main { flex: 1; min-width: 0; max-width: 760px; display: flex; flex-direction: column; gap: var(--s-5); }
 .look-side { width: 460px; flex: none; display: flex; flex-direction: column; gap: var(--s-3); position: sticky; top: 0; align-self: flex-start; }
 .h2 { font-size: var(--t-md); line-height: 22px; font-weight: 600; }

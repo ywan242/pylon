@@ -14,8 +14,7 @@ body { min-height: 100vh; }
 .hhead button, .hhead a, .hhead label, .hhead input { -webkit-app-region: no-drag; }
 .hhead > .ui-spacer { margin-left: auto; }
 .hhead h1 .hws { margin-left: 8px; font-weight: 400; color: var(--text-faint); }
-.hhead { max-width: 1080px; }
-.hbody { padding: var(--s-2) var(--s-6) var(--s-12); max-width: 1080px; display: flex; flex-direction: column; }
+.hbody { padding: var(--s-2) var(--page-pad) var(--s-12); display: flex; flex-direction: column; }
 .showall { align-self: flex-start; }
 .ui-seg .n, .ptab .n { color: var(--text-faint); font-weight: 400; }
 
@@ -73,7 +72,8 @@ body { min-height: 100vh; }
 
 /* ---------- A connection */
 /* One column of groups, as Settings (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
-.wrap.conn { max-width: 800px; padding: var(--s-5) var(--s-10) 120px; }
+.conn-page { --page-col: 720px; }
+.wrap.conn { padding: var(--s-5) max(calc(var(--page-side) - var(--page-bar)), calc((100% - var(--page-col)) / 2)) 120px; }
 .chead { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-6); }
 .chead .chip { flex: none; }
 .chead .who { flex: 1; min-width: 0; }
@@ -133,7 +133,7 @@ button.setrow.item:hover { background: var(--hover); }
 .setrow.gone .t, .setrow.gone .d, .setrow.gone .mono { color: var(--text-faint); }
 .setrow .linkish { all: unset; cursor: pointer; color: var(--text-dim); }
 .setrow .linkish:hover { text-decoration: underline; }
-@media (max-width: 700px) { .wrap.conn { padding: var(--s-4) var(--s-4) 80px; } .setrow:not(.item) { flex-wrap: wrap; } .setrow .r { max-width: none; } }
+@media (max-width: 700px) { .wrap.conn { padding-top: var(--s-4); padding-bottom: 80px; } .setrow:not(.item) { flex-wrap: wrap; } .setrow .r { max-width: none; } }
 
 /* ---------- A task, and a new one: the page fills the card; the box sits at the bottom */
 body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
@@ -164,12 +164,13 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .ptoggle { position: fixed; top: 8px; right: 8px; z-index: var(--z-sticky); -webkit-app-region: no-drag; }
 .ptoggle.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .tp .pane { transition: none; } }
-.scroller { flex: 1; min-height: 0; overflow-y: auto; }
-.convo { max-width: 720px; margin: 0 auto; padding: var(--s-6) var(--s-6) var(--s-6); display: flex; flex-direction: column; gap: var(--s-3); }
+.scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+/* Its words and the box under them are one width (--page-read), so their edges line up. */
+.convo { --side: calc(var(--page-side) - 10px); max-width: calc(var(--page-read) + 2 * var(--side)); margin: 0 auto; padding: var(--s-6) var(--side); display: flex; flex-direction: column; gap: var(--s-3); }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the
    page taller for a moment, so the end stays where it is and nothing bounces against it. */
 .cclip { overflow: clip; }
-.side2 .convo { max-width: none; margin: 0; padding: var(--s-5); }
+.side2 .convo { max-width: none; margin: 0; padding: var(--s-5) calc(var(--s-5) - 10px); }
 .you { align-self: flex-end; max-width: 80%; background: var(--bg-soft); box-shadow: var(--e-0); border-radius: var(--r-xl); padding: var(--s-2) var(--s-3); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .you .youon { display: block; color: var(--text-faint); font-size: var(--t-sm); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A line in the conversation that isn't anyone's words: working, waiting, stopped, done. */
@@ -184,8 +185,8 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .thumb .ph { display: block; height: 132px; }
 
 /* The box to write in, at the bottom. */
-.dock { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 var(--s-6) var(--s-4); flex: none; }
-.side2 .dock { max-width: none; padding: 0 var(--s-4) var(--s-4); }
+.dock { width: 100%; max-width: calc(var(--page-read) + 2 * var(--page-side)); margin: 0 auto; padding: 0 var(--page-side) var(--s-4); flex: none; }
+.side2 .dock { max-width: none; padding: 0 var(--s-5) var(--s-4); }
 .bar2 { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; min-height: 52px; padding: var(--s-2); background: var(--bg); border-radius: var(--r-xl); box-shadow: var(--e-1); transition: box-shadow var(--d-fast) var(--ease-out); }
 .bar2:focus-within { box-shadow: var(--e-2); }
 .left .bar2 { padding-left: var(--s-3); }
@@ -348,7 +349,7 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 /* A new task: recent tasks in the middle. */
 .nt { position: fixed; inset: 0; display: flex; flex-direction: column; }
 .nt .mid { flex: 1; min-height: 0; overflow-y: auto; display: flex; padding: var(--s-4) var(--s-6); }
-.pick { width: 768px; max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
+.pick { width: var(--page-read); max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
 .pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
 .pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
 .pfoot { padding: 0 var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); }
@@ -442,8 +443,8 @@ button.act.live:hover { background: var(--hover); }
 .aans { margin-top: var(--s-2); padding: var(--s-2) 10px; background: var(--bg-soft); border-radius: var(--r-md); }
 .aanl { color: var(--text-faint); font-size: var(--t-sm); margin-bottom: 2px; }
 /* The plan: pinned above the box while it works, folded in the conversation after. */
-.plandock { width: 100%; max-width: 816px; margin: 0 auto; padding: 0 var(--s-6); flex: none; }
-.side2 .plandock { max-width: none; padding: 0 var(--s-4); }
+.plandock { width: 100%; max-width: calc(var(--page-read) + 2 * var(--page-side)); margin: 0 auto; padding: 0 var(--page-side); flex: none; }
+.side2 .plandock { max-width: none; padding: 0 var(--s-5); }
 .plandock:empty { display: none; }
 .plan { box-shadow: var(--e-0); border-radius: var(--r-lg); margin: var(--s-1) 0; min-width: 0; }
 .plan.pinned { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3) 6px; max-height: 38vh; overflow-y: auto; background: var(--bg); }
@@ -671,7 +672,7 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .ptab.on { flex-shrink: 0; max-width: 200px; }
 
 /* Set up (Home): what Pylon needs on this Mac, each with its state and one button (home.js renderSetup). */
-.setup { max-width: 768px; width: 100%; }
+.setup { max-width: var(--page-read); width: 100%; }
 .setup .lead { color: var(--text-dim); margin: 0 0 var(--s-4); }
 .suprog { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s-5); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; }
 .subar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -691,12 +692,6 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .suact { display: flex; gap: var(--s-2); align-items: center; flex: none; }
 .sumore { margin-top: var(--s-4); }
 .sumore a { color: var(--text-dim); }
-/* Review under the box: a second agent checks the work. On: tinted, as a chosen chip. */
-.reviewbtn { gap: 5px !important; border: 0; background: none; padding: 3px 8px; margin-left: -4px; border-radius: var(--r-md); color: var(--text-dim); font-size: var(--t-sm); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
-.reviewbtn svg { width: 13px; height: 13px; }
-.reviewbtn:hover { color: var(--text); background: var(--hover); }
-.reviewbtn.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 500; }
-.rvb { margin-left: 6px; vertical-align: 1px; }
 
 /* An agent's page before its first turn: who it is and what it's for. */
 .aintro { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 18px; }

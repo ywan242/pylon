@@ -19,7 +19,6 @@ const agents = require('./agents');
 const SV = require('./services');
 const { countdown } = require('./countdown');
 const { ran } = require('./ran');
-const RV = require('./review');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
@@ -3203,7 +3202,8 @@ const agentTeam = (id) => { const out = []; const walk = (p) => { for (const t o
 function agentMake({ ws, name, about, parent }) {
   name = String(name || '').replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!name) throw new Error('Give it a name.');
-  if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is an agent “${name}” already.`);
+  const same = agentsLive().find((t) => t.name.toLowerCase() === name.toLowerCase());
+  if (same) throw new Error(`There’s already an agent called ${same.name}. Pick another name.`);
   const w = workspaces.get(String(ws || '')) || workspaces.of(wsNow());
   const up = parent && conns.task(parent);
   const base = path.join(workspaces.dir(w.id), 'Agents');
@@ -4049,9 +4049,8 @@ function runTask(task, text, first, shown) {
   conns.updateTask(task.id, { turnAt: Date.now() }); // the files this turn makes show under it
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
-  // Review on (or just turned off): the agent is told, once, with this turn.
-  const rv = now.review ? REVIEW_ON : 'off';
-  if (rv !== (now.reviewSaid || 'off')) { conns.updateTask(task.id, { reviewSaid: rv }); text = REVIEW_WORDS[rv] + '\n\n' + text; }
+  // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
+  if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   text = sysChanges(now, r, first) + text;
   lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
@@ -4165,68 +4164,6 @@ function onLive(id, it, keepDraft) {
     designDrafts.set(draft.item, Object.assign(draft, { task: id, n }));
     sendPages('designlive', { item: draft.item, draft: { board: draft.board, title: draft.title, w: draft.w, n, exists: draft.exists, kb: kbs, body: /<body[\s>]/i.test(draft.html), who: AGENT_LABEL[(conns.task(id) || {}).agent] || 'The agent' } });
   }
-}
-// Review (the toggle under a task's box): what the agent is told, and Pylon's check that it did.
-const REVIEW_ON = 'on4'; // its wording's version: a task told another is told again
-const REVIEW_WORDS = {
-  [REVIEW_ON]: '[Review is on for this task (the user\'s choice): a second agent, the reviewer, works along with you until the task is truly complete. It knows what you know: everything the user wrote, what you said and did, your files and connections, and it remembers its earlier reviews. Call it with pyl crew review "<what you did, or are about to do, and what you\'re unsure of>" at the points that matter: with your plan when the task is a big one, before a costly step (a long or paid run, spending money, sending, anything hard to undo), and when the work is done, before your answer. Not after each small step: do them, then have them checked together. For a check along the way (your plan, a part that\'s done) add --background: you carry on, and its answer comes to you as a message; the check before your answer is never in the background. A turn that only reads, answers, or finishes what it already checked (install, commit, reply, clean up) needs none. It answers with what is left: carry on with that in the same turn and call it again, until it says the task is complete, or ready to finish (then do those finishing steps and answer, without calling it again). Weigh what it says: the user\'s own words decide, and when you think it\'s wrong, tell it why. Don\'t stop to ask the user what you and the reviewer can settle. Say in your answer, in a line, what the review found.]',
-  off: '[Review is off now (the user\'s choice): no reviewer is needed from here on.]',
-};
-// A task with Review on that ends a turn of real work without a reviewer: sent back once to get one.
-function reviewCheck(id) {
-  const t = conns.task(id);
-  if (!t || !t.review || t.status !== 'done' || (t.queue || []).length || (taskRunners.get(id) || {}).busy) return;
-  if (crew && crew.reviewing(id)) return; // its answer, still to come, starts the next turn
-  const since = t.turnAt || 0;
-  // The request: the user's last message, or a note of Pylon's asking for a new fix (an update that
-  // didn't start, edits that don't check). Not Pylon's notes that carry the same work on (reopened
-  // after an update, restarted, signed in) nor an answer to a question the agent asked (Update
-  // Pylon). Records from before these were marked go by the notes' wording.
-  const lastYou = [...t.steps].reverse().find((x) => x.kind === 'you' && (x.by === 'pylon' ? x.fresh : !x.answer && !/^Pylon(: | reopened with “| restarted\. Carrying on)/.test(String(x.text || ''))));
-  const asked = lastYou ? lastYou.at : t.created || 1; // the task's first prompt isn't a step
-  // The reviewer's last word on this request (also in an earlier turn of it): a member's message,
-  // not a crew only opened or closed. What was done after it is what nobody has looked at.
-  const word = [...t.steps].reverse().find((x) => x.kind === 'crew' && x.op === 'msg' && !['Moderator', 'You', 'User'].includes(x.from) && (x.at || 0) >= asked);
-  // Work: a subagent, a file edited, a command that changes something. Not one that only looks, nor
-  // one that only finishes what was checked (installs, commits, removes temporary files: review.js).
-  // Before any review, work since the request (a message mid-turn, a thanks after the review, starts
-  // a new one); after one, since its word. A turn's files count by when they changed.
-  const from = word ? word.at : Math.max(since, asked);
-  const steps = t.steps.filter((x) => (x.at || 0) >= from);
-  const QUIET = /^(pyl (tasks|memo|list|help|ask|crew)\b|(ToolSearch|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet|TaskStop|WebSearch|WebFetch|Skill)$)/;
-  const works = (x) => x.kind === 'agent' || (x.kind === 'cmd' && !QUIET.test(String(x.cmd || '')) && !RV.looksOnly(x.cmd) && !RV.finishes(x.cmd));
-  let worked = steps.some(works) || (!word && asked <= since && steps.some((x) => x.kind === 'files'));
-  if (!worked && word) { try { worked = taskFiles(t).some((f) => f.at > word.at); } catch (e) { /* no folder */ } }
-  // It only looked something up after the user ran a command it suggested: nothing to check.
-  const lastNote = [...t.steps].reverse().find((x) => x.kind === 'you');
-  if (worked && !word && lastNote && lastNote.ran && !steps.some((x) => x.kind === 'files' || x.kind === 'agent') && steps.every((x) => x.kind !== 'cmd' || RV.looksOnly(x.cmd))) return;
-  if (worked) {
-    // Once for each point: the request, or the reviewer's word that the work went on from.
-    const point = word ? word.at : asked;
-    if (t.reviewNudged === point) return;
-    conns.updateTask(id, { reviewNudged: point });
-    trace('review ' + id, word ? 'sent back: changed after the review' : 'sent back: no reviewer since the request');
-    const why = word ? 'and the work changed after the reviewer\'s last word' : 'and no reviewer checked this work';
-    try { runTask(t, `[From Pylon, not the user] Review is on for this task, ${why}. Have it checked now: pyl crew review "<what you did>". Carry on with what it says is left until it says complete or ready to finish, then give your answer again with what the review found.`, false, { text: 'Pylon: Review is on. Getting the work checked.', by: 'pylon' }); } catch (e) { /* busy */ }
-    return;
-  }
-  if (!word) return;
-  // Nothing new since its word. That something is left: the agent goes on with it (review.js, push),
-  // as long as the list moves.
-  const ran = (re) => steps.some((x) => x.kind === 'cmd' && x.state !== 'error' && re.test(String(x.cmd || '')) && !/^Not updated/m.test(String(x.out || '')));
-  const done = { installed: ran(/\bpyl\s+pylon\s+update\b/), committed: ran(/\bgit\s+(commit|push)\b/), checked: ran(/\bpyl\s+pylon\s+(errors|state)\b/), told: steps.some((x) => x.kind === 'text' && !x.sub) };
-  const p = RV.push(t.reviewState, t.reviewPush, asked, done);
-  if (!p) {
-    const was = t.reviewPush;
-    if (t.reviewState && t.reviewState.v === 'continue' && was && was.asked === asked && !was.told) {
-      const stuck = was.n >= RV.SENDS ? `after ${was.n} rounds` : 'with the same list twice';
-      conns.updateTask(id, { reviewPush: Object.assign({}, was, { told: true }), steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: The reviewer still finds something left ${stuck}: ${t.reviewState.musts[0] ? t.reviewState.musts[0].replace(/\s+/g, ' ').slice(0, 160) : 'see its last message'}. Reply to go on.`, at: Date.now() }]) });
-    }
-    return;
-  }
-  conns.updateTask(id, { reviewPush: p });
-  trace('review ' + id, 'sent on: not complete', { time: p.n, left: t.reviewState.musts.length });
-  try { runTask(t, `[From Pylon, not the user] The reviewer's last word was that this task isn't complete. Left to do:\n${t.reviewState.musts.map((x) => '- ' + x).join('\n') || '- what its last message says'}\nCarry on with it, then call pyl crew review again, until it says complete or ready to finish. If one of these waits for something (the user, another task, a long run), do all the rest, then say plainly what it waits for.`, false, { text: 'Pylon: The reviewer says it isn’t complete yet. Carrying on.', by: 'pylon' }); } catch (e) { /* busy */ }
 }
 // Before a task is left as done: the apps' files its agent edited are checked, as Claude Code's
 // Stop hook does for it. For other agents (Codex, Antigravity) Pylon does it here: what's wrong
@@ -4365,7 +4302,6 @@ function wireTask(id, r) {
       dropAutoDesign(id);
       pushState();
       endCheck(id);
-      setTimeout(() => reviewCheck(id), 600);
       suggestNext(id);
     }
   });
@@ -6394,8 +6330,6 @@ async function pageCommand(t, cmd, arg) {
       const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
       const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
       if (how.model || how.effort) conns.updateTask(task.id, how);
-      // Review: a second agent checks the work (the toggle under the box, kept for the next task).
-      if (typeof a.review === 'boolean') { settings.set('review', a.review); if (a.review) conns.updateTask(task.id, { review: true }); }
       // Improve Pylon: there's one, and this is it from now on.
       if (a.improve) { conns.updateTask(task.id, Object.assign({ improve: true, name: 'Improve Pylon' }, workspaces.get(IMPROVE_WS) ? { ws: IMPROVE_WS } : {})); settings.set('improveTask', task.id); }
       if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
@@ -6406,19 +6340,6 @@ async function pageCommand(t, cmd, arg) {
       return task;
     }
     // A task's mode, changed from its reply box: the next action it takes goes by it.
-    case 'task-review': {
-      const t = conns.task(String(a.id));
-      if (!t) return false;
-      const on = !!a.on;
-      settings.set('review', on);
-      conns.updateTask(t.id, { review: on });
-      // Working: told between steps (as a message is); else with its next turn (runTask).
-      if ((taskRunners.get(t.id) || {}).busy) {
-        const q = (conns.task(t.id).queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text: on ? 'Review on' : 'Review off', full: REVIEW_WORDS[on ? REVIEW_ON : 'off'], at: Date.now() }]);
-        conns.updateTask(t.id, { queue: q, reviewSaid: on ? REVIEW_ON : 'off' });
-      }
-      return true;
-    }
     case 'task-mode': {
       if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
       return true;
@@ -7005,9 +6926,9 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'agents-ready': {
       // Just how new tasks start, at once: finding the agents can take seconds when Pylon opens.
-      if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode'), review: !!settings.get('review') };
+      if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
-      return { agent: settings.get('agent'), mode: settings.get('mode'), review: !!settings.get('review'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
+      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
     }
     // Terminals
     case 'term-start': {

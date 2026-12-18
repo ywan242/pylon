@@ -138,8 +138,9 @@ let menuUp = false;
 function menuOver(on) {
   if (on === menuUp) return;
   menuUp = on;
-  document.body.classList.toggle('over', on || !$('modal').hidden);
-  if (!on && !$('modal').hidden) return; // the Add dialog still wants the layer on top
+  const dialog = !$('modal').hidden || !$('agModal').hidden;
+  document.body.classList.toggle('over', on || dialog);
+  if (!on && dialog) return; // a dialog still wants the layer on top
   api.invoke('overlay', { on, keep: true });
 }
 function renderRowMenu() {
@@ -224,7 +225,7 @@ function subItems() {
   const ids = [...SEL], here = S.ws ? S.ws.cur : '', add = RM.sub === 'add';
   return (S.ws ? S.ws.list.filter((w) => w.id !== here) : []).map((w) => {
     const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
-    return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${there ? ' disabled' : ''}>${wsDot(w)}<span class="name">${esc(w.name)}</span>${there ? '<span class="k">Already there</span>' : ''}</button>`;
+    return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${there ? ' disabled' : ''}>${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span>${there ? '<span class="k">Already there</span>' : ''}</button>`;
   }).join('');
 }
 function renderSub() {
@@ -243,12 +244,12 @@ function renderSub() {
 function agentSubItems() {
   const all = S.tasks || [], me = all.find((x) => x.id === RM.id);
   if (!me) return '';
-  if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${wsDot(w)}<span class="name">${esc(w.name)}</span></button>`).join('');
+  if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span></button>`).join('');
   const team = new Set([me.id]);
   for (let grew = true; grew;) { grew = false; for (const x of all) if (x.agent && team.has(x.parent) && !team.has(x.id)) { team.add(x.id); grew = true; } }
   const can = all.filter((x) => x.agent && x.ws === me.ws && !team.has(x.id));
   return (me.parent ? `<button class="wsi" role="menuitem" data-ract="under:"><span class="name">On its own</span></button><div class="sep"></div>` : '')
-    + (can.length ? can.map((x) => `<button class="wsi" role="menuitem" data-ract="under:${esc(x.id)}"${x.id === me.parent ? ' disabled' : ''}><span class="av" style="background:${hue(x.title)}">${esc((x.title[0] || '?').toUpperCase())}</span><span class="name">${esc(x.title)}</span>${x.id === me.parent ? '<span class="k">Now</span>' : ''}</button>`).join('') : '<div class="conf">No other agents in this workspace yet.</div>');
+    + (can.length ? can.map((x) => `<button class="wsi" role="menuitem" data-ract="under:${esc(x.id)}"${x.id === me.parent ? ' disabled' : ''}>${mark(x.title, 'sm')}<span class="name">${esc(x.title)}</span>${x.id === me.parent ? '<span class="k">Now</span>' : ''}</button>`).join('') : '<div class="conf">No other agents in this workspace yet.</div>');
 }
 document.addEventListener('mouseover', (e) => {
   if ((RM.kind !== 'multi' && RM.kind !== 'agent') || !e.target.closest) return;
@@ -404,23 +405,19 @@ const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 // Workspaces: each a label in the left panel you can fold, with its agents (a tree: an agent's team
 // under it) and then its tasks. Its + makes an agent there; its ⋯ has the rest. The one shown (its
 // apps and connections above) is the one you last opened something in, or clicked the name of.
-const WS_COLORS = ['#3B6FD8', '#1F8A5B', '#7A4E9C', '#B5602B', '#2C6E91', '#9C4E6A', '#5A6B2F', '#4E5A9C'];
 const WSM = { edit: '', err: '' }; // edit: 'new' while a new workspace's name is typed
-const AN = { ws: '', parent: '', name: '', about: '', err: '' }; // a new agent being named in a workspace
-const wsColor = (id) => WS_COLORS[Math.max(0, (S.ws.list.findIndex((w) => w.id === id))) % WS_COLORS.length];
-const wsDot = (w) => `<span class="wsdot" style="background:${wsColor(w.id)}">${esc((w.name[0] || '?').toUpperCase())}</span>`;
+const mark = (name, cls) => `<span class="ui-mark${cls ? ' ' + cls : ''}">${esc(([...String(name)][0] || '?').toUpperCase())}</span>`;
 const CHEV = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6l3.5 3.5L11.5 6"/></svg>';
 const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 let FOLD = new Set();
 try { FOLD = new Set(JSON.parse(localStorage.getItem('pylon.fold') || '[]')); } catch (e) { /* none folded */ }
 const fold = (id, on) => { if (on) FOLD.add(id); else FOLD.delete(id); localStorage.setItem('pylon.fold', JSON.stringify([...FOLD])); };
-const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return WS_COLORS[h % WS_COLORS.length]; };
 function agentRow(t, depth) {
   const on = S.activeTask === t.id;
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
-  const av = `<span class="av" style="background:${hue(t.title)}">${esc((t.title[0] || '?').toUpperCase())}</span>`;
+  const av = mark(t.title);
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
   return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
 }
@@ -432,22 +429,17 @@ function agentTree(list) {
   walk('', 0);
   return out.join('');
 }
-function newAgentRows() {
-  return `<div class="trow renaming anew"><span class="av plain">${PLUS}</span><input class="rname" id="anName" value="${esc(AN.name)}" placeholder="Agent name" spellcheck="false" autocomplete="off" aria-label="Agent name"></div>`
-    + `<div class="trow renaming anew sub"><input class="rname" id="anAbout" value="${esc(AN.about)}" placeholder="What it’s for (Enter to make it)" spellcheck="false" autocomplete="off" aria-label="What it’s for"></div>`
-    + (AN.err ? `<div class="rerr">${esc(AN.err)}</div>` : '');
-}
 function wsGroups() {
   if (!S.ws) return '';
   const all = S.tasks || [];
   let h = S.ws.list.map((w) => {
-    const mine = all.filter((t) => t.ws === w.id && t.agent), folded = FOLD.has(w.id) && AN.ws !== w.id, cur = w.id === S.ws.cur;
+    const mine = all.filter((t) => t.ws === w.id && t.agent), folded = FOLD.has(w.id), cur = w.id === S.ws.cur;
     const n = mine.filter((t) => t.status === 'needs').length;
     const label = RN.kind === 'ws' && RN.id === w.id ? renameRow('wsl', '')
       : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button><span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
     const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${AN.ws === w.id ? newAgentRows() : ''}${agents.length || AN.ws === w.id ? '' : '<div class="empty-side">No agents yet. + makes one.</div>'}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
   }).join('');
   if (WSM.edit) h += `<div class="wsg"><div class="wsl renaming"><input class="rname" id="wsName" placeholder="Workspace name" spellcheck="false" autocomplete="off" aria-label="Workspace name"></div>${WSM.err ? `<div class="rerr">${esc(WSM.err)}</div>` : ''}</div>`;
   return h;
@@ -458,39 +450,67 @@ async function wsSubmit() {
   try { await api.invoke('ws-new', name); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
   catch (err) { WSM.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderSide(); }
 }
-async function anSubmit() {
-  if (!AN.name.trim()) { AN.ws = ''; renderSide(); return; }
-  try { await api.invoke('agent-new', { ws: AN.ws, parent: AN.parent, name: AN.name, about: AN.about }); Object.assign(AN, { ws: '', parent: '', name: '', about: '', err: '' }); renderSide(); }
-  catch (err) { AN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderSide(); }
-}
 // A field in the panel takes the keys from the page beside it while it's open.
 const sideKeys = (on) => api.invoke('side-keys', on).catch(() => {});
-function newAgent(ws, parent) { fold(ws, false); Object.assign(AN, { ws, parent: parent || '', name: '', about: '', err: '' }); renderSide(); sideKeys(true).then(() => { const i = $('anName'); if (i) i.focus(); }); }
+// A new agent: a form over the window. The + of a workspace and "New agent under it" fill in where it
+// goes; only the name is needed. Return creates it, wherever the keys are; Escape puts it away.
+function agUnder(ws, parent) {
+  const list = (S.tasks || []).filter((t) => t.agent && t.ws === ws).sort((a, b) => a.title.localeCompare(b.title));
+  $('agUnder').innerHTML = '<option value="">No one</option>' + list.map((t) => `<option value="${esc(t.id)}"${t.id === parent ? ' selected' : ''}>${esc(t.title)}</option>`).join('');
+}
+const agErr = (s) => { $('agErr').textContent = s || ''; $('agErr').hidden = !s; $('agName').classList.toggle('error', !!s); };
+const agCan = () => { $('agOk').disabled = AG.busy || !$('agName').value.trim(); };
+const AG = { busy: false };
+function newAgent(ws, parent) {
+  $('agName').value = ''; $('agAbout').value = ''; agErr('');
+  AG.busy = false; agCan();
+  $('agWs').innerHTML = S.ws.list.map((w) => `<option value="${esc(w.id)}"${w.id === ws ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
+  agUnder($('agWs').value, parent || '');
+  $('agModal').hidden = false;
+  document.body.classList.add('over');
+  api.invoke('overlay', { on: true, keep: true, keys: true });
+  setTimeout(() => $('agName').focus(), 30);
+}
+function closeAgent() {
+  if ($('agModal').hidden) return;
+  $('agModal').hidden = true;
+  document.body.classList.remove('over');
+  api.invoke('overlay', { on: false });
+}
+$('agForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('agOk').disabled) return;
+  AG.busy = true; agCan();
+  const ws = $('agWs').value;
+  try {
+    await api.invoke('agent-new', { ws, parent: $('agUnder').value, name: $('agName').value, about: $('agAbout').value });
+    fold(ws, false); closeAgent(); renderSide();
+  } catch (err) { agErr(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')); $('agName').focus(); $('agName').select(); }
+  AG.busy = false; agCan();
+});
+$('agForm').addEventListener('input', (e) => {
+  if (e.target.id === 'agName') { agErr(''); agCan(); }
+  if (e.target.id === 'agWs') agUnder(e.target.value, '');
+});
+$('agForm').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'agAbout' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('agForm').requestSubmit(); } });
+$('agCancel').addEventListener('click', closeAgent);
+// A click beside it puts it away, but never with something written in it.
+$('agModal').addEventListener('mousedown', (e) => { if (e.target === $('agModal') && !$('agName').value.trim() && !$('agAbout').value.trim()) closeAgent(); });
 document.addEventListener('keydown', (e) => {
   const id = e.target.id;
   if (id === 'wsName') {
     if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
     else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
-  } else if (id === 'anName' || id === 'anAbout') {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); AN.ws = ''; renderSide(); sideKeys(false); }
-    else if (e.key === 'Enter' && id === 'anName') { e.preventDefault(); if (AN.name.trim()) $('anAbout').focus(); }
-    else if (e.key === 'Enter') { e.preventDefault(); anSubmit(); }
   }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = e.target.parentNode.nextElementSibling; if (n && n.classList.contains('rerr')) n.remove(); }
-  if (e.target.id === 'anName') AN.name = e.target.value;
-  if (e.target.id === 'anAbout') AN.about = e.target.value;
-  if ((e.target.id === 'anName' || e.target.id === 'anAbout') && AN.err) { AN.err = ''; const x = document.querySelector('.wsg .rerr'); if (x) x.remove(); }
 });
-// Leaving the new agent's fields empty puts them away; leaving them with a name keeps them for later.
 document.addEventListener('focusout', (e) => {
-  if (!['anName', 'anAbout', 'wsName'].includes(e.target.id)) return;
+  if (e.target.id !== 'wsName') return;
   setTimeout(() => {
-    const f = document.activeElement && document.activeElement.id;
-    if (f === 'anName' || f === 'anAbout' || f === 'wsName') return;
-    if (e.target.id === 'wsName' && !e.target.value.trim()) { WSM.edit = ''; WSM.err = ''; renderSide(); }
-    if (e.target.id !== 'wsName' && AN.ws && !AN.name.trim()) { AN.ws = ''; renderSide(); }
+    if (document.activeElement && document.activeElement.id === 'wsName') return;
+    if (!e.target.value.trim()) { WSM.edit = ''; WSM.err = ''; renderSide(); }
   }, 0);
 });
 // Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
@@ -559,7 +579,7 @@ function renderSide() {
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
     + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
-  const typing = document.activeElement && (((document.activeElement.id === 'anName' || document.activeElement.id === 'anAbout') && AN.ws) || (document.activeElement.id === 'wsName' && WSM.edit));
+  const typing = document.activeElement && document.activeElement.id === 'wsName' && WSM.edit;
   if (!typing) put($('tasks'), wsGroups()); // not while a name is typed there
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
@@ -788,6 +808,7 @@ function spec() {
   return s;
 }
 function openAdd(prefill) {
+  closeAgent();
   const p = prefill || {};
   A.kind = p.kind || 'web';
   A.auth = 'bearer';
@@ -934,10 +955,11 @@ $('addrInput').addEventListener('keydown', (e) => {
 $('addrInput').addEventListener('blur', endEdit);
 // Escape closes the dialog; Tab stays inside it.
 document.addEventListener('keydown', (e) => {
-  if ($('modal').hidden) return;
-  if (e.key === 'Escape') closeAdd();
+  const ag = !$('agModal').hidden;
+  if (!ag && $('modal').hidden) return;
+  if (e.key === 'Escape' && !e.isComposing) { if (ag) closeAgent(); else closeAdd(); }
   if (e.key !== 'Tab') return;
-  const f = [...$('addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
+  const f = [...$(ag ? 'agForm' : 'addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
   if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 });
 

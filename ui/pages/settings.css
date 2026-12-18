@@ -1,6 +1,6 @@
 /* Settings: one page, sections down the right, a list of them on the left. Each group is a card of
    52px rows (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
-html { scroll-behavior: smooth; scroll-padding-top: var(--s-5); }
+html { overflow-y: scroll; scroll-behavior: smooth; scroll-padding-top: var(--s-5); }
 body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 100vh; }
 
 /* It fills the window, as Home does (no tab above it): its left column moves the window. */
@@ -9,7 +9,8 @@ body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 1
 #nav a { -webkit-app-region: no-drag; justify-content: space-between; }
 .flag { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); flex: none; }
 
-main { padding: var(--s-5) var(--s-10) 120px; max-width: 800px; }
+/* Centered beside the list; the scroll bar's 10px, on its right, counts as that side's padding. */
+main { --col: max(var(--page-side), calc((100% + 10px - 720px) / 2)); padding: var(--s-5) calc(var(--col) - 10px) 120px var(--col); }
 main > section { display: flex; flex-direction: column; gap: var(--s-3); }
 main > section + section { margin-top: var(--s-8); }
 main > section:empty { display: none; }

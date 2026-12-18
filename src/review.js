@@ -1,10 +1,9 @@
 'use strict';
-const os = require('os');
-// The reviewer (the Review toggle under a task's box; pyl crew review): a crew member that knows the
+// The reviewer (pyl crew review): a crew member that knows the
 // task as its agent does. It gets the agent's own instructions and the record of the task (all the
 // user wrote, what the agent said and did), keeps its own conversation between its turns, and is
-// told only what's new each time. Its answer ends with what is left and a verdict, which keeps the
-// agent going until the task is complete (main's reviewCheck).
+// told only what's new each time. Its answer ends with what is left and a verdict, which tells
+// the agent whether to go on.
 const ROLE = 'checks the work and says what’s left';
 const FULL = 150000; // characters of the record given outright; the whole of it is in a file beside it
 const TAIL = 80000;
@@ -92,92 +91,5 @@ const NEXT = {
   complete: '[Complete. Give the user your answer, with what the review found in a line.]',
   user: '[What is left needs the user: ask them now (pyl ask), or say it plainly in your answer.]',
 };
-// A task whose agent stopped: whether to send it on. state: the last verdict { v, musts, at }; push:
-// the sends so far for this request { asked, n, key, same }. It goes on as long as the list moves:
-// it stops when it was sent on twice for the very same list (it isn't getting anywhere, or waits
-// for something), and after SENDS, only a stop for a loop that never ends.
-const SENDS = 30;
-// A must that is only telling the user: all of it (but how it's checked) says so and nothing more. When in doubt it
-// isn't: a round too many costs less than work skipped ("give them a sheet", "explain, then fix").
-const tells = (m) => {
-  const first = String(m).split(/\(?\bdone when\b/i)[0].replace(/[.\s]+$/, ''); // how it's checked says no more
-  return /^\W*(answer|tell|reply|explain|say)\b/i.test(first) && /\b(user|them|they)\b/i.test(first)
-    && !/,|;|\.\s|\b(and|then|also|fix|make|build|add|create|put|update|write|send|install|sheet|note|file|commit)\b/i.test(first);
-};
-// A must that is only finishing, each part of it shown done since the reviewer's word (done: what
-// the agent did then, from main): installed (an update that went in), committed (or pushed),
-// checked how Pylon started, told the user. Anything else, a source file or a picture named, a
-// part that makes or changes something, is sent on: a round too many costs less than work skipped.
-const MAKES = /\b(fix|make|build|add|create|put|write|edit|change|rewrite|test|run|send|sheet|note|picture|screenshot|shot)\b|\.(js|css|html|py|json|md)\b/i;
-const finishing = (m, done) => {
-  const all = String(m).split(/\(?\bdone when\b/i)[0];
-  const parts = all.split(/,|;|\.\s|\bthen\b/i).map((p) => p.replace(/^\W*(?:and|also|finally)\s+/i, '').trim()).filter(Boolean);
-  return parts.length > 0 && parts.every((p) => (tells(p) && done.told)
-    || (!MAKES.test(p) && ((/^\W*install\b/i.test(p) && !/\b(npm|pip|brew|package|dependenc|module|librar|tool)/i.test(p) && done.installed) || (/^\W*(commit|push)\b/i.test(p) && done.committed)
-      || (/^\W*check\b/i.test(p) && /\bpyl\s+pylon\s+(errors|state)\b|\bpylon\b.*\b(errors|started)\b/i.test(p) && done.checked))));
-};
-// done: { installed, committed, checked, told } since the reviewer's word (finishing).
-function push(state, before, asked, done) {
-  if (!state || state.v !== 'continue' || (state.at || 0) < asked) return null;
-  // Only telling the user is left: that's finishing (the reviewer should have said so), and the agent
-  // answered when it stopped. Or only finishing steps, and the agent did them.
-  if (done && state.musts.length && state.musts.every((m) => finishing(m, done))) return null;
-  const key = state.musts.join('\n').toLowerCase().replace(/\W+/g, ' ').trim() || 'x';
-  const b = before && before.asked === asked ? before : { n: 0, key: '', same: 0 };
-  const same = b.key === key ? b.same + 1 : 1;
-  if (same > 2 || b.n >= SENDS) return null;
-  return { asked, n: b.n + 1, key, same };
-}
 
-// A command that only finishes what was checked: installs it (pyl pylon update, and looking at how
-// it started), commits and pushes it, stops the test copy, removes temporary files. When in doubt it
-// isn't: an edit made by a script or a copy is work, and an extra review costs less than a change
-// nobody looked at.
-const TEMP_DIRS = [os.tmpdir(), '/tmp/', '/private/tmp/', '$TMPDIR', '${TMPDIR}'];
-const SHOT_FILE = /\/Tasks\/t[0-9a-f]+\/Test copy [^/]*\.png$/; // a test copy's picture, looked at and removed
-function finishes(cmd) {
-  // A heredoc's lines are what it hands on, not commands: only the line it starts on counts (python3
-  // - <<EOF is work as python3 -, a commit's message is a commit).
-  const raw = String(cmd || '').replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '$3');
-  if (/<</.test(raw)) return false;
-  // A command run inside $( ) or backticks is one more command: work, but for $(cat <<EOF …) that
-  // hands a commit its message. (In single quotes they're only words.)
-  if (/\$\((?!cat\s*\))|`/.test(raw.replace(/'[^']*'/g, ''))) return false;
-  // What's quoted is words, not commands: kept aside, so a commit message's ';' splits nothing.
-  const q = [];
-  let s = raw.replace(/"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, (m) => `\u0000${q.push(m) - 1}\u0000`)
-    .replace(/\d?>\s*\/dev\/null|\d?>&\d/g, '');
-  const unq = (a) => a.replace(/\u0000(\d+)\u0000/g, (m, k) => q[k]).replace(/^["']|["']$/g, '');
-  const temp = (x) => !x.includes('..') && TEMP_DIRS.some((d) => x.startsWith(d));
-  // Writing a file: only a temporary one (a message to commit, a scratch file).
-  let bad = false;
-  s = s.replace(/\d?>>?\s*([^\s;&|]+)/g, (m, to) => { if (!temp(unq(to))) bad = true; return ''; });
-  if (bad || />/.test(s)) return false;
-  const back = (p) => p.replace(/\u0000(\d+)\u0000/g, (m, k) => q[k]);
-  const parts = s.split(/\s*(?:&&|\|\|?|;|\n)\s*/).map((p) => p.trim()).filter(Boolean);
-  return parts.length > 0 && parts.every((p) => {
-    if (/^cd(\s+\S+)?$/.test(p) || /^(sleep|echo|true)\b/.test(p)) return true;
-    // The test copy has data of its own: trying the work there (pictures, clicks, eval) checks it, and changes nothing of it.
-    if (/^pyl\s+pylon\s+(update|errors|state|log|versions|test)\b/.test(p)) return true;
-    if (/^git\s+(add|commit|push|status|log|diff|show|rev-parse|describe)\b/.test(p) || /^npm\s+run\s+check\b/.test(p)) return true;
-    const tc = /^touch\s+(.+)$/.exec(p);
-    if (tc) return tc[1].split(/\s+/).every((a) => temp(unq(a)));
-    const rm = /^rm\s+((?:-\w+\s+)*)(.+)$/.exec(p);
-    if (rm) return rm[2].split(/\s+/).every((a) => { const x = unq(a); return temp(x) || (!x.includes('..') && SHOT_FILE.test(x)); });
-    return looksOnly(back(p));
-  });
-}
-// A command that only looks: every program in it is one that reads, and nothing is written. When in
-// doubt it isn't, so the work gets checked.
-const READS = new Set(['echo', 'printf', 'sleep', 'for', 'done', 'fi', 'true', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'uniq', 'cut', 'tr', 'ps', 'lsof', 'date', 'pwd', 'stat', 'file', 'du', 'curl', 'pyl', 'git', 'sed', 'Read', 'read', 'Glob', 'Grep', 'search']);
-function looksOnly(cmd) {
-  // Quoted words are words (a grep's "a\|b" is no pipe), but for a command run inside them.
-  const s = String(cmd || '').replace(/'[^']*'/g, "''").replace(/"(?:\\[\s\S]|[^"\\])*"/g, (m) => (/\$\(|`/.test(m) ? m : '""')).replace(/\d?>\s*(\/dev\/null|&\d)/g, '');
-  if (/>/.test(s) || /\bsed\b.*\s-\w*i/.test(s) || /\bfind\b/.test(s)) return false;
-  if (/\bcurl\b/.test(s) && /\s(-\w*[XdFTOK]|--(request|data|form|upload|json|remote|config)\S*|-\w*o(?!\s*\/dev\/null)|--output)/.test(s)) return false;
-  for (const m of s.matchAll(/\bgit\s+(\S+)/g)) if (!/^(status|log|diff|show)$/.test(m[1])) return false;
-  for (const m of s.matchAll(/\bpyl\s+(\S+)(?:\s+(\S+))?/g)) if (!(/^(list|help)$/.test(m[1]) || (m[1] === 'tasks' && /^(show|status|list)$/.test(m[2] || 'list')) || (m[1] === 'pylon' && /^(state|errors|log|versions)$/.test(m[2] || '')))) return false;
-  return [...s.matchAll(/(?<=^|[;&|\n(`]\s*|\b(?:if|while|until|do|then|else)\s+)([^\s;&|()`]+)/g)].every((m) => READS.has(m[1]) || /^(if|while|until|do|then|else)$/.test(m[1]));
-}
-
-module.exports = { ROLE, looksOnly, finishes, SYSTEM, NEXT, entries, record, whole, parse, push, SENDS };
+module.exports = { ROLE, SYSTEM, NEXT, entries, record, whole, parse };

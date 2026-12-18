@@ -211,7 +211,7 @@ function createCrew(o) {
       return String(said).trim();
     } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); try { fs.rmSync(file, { force: true }); } catch (e) { /* gone */ } }
   }
-  // What it said, as a message: its verdict is kept for what comes next (main's reviewCheck).
+  // What it said, as a message: its verdict and what's left are kept (a brief of the task gives them).
   function verdict(id, m, text) {
     if (!m.review) return { text };
     const r = RV.parse(text);
@@ -257,7 +257,6 @@ function createCrew(o) {
   }
 
   // Each named member answers once per round, in order; each sees what the ones before it said.
-  const bgReview = new Map(); // task id → a review going on in the background
   async function run(id, names, rounds, signal, note) {
     const said = [];
     for (let r = 0; r < rounds; r++) {
@@ -326,7 +325,6 @@ function createCrew(o) {
         if (named(c, name)) return { out: `${name} is already at the table.`, code: 64 };
         if (c.members.length >= 24) return { out: 'A crew has at most 24 members.', code: 64 };
         const m = { name, role: String(f.role).slice(0, 120), brief: clip(f.brief), can, sees, model: f.model ? String(f.model).slice(0, 80) : '', joined: Date.now() };
-        if (can === 'work' && /^reviewer$/i.test(name) && task.review) m.review = true; // knows the task as its agent does
         if (can === 'make') { m.dir = path.join(taskDir(id), 'Crew', name.replace(/[^\w -]/g, '').trim()); fs.mkdirSync(m.dir, { recursive: true }); }
         c.members.push(m);
         // Members added together show as one line ("Brought in A and B").
@@ -355,11 +353,10 @@ function createCrew(o) {
           // In the background: the agent works on, and the answer comes to it as a message. It checks
           // the work as it was when asked, and keeps off what the agent is using meanwhile.
           const at = new Date().toTimeString().slice(0, 5);
-          bgReview.set(id, true);
           run(id, [m.name], 1, null, `This review runs in the background while the agent keeps working. Check from the code, the files and the record, and with tests of your own that touch nothing shared: don't restart or drive the test copy, open tabs or pages, install anything or change files. Say what you couldn't check that way.`)
             .then((r) => `[The reviewer's answer to your background review, asked at ${at}: it covers the work as it was then, not what you changed after.]\n\n${report(r, crewOf(conns.task(id)), id)}`,
               (e) => `[The background review stopped: ${e.message}. Call pyl crew review again when you want it.]`)
-            .then((said) => { bgReview.delete(id); o.deliver(id, said); });
+            .then((said) => { o.deliver(id, said); });
           return { out: `${m.name} is checking in the background. Carry on: its answer comes to you as a message, and covers the work as it is now. Before your answer to the user, have the final state checked (pyl crew review, not in the background).`, code: 0 };
         }
         const r = await run(id, [m.name], 1, ctx.signal);
@@ -423,7 +420,7 @@ function createCrew(o) {
     for (const t of conns.tasks) if (t.crew && (t.crew.members || []).some((m) => m.now)) { for (const m of t.crew.members) { delete m.now; delete m.nowAt; } save(t.id, t.crew); }
     try { fs.rmSync(recDir, { recursive: true, force: true }); } catch (e) { /* none */ }
   }
-  return { cmd, talk, fresh, reviewing: (id) => bgReview.has(id) };
+  return { cmd, talk, fresh };
 }
 
 module.exports = { createCrew, HELP };

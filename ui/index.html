@@ -57,6 +57,19 @@
   </form>
 </div>
 
+<!-- Making an agent, over the window -->
+<div id="agModal" class="modal" hidden>
+  <form id="agForm" class="ui-dialog form" role="dialog" aria-modal="true" aria-labelledby="agTitle" autocomplete="off">
+    <h2 id="agTitle">New agent</h2>
+    <div class="ui-form">
+      <div><label class="ui-label" for="agName">Name</label><input class="ui-field" id="agName" maxlength="60" placeholder="For example, Bookkeeping" spellcheck="false" aria-describedby="agErr"><div class="ui-error" id="agErr" role="alert" hidden></div></div>
+      <div><label class="ui-label" for="agAbout">What it’s for</label><textarea class="ui-field" id="agAbout" rows="3" maxlength="300" placeholder="For example, sorts expenses, chases receipts and prepares the tax file" aria-describedby="agNote"></textarea><div class="ui-note" id="agNote">One topic. It keeps one long conversation about it.</div></div>
+      <div class="two"><div><label class="ui-label" for="agWs">Workspace</label><select class="ui-field" id="agWs"></select></div><div><label class="ui-label" for="agUnder">Under</label><select class="ui-field" id="agUnder"></select></div></div>
+    </div>
+    <div class="ui-actions"><button type="button" class="ui-button lg" id="agCancel">Cancel</button><button type="submit" class="ui-button primary lg" id="agOk" disabled>Create agent</button></div>
+  </form>
+</div>
+
 <script src="system/ui.js"></script>
 <script src="app.js"></script>
 <script src="voice.js"></script>
