@@ -144,7 +144,7 @@ function boards() {
   const sig = d.version + '|' + d.boards.map((b) => `${b.id}:${b.w}:${b.h}:${b.title}`).join(',');
   if (sig === S.sig) return;
   S.sig = sig;
-  S.h = {};
+  // S.h, the heights measured, stays until each artboard is measured again: the place you're at holds.
   if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState('No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}" style="width:${b.w}px">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
