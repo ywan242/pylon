@@ -319,6 +319,11 @@ in the header; "Show in Finder" lives in the ⋯ menu. Views (All, Mine, By agen
 (Cancel, then the one primary, off until it can be done), Return does it and Escape closes it. A
 click beside it closes it only while nothing is written. New agent is the model.
 
+**An agent's header** (`.thead.on`, task page): 44px with a line under it, so it runs on into the
+panel's tabs beside it: its letter (24px), its name (`--t-md`, 600), what it's for in
+`--text-faint` on the same line, cut short with …, then on the right its ⋯ (Memory, Show files) and
+the panel's switch. A task has only its title. The conversation never repeats them.
+
 **Section** `ui-section`: a `--t-md` title, an optional count and action on its right, 12px above
 its content, 32px from the section before.
 

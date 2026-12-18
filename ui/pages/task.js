@@ -19,6 +19,7 @@ const T = {
 // over the page; it draws the pill or the card, and the same dock as here.
 const FLOAT = params.get('float') === '1';
 const ICONS = {
+  dots: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
   file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.4"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
   go: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>',
@@ -582,7 +583,7 @@ function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
     <div class="left" id="left" data-tips>
-      <div class="thead"><span class="ttl" id="ttl"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
+      <div class="thead on"><span class="twho" id="twho"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span><button class="ui-button ui-icon-button" id="tmore" data-act="amenu" aria-haspopup="menu" aria-expanded="false" aria-label="More" hidden>${ICONS.dots}</button></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
@@ -1285,7 +1286,10 @@ function renderTask() {
     if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
   }
   T.pane.drawn = true;
-  $('ttl').textContent = t.name || t.prompt.split('\n')[0].slice(0, 80);
+  // An agent: its letter, its name, what it's for. A task: its title.
+  const ttl = t.name || t.prompt.split('\n')[0].slice(0, 80), ag = t.kind === 'agent';
+  put($('twho'), (ag ? `<span class="ui-mark lg">${esc(([...ttl][0] || '?').toUpperCase())}</span>` : '') + `<h1 class="ttl">${esc(ttl)}</h1>` + (ag && t.about ? `<span class="tabout" title="${esc(t.about)}">${esc(t.about)}</span>` : ''));
+  $('tmore').hidden = !ag;
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1320,11 +1324,10 @@ function renderTask() {
   // The conversation
   const scroller = $('scroller');
   const atEnd = T.atEnd;
-  // An agent starts with no message of yours: its name and what it's for instead, and a word on how
-  // it works while it has had no turn yet.
+  // An agent that has had no turn yet: a word on how it works (its header says who it is).
   const fresh = t.kind === 'agent' && !(t.steps || []).length;
   let h = t.kind === 'agent' && !t.prompt
-    ? `<div class="aintro"><div class="ai-n">${esc(t.name)}</div>${t.about ? `<div class="ai-a">${esc(t.about)}</div>` : ''}${fresh ? '<div class="ai-h">Tell it what to do first. It keeps one conversation and remembers what matters, so you can come back to it any time.</div>' : ''}</div>`
+    ? (fresh ? '<div class="aintro"><h2>What should it do first?</h2><p>It keeps one conversation and remembers what matters, so you can come back any time.</p></div>' : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
     : youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
@@ -1643,6 +1646,10 @@ document.addEventListener('click', async (e) => {
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
+  else if (act === 'amenu') {
+    const open = (what) => call('agent-open', { id: T.id, what });
+    window.ui.menu(b, [{ label: 'Memory', run: () => open('memory') }, { label: 'Show files', run: () => open('files') }]);
+  }
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }

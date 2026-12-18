@@ -490,7 +490,14 @@ button.phead:hover { background: var(--hover); }
 
 /* A task's top row (no tab row above it): its title. It moves the window, like the tab row. */
 .thead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
-.thead .ttl { font-weight: 500; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; -webkit-app-region: drag; }
+.thead.on { border-bottom: 1px solid var(--line); } /* one line with the panel's tabs beside it */
+/* The panel's switch sits at the window's right: room for it only when it's there and over this row. */
+.side2 .thead, .tp.solo .thead, .tp:has(> .ptoggle[hidden]) .thead { padding-right: var(--s-2); }
+.twho { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 0 1 auto; -webkit-app-region: drag; }
+.twho .ui-mark { width: 24px; height: 24px; border-radius: var(--r-md); font-size: var(--t-sm); }
+.thead .ttl { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.twho .ui-mark + .ttl { flex: 0 0 auto; max-width: 60%; }
+.twho .tabout { margin-left: 2px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .thead button, .ptop button, .ptop .addr { -webkit-app-region: no-drag; }
 /* Only the empty parts of the top rows move the window: a drag region would swallow clicks. */
 .dragfill { flex: 1; align-self: stretch; -webkit-app-region: drag; min-width: 20px; }
@@ -694,10 +701,9 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .sumore a { color: var(--text-dim); }
 
 /* An agent's page before its first turn: who it is and what it's for. */
-.aintro { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 18px; }
-.aintro .ai-n { font-size: var(--t-lg); font-weight: 600; color: var(--text); }
-.aintro .ai-a { color: var(--text-dim); }
-.aintro .ai-h { color: var(--text-faint); font-size: var(--t-sm); margin-top: 4px; }
+.aintro { padding: 22vh 0 0; text-align: center; }
+.aintro h2 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; }
+.aintro p { margin: var(--s-2) 0 0; color: var(--text-dim); }
 /* Connections: the workspaces each is in, a letter each; filled when in, dashed when not. */
 .crow .wsc { display: inline-flex; gap: 4px; margin-left: var(--s-2); flex: none; }
 .crow .wsb { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; padding: 0; font-size: 10px; font-weight: 600; line-height: 1; color: var(--text-faint); background: transparent; border: 1px dashed var(--line-strong); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), border-color var(--d-fast) var(--ease-out); }

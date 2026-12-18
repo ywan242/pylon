@@ -6413,6 +6413,13 @@ async function pageCommand(t, cmd, arg) {
     case 'pane-show-window': { const w = awayWins.get(String(a)); if (w) w.focus(); return true; }
     // From the floating conversation: its size, and its button that ends expand.
     case 'float-size': floatSize = { w: Number(a && a.w) || 0, h: Number(a && a.h) || 0 }; placeFloat(); stack(); return true;
+    // From an agent's header: its memory, or its folder.
+    case 'agent-open': {
+      const x = conns.task(String((a && a.id) || ''));
+      if (!x || x.kind !== 'agent') return false;
+      if (a.what === 'memory') { agentSystem(x); shell.openPath(agentMemPath(x)); } else shell.openPath(pylon.taskDir(x.id));
+      return true;
+    }
     case 'float-exit': if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: 'expand-off' }); return true;
     // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
     // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
