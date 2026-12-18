@@ -199,6 +199,8 @@ function drawDraft() {
       sec = stage.querySelector('[data-draft]');
       S.draftN = 0;
       layout();
+      // A new one is drawn after the others, far down a long design: gone to, unless you went somewhere yourself.
+      if (S.fit && S.tall && !S.went) { S.py = S.top - sec.offsetTop * S.zoom; clampDown(); place(); }
     } else sec.querySelector('.bt .dnote').outerHTML = note;
     frame = sec.querySelector('.bframe');
   }
@@ -263,11 +265,11 @@ function layout() {
     S.px = (canvas.clientWidth - stage.offsetWidth * S.zoom) / 2;
     S.py = p.tall ? p.top - down * S.zoom : p.top + Math.max(0, (canvas.clientHeight - p.top - EDGE - stage.offsetHeight * S.zoom) / 2);
     if (p.tall) clampDown();
-  } else if (S.cw) { // a canvas that changed size keeps what's in its middle there
-    S.px += (canvas.clientWidth - S.cw) / 2;
-    S.py += (canvas.clientHeight - S.ch) / 2;
+  } else if (S.vw) { // a canvas that changed size keeps what's in its middle there
+    S.px += (canvas.clientWidth - S.vw) / 2;
+    S.py += (canvas.clientHeight - S.vh) / 2;
   }
-  S.cw = canvas.clientWidth; S.ch = canvas.clientHeight;
+  S.vw = canvas.clientWidth; S.vh = canvas.clientHeight; // (S.ch is the changes)
   place();
   $('pct').textContent = Math.round(S.zoom * 100) + '%';
   if (z !== S.zoom) placeComposer();
@@ -278,7 +280,7 @@ function clampDown() {
   S.py = Math.max(Math.min(S.top, last), Math.min(S.top, S.py));
   S.down = (S.top - S.py) / S.zoom;
 }
-const fitNow = (how) => { S.fit = how || true; S.down = 0; layout(); };
+const fitNow = (how) => { S.fit = how || true; S.down = 0; S.went = false; layout(); };
 // Keeps some of the artboards in view, so they can't be panned away and lost.
 function place() {
   const w = stage.offsetWidth * S.zoom, h = stage.offsetHeight * S.zoom;
@@ -597,7 +599,7 @@ canvas.addEventListener('wheel', (e) => {
   }
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
   // Down the columns: straight, and still fitted, so it follows the window's size.
-  if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; clampDown(); place(); return; }
+  if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; S.went = true; clampDown(); place(); return; }
   panBy(-dx, -dy);
 }, { passive: false });
 
