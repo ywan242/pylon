@@ -155,6 +155,8 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 /* An artboard an agent is drawing right now (drawDraft). */
 .bframe iframe.dlive { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity var(--d-fast) var(--ease-out); }
 .bframe iframe.dlive.in { opacity: 1; }
+/* The artboards by name: a menu that goes to one. */
+.dlist { max-height: min(420px, calc(100vh - 100px)); overflow-y: auto; }
 .draftb .bframe { overflow: hidden; }
 .dnote { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .stage > .ui-empty { width: 360px; padding-top: 80px; }
@@ -165,9 +167,11 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
   .dtop .meta { display: none; }
 }
 /* Beside a task: the page's own header gives way to the task panel's, but zoom and Changes stay. */
-body.framed .dtop { height: 36px; border-bottom: 0; position: absolute; right: 10px; left: auto; top: 0; z-index: var(--z-popover); background: none; padding: 6px 0 0; }
-body.framed .dtop h1, body.framed .dtop .meta, body.framed .dtop .back, body.framed #share, body.framed .dtop .ui-spacer { display: none; }
-body.framed .dtop .zoom, body.framed #chg:not([aria-pressed="true"]) { background: var(--bg); }
+body.framed .dtop { height: 36px; border-bottom: 0; position: absolute; right: 10px; left: 10px; top: 0; z-index: var(--z-popover); background: none; padding: 6px 0 0; pointer-events: none; }
+body.framed .dtop > * { pointer-events: auto; }
+body.framed #list { margin-right: auto; }
+body.framed .dtop h1, body.framed .dtop .meta, body.framed .dtop .back, body.framed #share, body.framed #export, body.framed .dtop .ui-spacer { display: none; }
+body.framed .dtop .zoom, body.framed #list, body.framed #chg:not([aria-pressed="true"]) { background: var(--bg); }
 body.framed .dpanel, body.framed .dsum { top: 44px; }
 body.framed .canvas { padding-top: 30px; }
 /* A change being made: a ring turning around its part, the board's own spinner. */

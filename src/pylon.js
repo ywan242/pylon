@@ -71,7 +71,7 @@ an agent as a task of its own; the agent's last words are its reply in the chang
   pyl designs reply <design> <n> "<text>" [--ask]
                                              say something in change n's thread. --ask: a question;
                                              the change waits on the user's answer
-  pyl designs open <design>                  show it (beside the task)
+  pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                asks the user; it goes to Designs' trash
   pyl designs files <design>                 to edit its files yourself (many artboards at once, a
@@ -2363,8 +2363,11 @@ function makePylon(o) {
       if (sub === 'open' || sub === 'show') {
         const it = find();
         if (!(await read())) return no;
-        if (!D.open(it, ctx)) return { out: `${store.meta(it).title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
-        return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
+        const title = store.meta(it).title, all = store.meta(it).boards, b = pos[1] ? store.boardOf(it, pos[1]) : null;
+        if (pos[1] && !b) return { out: `No artboard “${pos[1]}” in ${title}. It has: ${all.map((x) => x.title).join(', ')}`, code: 64 };
+        if (!D.open(it, ctx, b ? b.id : '')) return { out: `${title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
+        const eg = b || all[0];
+        return { out: `${title} is open ${ctx.task ? 'beside the task' : 'in Pylon'}${b ? `, at “${b.title}”` : ''}.${eg && all.length > 1 ? ` It has ${all.length} artboards: when you speak of one, link it, so a click takes the user there: [${eg.title}](design:${title}/${eg.id})` : ''}`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
         const it = find();

@@ -5194,8 +5194,12 @@ function openNote(rel, o) {
 const designsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'designs') || null;
 const designUrl = (item, ws) => `browser://design/?d=${encodeURIComponent(item)}${wsq(ws)}`;
 const designTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item && sameWs(x, ws));
+// An artboard to go to once the design's page is up: pyl designs open <design> "<artboard>", or a
+// link to it in an agent's words. The page takes it with the design (design-get), once.
+const designGo = new Map();
 function openDesign(item, o) {
   o = o || {};
+  if (o.go) { designGo.set(item, o.go); setTimeout(() => { if (designGo.has(item)) sendPages('designs', { item }); }, 0); }
   // A change's run (hidden under the design's task) writing to it: it stays beside that task.
   const under = o.task && (conns.task(o.task) || {}).under;
   if (under) { const t = designTab(item); if (t) { t.taskOf = under; pushState(); return t; } o = Object.assign({}, o, { task: under }); }
@@ -6719,7 +6723,8 @@ async function pageCommand(t, cmd, arg) {
       const d = designs.summary(item);
       const ch = designs.changes(item).map((c) => Object.assign(c, { mine: c.host === hostId() && !!(c.task && conns.task(c.task)) }));
       const home = homeTask(designs.meta(item));
-      return Object.assign(d, { home: home ? home.id : '', beside: !!(home && t && t.taskOf === home.id), changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
+      const go = designGo.get(item) || ''; designGo.delete(item);
+      return Object.assign(d, { go, home: home ? home.id : '', beside: !!(home && t && t.taskOf === home.id), changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
     }
     case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text, t && t.wc ? t : null, a.shot);
     // A change's card in its task and its part on the design point at each other.
@@ -6740,6 +6745,17 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
     case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
     case 'design-open': openDesign(String(a)); return true;
+    // A link to an artboard in an agent's words, [name](design:<design>/<artboard>): in its workspace.
+    case 'design-link': {
+      const x = conns.task(String((a && a.task) || '')), [name, board] = String((a && a.to) || '').split('/');
+      if (!x) return false;
+      const ws = wsOfTask(x), D = bundle(ws).designs;
+      const d = D.list().find((y) => y.item.toLowerCase() === name.trim().toLowerCase() || String(y.title).toLowerCase() === name.trim().toLowerCase());
+      if (!d) throw new Error(`The design “${name.trim()}” isn’t there any more.`);
+      const b = board && D.boardOf(d.item, board.trim());
+      openDesign(d.item, { task: x.id, ws, go: b ? b.id : '' });
+      return true;
+    }
     // Dashboards' pages.
     case 'dashboards-list': return { list: dashboards.list(), dir: dashboards.dir, conn: dashboardsConn() };
     case 'dashboards-folder': openOwn(dashboards.dir); return true;
@@ -7873,7 +7889,7 @@ async function start() {
       made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
-    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c) => openDesign(item, { task: c.task || '', ws: B.id }), shot: (item, id) => shotDesign(item, id, B.designs),
+    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go }), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       image: (prompt, out, o) => images.make(prompt, out, o),
       reply: (item, id, text, ask, who, c) => agentReply(B.designs, item, id, text, ask, who, c) } : null; },

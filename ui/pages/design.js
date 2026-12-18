@@ -103,7 +103,7 @@ function exportItems() {
   return EXPORTS.map((x) => (x.id === 'pdf' ? Object.assign({}, x, { hint: 'One page' }) : x)).concat([{ sep: true }, { id: 'all', label: 'Export all artboards' }]);
 }
 function exportPick(id) {
-  if (id === 'all') { select(null); setTimeout(() => popMenu($('export'), exportItems(), exportPick), 0); return; }
+  if (id === 'all') { select(null); setTimeout(() => popMenu($('export').offsetParent ? $('export') : $('chg'), exportItems(), exportPick), 0); return; }
   exportAs(id);
 }
 function select(id) {
@@ -130,6 +130,8 @@ function header() {
   $('export').textContent = xl;
   $('export').title = sb && d.boards.length > 1 ? `Export “${sb.title}”` : 'Export the design';
   Frame.set({ title: d.title, meta, actions: [{ id: 'export', label: xl, menu: exportItems().map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }, { id: 'share', label: 'Share' }] });
+  $('list').hidden = d.boards.length < 2;
+  $('list').innerHTML = `${d.boards.length} artboards${CHEV}`;
   $('lock').hidden = !locked();
   $('lock').textContent = d.locked || '';
   $('tools').hidden = locked();
@@ -260,10 +262,11 @@ function layout() {
     const p = fitPlan(), down = S.tall && S.down ? S.down : 0;
     S.zoom = Math.max(S.fit === 'all' ? 0.02 : ZMIN, Math.floor(p.zoom * 100) / 100);
     S.tall = !!p.tall; S.top = p.top;
+    const to = S.goto && boardEl(S.goto);
     stage.style.gridTemplateColumns = `repeat(${p.cols}, max-content)`;
     stage.style.setProperty('--iz', String(1 / S.zoom)); // the titles' size, before it's measured
     S.px = (canvas.clientWidth - stage.offsetWidth * S.zoom) / 2;
-    S.py = p.tall ? p.top - down * S.zoom : p.top + Math.max(0, (canvas.clientHeight - p.top - EDGE - stage.offsetHeight * S.zoom) / 2);
+    S.py = p.tall ? p.top - (to ? to.offsetTop : down) * S.zoom : p.top + Math.max(0, (canvas.clientHeight - p.top - EDGE - stage.offsetHeight * S.zoom) / 2);
     if (p.tall) clampDown();
   } else if (S.vw) { // a canvas that changed size keeps what's in its middle there
     S.px += (canvas.clientWidth - S.vw) / 2;
@@ -280,7 +283,15 @@ function clampDown() {
   S.py = Math.max(Math.min(S.top, last), Math.min(S.top, S.py));
   S.down = (S.top - S.py) / S.zoom;
 }
-const fitNow = (how) => { S.fit = how || true; S.down = 0; S.went = false; layout(); };
+const fitNow = (how) => { S.fit = how || true; S.down = 0; S.went = false; S.goto = ''; layout(); };
+// To one artboard, marked: from the list, or a link to it. It's stayed at while the ones above it
+// are still being measured, until you move (S.goto).
+function goBoard(id) {
+  if (!boardOf(id)) return;
+  S.fit = true; S.went = true; S.goto = id;
+  layout();
+  select(id);
+}
 // Keeps some of the artboards in view, so they can't be panned away and lost.
 function place() {
   const w = stage.offsetWidth * S.zoom, h = stage.offsetHeight * S.zoom;
@@ -298,7 +309,7 @@ function place() {
 function setZoom(z, at) {
   const old = S.zoom;
   z = Math.max(ZMIN, Math.min(ZMAX, z));
-  S.fit = false;
+  S.fit = false; S.goto = '';
   const ax = at ? at.x : canvas.clientWidth / 2, ay = at ? at.y : canvas.clientHeight / 2;
   const wx = (ax - S.px) / old, wy = (ay - S.py) / old;
   S.zoom = Math.round(z * 1000) / 1000;
@@ -307,7 +318,7 @@ function setZoom(z, at) {
   layout();
 }
 function panBy(dx, dy, smooth) {
-  S.fit = false; S.down = 0;
+  S.fit = false; S.down = 0; S.goto = '';
   S.px += dx;
   S.py += dy;
   if (smooth) {
@@ -599,7 +610,7 @@ canvas.addEventListener('wheel', (e) => {
   }
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
   // Down the columns: straight, and still fitted, so it follows the window's size.
-  if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; S.went = true; clampDown(); place(); return; }
+  if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; S.went = true; S.goto = ''; clampDown(); place(); return; }
   panBy(-dx, -dy);
 }, { passive: false });
 
@@ -681,6 +692,7 @@ document.addEventListener('click', async (e) => {
   if (!a) return;
   const act = a.dataset.act;
   if (act === 'all') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
+  else if (act === 'list') window.ui.menu(a, S.d.boards.map((b) => ({ label: b.title, run: () => goBoard(b.id) })), { className: 'dlist' });
   else if (act === 'panel') setPanel(!panelOpen());
   else if (act === 'all-toggle') { S.all = !S.all; panel(); marks(); }
   else if (act === 'ask') ask();
@@ -744,6 +756,7 @@ async function load() {
   panel();
   thread();
   placeComposer();
+  if (d.go) goBoard(d.go);
 }
 let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 120); };

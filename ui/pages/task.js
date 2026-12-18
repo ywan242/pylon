@@ -1548,6 +1548,8 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
+  // An artboard an agent speaks of: there, beside the conversation.
+  if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
   if ((b = el('[data-try]'))) { const p = $('prompt'); p.value = b.dataset.try; grow(p); sendable(); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
