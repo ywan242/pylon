@@ -3172,14 +3172,14 @@ function agentSystem(task) {
   let body = '';
   const f = agentMemPath(t);
   try { if (!fs.existsSync(f)) fs.writeFileSync(f, AGENT_HEAD(t.name)); body = fs.readFileSync(f, 'utf8').trim().slice(0, 12000); } catch (e) { /* without */ }
-  const up = t.parent && conns.task(t.parent);
+  const up = t.parent && conns.task(t.parent), im = improverOf(t);
   const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
-  return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. Your working folder is ${pylon.taskDir(t.id)}.`,
-    `Your own memory is the file ${f}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
+  return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
+    `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
     'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.',
-    buildsPylon(t) && improverOf(t) ? improvePrompt(improverOf(t)) : ''].filter(Boolean).join('\n\n');
+    im ? improvePrompt(im) : ''].filter(Boolean).join('\n\n');
 }
 // A workspace by its id or name (any case); none: null.
 const wsByName = (q) => { const k = String(q || '').trim().toLowerCase(); return k ? workspaces.list().find((w) => w.id === k || w.name.toLowerCase() === k) || null : null; };
