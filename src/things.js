@@ -9,6 +9,8 @@ const path = require('path');
 const crypto = require('crypto');
 const KEEP = require('./keep');
 const { summary } = require('./notes');
+const { Designs } = require('./designs');
+const { Book, load, textRows } = require('./sheets');
 
 const MOST = 10, COPY_MAX = 50 * 1024 * 1024;
 const KIND = { design: 'design', designs: 'design', note: 'note', notes: 'note', sheet: 'sheet', sheets: 'sheet' };
@@ -55,69 +57,87 @@ function things(o) {
     const hits = list.filter((x) => said.has(low(x.title)) && made(x));
     return hits.filter((x) => hits.filter((y) => low(y.title) === low(x.title)).length === 1).slice(0, 6);
   }
-  // The files a thing is made of. Pylon reads them, not the agent, so each must be a plain file in
-  // the thing's own place: a link could lead to what the agent itself can't read.
-  function filesOf(x) {
-    const root = KEEP.real(store(x.kind, x.ws).dir), out = [];
+  // A thing as it is this moment, copied into a folder of Pylon's before anything else happens: its
+  // card, its picture and the copy for another workspace all come from that, never from the real
+  // files again. Pylon reads them, not the agent, so each must be a plain file in the thing's own
+  // place: checked on the file that was opened, so one swapped for a link meanwhile isn't read.
+  function snap(x, dir) {
+    const S = store(x.kind, x.ws), root = KEEP.real(S.dir);
     const no = () => { throw bad(`“${x.title}” can't be attached: there's a link in it, not the file itself. Nothing was sent.`); };
-    const walk = (p) => {
-      const st = fs.lstatSync(p);
-      if (st.isSymbolicLink() || !KEEP.within(KEEP.real(p), root)) no();
-      if (st.isDirectory()) { for (const n of fs.readdirSync(p)) if (!n.startsWith('.')) walk(path.join(p, n)); } else if (st.isFile()) out.push({ file: p, size: st.size }); else no();
+    const name = x.title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/^[.\s]+/, '').trim().slice(0, 80) || x.kind;
+    let total = 0;
+    const copy = (from, to) => {
+      let fd;
+      try { fd = fs.openSync(from, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); } catch (e) { if (e.code === 'ELOOP' || e.code === 'EACCES') no(); throw e; }
+      try {
+        const st = fs.fstatSync(fd), at = KEEP.real(from), is = fs.statSync(at);
+        if (!st.isFile() || is.ino !== st.ino || is.dev !== st.dev || !KEEP.within(at, root) || !o.may(at, x.ws)) no();
+        total += st.size;
+        if (total > COPY_MAX) throw bad(`“${x.title}” is over 50 MB. Nothing was sent.`);
+        fs.writeFileSync(to, fs.readFileSync(fd));
+      } finally { fs.closeSync(fd); }
     };
-    // The folders from the app's own down to it, too.
-    for (let d = path.dirname(x.file); KEEP.within(d, store(x.kind, x.ws).dir) && d !== store(x.kind, x.ws).dir; d = path.dirname(d)) if (fs.lstatSync(d).isSymbolicLink()) no();
-    walk(x.file);
-    for (const f of out) if (!o.may(KEEP.real(f.file), x.ws)) no();
-    return out;
+    if (x.kind !== 'design') { const to = path.join(dir, name + path.extname(x.file)); copy(x.file, to); return to; }
+    // The design as it is: not its earlier versions, nor what was said about it.
+    const to = path.join(dir, name);
+    fs.mkdirSync(to);
+    copy(path.join(x.file, 'design.json'), path.join(to, 'design.json'));
+    for (const sub of ['boards', 'pictures']) {
+      const from = path.join(x.file, sub);
+      let st = null;
+      try { st = fs.lstatSync(from); } catch (e) { continue; }
+      if (!st.isDirectory()) no();
+      fs.mkdirSync(path.join(to, sub));
+      for (const n of fs.readdirSync(from)) if (!n.startsWith('.')) copy(path.join(from, n), path.join(to, sub, n));
+    }
+    return to;
   }
   const stamp = (kind, ws, item) => { const S = store(kind, ws); return kind === 'design' ? S.meta(item).at || 0 : fs.statSync(kind === 'note' ? S.full(item) : path.join(S.dir, path.basename(item))).mtimeMs; };
   const picFile = (id) => (/^[a-f0-9]{16}$/.test(String(id)) ? path.join(o.dir, id + '.jpg') : '');
 
   // Made ready to send: its card, and (for another workspace) its copy, in a folder of Pylon's that
-  // the caller moves into the receiver's. Nothing is sent when one of them can't be.
+  // the caller moves into the receiver's. Nothing is sent, or left behind, when one of them can't be.
   async function ready(found, away) {
-    const out = [];
-    for (const x of found) {
-      const files = filesOf(x);
-      if (away && files.reduce((n, f) => n + f.size, 0) > COPY_MAX) throw bad(`“${x.title}” is over 50 MB, too large for an agent in another workspace. Nothing was sent.`);
-      const t = { kind: x.kind, ws: x.ws, item: x.item, title: x.title, at: stamp(x.kind, x.ws, x.item) };
-      const S = store(x.kind, x.ws);
-      let shots = [];
-      if (x.kind === 'design') {
-        const m = S.meta(x.item);
-        t.sub = plural(m.boards.length, 'artboard');
-        if (m.boards.length) {
-          try { shots = away ? await o.shot(x.item, '', S) : await o.shot(x.item, m.boards[0].id, S); } catch (e) { console.error('A design’s picture:', e.message); }
-          if (shots.length) { const id = crypto.randomBytes(8).toString('hex'); fs.mkdirSync(o.dir, { recursive: true }); fs.writeFileSync(picFile(id), o.shrink(shots[0].file, 560)); t.pic = id; }
-        }
-      } else if (x.kind === 'note') {
-        const s = summary(S.read(x.item), x.item);
-        t.sub = plural(s.words, 'word'); t.snip = s.snippet;
-      } else {
-        const b = await S.get(x.file), sh = b.sheets[0], e = sh ? b.extent(sh) : { r2: -1, c2: -1 };
-        t.sub = plural(e.r2 + 1, 'row'); t.rows = [];
-        for (let r = 0; r <= Math.min(6, e.r2); r++) { const row = []; for (let c = 0; c <= Math.min(3, e.c2); c++) { const v = b.value(sh, r, c); row.push(v === null || v === undefined ? '' : String(v instanceof Object ? v.error || '' : v).slice(0, 24)); } t.rows.push(row); }
-      }
-      const r = { thing: t };
-      if (away) {
+    const out = [], dirs = [];
+    const drop = (d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* gone */ } };
+    try {
+      for (const x of found) if (x.kind === 'sheet') await store('sheet', x.ws).flush(x.file); // an edit of a moment ago
+      for (const x of found) {
         const dir = fs.mkdtempSync(path.join(o.staging(), 'thing-'));
-        const name = x.title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80) || x.kind;
-        if (x.kind === 'design') {
-          const to = path.join(dir, name);
-          fs.mkdirSync(to);
-          // The design as it is: not its earlier versions, nor what was said about it.
-          for (const f of files) { const rel = path.relative(x.file, f.file); if (rel !== 'design.json' && !/^(boards|pictures)[\\/]/.test(rel)) continue; const p = path.join(to, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.copyFileSync(f.file, p); }
-          const seen = fs.mkdtempSync(path.join(to, 'seen-')); // then "as it looks": never over a file of the design's own
-          const looks = path.join(to, 'As it looks');
-          shots.forEach((s) => fs.copyFileSync(s.file, path.join(seen, `${s.board.id}${s.parts > 1 ? ' ' + s.part : ''}.png`)));
-          if (fs.existsSync(looks)) fs.rmSync(seen, { recursive: true }); else fs.renameSync(seen, looks);
-          r.copy = to;
-        } else { r.copy = path.join(dir, name + path.extname(x.file)); fs.copyFileSync(x.file, r.copy); }
+        dirs.push(dir);
+        out.push({ dir, copy: snap(x, dir), thing: { kind: x.kind, ws: x.ws, item: x.item, title: x.title, at: stamp(x.kind, x.ws, x.item) } });
       }
-      out.push(r);
-    }
-    return out;
+      for (const r of out) {
+        const t = r.thing;
+        if (t.kind === 'design') {
+          const S = new Designs(r.dir), item = path.basename(r.copy), m = S.meta(item);
+          t.sub = plural(m.boards.length, 'artboard');
+          const shots = [], list = away ? m.boards.slice() : m.boards.slice(0, 1);
+          // A few at a time: a design can have many.
+          const draw = async () => { for (let b; (b = list.shift());) { try { shots.push(...await o.shot(item, b.id, S)); } catch (e) { console.error('A design’s picture:', e.message); } } };
+          await Promise.all([draw(), draw(), draw(), draw()]);
+          const first = m.boards[0] && shots.find((s) => s.board.id === m.boards[0].id);
+          if (first) { const id = crypto.randomBytes(8).toString('hex'); fs.mkdirSync(o.dir, { recursive: true }); fs.writeFileSync(picFile(id), o.shrink(first.file, 560)); t.pic = id; }
+          if (away && shots.length) {
+            const looks = path.join(r.copy, 'As it looks');
+            fs.mkdirSync(looks);
+            for (const s of shots) fs.copyFileSync(s.file, path.join(looks, `${s.board.id}${s.parts > 1 ? ' ' + s.part : ''}.png`));
+          }
+        } else if (t.kind === 'note') {
+          const s = summary(fs.readFileSync(r.copy, 'utf8'), t.item);
+          t.sub = plural(s.words, 'word'); t.snip = s.snippet;
+        } else {
+          const b = new Book(r.copy);
+          await load(b);
+          b.recalc();
+          const sh = b.sheets[0], e = sh ? b.extent(sh) : { r2: -1, c2: -1 };
+          t.sub = plural(e.r2 + 1, 'row');
+          t.rows = e.r2 < 0 ? [] : textRows(b, sh).slice(0, 7).map((row) => row.slice(0, 4).map((v) => String(v === null || v === undefined ? '' : v).slice(0, 24)));
+        }
+        if (!away) { drop(r.dir); r.copy = ''; }
+      }
+      return out;
+    } catch (e) { dirs.forEach(drop); throw e; }
   }
   // How a sent thing is now: its title, and whether it changed, went to the archive, or is gone.
   function now(t) {

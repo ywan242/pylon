@@ -90,7 +90,8 @@ function md(text) {
       }
       if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
         const ol = /^\s*\d+\./.test(lines[0]);
-        return `<${ol ? 'ol' : 'ul'}>${lines.map((l) => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`).join('')}</${ol ? 'ol' : 'ul'}>`;
+        const from = ol ? Number(/\d+/.exec(lines[0])[0]) : 1; // numbered as written: a list may go on from an earlier one
+        return `<${ol ? 'ol' : 'ul'}${from !== 1 ? ` start="${from}"` : ''}>${lines.map((l) => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`).join('')}</${ol ? 'ol' : 'ul'}>`;
       }
       if (/^#{1,4}\s/.test(lines[0])) return `<p><b>${inline(lines[0].replace(/^#+\s*/, ''))}</b>${lines.length > 1 ? '<br>' + lines.slice(1).map(inline).join('<br>') : ''}</p>`;
       return `<p>${lines.map(inline).join('<br>')}</p>`;

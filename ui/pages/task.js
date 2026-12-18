@@ -376,9 +376,9 @@ function loose(text) {
     const out = [];
     let was = '';
     for (const l of b.split('\n')) {
-      const item = /^\s*([-*]|\d+[.)])\s+/.test(l), more = was === 'item' && /^\s{2,}\S/.test(l) && !item;
+      const item = /^\s*([-*]|\d+[.)])\s+/.test(l), more = /^(dot|num)$/.test(was) && /^\s{2,}\S/.test(l) && !item;
       if (more) { out[out.length - 1] += ' ' + l.trim(); continue; }
-      const caps = !item && CAPS(l), k = !l.trim() ? '' : item ? 'item' : caps || /^#{1,6}\s/.test(l) ? 'head' : 'text';
+      const caps = !item && CAPS(l), k = !l.trim() ? '' : item ? (/^\s*\d/.test(l) ? 'num' : 'dot') : caps || /^#{1,6}\s/.test(l) ? 'head' : 'text';
       if (k && was && (k !== was || k === 'head')) out.push('');
       out.push(caps ? '#### ' + l.trim() : item ? l.replace(/^(\s*\d+)\)/, '$1.') : l);
       was = k;

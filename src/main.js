@@ -6,6 +6,8 @@ const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboa
 const path = require('path');
 const fs = require('fs');
 const KEEP = require('./keep');
+const GUARD = require('./guard');
+GUARD.install(fs); // no link leads Pylon into a closed place
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
@@ -3839,9 +3841,12 @@ async function messageTask(fromTask, task, text, sent, attach) {
   if (found.length && away) attachedDir(task);
   const list = found.length ? await THINGS.ready(found, away) : [];
   task = conns.task(task.id);
-  if (!task || task.archived) throw new Error('That conversation was archived meanwhile. Nothing was sent.');
-  const files = attachSent(task, sent);
-  for (const x of list) if (x.copy) { const d = path.dirname(x.copy); x.at = copyIn(task, x.copy); fs.rmSync(d, { recursive: true, force: true }); }
+  if (!task || task.archived) { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); throw new Error('That conversation was archived meanwhile. Nothing was sent.'); }
+  let files;
+  try {
+    files = attachSent(task, sent);
+    for (const x of list) if (x.copy) x.at = copyIn(task, x.copy);
+  } finally { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); }
   const full = messageFor(from, [text, thingLines(list, from.name), attachLines(files, from.name)].filter(Boolean).join('\n\n'));
   const got = list.map((x) => x.thing);
   const withIt = Object.assign({}, files.length ? { files } : {}, got.length ? { things: got } : {});
@@ -7522,12 +7527,14 @@ async function imageCmd(argv, who, ctx) {
   const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
   const resolve = (f) => (f ? (path.isAbsolute(f) ? f : path.join(base, f)) : '');
   const like = resolve(flag('like'));
+  if (like) pylon.mayReach(like, ctx);
   if (like && !fs.existsSync(like)) return { out: `No picture at ${like}.`, code: 64 };
   const size = flag('size');
   if (size && !IMAGES.SHAPES[size]) return { out: `--size is one of: ${Object.keys(IMAGES.SHAPES).join(', ')}.`, code: 64 };
   const want = flag('with');
   if (want && !IMAGES.SOURCES[want]) return { out: '--with is openai or nanobanana.', code: 64 };
   const out = resolve(flag('out')) || IMAGES.fresh(path.join(base, `image-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.png`));
+  pylon.mayReach(out, ctx, true);
   try {
     const r = await images.make(prompt, out, { size, like, with: want, signal: ctx.signal });
     return { out: `Made it with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
@@ -7543,6 +7550,7 @@ async function imageEdit(rest, flag, ctx) {
   const task = ctx.task ? conns.task(ctx.task) : null;
   const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
   const src = path.isAbsolute(file) ? file : path.join(base, file);
+  pylon.mayReach(src, ctx);
   if (!fs.existsSync(src)) return { out: `No picture at ${src}.`, code: 64 };
   if (!/\.(png|jpe?g|webp)$/i.test(src)) return { out: 'It edits PNG, JPEG and WebP pictures.', code: 64 };
   const want = flag('with');
@@ -7550,6 +7558,7 @@ async function imageEdit(rest, flag, ctx) {
   const inPlace = rest.includes('--in-place');
   const stem = src.replace(/\.(png|jpe?g|webp)$/i, '');
   let out = flag('out') ? (path.isAbsolute(flag('out')) ? flag('out') : path.join(base, flag('out'))) : '';
+  if (out) pylon.mayReach(out, ctx, true);
   if (!out && !inPlace) out = IMAGES.fresh(`${stem}-edited.png`);
   if (inPlace) out = path.join(os.tmpdir(), `pylon-edit-${Date.now()}.png`);
   try {
@@ -7898,7 +7907,14 @@ async function start() {
   startSharing();
   for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
+  GUARD.setZones(() => {
+    const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
+    return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
+      ...workspaces.list().map((w) => ({ dir: workspaces.dir(w.id) })), ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
+  });
   pylon = makePylon({
+    // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
+    shutTo: (ctx, writing) => { const t = ctx && ctx.task && conns.task(ctx.task); if (!t) return []; const mine = workspaces.dir(wsOfTask(t)); return !writing && buildsPylon(t) ? [] : workspaces.list().map((w) => workspaces.dir(w.id)).filter((x) => x !== mine); },
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent)), messageTask, agents: AGENTS, buildsPylon: (t) => buildsPylon(t),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,

@@ -743,11 +743,17 @@ function makePylon(o) {
     return p;
   }
   // A file an agent names (from its own folder, its task's, or a full path), to read.
-  const inPath = (f, ctx) => mayTouch(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())));
+  const inPath = (f, ctx) => mayReach(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), ctx);
+  // The same, and not in another workspace.
+  function mayReach(file, ctx, writing) {
+    const p = mayTouch(file, writing);
+    if (o.shutTo && o.shutTo(ctx, writing).some((d) => within(p, real(d)))) throw new Error(`${file} is in another workspace, which this one's agents can't ${writing ? 'write to' : 'read'}.`);
+    return p;
+  }
   function outPath(file, ctx) {
     const base = ctx.task ? taskDir(ctx.task) : ctx.cwd || path.join(dataDir, 'downloads');
     const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : base, String(file).replace(/^~(?=$|\/)/, require('os').homedir()));
-    mayTouch(p, true);
+    mayReach(p, ctx, true);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     return p;
   }
@@ -2262,7 +2268,8 @@ function makePylon(o) {
         if (!prompt) return { out: `pyl designs picture <design> "<what it shows>" [--name hero] [--size wide] [--like <picture>]\npyl designs picture <design> --edit pictures/<name> "<the change>"`, code: 64 };
         if (!D.image) return { out: 'Pictures aren’t ready yet.', code: 1 };
         locked(it);
-        const here = (f) => { const x = String(f).replace(/^~(?=$|\/)/, require('os').homedir()); if (path.isAbsolute(x)) return x; if (/^(\.\/)?pictures\//.test(x)) return store.picFile(it, x); return path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), x); };
+        const at = (f) => { const x = String(f).replace(/^~(?=$|\/)/, require('os').homedir()); if (path.isAbsolute(x)) return x; if (/^(\.\/)?pictures\//.test(x)) return store.picFile(it, x); return path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), x); };
+        const here = (f) => mayReach(at(f), ctx);
         const tmp = path.join(require('os').tmpdir(), `pylon-design-pic-${Date.now()}.png`);
         const want = valueOf(rest, '--with');
         if (edit !== undefined) {
@@ -2501,6 +2508,7 @@ function makePylon(o) {
         if (scriptF) {
           const f = path.resolve(base, String(scriptF).replace(/^~(?=$|\/)/, require('os').homedir()));
           let code;
+          mayReach(f, ctx);
           try { code = fs.readFileSync(f, 'utf8'); } catch (e) { return { out: `Can't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
           const ids = String(valueOf(rest, '--conn') || '').split(',').map((x) => x.trim()).filter(Boolean);
           const cs = [];
@@ -2854,6 +2862,7 @@ function makePylon(o) {
     const fileOf = (q) => {
       const p = store.resolve(q, base);
       if (!p) throw Object.assign(new Error(`No sheet “${q || ''}”. pyl sheet list shows them; a path to an .xlsx or .csv works too.`), { code: 64 });
+      mayReach(p, ctx);
       return p;
     };
     const nameOf = (p) => path.basename(p);
@@ -2865,7 +2874,7 @@ function makePylon(o) {
       if (flag('--rows') !== undefined) text = flag('--rows');
       else if (flag('--file') !== undefined) {
         const f = path.resolve(base, flag('--file').replace(/^~(?=$|\/)/, require('os').homedir()));
-        text = fs.readFileSync(f, 'utf8');
+        text = fs.readFileSync(mayReach(f, ctx), 'utf8');
         kind = /\.json$/i.test(f) ? 'json' : /\.tsv$/i.test(f) ? 'tsv' : /\.(csv|txt)$/i.test(f) ? 'csv' : 'json';
       } else return null;
       if (kind === 'json') {
@@ -2924,9 +2933,10 @@ function makePylon(o) {
       if (sub === 'new') {
         const name = pos[0];
         if (!name) return { out: 'pyl sheet new "<name>" [--file <rows.csv|.json|.xlsx>] [--in <folder>]', code: 64 };
-        const from = flag('--file') && /\.(xlsx|xlsm|xls|ods|numbers)$/i.test(flag('--file')) ? path.resolve(base, flag('--file')) : '';
+        const from = flag('--file') && /\.(xlsx|xlsm|xls|ods|numbers)$/i.test(flag('--file')) ? mayReach(path.resolve(base, flag('--file')), ctx) : '';
         const rows = !from ? rowsIn() : null;
         const dir = /[/]/.test(name) ? path.resolve(base, path.dirname(name)) : '';
+        if (dir) mayReach(dir, ctx, true);
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} make a sheet “${path.basename(name)}”?`, what: dir || store.dir, yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
         const b = await store.create(path.basename(name), { by: who, rows, from, dir });
         if (api.made) api.made(b.file, ctx);
@@ -3135,7 +3145,7 @@ function makePylon(o) {
         if (!pos.length) return { out: 'pyl files add <path…> [--into <folder>]', code: 64 };
         const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
-        for (const p of paths) mayTouch(p, true);
+        for (const p of paths) mayReach(p, ctx, true);
         const into = flag('--into') || '';
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nMoved, not copied. Undo puts them back.`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         const b = store.add(paths, { into, by: who, task: ctx.task, trigger: ctx.trigger });
@@ -4095,7 +4105,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { mayTouch, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

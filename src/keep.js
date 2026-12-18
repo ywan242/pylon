@@ -9,6 +9,7 @@ const path = require('path');
 const unread = new Set(); // there, but couldn't be read: kept aside before anything takes its place
 const aside = (file) => `${file}.damaged-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
 function write(file, data, opts) {
+  require('./guard').check(file); // a link's own file is written: not one in a closed place
   // A link's own file is written, not the link; and it keeps who may read it.
   try { file = fs.realpathSync.native(file); } catch (e) { /* new */ }
   if (unread.has(file)) { if (fs.existsSync(file)) fs.renameSync(file, aside(file)); unread.delete(file); }
