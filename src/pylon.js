@@ -2366,8 +2366,9 @@ function makePylon(o) {
         const title = store.meta(it).title, all = store.meta(it).boards, b = pos[1] ? store.boardOf(it, pos[1]) : null;
         if (pos[1] && !b) return { out: `No artboard “${pos[1]}” in ${title}. It has: ${all.map((x) => x.title).join(', ')}`, code: 64 };
         if (!D.open(it, ctx, b ? b.id : '')) return { out: `${title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
-        const eg = b || all[0];
-        return { out: `${title} is open ${ctx.task ? 'beside the task' : 'in Pylon'}${b ? `, at “${b.title}”` : ''}.${eg && all.length > 1 ? ` It has ${all.length} artboards: when you speak of one, link it, so a click takes the user there: [${eg.title}](design:${title}/${eg.id})` : ''}`, code: 0 };
+        // Markdown's own characters in a name would break the link: written as %28 and so on.
+        const eg = b || all[0], safe = (s) => s.replace(/[%()*\/[\]`_]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()), plain = (s) => s.replace(/[[\]*`]/g, '');
+        return { out: `${title} is open ${ctx.task ? 'beside the task' : 'in Pylon'}${b ? `, at “${b.title}”` : ''}.${eg && all.length > 1 ? ` It has ${all.length} artboards: when you speak of one, link it, so a click takes the user there: [${plain(eg.title)}](design:${safe(title)}/${eg.id})` : ''}`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
         const it = find();

@@ -5195,19 +5195,21 @@ const designsConn = () => conns.list().find((c) => c.kind === 'app' && c.app ===
 const designUrl = (item, ws) => `browser://design/?d=${encodeURIComponent(item)}${wsq(ws)}`;
 const designTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'design' && param(x, 'd') === item && sameWs(x, ws));
 // An artboard to go to once the design's page is up: pyl designs open <design> "<artboard>", or a
-// link to it in an agent's words. The page takes it with the design (design-get), once.
+// link to it in an agent's words. The page takes it with the design (design-get),
+// once. Kept by the page's tab: two workspaces can each have a design of that name.
 const designGo = new Map();
 function openDesign(item, o) {
   o = o || {};
-  if (o.go) { designGo.set(item, o.go); setTimeout(() => { if (designGo.has(item)) sendPages('designs', { item }); }, 0); }
+  const goTo = (t) => { if (o.go && t) { designGo.set(t.id, o.go); sendPages('designs', { item }); } };
   // A change's run (hidden under the design's task) writing to it: it stays beside that task.
   const under = o.task && (conns.task(o.task) || {}).under;
-  if (under) { const t = designTab(item); if (t) { t.taskOf = under; pushState(); return t; } o = Object.assign({}, o, { task: under }); }
+  if (under) { const t = designTab(item, o.ws); if (t) { t.taskOf = under; goTo(t); pushState(); return t; } o = Object.assign({}, o, { task: under }); }
   const bd = o.task && buildOfTask(o.task);
   if (bd) { try { bundle(wsNow()).builds.edit(bd.id, (x) => { x.design = item; }); } catch (e) { /* gone */ } showBuild(bd.id, 'design'); const W = buildWins.get(bd.id); if (W && W.views.design) return W.views.design; }
   let t = designTab(item, o.ws);
   if (!t) t = tabs.open(designUrl(item, o.ws), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
+  goTo(t);
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
 }
@@ -6723,7 +6725,7 @@ async function pageCommand(t, cmd, arg) {
       const d = designs.summary(item);
       const ch = designs.changes(item).map((c) => Object.assign(c, { mine: c.host === hostId() && !!(c.task && conns.task(c.task)) }));
       const home = homeTask(designs.meta(item));
-      const go = designGo.get(item) || ''; designGo.delete(item);
+      const go = (t && designGo.get(t.id)) || ''; if (go) designGo.delete(t.id);
       return Object.assign(d, { go, home: home ? home.id : '', beside: !!(home && t && t.taskOf === home.id), changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
     }
     case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text, t && t.wc ? t : null, a.shot);
@@ -6747,13 +6749,14 @@ async function pageCommand(t, cmd, arg) {
     case 'design-open': openDesign(String(a)); return true;
     // A link to an artboard in an agent's words, [name](design:<design>/<artboard>): in its workspace.
     case 'design-link': {
-      const x = conns.task(String((a && a.task) || '')), [name, board] = String((a && a.to) || '').split('/');
+      const x = conns.task(String((a && a.task) || '')), [name, board] = String((a && a.to) || '').split('/').map((y) => { try { return decodeURIComponent(y); } catch (e) { return y; } });
       if (!x) return false;
       const ws = wsOfTask(x), D = bundle(ws).designs;
       const d = D.list().find((y) => y.item.toLowerCase() === name.trim().toLowerCase() || String(y.title).toLowerCase() === name.trim().toLowerCase());
       if (!d) throw new Error(`The design “${name.trim()}” isn’t there any more.`);
       const b = board && D.boardOf(d.item, board.trim());
       openDesign(d.item, { task: x.id, ws, go: b ? b.id : '' });
+      if (board && !b) throw new Error('That artboard isn’t in the design any more.');
       return true;
     }
     // Dashboards' pages.
