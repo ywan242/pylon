@@ -124,6 +124,17 @@ class Connections extends EventEmitter {
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
     this.tasks = KEEP.readJson(this.tasksFile, [], KEEP.isList);
+    // An agent (a task that never ends: kind 'agent') keeps its steps in a file of its own,
+    // agents/<id>.json here, as its history only grows; tasks.json holds the rest of it.
+    this.stepsDir = path.join(dir, 'agents');
+    this.stepsSaid = new Map(); // agent id → the steps as last written
+    for (const t of this.tasks) {
+      if (t.kind !== 'agent' || Array.isArray(t.steps)) continue;
+      t.steps = KEEP.readJson(this.stepsFile(t.id), [], KEEP.isList);
+      this.stepsSaid.set(t.id, JSON.stringify(t.steps));
+    }
+    // Once, before agents first change it: the tasks as they were.
+    if (this.tasks.length && !fs.existsSync(this.tasksFile + '.before-agents')) { try { fs.copyFileSync(this.tasksFile, this.tasksFile + '.before-agents'); } catch (e) { /* none yet */ } }
     // A task that was running when the app closed didn't finish: stopped, with what it was in the
     // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.
     let cut = false;
@@ -138,7 +149,7 @@ class Connections extends EventEmitter {
       for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
       cut = true;
     }
-    if (cut) KEEP.writeJson(this.tasksFile, this.tasks, { mode: 0o600 });
+    if (cut) { this.tasksT = 1; this.flushTasks(); }
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
@@ -173,8 +184,17 @@ class Connections extends EventEmitter {
     if (!this.tasksT) return;
     clearTimeout(this.tasksT); this.tasksT = null;
     this.trimTasks();
-    KEEP.writeJson(this.tasksFile, this.tasks, { mode: 0o600 });
+    for (const t of this.tasks) {
+      if (t.kind !== 'agent') continue;
+      const said = JSON.stringify(t.steps || []);
+      if (this.stepsSaid.get(t.id) === said) continue;
+      fs.mkdirSync(this.stepsDir, { recursive: true });
+      KEEP.write(this.stepsFile(t.id), said, { mode: 0o600 });
+      this.stepsSaid.set(t.id, said);
+    }
+    KEEP.writeJson(this.tasksFile, this.tasks.map((t) => (t.kind === 'agent' ? Object.assign({}, t, { steps: undefined }) : t)), { mode: 0o600 });
   }
+  stepsFile(id) { return path.join(this.stepsDir, String(id).replace(/[^\w-]/g, '') + '.json'); }
   // The user's own tasks are kept, all of them. Ones nobody opened by hand (a trigger's runs, an
   // app's quick jobs) are kept to the latest 300, by when they last did something.
   trimTasks() {
@@ -427,7 +447,8 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: 'running', ...(spec.setup ? { setup: true, name: spec.name } : {}), ...(spec.build ? { build: true } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: spec.kind === 'agent' && !spec.prompt ? 'done' : 'running',
+      ...(spec.kind === 'agent' ? { kind: 'agent', name: spec.name, about: spec.about || '', dir: spec.dir, ...(spec.parent ? { parent: spec.parent } : {}), folder: true } : {}), ...(spec.setup && spec.kind !== 'agent' ? { setup: true, name: spec.name } : {}), ...(spec.build ? { build: true } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
     return t;

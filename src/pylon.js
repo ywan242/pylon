@@ -277,6 +277,8 @@ The user:
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
+  pyl agents [list | new | message …]        the user's agents, each a long conversation on one topic,
+                                             in any workspace: write to one, or suggest a new one
   pyl triggers add <conn> "<when>" --task "…" run an agent task on a schedule ("every monday 9:00")
                                              or when something happens; pyl triggers lists them
   pyl vault …                                keys and secrets (you see names, never values)
@@ -582,6 +584,22 @@ task the user started.
   From a page: pyl web <conn> download … --for <conn> (a key file), pyl web <conn> save-secret <ref>
   --for <conn> (a secret it shows). pyl web help has both.`,
 
+  agents: `pyl agents — the user's agents. Each is one long conversation about one topic, with its own
+memory and folder, in a workspace; some sit under another agent, as its team. Any agent can write to
+any other, in any workspace.
+
+  pyl agents [list]                          every agent: its name, workspace, who it sits under, what
+                                             it's for, and whether it's working
+  pyl agents message <agent> "<text>"        write to an agent (its name or id). It gets the message
+                                             with your name and sends its answer back the same way
+  pyl agents new "<name>" --about "<what it's for>" [--in <workspace>] [--under <agent>]
+                                             suggest a new agent: the user sees it on a card and
+                                             decides. Suggest one only for a topic that will go on
+  pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
+                                             approves. Nothing is deleted: its conversation, memory and
+                                             files are kept
+  pyl agents restore <agent>                 bring an archived agent back`,
+
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
   pyl tasks [list] [<words>]                 newest first: id, when, status, name, its answer's first line;
@@ -693,7 +711,13 @@ function makePylon(o) {
     return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
   }
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
-  const taskDir = (id) => { const t = conns.task(String(id)); const d = path.join(o.wsDir ? o.wsDir(t && t.ws) : filesRoot, 'Tasks', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
+  // A task's folder: ~/Pylon/<Workspace>/Tasks/<id>; an agent's: ~/Pylon/<Workspace>/Agents/<its name>.
+  const taskDir = (id) => {
+    const t = conns.task(String(id)), base = o.wsDir ? o.wsDir(t && t.ws) : filesRoot;
+    const d = t && t.kind === 'agent' && t.dir ? path.join(base, 'Agents', t.dir) : path.join(base, 'Tasks', String(id));
+    fs.mkdirSync(d, { recursive: true });
+    return d;
+  };
   const connDir = (id) => { const d = path.join(filesRoot, 'Connections', String(id)); fs.mkdirSync(d, { recursive: true }); return d; };
   // Files Pylon reads or writes for an agent: never where the agent itself may not go. Links are
   // followed first, so one can't lead there.
@@ -2595,6 +2619,59 @@ function makePylon(o) {
     return { out: (list.length ? list.map(trigLine).join('\n') : `No triggers${conn ? ` on ${conn.name}` : ''} yet.`) + tail, code: 0 };
   }
 
+  /* ---------- Agents: pyl agents ---------- */
+  // Agents are tasks that never end (kind 'agent'): their own conversation, memory and folder, in a
+  // workspace, maybe under another agent. Any agent reaches any other, whatever its workspace.
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" | new "<name>" --about "<what it\'s for>" [--in <workspace>] [--under <agent>] | archive <agent> | restore <agent>';
+  const agentsAll = () => conns.tasks.filter((t) => t.kind === 'agent');
+  const agentBy = (q, archived) => {
+    const k = String(q || '').trim().replace(/^@/, '').toLowerCase();
+    if (!k) return null;
+    const all = agentsAll().filter((t) => !t.archived === !archived);
+    return all.find((t) => t.id === k) || all.find((t) => String(t.name || '').toLowerCase() === k) || null;
+  };
+  async function agentsCmd(argv, who, ctx) {
+    let sub = argv[0];
+    if (!sub || sub === 'list' || sub === 'ls') {
+      const live = agentsAll().filter((t) => !t.archived);
+      if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>"', code: 0 };
+      const line = (t) => {
+        const up = t.parent && conns.task(t.parent);
+        const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' : '';
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+      };
+      return { out: live.map(line).join('\n'), code: 0 };
+    }
+    if (sub === 'message' || sub === 'msg' || sub === 'say') {
+      const t = agentBy(argv[1]);
+      const text = argv.slice(2).join(' ').trim();
+      if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
+      if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
+      if (!text) return { out: `Say what to write: pyl agents message "${t.name}" "<text>"`, code: 64 };
+      if (!o.replyTask) return { out: 'Writing to agents isn’t available here.', code: 3 };
+      const sender = ctx.task && conns.task(ctx.task);
+      const busy = t.status === 'running';
+      if (sender && o.messageTask) o.messageTask(sender, t, text);
+      else o.replyTask(t, text);
+      return { out: `Sent to ${t.name}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
+    }
+    if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
+    if (sub === 'new' || sub === 'add' || sub === 'create') {
+      const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under');
+      const rest = argv.slice(1), name = rest.filter((a, i) => !/^--(about|in|under)$/.test(a) && !/^--(about|in|under)$/.test(rest[i - 1] || '')).join(' ').trim();
+      if (!name || !about) return { out: `Give it a name and say what it's for: ${AGENTS_USAGE}`, code: 64 };
+      const up = under ? agentBy(under) : null;
+      if (under && !up) return { out: `No agent “${under}” to put it under. pyl agents lists them.`, code: 64 };
+      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '' }, who, ctx);
+    }
+    if (sub === 'archive' || sub === 'restore') {
+      const t = agentBy(argv[1], sub === 'restore');
+      if (!t) return { out: argv[1] ? `No ${sub === 'restore' ? 'archived ' : ''}agent “${argv[1]}”.` : `Say which agent: pyl agents ${sub} <agent>`, code: 64 };
+      return o.agents[sub](t, who, ctx);
+    }
+    return { out: AGENTS_USAGE, code: 64 };
+  }
+
   /* ---------- Past tasks: pyl tasks ---------- */
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
@@ -3777,6 +3854,12 @@ function makePylon(o) {
       let r;
       try { r = verb === 'on' ? await onCmd(argv.slice(1), who, ctx) : await triggersCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: verb === 'on' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
+    if (verb === 'agents') {
+      let r;
+      try { r = await agentsCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
     if (verb === 'tasks') {

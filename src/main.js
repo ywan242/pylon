@@ -1084,7 +1084,7 @@ function taskList(keep) {
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
   // Improve Pylon's task has its own button beside Settings, with its cue there.
-  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
+  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
     .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
 }
 // Improve Pylon's button beside Settings: shown when this Pylon can change itself, with the same
@@ -1820,6 +1820,7 @@ function seenTask() {
 const WHY = {
   vault: 'The vault always asks',
   trigger: 'Triggers always ask',
+  agent: 'Making or archiving an agent always asks',
   add: 'Adding a connection always asks',
   remove: 'Removing a connection always asks',
   'vault-keep': 'The vault always asks',
@@ -3075,8 +3076,105 @@ function taskSystem(task) {
       + `(The workspace's own name is in ${path.join(workspaces.dir(wsOfTask(task)), '.pylon', 'workspace.json')}.)\n`
       + `It says now:\n${body}`;
   } catch (e) { /* without */ }
-  return [TASK_SYSTEM, mem, idx].filter(Boolean).join('\n\n');
+  return [TASK_SYSTEM, mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
 }
+// A conversation keeps the instructions it began with: a resumed one never sees them again (Claude
+// Code drops a new --append-system-prompt on --resume; Codex and Antigravity alike). So an agent, or
+// Improve Pylon, that lives for months is told with each turn what changed since: Pylon's own
+// instructions after an update, a memory's lines, its team. What it was told is kept beside its
+// steps (agents/<id>.sys.txt in Pylon's data folder); a new conversation starts from the new ones.
+const sysUnits = (x) => String(x || '').split(/\n+|(?<=[.!?])\s+(?=[A-Z`(\[“"*-])/).map((u) => u.trim()).filter((u) => u.length > 1);
+const sysFile = (t) => path.join(conns.stepsDir, t.id + '.sys.txt');
+function sysSeen(t) {
+  if ((t.kind !== 'agent' && !t.improve) || !t.session) return;
+  try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t), taskSystem(t), { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); }
+}
+function sysChanges(task, r, first) {
+  const t = conns.task(task.id) || task;
+  const now = taskSystem(t);
+  if (r.pyl) r.pyl.system = now; // a new conversation begins with them as they are
+  if (t.kind !== 'agent' && !t.improve) return '';
+  const f = sysFile(t);
+  let was = null;
+  try { was = fs.readFileSync(f, 'utf8'); } catch (e) { /* none yet */ }
+  const write = () => { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(f, now, { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); } };
+  // A new conversation (the first turn, a hand-over, or one never kept): it gets them whole.
+  if (first || !t.session || t.handoff || was === null) { if (was !== now) write(); return ''; }
+  if (was === now) return '';
+  write();
+  const old = new Set(sysUnits(was)), fresh = new Set(sysUnits(now));
+  const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u));
+  if (!added.length && !gone.length) return '';
+  const head = '[Pylon: your instructions changed since this conversation began (Pylon was updated, or a memory or your team changed). From now on they hold, over what you were told before.]';
+  if (added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
+  return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
+}
+/* ---------- Agents: what they are, and making one ---------- */
+// An agent is a task that never ends (kind 'agent'): one long conversation about one topic, with
+// its own memory (Memory.md in its folder, ~/Pylon/<Workspace>/Agents/<name>), maybe under another
+// agent, with its team under it. Pylon never deletes one: it's archived, and can come back.
+const AGENT_HEAD = (name) => `# ${name}: memory\n\nWhat this agent knows about its topic: facts, decisions, the user's preferences for it. Each line starts with the date it was learned.\n`;
+const agentMemPath = (t) => path.join(pylon.taskDir(t.id), 'Memory.md');
+function agentSystem(task) {
+  const t = conns.task(task.id) || task;
+  if (t.kind !== 'agent') return '';
+  let body = '';
+  const f = agentMemPath(t);
+  try { if (!fs.existsSync(f)) fs.writeFileSync(f, AGENT_HEAD(t.name)); body = fs.readFileSync(f, 'utf8').trim().slice(0, 12000); } catch (e) { /* without */ }
+  const up = t.parent && conns.task(t.parent);
+  const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
+  return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. Your working folder is ${pylon.taskDir(t.id)}.`,
+    `Your own memory is the file ${f}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
+    up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
+    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
+    'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.'].filter(Boolean).join('\n\n');
+}
+// A workspace by its id or name (any case); none: null.
+const wsByName = (q) => { const k = String(q || '').trim().toLowerCase(); return k ? workspaces.list().find((w) => w.id === k || w.name.toLowerCase() === k) || null : null; };
+const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
+const agentTeam = (id) => { const out = []; const walk = (p) => { for (const t of conns.tasks) if (t.kind === 'agent' && t.parent === p && !out.includes(t)) { out.push(t); walk(t.id); } }; walk(id); return out; };
+const AGENTS = {
+  async create({ name, about, ws, parent }, who, ctx) {
+    name = String(name).replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return { out: 'Give the agent a name.', code: 64 };
+    if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) return { out: `There is an agent “${name}” already. pyl agents lists them; pick another name.`, code: 64 };
+    const up = parent ? conns.task(parent) : null;
+    const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
+    if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
+    const where = `In ${w.name}${up ? `, under ${up.name}` : ''}.`;
+    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
+    if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
+    if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
+    const base = path.join(workspaces.dir(w.id), 'Agents');
+    let dir = name.replace(/^\.+/, '') || 'Agent';
+    for (let n = 2; fs.existsSync(path.join(base, dir)); n++) dir = `${name} ${n}`;
+    const t = conns.addTask({ kind: 'agent', name, about, dir, parent: up ? up.id : '', ws: w.id, prompt: '', mentions: [], agent: settings.get('agent'), mode: settings.get('mode') });
+    try { fs.mkdirSync(path.join(base, dir), { recursive: true }); fs.writeFileSync(agentMemPath(t), AGENT_HEAD(name)); } catch (e) { console.error('Agent folder:', e.message); }
+    pushState();
+    return { out: `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}. Give it its first job: pyl agents message "${name}" "<text>"`, code: 0 };
+  },
+  async archive(t, who, ctx) {
+    const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
+    const busy = all.find((x) => ACTIVE.has(x.status) || (taskRunners.get(x.id) || {}).busy);
+    if (busy) return { out: `${busy.name} is working. It can be archived once it's done.`, code: 1 };
+    const more = all.length - 1;
+    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
+    if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
+    if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
+    const at = Date.now();
+    for (const x of all) conns.updateTask(x.id, { archived: at });
+    pushState();
+    return { out: `Archived ${t.name}${more ? ` and the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. pyl agents restore "${t.name}" brings ${more ? 'them' : 'it'} back.`, code: 0 };
+  },
+  // Back with the agents archived with it; under its agent only if that one is back too.
+  async restore(t) {
+    const all = [t].concat(agentTeam(t.id).filter((x) => x.archived === t.archived));
+    for (const x of all) conns.updateTask(x.id, { archived: 0 });
+    if (t.parent && (conns.task(t.parent) || {}).archived) conns.updateTask(t.id, { parent: '' });
+    pushState();
+    return { out: `${t.name} is back${all.length > 1 ? `, with ${all.length - 1} under it` : ''}.`, code: 0 };
+  },
+};
 const taskRunners = new Map(); // task id → runner
 // The model a Claude Code task's own subagents use (Settings › Agents): Sonnet unless the user picks
 // another, or the task's own ('task'). Codex and Antigravity have none of these.
@@ -3460,7 +3558,7 @@ function taskPrompt(task, text, first) {
   // Switched to another agent: the new one starts its own conversation, with the old one's in brief.
   // Or its own conversation is gone (cleared by the agent after a while, or it never started): the same.
   const now = conns.task(task.id) || task;
-  const ho = !first && (now.handoff || (!now.session && AGENT_LABEL[now.agent || 'claude']));
+  const ho = !first && (now.handoff || (!now.session && AGENT_LABEL[now.agent || 'claude'])) && !(now.kind === 'agent' && !now.steps.some((x) => x.kind === 'text')); // a new agent's first message isn't a hand-over
   if (ho) {
     const said = (conns.task(task.id) || task).steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text).slice(0, -1).slice(-60)
       .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
@@ -3721,6 +3819,7 @@ function runTask(task, text, first, shown) {
   // Review on (or just turned off): the agent is told, once, with this turn.
   const rv = now.review ? REVIEW_ON : 'off';
   if (rv !== (now.reviewSaid || 'off')) { conns.updateTask(task.id, { reviewSaid: rv }); text = REVIEW_WORDS[rv] + '\n\n' + text; }
+  text = sysChanges(now, r, first) + text;
   lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
@@ -4017,6 +4116,8 @@ function wireTask(id, r) {
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      // What its memory says now, it wrote or saw this turn: not told it again as a change.
+      if (now) sysSeen(now);
       // The files this turn made or changed, under its answer.
       const made = now && now.turnAt ? taskFiles(now).filter((f) => f.at >= now.turnAt - 1000).map((f) => f.name) : [];
       if (made.length) { const t2 = conns.task(id); conns.updateTask(id, { steps: t2.steps.concat([{ kind: 'files', names: made, at: Date.now() }]) }); }
@@ -7488,7 +7589,7 @@ async function start() {
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask,
+    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask, agents: AGENTS,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.
