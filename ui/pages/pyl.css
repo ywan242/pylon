@@ -548,6 +548,11 @@ body.float .send, body.float .stopb, body.float .bar2 .ic { width: var(--h-sm); 
 .att:hover .attx, .attx:focus-visible { display: grid; }
 body.dropping .bar2 { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
 .youfiles { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 80%; margin-bottom: calc(-1 * var(--s-1)); }
+/* Files an agent sent another: on its side of the conversation, under who they went to. */
+.sentto { align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 80%; }
+.sentto .youfrom { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--text-faint); cursor: default; }
+.sentto .youfrom:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.sentto .youfiles { align-self: flex-start; justify-content: flex-start; max-width: 100%; margin: 0; }
 .yimg { width: 88px; height: 88px; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-soft); box-shadow: var(--e-0); padding: 0; transition: box-shadow var(--d-fast) var(--ease-out); }
 .yimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .yfile { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-lg); box-shadow: var(--e-0); background: var(--bg); color: var(--text); max-width: 240px; transition: box-shadow var(--d-fast) var(--ease-out); }

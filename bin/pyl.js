@@ -126,6 +126,34 @@ async function runWith(body, r, cmd) {
   process.exit(code);
 }
 
+// pyl agents message … --file <path> (and pyl tasks message): the files are read here, in the caller's
+// own process and sandbox, and their contents sent. Pylon opens no path an agent names, so an agent
+// can send only what it can read itself.
+const SEND_MAX = 20 * 1024 * 1024, SEND_FILES = 10;
+function takeFiles(argv) {
+  const rest = [], files = [];
+  let total = 0;
+  const stop = (why) => { process.stderr.write(`pyl: ${why}\n`); process.exit(64); };
+  for (let i = 0; i < argv.length; i++) {
+    const eq = /^--file=([\s\S]*)$/.exec(argv[i]);
+    if (argv[i] !== '--file' && !eq) { rest.push(argv[i]); continue; }
+    const given = eq ? eq[1] : argv[++i];
+    if (!given) stop('--file needs a path: --file <picture or file>');
+    const f = path.resolve(given.replace(/^~(?=$|\/)/, os.homedir()));
+    let data;
+    try {
+      const st = fs.statSync(f);
+      if (!st.isFile()) stop(`${given} isn’t a file. Nothing was sent.`);
+      total += st.size;
+      if (total > SEND_MAX) stop('The files are over 20 MB together. Nothing was sent.');
+      data = fs.readFileSync(f);
+    } catch (e) { stop(`Can’t read ${given}: ${e.code === 'ENOENT' ? 'there’s no such file' : e.code === 'EPERM' || e.code === 'EACCES' ? 'it’s closed to you' : e.message}. Nothing was sent.`); }
+    files.push({ name: path.basename(f), data: data.toString('base64') });
+    if (files.length > SEND_FILES) stop(`At most ${SEND_FILES} files in a message. Nothing was sent.`);
+  }
+  return { rest, files };
+}
+
 // Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
 function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null'); return a.isCharacterDevice() && a.rdev === b.rdev; } catch (e) { return false; } }
 
@@ -155,6 +183,10 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
   }
   const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd(), quiet: quiet() };
+  if ((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) {
+    const { rest, files } = takeFiles(argv);
+    if (files.length) Object.assign(body, { argv: rest, files });
+  }
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {
       if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }

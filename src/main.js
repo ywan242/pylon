@@ -2696,6 +2696,7 @@ function pylContext(body, note) {
     // A task the user started (not a trigger): what they asked for there needs no second OK.
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
+    files: Array.isArray(body.files) ? body.files : [], // a message's (--file), read by pyl
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
@@ -3178,6 +3179,7 @@ function agentSystem(task) {
     `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
+    'A message to an agent can carry pictures and files: --file <path>, once for each. Send a picture when it shows what words can\'t (a layout, a fault on screen); the user sees it in both conversations. The other agent keeps a copy, also in another workspace.',
     'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.',
     im ? improvePrompt(im) : ''].filter(Boolean).join('\n\n');
 }
@@ -3636,7 +3638,8 @@ function attachSave(a) {
   return attachInfo(to);
 }
 const staged = (f) => { const x = path.resolve(String(f || '')); return x.startsWith(path.resolve(ATT_DIR) + path.sep) && fs.existsSync(x) ? x : ''; };
-const ATTACHED = new RegExp(`\\${path.sep}Tasks\\${path.sep}t[0-9a-f]+\\${path.sep}Attached\\${path.sep}[^\\${path.sep}]+$`);
+// In a task's folder (Tasks/<id>) or an agent's (Agents/<its name>).
+const ATTACHED = new RegExp(`\\${path.sep}(?:Tasks\\${path.sep}t[0-9a-f]+|Agents\\${path.sep}[^\\${path.sep}]+)\\${path.sep}Attached\\${path.sep}[^\\${path.sep}]+$`);
 const inAtt = (f) => { const x = path.resolve(String(f || '')); return staged(x) || (ATTACHED.test(x) && fs.existsSync(x) ? x : ''); };
 function attachInfo(f) {
   const image = IMG_EXT.test(f);
@@ -3664,9 +3667,15 @@ function attachMove(task, x) {
     return to;
   });
 }
-function attachLines(files) {
+// Files sent with a message by pyl (--file): their names and contents, which pyl read as the sender.
+function attachSent(task, x) {
+  const list = (Array.isArray(x) ? x : []).filter((f) => f && typeof f.data === 'string').slice(0, 10);
+  return attachMove(task, list.map((f) => attachSave({ name: String(f.name || '').replace(/^\.+/, ''), data: Buffer.from(f.data, 'base64') }).path));
+}
+// by: the agent that sent them, when it wasn't the user.
+function attachLines(files, by) {
   if (!files.length) return '';
-  return `[The user attached ${files.length === 1 ? 'a file' : `${files.length} files`} to this message. Open ${files.length === 1 ? 'it' : 'them'} to see what ${files.length === 1 ? 'it is' : 'they are'} (images: view them with your file-reading tool):\n${files.map((f) => `- ${f}`).join('\n')}]`;
+  return `[${by ? `“${by}”` : 'The user'} attached ${files.length === 1 ? 'a file' : `${files.length} files`} to this message. Open ${files.length === 1 ? 'it' : 'them'} to see what ${files.length === 1 ? 'it is' : 'they are'} (images: view them with your file-reading tool):\n${files.map((f) => `- ${f}`).join('\n')}]`;
 }
 function taskPrompt(task, text, first) {
   // Switched to another agent: the new one starts its own conversation, with the old one's in brief.
@@ -3704,6 +3713,9 @@ function taskPrompt(task, text, first) {
 // conversation with Send now. When the turn ends they go together, as one message; Send now stops
 // the turn and sends that one (and those before it) at once.
 const sendNowAt = new Map(); // task id → the queued message Send now was pressed on, while it stops
+// What the agent gets for a queued message: in full when it's more than it shows (who sent it, a
+// command's output), else the words and the files with it.
+const queuedText = (m) => m.full || (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text);
 function queueReply(task, text, files) {
   const q = (conns.task(task.id) || task).queue || [];
   conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text, files, at: Date.now() }]) });
@@ -3717,7 +3729,7 @@ function sendQueued(id, upTo) {
   const take = q.slice(0, n);
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
-  const text = take.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
+  const text = take.map(queuedText).join('\n\n');
   runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from, by: m.by })));
   return true;
 }
@@ -3729,24 +3741,28 @@ function takeInbox(id) {
   if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
   conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
   trace('inbox ' + id, { messages: q.length });
-  return q.map((m) => (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.full || m.text)).join('\n\n');
+  return q.map(queuedText).join('\n\n');
 }
 // A message from one task to another (pyl tasks message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
-const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>". It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
-function messageTask(fromTask, task, text) {
+const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>" (--file <path> sends a picture or file with it). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
+// sent: files with it (pyl read them): copies go in the receiver's folder, and both conversations show them.
+function messageTask(fromTask, task, text, sent) {
   const from = fromOf(fromTask);
-  const full = messageFor(from, text);
+  const files = attachSent(task, sent);
+  const full = messageFor(from, files.length ? text + '\n\n' + attachLines(files, from.name) : text);
+  const withFiles = files.length ? { files } : {};
+  if (files.length) conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([{ kind: 'sent', to: fromOf(task), files, at: Date.now() }]) });
   if ((taskRunners.get(task.id) || {}).busy) {
     const q = (conns.task(task.id) || task).queue || [];
-    conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }]) });
+    conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }, withFiles)]) });
     pushState();
     return 'queued';
   }
-  runTask(task, full, false, { text, from });
+  runTask(task, full, false, Object.assign({ text, from }, withFiles));
   return 'sent';
 }
 // A message to a task, from its page or a script (pyl tasks message). Written while a card waits (a
@@ -7755,7 +7771,7 @@ async function start() {
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
   pylon = makePylon({
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, replyTask: (task, text) => replyTask(task, text), messageTask, agents: AGENTS, buildsPylon: (t) => buildsPylon(t),
+    newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent)), messageTask, agents: AGENTS, buildsPylon: (t) => buildsPylon(t),
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.

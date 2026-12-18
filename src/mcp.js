@@ -54,7 +54,9 @@ function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy 
 
     const url = req.url.split('?')[0];
     let raw = '';
-    for await (const chunk of req) { raw += chunk; if (raw.length > 10e6) return reply(413, { error: 'Too large' }); }
+    req.setEncoding('utf8'); // a letter cut between two chunks stays whole
+    const most = url === '/pyl' ? 30e6 : 10e6; // pyl may carry files (a message's --file)
+    for await (const chunk of req) { raw += chunk; if (raw.length > most) return reply(413, { error: 'Too large' }); }
 
     if (url === '/dev' && dev && req.method === 'POST') {
       try { return reply(200, await dev(JSON.parse(raw || '{}'))); } catch (e) { return reply(500, { error: e.message }); }

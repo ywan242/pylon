@@ -590,8 +590,11 @@ any other, in any workspace.
 
   pyl agents [list]                          every agent: its name, workspace, who it sits under, what
                                              it's for, and whether it's working
-  pyl agents message <agent> "<text>"        write to an agent (its name or id). It gets the message
-                                             with your name and sends its answer back the same way
+  pyl agents message <agent> "<text>" [--file <path>]
+                                             write to an agent (its name or id). It gets the message
+                                             with your name and sends its answer back the same way.
+                                             --file: a picture or file with it, once for each (10 at
+                                             most, 20 MB together). It gets a copy of its own
   pyl agents new "<name>" --about "<what it's for>" [--in <workspace>] [--under <agent>]
                                              suggest a new agent: the user sees it on a card and
                                              decides. Suggest one only for a topic that will go on
@@ -614,10 +617,12 @@ any other, in any workspace.
   pyl tasks status                           what's working, waiting for the user, or just done, a
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
-  pyl tasks message <id> "<text>"            write to another task. From a task: it gets the message
+  pyl tasks message <id> "<text>" [--file <path>]
+                                             write to another task. From a task: it gets the message
                                              with your task's name and sends its answer back the same
                                              way (pyl tasks new from a task: its result comes back
                                              too). Messages to you come in as a turn of your task
+                                             --file: a picture or file with it (pyl agents help)
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
   triggers: `pyl triggers — "when this happens, do that", on any connection or app. Adding one asks
@@ -2622,7 +2627,8 @@ function makePylon(o) {
   /* ---------- Agents: pyl agents ---------- */
   // Agents are tasks that never end (kind 'agent'): their own conversation, memory and folder, in a
   // workspace, maybe under another agent. Any agent reaches any other, whatever its workspace.
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" | new "<name>" --about "<what it\'s for>" [--in <workspace>] [--under <agent>] | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--file <path>] | new "<name>" --about "<what it\'s for>" [--in <workspace>] [--under <agent>] | archive <agent> | restore <agent>';
+  const withFiles = (ctx) => (ctx.files && ctx.files.length ? ` with ${ctx.files.length === 1 ? 'a file' : `${ctx.files.length} files`}` : '');
   const agentsAll = () => conns.tasks.filter((t) => t.kind === 'agent');
   const agentBy = (q, archived) => {
     const k = String(q || '').trim().replace(/^@/, '').toLowerCase();
@@ -2651,9 +2657,9 @@ function makePylon(o) {
       if (!o.replyTask) return { out: 'Writing to agents isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
-      if (sender && o.messageTask) o.messageTask(sender, t, text);
-      else o.replyTask(t, text);
-      return { out: `Sent to ${t.name}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
+      if (sender && o.messageTask) o.messageTask(sender, t, text, ctx.files);
+      else o.replyTask(t, text, ctx.files);
+      return { out: `Sent to ${t.name}${withFiles(ctx)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
     if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
     if (sub === 'new' || sub === 'add' || sub === 'create') {
@@ -2676,7 +2682,7 @@ function makePylon(o) {
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | message <id> "<text>"';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--file <path>]';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   function tasksCmd(argv, who, ctx) {
@@ -2743,9 +2749,9 @@ function makePylon(o) {
       if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
-      if (sender && o.messageTask) o.messageTask(sender, t, text);
-      else o.replyTask(t, text);
-      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
+      if (sender && o.messageTask) o.messageTask(sender, t, text, ctx.files);
+      else o.replyTask(t, text, ctx.files);
+      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
     }
     if (sub === 'brief') {
       // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
@@ -2793,6 +2799,7 @@ function makePylon(o) {
           const pad = x.sub ? '      ' : '  ';
           if (x.kind === 'you') out.push(`${pad}[user] ${firstLine(x.text).slice(0, 160)}`);
           else if (x.kind === 'text') out.push(`${pad}[${x.sub ? 'subagent' : 'agent'}] ${firstLine(x.text).slice(0, 160)}`);
+          else if (x.kind === 'sent') out.push(`${pad}[sent to ${x.to.name}] ${x.files.map((f) => path.basename(f)).join(', ')}`);
           else if (x.kind === 'agent') out.push(`${pad}[subagent: ${x.title}]${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n      → ' + firstLine(x.out).slice(0, 160) : ''}`);
           else if (x.kind === 'cmd') out.push(`${pad}$ ${String(x.cmd).slice(0, 200)}${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n' + pad + '    → ' + firstLine(x.out).slice(0, 160) : ''}`);
         }

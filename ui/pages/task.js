@@ -705,6 +705,8 @@ function sayHtml(text, t) {
 function stepHtml(s, i, t, n, one) {
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${fromLine(s.from)}${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
+  // Pictures and files it sent another agent, with who they went to.
+  if (s.kind === 'sent') return `<div class="sentto"><button class="youon youfrom" data-open="${esc(s.to.id)}" title="Open that conversation">Sent to ${esc(s.to.name)}</button>${youFiles(s.files)}</div>`;
   // What a turn made, under its answer (the ones still there).
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
