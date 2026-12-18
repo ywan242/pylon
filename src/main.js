@@ -3178,6 +3178,21 @@ function sysChanges(task, r, first) {
 // agent, with its team under it. Pylon never deletes one: it's archived, and can come back.
 const AGENT_HEAD = (name) => `# ${name}: memory\n\nWhat this agent knows about its topic: facts, decisions, the user's preferences for it. Each line starts with the date it was learned.\n`;
 const agentMemPath = (t) => path.join(pylon.taskDir(t.id), 'Memory.md');
+// Opens a folder or a memory on the Mac. Agents can write where these are, so a link, an app or
+// anything else put in its place is only shown in Finder, never opened.
+function openOwn(p) {
+  const w = workspaces.list().map((x) => workspaces.dir(x.id)).find((d) => p === d || p.startsWith(d + path.sep));
+  let plain = false;
+  try {
+    const steps = w ? path.relative(w, p).split(path.sep).filter(Boolean) : [];
+    let at = w || p, st = fs.lstatSync(p);
+    plain = steps.every((x) => { at = path.join(at, x); return !fs.lstatSync(at).isSymbolicLink(); });
+    if (st.isFile()) plain = plain && /\.md$/i.test(p);
+    else plain = plain && st.isDirectory() && !path.extname(p) && !fs.existsSync(path.join(p, 'Contents')); // no .app, named so or not
+  } catch (e) { return false; }
+  if (plain) shell.openPath(p); else shell.showItemInFolder(p);
+  return true;
+}
 function agentSystem(task) {
   const t = conns.task(task.id) || task;
   if (t.kind !== 'agent') return '';
@@ -4586,7 +4601,7 @@ function buildIn(B, b, cmd, a) {
     return { v };
   }
   if (cmd === 'build-file') { if (b.cmd) shell.showItemInFolder(path.join(B.drafts.folder(b.cmd), String(a.file || ''))); return true; }
-  if (cmd === 'build-folder') { if (b.cmd) shell.openPath(B.drafts.folder(b.cmd)); return true; }
+  if (cmd === 'build-folder') { if (b.cmd) openOwn(B.drafts.folder(b.cmd)); return true; }
   if (cmd === 'build-live') { if (b.cmd && B.apps.exists(b.cmd)) { apps.openApp(b.cmd); win.focus(); } return true; }
   if (cmd === 'build-remove') {
     const W = buildWins.get(b.id);
@@ -6213,7 +6228,7 @@ async function pageCommand(t, cmd, arg) {
     case 'conns-ws-check': return connsWsCheck(a);
     case 'ws-remove': return removeWs(String(a || ''));
     case 'ws-restore': return restoreWs(String(a || ''));
-    case 'ws-reveal': { const w = workspaces.get(String(a || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
+    case 'ws-reveal': { const w = workspaces.get(String(a || '')); if (w) openOwn(workspaces.dir(w.id)); return true; }
     // Which workspaces a connection is in: at least one.
     case 'conn-ws': {
       const c = conns.get(String(a.id));
@@ -6417,7 +6432,7 @@ async function pageCommand(t, cmd, arg) {
     case 'agent-open': {
       const x = conns.task(String((a && a.id) || ''));
       if (!x || x.kind !== 'agent') return false;
-      if (a.what === 'memory') { agentSystem(x); shell.openPath(agentMemPath(x)); } else shell.openPath(pylon.taskDir(x.id));
+      if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else openOwn(pylon.taskDir(x.id));
       return true;
     }
     case 'float-exit': if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: 'expand-off' }); return true;
@@ -6642,7 +6657,7 @@ async function pageCommand(t, cmd, arg) {
     case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
     case 'files-history': return files.batches().slice(0, 50);
     // A folder of Files in Finder (a file is shown in its folder, never opened).
-    case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) shell.openPath(p); else shell.showItemInFolder(p); return true; }
+    case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) openOwn(p); else shell.showItemInFolder(p); return true; }
     case 'files-add': return files.add((Array.isArray(a.paths) ? a.paths : []).map(String), { into: String(a.into || ''), by: 'You' });
     case 'files-pick': {
       const r = await dialog.showOpenDialog(win, { title: 'Add files', buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections'] });
@@ -6693,7 +6708,7 @@ async function pageCommand(t, cmd, arg) {
     case 'note-new': { const rel = notes.create(a && a.title ? String(a.title) : 'Untitled', a && a.folder ? String(a.folder) : '', '', 'You'); openNote(rel); return rel; }
     case 'note-delete': { const rel = String(a); const nt = noteTab(rel); if (nt) nt.unsaved = false; notes.remove(rel); if (nt) closeTab(nt.id); return true; }
     case 'note-reveal': shell.showItemInFolder(notes.full(String(a))); return true;
-    case 'notes-folder': shell.openPath(notes.dir); return true;
+    case 'notes-folder': openOwn(notes.dir); return true;
     // Designs' pages.
     case 'designs-list': return { list: designs.list().map((d) => Object.assign(d, { share: share ? share.badge('designs', wsNow(), d.item) : null })), dir: designs.dir, conn: designsConn() };
     case 'design-get': {
@@ -6725,7 +6740,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-open': openDesign(String(a)); return true;
     // Dashboards' pages.
     case 'dashboards-list': return { list: dashboards.list(), dir: dashboards.dir, conn: dashboardsConn() };
-    case 'dashboards-folder': shell.openPath(dashboards.dir); return true;
+    case 'dashboards-folder': openOwn(dashboards.dir); return true;
     case 'dash-get': return dashView(String(a || ''));
     case 'dash-open': openDashboard(String(a)); return true;
     case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
@@ -6769,7 +6784,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'dash-change-clear': dashboards.setTile(String(a.item), String(a.id), { change: null }, me()); return true;
     case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
-    case 'designs-folder': shell.openPath(designs.dir); return true;
+    case 'designs-folder': openOwn(designs.dir); return true;
     // A design out as pictures, a PDF, SVG or HTML. One file (a PDF, or one artboard) to save; several
     // artboards as pictures, SVG or HTML go in a folder, a file each.
     case 'design-export': {
@@ -7250,16 +7265,16 @@ async function command(cmd, arg) {
     case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
     case 'row-task-stop': { const r = taskRunners.get(String(arg)); if (r && r.busy) r.stop(); else conns.updateTask(String(arg), { status: 'stopped' }); return true; }
     case 'row-task-again': runAgain(String(arg)); return true;
-    case 'row-task-files': { if (!conns.task(String(arg))) return false; shell.openPath(pylon.taskDir(String(arg))); return true; }
+    case 'row-task-files': { if (!conns.task(String(arg))) return false; openOwn(pylon.taskDir(String(arg))); return true; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
     case 'side-keys': if (arg === false) { if (tabs.active) giveKeys(tabs.active); } else { keysTo = ''; ui.webContents.focus(); } return true;
     case 'agent-new': return agentMake(arg || {});
     case 'agent-move': return agentMove(arg.id, arg.ws);
     case 'agent-under': return agentUnder(arg.id, arg.parent || '');
-    case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); shell.openPath(agentMemPath(t)); return true; }
-    case 'ws-memory': { const w = workspaces.get(String(arg)); if (!w) return false; memOf(w.id).ensure(); shell.openPath(memPath(w.id)); return true; }
-    case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
+    case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); openOwn(agentMemPath(t)); return true; }
+    case 'ws-memory': { const w = workspaces.get(String(arg)); if (!w) return false; memOf(w.id).ensure(); openOwn(memPath(w.id)); return true; }
+    case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) openOwn(workspaces.dir(w.id)); return true; }
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
     case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
     case 'ws-pylon': return setPylonWs(String((arg || {}).id || ''), !!(arg || {}).on);

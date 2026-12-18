@@ -496,8 +496,7 @@ button.phead:hover { background: var(--hover); }
 .twho { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 0 1 auto; -webkit-app-region: drag; }
 .twho .ui-mark { width: 24px; height: 24px; border-radius: var(--r-md); font-size: var(--t-sm); }
 .thead .ttl { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.twho .ui-mark + .ttl { flex: 0 0 auto; max-width: 60%; }
-.twho .tabout { margin-left: 2px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.twho .tabout { -webkit-app-region: no-drag; flex: 0 1000 auto; margin-left: 2px; /* gives way first: the name is cut only once this is gone */ color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .thead button, .ptop button, .ptop .addr { -webkit-app-region: no-drag; }
 /* Only the empty parts of the top rows move the window: a drag region would swallow clicks. */
 .dragfill { flex: 1; align-self: stretch; -webkit-app-region: drag; min-width: 20px; }
