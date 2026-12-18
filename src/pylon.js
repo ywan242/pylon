@@ -2628,6 +2628,8 @@ function makePylon(o) {
   // Agents are tasks that never end (kind 'agent'): their own conversation, memory and folder, in a
   // workspace, maybe under another agent. Any agent reaches any other, whatever its workspace.
   const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--file <path>] | new "<name>" --about "<what it\'s for>" [--in <workspace>] [--under <agent>] | archive <agent> | restore <agent>';
+  // pyl reads a message's files itself; one that left --file in the words is older than that.
+  const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file.';
   const withFiles = (ctx) => (ctx.files && ctx.files.length ? ` with ${ctx.files.length === 1 ? 'a file' : `${ctx.files.length} files`}` : '');
   const agentsAll = () => conns.tasks.filter((t) => t.kind === 'agent');
   const agentBy = (q, archived) => {
@@ -2653,6 +2655,7 @@ function makePylon(o) {
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
+      if (argv.includes('--file')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl agents message "${t.name}" "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to agents isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);
@@ -2745,6 +2748,7 @@ function makePylon(o) {
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
+      if (argv.includes('--file')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl tasks message ${t.id} "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);

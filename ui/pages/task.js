@@ -1433,7 +1433,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
   if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
   if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
-  if ((b = el('[data-attopen]'))) { call('attach-open', b.dataset.attopen); return; }
+  if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {}); return; }
   if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }

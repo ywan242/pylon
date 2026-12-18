@@ -1105,8 +1105,9 @@ function taskPages(task) {
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
-    if (x.wc.isDestroyed() || kindOf(x) !== 'file' || param(x, 'task') !== task.id) continue;
-    pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name: param(x, 'name'), title: param(x, 'name') });
+    if (x.wc.isDestroyed() || kindOf(x) !== 'file' || viewerOf(x) !== task.id) continue;
+    const name = path.basename(param(x, 'name') || '');
+    pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name, title: name });
   }
   // The one it used last: a note when its last pyl command was about notes.
   const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
@@ -1160,7 +1161,7 @@ function tabView(t) {
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
   else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
-  else if (k === 'file') v.title = param(t, 'name') || (param(t, 'f') || '').split('/').pop() || 'File';
+  else if (k === 'file') v.title = (param(t, 'name') || '').split('/').pop() || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
   else if (k === 'look') v.title = 'Design';
   else if (k === 'app') {
@@ -3218,7 +3219,7 @@ function agentMove(id, to) {
     const from = pylon.taskDir(x.id), base = path.join(workspaces.dir(w.id), x.dir ? 'Agents' : 'Tasks');
     let dir = x.dir || x.id;
     for (let n = 2; fs.existsSync(path.join(base, dir)); n++) { if (!x.dir) throw new Error(`${x.name}'s folder is in ${w.name} already.`); dir = `${x.dir} ${n}`; }
-    try { fs.mkdirSync(base, { recursive: true }); fs.renameSync(from, path.join(base, dir)); }
+    try { fs.mkdirSync(base, { recursive: true }); fs.renameSync(from, path.join(base, dir)); attachedMoved(from, path.join(base, dir)); }
     catch (e) { throw new Error(`Couldn't move ${x.name}'s folder: ${e.message}`); }
     conns.updateTask(x.id, Object.assign({ ws: w.id, session: '', handoff: '' }, x.dir ? { dir } : {}));
     taskRunners.delete(x.id);
@@ -3398,13 +3399,15 @@ function setupPrompt(c) {
       `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
     `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
 }
-// One of a task's files, by name: only directly in its folder, and only if it's there.
+// One of a task's files, by name: only directly in its folder (or its Attached), and only if it's there.
 function taskFilePath(id, name) {
   const task = conns.task(String(id || ''));
   if (!task || !task.folder || !name) return null;
   const dir = pylon.taskDir(task.id), p = path.join(dir, String(name));
-  return path.dirname(p) === dir && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+  return (path.dirname(p) === dir || path.dirname(p) === path.join(dir, 'Attached')) && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
 }
+// The task a file viewer is beside: the one it was opened in, else the file's own.
+const viewerOf = (x) => (param(x, 'task') ? x.taskOf || param(x, 'task') : '');
 const fileUrl = (id, name) => `browser://file/?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
 // A trigger's action: start a task (told what happened), run one of the connection's functions, or
 // tell the user.
@@ -3622,7 +3625,8 @@ const ATT_MAX = 50 * 1024 * 1024;
 const IMG_EXT = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
 function attachSave(a) {
   const src = a && a.path ? String(a.path) : '';
-  let name = String((a && a.name) || (src ? path.basename(src) : '') || 'file').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 120) || 'file';
+  let name = String((a && a.name) || (src ? path.basename(src) : '') || 'file').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim() || 'file';
+  if (name.length > 120) { const ext = path.extname(name).slice(0, 12); name = name.slice(0, 120 - ext.length) + ext; } // cut, but still the kind of file it is
   if (!path.extname(name) && a && /^image\/(png|jpeg|gif|webp)$/.test(a.type || '')) name += '.' + a.type.split('/')[1].replace('jpeg', 'jpg');
   let size;
   if (src) {
@@ -3652,12 +3656,50 @@ function attachThumb(f, side) {
   const k = (side || 240) / Math.max(width, height);
   return (k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img).toDataURL();
 }
+// Where a task's attached files go: <its folder>/Attached. Its agent can write in that folder, so a
+// link put there (or in its place) must not lead Pylon to write where the agent may not: below the
+// workspace's folder nothing is a link, and that folder, if the user made it one, isn't in a closed place.
+function attachedDir(task) {
+  const dir = pylon.taskDir(task.id), ws = path.dirname(path.dirname(dir)), root = KEEP.real(ws), to = path.join(dir, 'Attached');
+  const no = () => { throw new Error(`${taskName(task)}'s folder for attached files leads somewhere else (it's a link), so nothing was put there. Remove the link: ${to.replace(os.homedir(), '~')}`); };
+  const is = (p, want) => KEEP.within(KEEP.real(p), want) && KEEP.within(want, KEEP.real(p));
+  if (!is(dir, path.join(root, path.relative(ws, dir)))) no();
+  if (!is(ws, path.join(KEEP.real(path.dirname(ws)), path.basename(ws)))) {
+    pylon.mayTouch(root, true);
+    const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== ws);
+    if (sourcesShut(null).concat(others).some((d) => KEEP.within(root, KEEP.real(d)))) no();
+  }
+  let st = null;
+  try { st = fs.lstatSync(to); } catch (e) { /* not made yet */ }
+  if (st && !st.isDirectory()) no(); // a link, or a file by that name
+  if (!st) fs.mkdirSync(to);
+  return to;
+}
+// The task or agent whose attached file this is, and its name there (for the file viewer).
+function attachedOf(f) {
+  const dir = path.dirname(path.dirname(f)), own = path.basename(dir), base = path.dirname(path.dirname(dir));
+  const t = conns.tasks.find((x) => (x.kind === 'agent' && x.dir ? x.dir : x.id) === own && workspaces.dir(x.ws) === base);
+  return t ? { id: t.id, name: `Attached/${path.basename(f)}` } : null;
+}
+// An agent's folder moved: the files in conversations (its own, and those that sent it some) are
+// where it went.
+function attachedMoved(from, to) {
+  const at = (f) => (typeof f === 'string' && f.startsWith(from + path.sep) ? to + f.slice(from.length) : f);
+  const all = (l) => l.map((x) => (x && x.files && x.files.some((f) => at(f) !== f) ? Object.assign({}, x, { files: x.files.map(at) }) : x));
+  const same = (a, b) => a.every((x, i) => x === b[i]);
+  for (const t of conns.tasks.slice()) {
+    const steps = all(t.steps || []), queue = all(t.queue || []), attached = (t.attached || []).map(at), up = {};
+    if (!same(steps, t.steps || [])) up.steps = steps;
+    if (!same(queue, t.queue || [])) up.queue = queue;
+    if (!same(attached, t.attached || [])) up.attached = attached;
+    if (Object.keys(up).length) conns.updateTask(t.id, up);
+  }
+}
 // The files a message carries (only Pylon's own copies), moved into the task's folder.
 function attachMove(task, x) {
   const list = (Array.isArray(x) ? x : []).map(staged).filter(Boolean).slice(0, 20);
   if (!list.length) return [];
-  const dir = path.join(pylon.taskDir(task.id), 'Attached');
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = attachedDir(task);
   return list.map((f) => {
     const ext = path.extname(f), base = path.basename(f, ext);
     let to = path.join(dir, base + ext);
@@ -6460,7 +6502,17 @@ async function pageCommand(t, cmd, arg) {
     case 'attach-thumb': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f) : ''; }
     // A picture large, for looking at it in the task (big enough for a full screen).
     case 'attach-full': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f, 2400) : ''; }
-    case 'attach-open': { const f = inAtt(a); if (f) shell.openPath(f); return !!f; }
+    // Another file, in Pylon's viewer beside the conversation it's in. Never opened on the Mac itself:
+    // an agent may have made it, and a click would run a .command or .terminal.
+    case 'attach-open': {
+      const f = staged(a.path) ? '' : inAtt(a.path), own = f && attachedOf(f), task = conns.task(String(a.id || ''));
+      if (!own || !task) throw new Error('That file isn’t there any more.');
+      const x = tabs.open(fileUrl(own.id, own.name), { activate: false });
+      for (const y of tabs.all().slice()) if (y.id !== x.id && !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === task.id) tabs.close(y.id); // one viewer per task
+      x.taskOf = task.id;
+      pushState();
+      return { tab: x.id };
+    }
     // The user answering a task's question on its page, as on the card.
     case 'task-key': {
       const w = keyWaits.get(String(a.id));
@@ -6793,7 +6845,7 @@ async function pageCommand(t, cmd, arg) {
       }
       // One viewer per task: a file opened replaces the one shown, so the panel's tabs don't pile up.
       const url = fileUrl(a.id, a.name);
-      const f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'task') === String(a.id));
+      const f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && viewerOf(x) === String(a.id));
       if (!f) return { tab: tabs.open(url, { activate: false }).id };
       if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
       return { tab: f.id };
@@ -6834,8 +6886,8 @@ async function pageCommand(t, cmd, arg) {
       const id = param(t, 'task'), name = param(t, 'name'), p = taskFilePath(id, name);
       if (!p) return null;
       const st = fs.statSync(p);
-      return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p,
-        raw: `browser://file/raw/${encodeURIComponent(name)}?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
+      return { name: path.basename(p), size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p,
+        raw: `browser://file/raw/${encodeURIComponent(path.basename(p))}?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
     }
     case 'task-signin': {
       const w = signWaits.get(String(a.id));
