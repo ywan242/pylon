@@ -23,15 +23,16 @@
 /* Triggers (common.js draws them) as a section under the list. */
 
 /* ---------- A dashboard */
-.dashpage { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-soft); }
-.dtop { padding: 0 var(--s-4) 0 var(--s-3); border-bottom: 1px solid var(--line); }
+.dashpage { height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--bg-soft); }
+.dtop { border-bottom: 1px solid var(--line); }
+.dtop .back { margin-left: -6px; } /* its arrow, not its button, lines up with the tiles */
 .dtop h1 { min-width: 0; }
 .dtop .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; margin-right: var(--s-1); }
 body.framed .dtop { display: none; }
 
 /* The grid: four columns, rows of 132px (ROW and GAP in dashboard.js). */
-.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); padding: var(--s-4) var(--page-side) var(--s-6); align-items: stretch; flex: 1; }
+.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); padding: var(--s-4) calc(var(--page-pad) - var(--page-bar)) var(--s-6); align-items: stretch; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 @media (max-width: 1000px) { .dgrid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dgrid4 .tile { grid-column: span 2 !important; } .dgrid4 .tile.w1 { grid-column: span 1 !important; } }
 @media (max-width: 620px) { .dgrid4 { grid-template-columns: minmax(0, 1fr); } .dgrid4 .tile, .dgrid4 .tile.w1 { grid-column: auto !important; } }
 .dgrid4 .dempty { grid-column: 1 / -1; grid-row: span 3; align-self: center; }
@@ -133,7 +134,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .askpop .row span { color: var(--text-faint); font-size: var(--t-sm); flex: 1; }
 
 /* ---------- Tile settings, a panel at the right */
-.tset { position: fixed; z-index: var(--z-popover); top: 68px; right: var(--s-4); bottom: var(--s-4); width: 360px; max-width: calc(100vw - 32px); background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-2); padding: 0 var(--s-4) var(--s-4); overflow: auto; animation: ui-rise var(--d-base) var(--ease-out); }
+.tset { position: fixed; z-index: var(--z-popover); top: 76px; right: var(--s-4); bottom: var(--s-4); width: 360px; max-width: calc(100vw - 32px); background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-2); padding: 0 var(--s-4) var(--s-4); overflow: auto; animation: ui-rise var(--d-base) var(--ease-out); }
 body.framed .tset { top: var(--s-4); }
 .tset h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; }
 .tset .hd { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) 0 var(--s-1); position: sticky; top: 0; background: var(--bg-raised); z-index: var(--z-raised); }
