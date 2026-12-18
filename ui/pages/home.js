@@ -15,7 +15,7 @@ const catOf = (a) => (a.isTool ? 'Tools' : a.userApp ? (a.shared ? 'Shared with 
 // several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
 const head = (title, extra) => {
   const ws = S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
-  return `<header class="ui-page-head hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}</h1>${!title && ws ? `<button class="ui-button ui-icon-button sm" data-act="ws-more" data-align="start" aria-label="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>` : ''}<span class="ui-spacer"></span>${extra}</header>`;
+  return `<header class="ui-page-head hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}${title && ws ? `<span class="hws">in ${esc(ws.name)}</span>` : ''}</h1>${!title && ws ? `<button class="ui-button ui-icon-button sm" data-act="ws-more" data-align="start" aria-label="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>` : ''}<span class="ui-spacer"></span>${extra}</header>`;
 };
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';

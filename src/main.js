@@ -3157,20 +3157,6 @@ function agentMake({ ws, name, about, parent }) {
   pushState();
   return { id: t.id };
 }
-// A task the user wants to come back to: it becomes an agent, keeping its conversation and folder.
-function taskToAgent(id) {
-  const t = conns.task(String(id));
-  if (!t || t.kind === 'agent') return false;
-  let name = taskName(t).replace(/…$/, '').trim() || 'Agent';
-  for (let n = 2; agentsLive().some((x) => x.name.toLowerCase() === name.toLowerCase()); n++) name = `${taskName(t).replace(/…$/, '').trim()} ${n}`;
-  // What it was told as a task: its next turn hears what changed (that it is an agent now, its memory).
-  if (t.session) { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t), taskSystem(t), { mode: 0o600 }); } catch (e) { /* told whole */ } }
-  const line = String(t.prompt || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
-  const about = (line.match(/^.*?[.!?](?=\s|$)/) || [line])[0].slice(0, 160);
-  conns.updateTask(t.id, { kind: 'agent', name, about, folder: true });
-  pushState();
-  return true;
-}
 // Into another workspace: its folder moves along (a workspace's agents work only in its own), and so
 // does its team. The agent's conversation is kept by folder, so it goes on from a hand-over.
 function agentMove(id, to) {
@@ -6091,10 +6077,10 @@ async function pageCommand(t, cmd, arg) {
     }
     // Workspaces, from Settings.
     case 'ws-list': return wsList();
-    // Archived agents and tasks of the live workspaces (an archived workspace's come back with it).
+    // Archived agents of the live workspaces (an archived workspace's come back with it).
     case 'archived-list': {
       const live = new Set(workspaces.list().map((w) => w.id));
-      return conns.tasks.filter((t) => t.archived && !t.hidden && live.has(wsOfTask(t)) && !(t.kind === 'agent' && t.parent && (conns.task(t.parent) || {}).archived === t.archived))
+      return conns.tasks.filter((t) => t.archived && t.kind === 'agent' && live.has(wsOfTask(t)) && !(t.kind === 'agent' && t.parent && (conns.task(t.parent) || {}).archived === t.archived))
         .sort((x, y) => y.archived - x.archived).map((t) => ({ id: t.id, name: taskName(t), agent: t.kind === 'agent', ws: workspaces.of(wsOfTask(t)).name, at: t.archived }));
     }
     case 'task-restore': {
@@ -7133,7 +7119,6 @@ async function command(cmd, arg) {
     case 'agent-move': return agentMove(arg.id, arg.ws);
     case 'agent-under': return agentUnder(arg.id, arg.parent || '');
     case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); shell.openPath(agentMemPath(t)); return true; }
-    case 'task-to-agent': return taskToAgent(String(arg));
     case 'ws-memory': { const w = workspaces.get(String(arg)); if (!w) return false; memOf(w.id).ensure(); shell.openPath(memPath(w.id)); return true; }
     case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }

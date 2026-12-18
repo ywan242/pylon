@@ -218,7 +218,7 @@ function renderWorkspaces() {
   $('workspaces').innerHTML = h;
 }
 /* ---------- Archived ---------- */
-// Pylon deletes nothing: an archived workspace, agent or task is kept as it was, and Restore brings
+// Pylon deletes nothing: an archived workspace or agent is kept as it was, and Restore brings
 // it back (a workspace with the agents archived along with it; an agent with its team).
 function renderArchived() {
   const W = S.ws, A = S.archived || [];
@@ -227,7 +227,7 @@ function renderArchived() {
   if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>'; return; }
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
-  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.agent ? 'Agent' : 'Task'} · ${esc(t.ws)} · archived ${esc(when(t.at))}`, btn('Restore', 'task-restore', { id: t.id }, 'small quiet'))).join('') + '</div>';
+  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `Agent · ${esc(t.ws)} · archived ${esc(when(t.at))}`, btn('Restore', 'task-restore', { id: t.id }, 'small quiet'))).join('') + '</div>';
   $('archived').innerHTML = h;
 }
 async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
