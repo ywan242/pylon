@@ -639,7 +639,7 @@ const WS = new Map(); // workspace id → its apps' stores
 // Improve Pylon's place (a workspace not in the list, in ~/Pylon/.Improve Pylon). It was in the
 // first workspace before: its conversation's folder, and the designs and notes it made there, move.
 const IMPROVE_WS = 'improve';
-// Workspaces whose agents change Pylon as Improve Pylon does (Overlord): each agent there gets its
+// Workspaces whose agents change Pylon as Improve Pylon does (the user turns it on, ⋯ › Can change Pylon): each agent there gets its
 // own copy of the source (a branch agent/<id>), its own test copy and pyl pylon. Which ones is kept
 // in Pylon's settings, never in the workspace's folder, where agents write.
 const pylonWsIds = () => new Set((settings.get('pylonWs') || []).filter((id) => workspaces.get(id) && !workspaces.isHidden(id)));
@@ -652,14 +652,28 @@ function improverOf(t) {
   if (!builders.has(t.id)) builders.set(t.id, makeImprove(Object.assign({}, improveOpts, { base: path.join(pylon.filesRoot, '.Builders', t.id), branch: `agent/${t.id}`, label: `the agent ${t.name}`, key: t.id })));
   return builders.get(t.id);
 }
-// Overlord, made once; archived or renamed, it stays as the user left it.
-function makeOverlord() {
-  if (!improve || !improve.available() || settings.get('overlordMade')) return;
-  try {
-    const w = workspaces.list().find((x) => x.name.toLowerCase() === 'overlord') || workspaces.add('Overlord');
-    settings.set('pylonWs', Array.from(new Set((settings.get('pylonWs') || []).concat([w.id]))));
-    settings.set('overlordMade', true);
-  } catch (e) { console.error('Overlord:', e.message); }
+// Pylon's source, where only the agent changing it writes, and only in its own copy: the Pylon in
+// use (all of it; its .git, which copies share, is opened again by the more exact allowWrite of one that changes Pylon), Improve
+// Pylon's place and the other agents' copies. Else an agent anywhere could plant code there for
+// one that changes Pylon to put in.
+function sourcesShut(im) {
+  if (!improve || !improve.available()) return [];
+  const R = improve.root, B = path.join(pylon.filesRoot, '.Builders');
+  const kids = (d, but) => { try { return fs.readdirSync(d).filter((n) => !but.includes(n)).map((n) => path.join(d, n)); } catch (e) { return []; } };
+  if (!im) return [R, improve.base, B];
+  const mineB = im === improve ? '' : path.basename(im.base);
+  return [R].concat(im === improve ? [] : [improve.base], im === improve ? [B] : kids(B, [mineB]));
+}
+// The user's own click (a workspace's ⋯ › Can change Pylon), never an agent's: pages can't reach it.
+function setPylonWs(id, on) {
+  if (!workspaces.get(id) || workspaces.isHidden(id)) throw new Error('No such workspace.');
+  if (on && (!improve || !improve.available())) throw new Error('This Pylon isn\'t run from its source, so it can\'t change itself.');
+  const now = new Set(settings.get('pylonWs') || []);
+  if (on) now.add(id); else now.delete(id);
+  settings.set('pylonWs', [...now]);
+  seesAll([...pylonWsIds()]);
+  pushState();
+  return true;
 }
 function moveImprove() {
   if (!workspaces.get(IMPROVE_WS)) return;
@@ -837,14 +851,14 @@ function restoreWs(id) {
 }
 // For Settings: each workspace with its folder and what's in it.
 function wsList() {
-  return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~'),
+  return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, pylon: pylonWsIds().has(w.id), folder: workspaces.dir(w.id).replace(os.homedir(), '~'),
     conns: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).includes(w.id)).length,
     only: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).length === 1 && wsOf(c)[0] === w.id).map((c) => c.name),
     tasks: conns.tasks.filter((t) => wsOfTask(t) === w.id).length,
     busy: conns.tasks.some((t) => wsOfTask(t) === w.id && ACTIVE.has(t.status)) })),
     archived: workspaces.archived.map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) };
 }
-function wsView() { return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) }; }
+function wsView() { return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, pylon: pylonWsIds().has(w.id), folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) }; }
 
 /* ---------- The state the window draws ---------- */
 // A task's short name, for the left panel and its tab. Until Claude Code has named it (a few
@@ -3230,7 +3244,7 @@ const AGENTS = {
     const up = parent ? conns.task(parent) : null;
     const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
-    const where = `In ${w.name}${up ? `, under ${up.name}` : ''}.`;
+    const where = `In ${w.name}${up ? `, under ${up.name}` : ''}.${pylonWsIds().has(w.id) ? ' It can change Pylon itself, as every agent there can.' : ''}`;
     const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
@@ -3321,7 +3335,7 @@ function newRunner(agent, task) {
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)',
     // Claude Code's own list of its other sessions: a message sent there lands in an inbox Pylon
     // never reads (a task that's done has no one reading it). Tasks reach each other with pyl tasks.
-    'ListAgents'];
+    'ListAgents', ...sourcesShut(im).flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`])];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
   // sessions, and writes only in the task's workspace, the connection folders and temp; so any
@@ -3332,7 +3346,7 @@ function newRunner(agent, task) {
   // in ~/.ssh or the Keychain.
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
   const closed = [data, pylon.sshDir, ...(readAll ? [] : others)].map(real);
-  const noWrite = closed.concat((readAll ? others : []).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real));
+  const noWrite = closed.concat((readAll ? others : []).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real), sourcesShut(im).map(real));
   const settingsJson = {
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
@@ -6875,7 +6889,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (/^(pylonWs|overlordMade|improveTask)$/.test(String(a.key))) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (/^(pylonWs|improveTask)$/.test(String(a.key))) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
@@ -7169,6 +7183,7 @@ async function command(cmd, arg) {
     case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
     case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
+    case 'ws-pylon': return setPylonWs(String((arg || {}).id || ''), !!(arg || {}).on);
     case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
@@ -7726,7 +7741,6 @@ async function start() {
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
   // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.
   if (improve.available()) { workspaces.addHidden({ id: IMPROVE_WS, name: 'Improve Pylon', folder: '.Improve Pylon' }); try { moveImprove(); } catch (e) { console.error('Improve Pylon: move', e); } }
-  makeOverlord();
   seesAll([...pylonWsIds()]);
   // A workspace's .pylon/workspace.json edited (its name), or a workspace's folder gone.
   workspaces.on('change', () => { if (tabs) { pushState(); sendPages('ws', null); } });

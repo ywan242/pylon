@@ -85,6 +85,7 @@ const MI = {
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
   folder: '<path d="M2 4.5A1 1 0 0 1 3 3.5h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
 const dots = (kind, id) => `<span class="rdots ${menuOn(kind, id) ? 'open' : ''}" role="button" data-rmenu="${kind}" data-rid="${esc(id)}" aria-label="More" title="More"><span>${DOTS}</span></span>`;
@@ -114,8 +115,10 @@ function menuItems() {
   if (RM.kind === 'ws') {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
     if (!w) return '';
+    if (RM.confirm === 'pylon') return conf(`Let agents in <b>${esc(w.name)}</b> change Pylon? Each gets its own copy of Pylon's source and a test Pylon, sees every workspace and connection, and can put changes into the Pylon you use.`, 'ws-pylon-yes', 'Allow');
     if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Workspaces brings it back.`, 'ws-archive-yes', 'Archive');
     return mi('agent-new', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
+      + sep + mi('ws-pylon', 'code', 'Can change Pylon', w.pylon ? '✓' : '')
       + sep + mi('ws-new', 'plus', 'New workspace…') + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
@@ -349,6 +352,8 @@ async function rowAct(act) {
   if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
+  // Letting a workspace's agents change Pylon asks first; taking it back doesn't.
+  if (act === 'ws-pylon' && !(S.ws.list.find((w) => w.id === id) || {}).pylon) { RM.confirm = 'pylon'; renderRowMenu(); return; }
   closeMenu();
   if (act === 'task') api.invoke('task-new', c ? c.id : '');
   else if (act === 'unpin') api.invoke('app-pin', { id, on: false });
@@ -367,6 +372,7 @@ async function rowAct(act) {
   else if (act === 'ws-reveal') api.invoke('ws-reveal', id);
   else if (act === 'ws-new') { WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); }
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
+  else if (act === 'ws-pylon' || act === 'ws-pylon-yes') api.invoke('ws-pylon', { id, on: act === 'ws-pylon-yes' }).catch(err);
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
 document.addEventListener('keydown', (e) => {
