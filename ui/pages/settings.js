@@ -211,9 +211,11 @@ function renderWorkspaces() {
     const name = `<input class="ui-field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
     const what = `<span class="mono">${esc(tilde(w.folder))}</span> · ${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
     let r = (cur ? '<span class="ui-badge">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
-    if (W.list.length > 1) r += btn('Remove…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
+    if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
-  }).join('') + row('New workspace', '', `<input class="ui-field wsname" id="wsAdd" placeholder="Name" spellcheck="false" aria-label="New workspace">` + btn('Add', 'ws-add', {}, 'small')) + '</div>' + msg('ws');
+  }).join('') + row('New workspace', '', `<input class="ui-field wsname" id="wsAdd" placeholder="Name" spellcheck="false" aria-label="New workspace">` + btn('Add', 'ws-add', {}, 'small')) + '</div>'
+    // Archived: off the list, kept as they were; Restore brings one back with its agents.
+    + ((W.archived || []).length ? '<div class="group">' + W.archived.map((w) => row(esc(w.name), `Archived · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>' : '') + msg('ws');
   $('workspaces').innerHTML = h;
 }
 async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); }
@@ -422,10 +424,8 @@ async function confirmThen(d) {
   if (kind === 'ws') {
     const W = S.ws, w = W.list.find((x) => x.id === id);
     if (!w) return;
-    const cur = w.id === W.cur;
-    const moves = w.only.length ? ` ${w.only.length === 1 ? `${w.only[0]} is` : `${w.only.length} connections (${w.only.slice(0, 4).join(', ')}${w.only.length > 4 ? '…' : ''}) are`} only in it, so ${w.only.length === 1 ? 'it moves' : 'they move'} to ${(W.list.find((x) => x.id !== w.id && (cur ? true : x.id === W.cur)) || {}).name || 'another workspace'}.` : '';
-    if (!(await ui.confirm(`Remove ${w.name}?`, `Its folder goes to the Trash${w.tasks ? `, and its ${w.tasks} task${w.tasks === 1 ? ' leaves' : 's leave'} the list` : ''}.${moves}`, 'Remove'))) return;
-    try { S.ws = await call('ws-remove', w.id); renderWorkspaces(); toast(`Removed ${w.name}`); } catch (e) { renderWorkspaces(); }
+    if (!(await ui.confirm(`Archive ${w.name}?`, `It leaves the list${w.tasks ? ` with its ${w.tasks === 1 ? 'task' : 'tasks'} and agents` : ''}. Nothing is deleted: its folder stays where it is, and it can be brought back.`, 'Archive'))) return;
+    try { S.ws = await call('ws-remove', w.id); renderWorkspaces(); toast(`Archived ${w.name}`); } catch (e) { renderWorkspaces(); }
   } else if (kind === 'vault') {
     const i = S.vault.items.find((x) => x.id === id);
     if (!i || !(await ui.confirm(`Delete “${i.title}”?`, 'It can’t be undone.', 'Delete'))) return;
@@ -505,6 +505,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
+    case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-add': wsAdd(); break;
     case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;

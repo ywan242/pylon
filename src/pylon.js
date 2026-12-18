@@ -2686,7 +2686,7 @@ function makePylon(o) {
     const where = all ? '' : ' in this workspace';
     // The list leaves out the task asking; show finds it too, so an agent can read its own record.
     const seen = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws);
-    const mine = seen.filter((t) => t.id !== ctx.task);
+    const mine = seen.filter((t) => t.id !== ctx.task && !t.archived); // archived: show still finds them
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.

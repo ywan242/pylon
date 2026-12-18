@@ -773,33 +773,36 @@ function switchWs(id) {
 // Removing a workspace: its folder (its notes, sheets, files, tasks' files) goes to the Trash, its
 // tasks leave the list, and a connection only in it moves to the workspace shown (or the first).
 // Not while one of its tasks works.
+// Settings › Workspaces › Archive: off the list, nothing deleted. Its folder stays as it is; its
+// agents are archived with it, its tasks and connections stay its own, its triggers stop until it's
+// back (restoreWs).
 async function removeWs(id) {
   const w = workspaces.get(id);
-  if (!w) throw new Error('That workspace isn’t there any more.');
+  if (!w || w.archived) throw new Error('That workspace isn’t there any more.');
   if (workspaces.list().length < 2) throw new Error('Pylon keeps at least one workspace.');
   const mine = conns.tasks.filter((t) => wsOfTask(t) === id);
   const busy = mine.find((t) => ACTIVE.has(t.status) || (taskRunners.get(t.id) || {}).busy);
   if (busy) throw new Error(`A task in ${w.name} is still working (“${taskName(busy)}”). Stop it first.`);
   if (wsNow() === id) {
-    // Removed from Settings: Settings stays in front, now for the workspace left.
+    // Archived from Settings: Settings stays in front, now for the workspace left.
     const back = tabs.active && kindOf(tabs.active) === 'settings' ? tabs.active : null;
     switchWs(workspaces.list().find((x) => x.id !== id).id);
     if (back && tabs.get(back.id)) tabs.select(back.id);
   }
-  const into = wsNow();
-  for (const c of conns.list()) {
-    if (c.kind === 'app' || !wsOf(c).includes(id)) continue;
-    const next = wsOf(c).filter((x) => x !== id);
-    conns.update(c.id, { ws: next.length ? next : [into] });
-  }
+  const at = Date.now();
+  for (const t of mine) if (t.kind === 'agent' && !t.archived) conns.updateTask(t.id, { archived: at, archivedWith: id });
   const B = WS.get(id);
   if (B) { B.triggers.stop(); try { if (B.files.watcher) B.files.watcher.close(); } catch (e) { /* closed */ } WS.delete(id); }
   for (const t of mine) taskRunners.delete(t.id);
-  conns.tasks = conns.tasks.filter((t) => !mine.includes(t));
-  conns.saveTasks();
-  const dir = workspaces.dir(id);
-  workspaces.remove(id);
-  if (fs.existsSync(dir)) await shell.trashItem(dir);
+  workspaces.archive(id);
+  pushState();
+  sendPages('ws', null);
+  return wsList();
+}
+function restoreWs(id) {
+  const w = workspaces.restore(id);
+  for (const t of conns.tasks) if (t.archivedWith === id) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
+  bundle(w.id); // its apps and triggers again
   pushState();
   sendPages('ws', null);
   return wsList();
@@ -810,7 +813,8 @@ function wsList() {
     conns: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).includes(w.id)).length,
     only: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).length === 1 && wsOf(c)[0] === w.id).map((c) => c.name),
     tasks: conns.tasks.filter((t) => wsOfTask(t) === w.id).length,
-    busy: conns.tasks.some((t) => wsOfTask(t) === w.id && ACTIVE.has(t.status)) })) };
+    busy: conns.tasks.some((t) => wsOfTask(t) === w.id && ACTIVE.has(t.status)) })),
+    archived: workspaces.archived.map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) };
 }
 function wsView() { return { cur: wsNow(), list: workspaces.list().map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) }; }
 
@@ -3394,7 +3398,7 @@ function improveAfterStart() {
 // (above). A task cut off by three restarts within the hour waits for the user (Continue).
 function resumeInterrupted(told) {
   const now = Date.now();
-  const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && now - t.cut.at < 10 * 60000 && t.id !== told);
+  const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && !t.archived && now - t.cut.at < 10 * 60000 && t.id !== told);
   list.forEach((t, i) => setTimeout(() => {
     const cur = conns.task(t.id);
     if (!cur || cur.status !== 'stopped' || !cur.interrupted) return; // the user got there first
@@ -5834,16 +5838,22 @@ function renameTask(id, raw) {
 }
 // Deleting a task: it stops, its pages close, and it goes from the list with its conversation.
 // The files it made stay in its folder.
+// A task's or agent's menu › Archive: off the list, nothing deleted (its conversation, history
+// and files are kept). An agent takes the agents under it along; pyl agents restore brings it back.
 function deleteTask(id) {
   const t = conns.task(id);
   if (!t) return false;
-  const r = taskRunners.get(id);
-  if (r && r.busy) r.stop();
-  taskRunners.delete(id);
-  asks.delete(id);
-  const wasOn = tabs.active && ((isTask(tabs.active) && param(tabs.active, 'id') === id) || tabs.active.taskOf === id);
-  for (const x of tabs.all().slice()) if ((isTask(x) && param(x, 'id') === id) || x.taskOf === id || param(x, 'task') === id) tabs.close(x.id);
-  conns.removeTask(id);
+  const all = [t].concat(t.kind === 'agent' ? agentTeam(id).filter((x) => !x.archived) : []);
+  const at = Date.now();
+  for (const x of all) {
+    const r = taskRunners.get(x.id);
+    if (r && r.busy) r.stop();
+    asks.delete(x.id);
+    conns.updateTask(x.id, { archived: at });
+  }
+  const ids = new Set(all.map((x) => x.id));
+  const wasOn = tabs.active && ((isTask(tabs.active) && ids.has(param(tabs.active, 'id'))) || ids.has(tabs.active.taskOf));
+  for (const x of tabs.all().slice()) if ((isTask(x) && ids.has(param(x, 'id'))) || ids.has(x.taskOf) || ids.has(param(x, 'task'))) tabs.close(x.id);
   if (wasOn) showSource('home');
   pushState();
   sendPages('tasks', null);
@@ -5915,7 +5925,7 @@ function connView(id) {
   if (!c) return null;
   let secret = null;
   if (c.secretId) { try { const i = vault.load().find((x) => x.id === c.secretId); secret = i ? { title: i.title, kind: i.kind } : null; } catch (e) { /* none */ } }
-  const tasks = conns.tasks.filter((t) => wsOfTask(t) === wsNow() && taskUses(t).has(id)).sort((a, b) => b.created - a.created).slice(0, 30).map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', steps: t.steps.filter((s) => s.kind === 'cmd').length, created: t.created, agent: AGENT_LABEL[t.agent] || t.agent, setup: !!t.setup }));
+  const tasks = conns.tasks.filter((t) => !t.archived && wsOfTask(t) === wsNow() && taskUses(t).has(id)).sort((a, b) => b.created - a.created).slice(0, 30).map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: t.status, waiting: t.waiting || '', steps: t.steps.filter((s) => s.kind === 'cmd').length, created: t.created, agent: AGENT_LABEL[t.agent] || t.agent, setup: !!t.setup }));
   let memoAt = 0;
   try { memoAt = fs.statSync(conns.memoPath(id)).mtimeMs; } catch (e) { /* none */ }
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
@@ -6010,6 +6020,7 @@ async function pageCommand(t, cmd, arg) {
     case 'conns-ws': return connsWs(a);
     case 'conns-ws-check': return connsWsCheck(a);
     case 'ws-remove': return removeWs(String(a || ''));
+    case 'ws-restore': return restoreWs(String(a || ''));
     case 'ws-reveal': { const w = workspaces.get(String(a || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
     // Which workspaces a connection is in: at least one.
     case 'conn-ws': {
@@ -6263,7 +6274,7 @@ async function pageCommand(t, cmd, arg) {
     // For a new task: the last few, or those that used this connection.
     case 'tasks-recent': {
       const id = typeof a === 'string' ? a : ''; // none given arrives as {}
-      return conns.tasks.filter((x) => !x.hidden && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
+      return conns.tasks.filter((x) => !x.hidden && !x.archived && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created,
           uses: Array.from(taskUses(x)).map((u) => conns.get(u)).filter(Boolean).slice(0, 2).map((c) => Object.assign({ id: c.id, name: c.name }, look(c))) }));
     }

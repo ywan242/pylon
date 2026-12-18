@@ -27,8 +27,9 @@ class Workspaces extends EventEmitter {
     this.root = root;
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
-    this.items = this.scan();
     this.hidden = [];
+    this.archived = []; // archived workspaces: off the list, folder and all kept (Settings › Archived brings one back)
+    this.items = this.split(this.scan());
     // The list as it was kept before: each gets its file in its folder.
     if (!this.items.length && saved && Array.isArray(saved.items) && saved.items.length) { this.items = saved.items.map((w) => Object.assign({}, w)); this.writeMeta(); }
     if (!this.items.length) { this.items = [{ id: FIRST, name: 'Personal', folder: 'Personal', created: Date.now() }]; this.writeMeta(); }
@@ -48,23 +49,25 @@ class Workspaces extends EventEmitter {
       try { m = JSON.parse(fs.readFileSync(META(path.join(this.root, folder)), 'utf8')); } catch (e) { if (!fs.existsSync(META(path.join(this.root, folder)))) continue; m = {}; }
       const id = slug(m.id || folder), name = cleanName(m.name) || folder;
       if (out.some((w) => w.id === id)) continue;
-      out.push({ id, name, folder, created: Number(m.created) || 0 });
+      out.push({ id, name, folder, created: Number(m.created) || 0, ...(m.archived ? { archived: Number(m.archived) } : {}) });
     }
     return out.sort((a, b) => (a.id === FIRST ? -1 : b.id === FIRST ? 1 : a.created - b.created));
   }
+  // The live ones; the archived go aside.
+  split(all) { this.archived = all.filter((w) => w.archived); return all.filter((w) => !w.archived); }
   rescan() {
     clearTimeout(this.scanT);
     this.scanT = setTimeout(() => {
-      const next = this.scan();
-      if (!next.length || JSON.stringify(next) === JSON.stringify(this.items)) return;
-      this.items = next;
+      const all = this.scan(), next = all.filter((w) => !w.archived);
+      if (!next.length || JSON.stringify(all) === JSON.stringify(this.items.concat(this.archived))) return;
+      this.items = this.split(all);
       if (!this.get(this.current)) { this.current = (this.get(FIRST) || this.items[0]).id; this.saveCurrent(); }
       this.emit('change');
     }, 300);
   }
   writeMeta() {
-    for (const w of this.items) {
-      const f = META(path.join(this.root, w.folder)), body = JSON.stringify({ id: w.id, name: w.name, created: w.created || 0 }, null, 2) + '\n';
+    for (const w of this.items.concat(this.archived)) {
+      const f = META(path.join(this.root, w.folder)), body = JSON.stringify(Object.assign({ id: w.id, name: w.name, created: w.created || 0 }, w.archived ? { archived: w.archived } : {}), null, 2) + '\n';
       try { if (fs.readFileSync(f, 'utf8') === body) continue; } catch (e) { /* not yet */ }
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, body);
@@ -77,7 +80,7 @@ class Workspaces extends EventEmitter {
   // ~/Pylon/.Improve Pylon (its mockups, notes and task folder stay out of the user's).
   addHidden(w) { if (!this.hidden.some((x) => x.id === w.id)) this.hidden.push(Object.assign({ hidden: true, created: 0 }, w)); fs.mkdirSync(path.join(this.root, w.folder), { recursive: true }); }
   isHidden(id) { return this.hidden.some((w) => w.id === id); }
-  get(id) { return this.items.find((w) => w.id === id) || this.hidden.find((w) => w.id === id) || null; }
+  get(id) { return this.items.find((w) => w.id === id) || this.hidden.find((w) => w.id === id) || this.archived.find((w) => w.id === id) || null; }
   // The workspace a task or connection names, or the first one (for those from before workspaces).
   of(id) { return this.get(id) || this.items[0]; }
   dir(id) { return path.join(this.root, this.of(id).folder); }
@@ -86,7 +89,7 @@ class Workspaces extends EventEmitter {
   add(name) {
     const n = cleanName(name);
     if (!n) throw new Error('Give the workspace a name.');
-    if (this.items.some((w) => w.name.toLowerCase() === n.toLowerCase())) throw new Error(`There is already a workspace called “${n}”.`);
+    if (this.items.concat(this.archived).some((w) => w.name.toLowerCase() === n.toLowerCase())) throw new Error(`There is already a workspace called “${n}”.`);
     let id = slug(n);
     for (let i = 2; this.get(id); i++) id = `${slug(n)}-${i}`;
     // Its folder is named after it, unless that name is taken in ~/Pylon (or is one Pylon uses).
@@ -98,16 +101,28 @@ class Workspaces extends EventEmitter {
     this.save();
     return w;
   }
-  // Out of the list (Pylon moves its folder to the Trash); the last one stays.
-  remove(id) {
-    const w = this.get(id);
+  // Off the list, never deleted: its folder stays as it is, marked archived in its workspace.json,
+  // and restore brings it back. The last one stays.
+  archive(id) {
+    const w = this.items.find((x) => x.id === id);
     if (!w) throw new Error('No such workspace.');
     if (this.items.length < 2) throw new Error('Pylon keeps at least one workspace.');
-    this.items = this.items.filter((x) => x.id !== id);
+    this.items = this.items.filter((x) => x !== w);
+    w.archived = Date.now();
+    this.archived.push(w);
     if (this.current === id) this.current = this.items[0].id;
-    // Its folder goes to the Trash (main.js); its file goes now, so it's no longer a workspace.
-    try { fs.rmSync(META(path.join(this.root, w.folder)), { force: true }); } catch (e) { /* trashed next */ }
     this.save();
+    return w;
+  }
+  restore(id) {
+    const w = this.archived.find((x) => x.id === id);
+    if (!w) throw new Error('No such archived workspace.');
+    this.archived = this.archived.filter((x) => x !== w);
+    delete w.archived;
+    this.items.push(w);
+    this.items.sort((a, b) => (a.id === FIRST ? -1 : b.id === FIRST ? 1 : (a.created || 0) - (b.created || 0)));
+    this.save();
+    return w;
   }
   // A new name only: the folder keeps its name, since tasks' conversations are kept by folder.
   rename(id, name) {

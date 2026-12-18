@@ -84,6 +84,7 @@ const MI = {
   term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
   copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  archive: '<rect x="2.5" y="3" width="11" height="3" rx="0.8"/><path d="M3.5 6v6.2c0 .5.4.8.8.8h7.4c.5 0 .8-.3.8-.8V6M6.5 8.5h3"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
@@ -95,7 +96,7 @@ function renameRow(cls, lead) {
   return `<div class="${cls} renaming">${lead}<input class="rname" id="rnInput" value="${esc(RN.value)}" spellcheck="false" autocomplete="off" aria-label="Name"></div>${RN.err ? `<div class="rerr">${esc(RN.err)}</div>` : ''}`;
 }
 function menuItems() {
-  const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' || act === 'delete' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
+  const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
   if (RM.kind === 'sort') {
     const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
@@ -115,9 +116,9 @@ function menuItems() {
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
-  if (RM.confirm) return `<div class="conf">Delete <b>${esc(t.title)}</b>? Its conversation is deleted. Its files stay.</div><div class="cb"><button class="r" data-ract="delete-yes">Delete</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  if (RM.confirm) return `<div class="conf">Archive <b>${esc(t.title)}</b>? It leaves the list. Nothing is deleted: its conversation and files are kept.</div><div class="cb"><button class="r" data-ract="delete-yes">Archive</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   const working = t.status === 'running' || t.status === 'needs';
-  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + sep + mi('delete', 'trash', 'Delete…');
+  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + sep + mi('delete', 'archive', 'Archive…');
 }
 // A menu open in the sidebar may reach over the page, which is drawn above this window: while
 // it's open, this window's layer goes on top (see-through where it draws nothing).
