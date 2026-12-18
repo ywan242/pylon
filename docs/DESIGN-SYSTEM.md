@@ -315,6 +315,18 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
 
 **Keyboard key** `ui-kbd`: `--t-xs`, `--r-sm`, a `--line-strong` ring.
 
+### Messages between agents
+
+In a conversation only the user's own words are gray, on the right. What another agent wrote is an
+outlined box (`.msg`) as wide as the conversation, with its gray letter tile (`.amark`), name and time.
+- Up to four lines: shown whole. Longer: folded to its first line in bold, two gray ones and its
+  cards. Open, its name and Fold stay at the top while you read; folding doesn't move the page.
+- Several in a row: one box (`.msgs`), a row each. What this agent sent: one gray row (`.sent`).
+- Waiting for a step to end: the same box, with Send now. Never faded.
+- What it's about is a card (`.thing`, 208px, the same for every kind): a picture of it as it was sent,
+  its name, and one line (its size, its workspace when that's another, or "changed since", "archived",
+  "can't be found"). A click opens the real one beside the conversation. More than three: two and "+3".
+
 ## Icons
 
 - Our own set, drawn on a 16px grid with a 1.5px stroke, round caps and joins, `currentColor`, no

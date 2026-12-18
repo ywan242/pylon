@@ -12,6 +12,7 @@ const T = {
   improve: params.get('improve') === '1', // Improve Pylon's first message: the agent changes Pylon itself
   b: params.get('b') || '', // in App Builder: the app being built
   solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
+  msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
   openChanges: new Set(), att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
@@ -20,6 +21,7 @@ const FLOAT = params.get('float') === '1';
 const ICONS = {
   file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.4"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
+  go: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>',
   up: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>',
   check: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>',
   chev: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>',
@@ -348,8 +350,127 @@ function outFiles(files, kb) {
     + '</div>';
 }
 // In the conversation: what a message carried. Click one to open it.
-// A message from another task (pyl tasks message, or a task it started): its name, which opens it.
-const fromLine = (f) => (f ? `<button class="youon youfrom" data-open="${esc(f.id)}" title="Open that task">From ${esc(f.name)}</button>` : '');
+/* A message between agents. Short: shown whole. Long: folded to its first line, two more and what's
+   attached; open: all of it, with its name and Fold at the top while you read. key: which one it
+   is, for what's open. m: { text, at, files, things }; who: { id, name }; o: { to: what this agent
+   sent, queued: the queue's id, row: in a box with others }. */
+const clockAt = (at) => { if (!at) return ''; const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`; };
+const amark = (name) => `<span class="amark" aria-hidden="true">${esc((String(name || '').trim()[0] || '?').toUpperCase())}</span>`;
+const plain = (l) => l.replace(/^\s*(#{1,6}\s+|[-*]\s+|>\s?)/, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').trim();
+const CAPS = (l) => /^[^a-z]{4,70}$/.test(l) && /[A-Z]{3}/.test(l); // a heading, as agents write them
+// Its first line (a long one: its first sentence), and what comes after in one run of words.
+function gist(text) {
+  const all = String(text || '').split('\n').filter((l) => l.trim() && !/^\s*```/.test(l));
+  const head = (l) => CAPS(l) || /^#{1,6}\s/.test(l), k = all.findIndex((l, i) => i > 1 && head(l)); // up to its first heading
+  const lines = (k > 0 ? all.slice(0, k) : all).filter((l, i) => !i || !head(l)).map(plain);
+  let first = lines[0] || '', rest = lines.slice(1).join(' ');
+  if (first.length > 180) { const m = /^.{20,180}?[.!?:](?=\s)/.exec(first), n = m ? m[0].length : first.lastIndexOf(' ', 170) > 20 ? first.lastIndexOf(' ', 170) : 170; rest = `${first.slice(n).trim()} ${rest}`; first = first.slice(0, n) + (m ? '' : '…'); }
+  return { first, rest: rest.slice(0, 500) };
+}
+const isLong = (text) => String(text || '').split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / 95), 0) > 4;
+// Agents write a heading right above its list, and go on right after it: each gets a paragraph of
+// its own, so md() draws them as headings and lists.
+function loose(text) {
+  return String(text || '').split(/(```[\s\S]*?(?:```|$))/).map((b, i) => {
+    if (i % 2) return b;
+    const out = [];
+    let was = '';
+    for (const l of b.split('\n')) {
+      const item = /^\s*([-*]|\d+[.)])\s+/.test(l), more = was === 'item' && /^\s{2,}\S/.test(l) && !item;
+      if (more) { out[out.length - 1] += ' ' + l.trim(); continue; }
+      const caps = !item && CAPS(l), k = !l.trim() ? '' : item ? 'item' : caps || /^#{1,6}\s/.test(l) ? 'head' : 'text';
+      if (k && was && (k !== was || k === 'head')) out.push('');
+      out.push(caps ? '#### ' + l.trim() : item ? l.replace(/^(\s*\d+)\)/, '$1.') : l);
+      was = k;
+    }
+    return out.join('\n');
+  }).join('');
+}
+const CARD_ICON = {
+  pic: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>',
+  file: ICONS.file.replace('width="13" height="13"', 'width="18" height="18"'),
+};
+// What one card's picture is, asked for once: undefined while it comes.
+function cardGet(k, cmd, arg) {
+  if (!(k in T.cards)) { T.cards[k] = undefined; call(cmd, arg).then((x) => { T.cards[k] = x || null; drawSoon(); }).catch(() => { T.cards[k] = null; }); }
+  return T.cards[k];
+}
+// The cards of a message: the things it's about, then its files. { name, sub, pic, icon, attrs, cls }
+function cardsOf(m) {
+  const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet' }, t = T.task || {};
+  const things = (m.things || []).map((x) => {
+    const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
+    const src = x.pic ? cardGet('pic:' + x.pic, 'thing-pic', x.pic) : '';
+    const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : '';
+    const sub = [KINDS[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.away || (now.state === 'changed' ? 'changed since' : x.sub)].filter(Boolean).join(' · ');
+    const icon = (t.thingIcons || {})[x.kind];
+    return { name: now.title, sub, pic, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
+  });
+  const files = (m.files || []).map((p) => {
+    const name = p.split('/').pop(), img = IS_IMG.test(p), c = cardGet('file:' + p, 'attach-card', p), gone = c === null;
+    const ext = (/\.([a-z0-9]{1,5})$/i.exec(name) || [])[1];
+    const pic = c && c.pic ? `<img src="${esc(c.pic)}" alt="">` : img && !gone ? '' : `<span class="pvfile">${esc((ext || 'File').toUpperCase())}</span>`;
+    if (c && c.pic) T.thumbs[p] = T.thumbs[p] || c.pic;
+    return { name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
+  });
+  return things.concat(files);
+}
+const cardHtml = (c) => `<button class="thing${c.cls}" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
+function thingsHtml(m, key, all) {
+  const l = cardsOf(m);
+  if (!l.length) return '';
+  const few = !all && l.length > 3 && !T.allCards.has(key);
+  return `<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
+}
+const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini">${c.mini || c.icon}</span>` : ''; };
+function msgHtml(m, who, key, o) {
+  o = o || {};
+  const long = isLong(m.text), open = T.msgs.has(key), fold = (label) => `<button class="ui-button quiet sm mfold${open ? ' up' : ''}" data-msg="${esc(key)}" aria-expanded="${open}">${label}${ICONS.chev}</button>`;
+  const can = long || o.to || o.row; // what there's something to fold
+  const head = `<div class="mh">${amark(who.name)}${o.to ? '<span class="to">To</span>' : ''}<button class="mname" data-open="${esc(who.id)}" title="Open that conversation">${esc(who.name)}</button><span class="t">${esc(clockAt(m.at))}</span><span class="ui-spacer"></span>${can ? fold(open ? 'Fold' : 'Show all') : ''}</div>`;
+  const g = gist(m.text);
+  const body = open || !long ? `<div class="rich">${md(loose(m.text))}</div>${thingsHtml(m, key, open)}` : `<div class="mt1">${esc(g.first)}</div>${g.rest ? `<div class="mt2">${esc(g.rest)}</div>` : ''}${thingsHtml(m, key)}`;
+  const foot = o.queued ? `<div class="qf"><span>Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>` : open && long ? `<div class="mf">${fold('Fold')}</div>` : '';
+  return `<div class="msg${open ? ' open' : ''}" data-mkey="${esc(key)}">${head}<div class="mb">${body}</div>${foot}</div>`;
+}
+// Several from agents, one after another: a box with a row each; a click opens that one in place.
+function msgsHtml(list) {
+  return `<div class="msgs">${list.map(({ s, key }) => {
+    if (T.msgs.has(key)) return msgHtml(s, s.from, key, { row: true });
+    const g = gist(s.text);
+    return `<button class="mr" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${amark(s.from.name)}<span class="c"><span class="l"><b>${esc(s.from.name)}</b>${esc(g.first)}</span>${g.rest ? `<span class="l s">${esc(g.rest)}</span>` : ''}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
+  }).join('')}</div>`;
+}
+// What this agent sent: a line; open, as the one who got it sees it.
+function sentHtml(s, key) {
+  if (T.msgs.has(key)) return msgHtml(s, s.to, key, { to: true });
+  const first = gist(s.text).first || (s.files || []).map((p) => p.split('/').pop()).join(', ');
+  return `<button class="sent" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${ICONS.go}<b>Sent to ${esc(s.to.name)}</b><span class="x">${esc(first)}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
+}
+// One opened or folded: what was clicked stays where it is; folded from further down, its top comes
+// back into view, so the page doesn't jump.
+function foldMsg(key) {
+  const sc = $('scroller'), at = () => [...document.querySelectorAll('[data-mkey]')].find((x) => x.dataset.mkey === key), top = sc.getBoundingClientRect().top;
+  const y = Math.max(at() ? at().getBoundingClientRect().top : top, top + 8);
+  if (T.msgs.has(key)) T.msgs.delete(key); else T.msgs.add(key);
+  T.still = true; renderTask(); T.still = false;
+  const now = at();
+  if (!now) return;
+  sc.scrollTop += now.getBoundingClientRect().top - y;
+  T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  const b = now.matches('[data-msg]') ? now : now.querySelector('[data-msg]');
+  if (b) b.focus({ preventScroll: true });
+}
+// A card clicked: the real thing beside the conversation. An archived one is brought back first.
+async function openThing(b) {
+  const back = b.dataset.arch !== undefined;
+  if (back && !(await ui.confirm('Bring it back?', `“${b.title}” is archived. It goes back where it was, and opens.`, 'Bring back'))) return;
+  try {
+    const r = await call('thing-open', { id: T.id, key: b.dataset.thing, restore: back });
+    if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; }
+  } catch (e) { toast(e.message); }
+  reload();
+}
 function youFiles(list) {
   if (!list || !list.length) return '';
   return `<div class="youfiles">${list.map((p) => {
@@ -703,10 +824,10 @@ function sayHtml(text, t) {
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 function stepHtml(s, i, t, n, one) {
-  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${fromLine(s.from)}${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
+  if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
+  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
-  // Pictures and files it sent another agent, with who they went to.
-  if (s.kind === 'sent') return `<div class="sentto"><button class="youon youfrom" data-open="${esc(s.to.id)}" title="Open that conversation">Sent to ${esc(s.to.name)}</button>${youFiles(s.files)}</div>`;
+  if (s.kind === 'sent') return sentHtml(s, 'm' + i);
   // What a turn made, under its answer (the ones still there).
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
@@ -1084,6 +1205,9 @@ function crewHtml(g, t) {
   flush();
   return `<div class="crew">${html}</div>`;
 }
+// The command that only sent a message: the message itself is there, right after it.
+const SENT_CMD = /^\s*(?:\S*\/)?pyl (agents|tasks) (message|msg|say|reply)\b/;
+const sentHere = (t, s, i) => s.kind === 'cmd' && s.state !== 'run' && s.state !== 'error' && SENT_CMD.test(s.cmd || '') && parts(s.cmd).every((c) => SENT_CMD.test(c)) && /^(Sent to [^\n]+(\n|$))+$/.test(String(s.out || '').trim()) && t.steps.slice(i + 1, i + 12).some((x) => x.kind === 'sent');
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
   const cards = (t.changes || []).slice();
@@ -1101,6 +1225,7 @@ function stepsHtml(t) {
       if (g && g.crew) g.steps.push({ s, i }); else items.push({ cmd: false, crew: true, s, i, steps: [{ s, i }] });
       return;
     }
+    if (sentHere(t, s, i)) return;
     if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
     const read = s.cmd.match(/^read (\S+)$/);
@@ -1118,6 +1243,13 @@ function stepsHtml(t) {
     html += until(items[j].s.at);
     if (!items[j].cmd) {
       const s = items[j].s;
+      const from = (x) => x && !x.cmd && x.s.kind === 'you' && x.s.from;
+      if (from(items[j]) && from(items[j + 1])) {
+        const list = [];
+        while (from(items[j])) { list.push({ s: items[j].s, key: 'm' + items[j].i }); j++; }
+        html += msgsHtml(list);
+        continue;
+      }
       html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
       j++; continue;
     }
@@ -1207,7 +1339,8 @@ function renderTask() {
   const fresh = t.kind === 'agent' && !(t.steps || []).length;
   let h = t.kind === 'agent' && !t.prompt
     ? `<div class="aintro"><div class="ai-n">${esc(t.name)}</div>${t.about ? `<div class="ai-a">${esc(t.about)}</div>` : ''}${fresh ? '<div class="ai-h">Tell it what to do first. It keeps one conversation and remembers what matters, so you can come back to it any time.</div>' : ''}</div>`
-    : youFiles(t.attached) + `<div class="you">${fromLine(t.from)}${esc(t.prompt)}</div>`;
+    : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
+    : youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
@@ -1221,7 +1354,7 @@ function renderTask() {
   else if (t.status === 'running' && !T.liveAt) { h += `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${fromLine(m.from)}${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1434,6 +1567,9 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
   if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
   if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {}); return; }
+  if ((b = el('[data-thing]'))) { openThing(b); return; }
+  if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
+  if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
   if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }

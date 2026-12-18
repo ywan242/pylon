@@ -1038,7 +1038,7 @@ function taskPages(task) {
       let m;
       while ((m = re.exec(ran(st.cmd)))) { const p = TB.sheets.resolve(m[1] || m[2] || m[3], pylon.taskDir(task.id)); if (p) sheetAt[p] = Math.max(sheetAt[p] || 0, st.at || 0); if (p && !seen.includes(p)) seen.push(p); }
     }
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && sameWs(x, tw) && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
     for (const p of seen) {
       if (shut('sheet:' + p, sheetAt[p])) continue;
       let x = sheetTab(p, tw);
@@ -1102,6 +1102,14 @@ function taskPages(task) {
       try { name = bundle(wsOfTask(task)).apps.get(c).name; } catch (e) { /* has problems */ }
       pages.push(Object.assign({ key: 'app:' + c, tab: x.id, kind: 'userapp', conn: '', name, title: name }, look({ id: 'app:' + c, name })));
     }
+  }
+  // A design, note or sheet of another workspace, opened from a message's card.
+  for (const x of tabs.all()) {
+    const k = !x.wc.isDestroyed() && x.taskOf === task.id && !sameWs(x, tw) && (kindOf(x) === 'design' || kindOf(x) === 'note' ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
+    if (!k) continue;
+    const c = k === 'design' ? designsConn() : k === 'note' ? notesConn() : sheetsConn();
+    const name = k === 'design' ? (() => { try { return THINGS.store('design', pageWs(x)).meta(param(x, 'd')).title; } catch (e) { return param(x, 'd'); } })() : path.basename(param(x, k === 'note' ? 'f' : 'sheet')).replace(/\.[^.]+$/, '');
+    pages.push(Object.assign({ key: 'tab:' + x.id, tab: x.id, kind: k, conn: '', name, title: `${name} · ${workspaces.of(pageWs(x)).name}` }, c ? look(c) : {}));
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
@@ -2698,6 +2706,7 @@ function pylContext(body, note) {
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     files: Array.isArray(body.files) ? body.files : [], // a message's (--file), read by pyl
+    attach: (Array.isArray(body.attach) ? body.attach : []).map(String), // and the designs, notes and sheets it names (--attach)
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
@@ -3180,7 +3189,7 @@ function agentSystem(task) {
     `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
-    'A message to an agent can carry pictures and files: --file <path>, once for each. Send a picture when it shows what words can\'t (a layout, a fault on screen); the user sees it in both conversations. The other agent keeps a copy, also in another workspace.',
+    'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note or sheet>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
     'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.',
     im ? improvePrompt(im) : ''].filter(Boolean).join('\n\n');
 }
@@ -3712,6 +3721,7 @@ function attachMove(task, x) {
 // Files sent with a message by pyl (--file): their names and contents, which pyl read as the sender.
 function attachSent(task, x) {
   const list = (Array.isArray(x) ? x : []).filter((f) => f && typeof f.data === 'string').slice(0, 10);
+  if (list.length) attachedDir(task); // refused before anything is kept
   return attachMove(task, list.map((f) => attachSave({ name: String(f.name || '').replace(/^\.+/, ''), data: Buffer.from(f.data, 'base64') }).path));
 }
 // by: the agent that sent them, when it wasn't the user.
@@ -3772,7 +3782,7 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, from: m.from, by: m.by })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, from: m.from, by: m.by })));
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
@@ -3781,7 +3791,7 @@ function takeInbox(id) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
-  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
+  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
   trace('inbox ' + id, { messages: q.length });
   return q.map(queuedText).join('\n\n');
 }
@@ -3790,22 +3800,68 @@ function takeInbox(id) {
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
-const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>" (--file <path> sends a picture or file with it). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
-// sent: files with it (pyl read them): copies go in the receiver's folder, and both conversations show them.
-function messageTask(fromTask, task, text, sent) {
-  const from = fromOf(fromTask);
+const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, picture or file with it; put the outcome in the first line). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
+// Designs, notes and sheets attached to one (things.js).
+const TH = require('./things');
+const THINGS = TH.things({
+  bundle: (ws) => bundle(ws), ran: (c) => ran(c), dir: file('sent'),
+  staging: () => { fs.mkdirSync(ATT_DIR, { recursive: true }); return ATT_DIR; },
+  shot: (item, board, store) => shotDesign(item, board, store),
+  may: (p, ws) => {
+    try { pylon.mayTouch(p); } catch (e) { return false; }
+    return !sourcesShut(null).concat(workspaces.list().filter((w) => w.id !== ws).map((w) => workspaces.dir(w.id))).some((d) => KEEP.within(p, KEEP.real(d)));
+  },
+  shrink: (f, side) => { const img = nativeImage.createFromPath(f), { width } = img.getSize(); return (width > side ? img.resize({ width: side, quality: 'best' }) : img).toJPEG(82); },
+});
+// What the receiver is told of each: how to read it here, or where its copy is.
+function thingLines(list, by) {
+  if (!list.length) return '';
+  const READ = { design: (x) => `pyl designs shot "${x.item}" shows it, pyl designs read "${x.item}" its pages`, note: (x) => `pyl notes read "${x.item}"`, sheet: (x) => `pyl sheet read "${x.item}"` };
+  return `[“${by}” attached:\n${list.map((x) => `- the ${x.thing.kind} “${x.thing.title}”: ${x.at ? `it's in the workspace ${workspaces.of(x.thing.ws).name}, so here is a copy of it as it is now: ${x.at}` : READ[x.thing.kind](x.thing)}`).join('\n')}]`;
+}
+// A thing's copy, put in the receiver's Attached folder under a name not taken there.
+function copyIn(task, from) {
+  const dir = attachedDir(task), ext = fs.statSync(from).isDirectory() ? '' : path.extname(from), base = path.basename(from, ext);
+  let to = path.join(dir, base + ext);
+  for (let n = 2; fs.existsSync(to); n++) to = path.join(dir, `${base} ${n}${ext}`);
+  fs.renameSync(from, to);
+  return to;
+}
+// sent: files with it (pyl read them): copies go in the receiver's folder. attach: the names of
+// designs, notes and sheets; one the sender made and names in quotes goes with it by itself, inside
+// one workspace only. Both conversations show the message and all that came with it. Gives the things.
+async function messageTask(fromTask, task, text, sent, attach) {
+  const from = fromOf(fromTask), ws = wsOfTask(fromTask), away = ws !== wsOfTask(task);
+  const all = (attach && attach.length) || (!away && /["“]/.test(text)) ? THINGS.all(ws) : [];
+  const found = [];
+  for (const x of (attach || []).map((n) => THINGS.find(n, ws, all)).concat(away ? [] : THINGS.named(fromTask, text, all))) if (!found.includes(x)) found.push(x);
+  if (found.length > TH.MOST) throw Object.assign(new Error(`At most ${TH.MOST} things in a message. Nothing was sent.`), { code: 64 });
+  if (found.length && away) attachedDir(task);
+  const list = found.length ? await THINGS.ready(found, away) : [];
+  task = conns.task(task.id);
+  if (!task || task.archived) throw new Error('That conversation was archived meanwhile. Nothing was sent.');
   const files = attachSent(task, sent);
-  const full = messageFor(from, files.length ? text + '\n\n' + attachLines(files, from.name) : text);
-  const withFiles = files.length ? { files } : {};
-  if (files.length) conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([{ kind: 'sent', to: fromOf(task), files, at: Date.now() }]) });
+  for (const x of list) if (x.copy) { const d = path.dirname(x.copy); x.at = copyIn(task, x.copy); fs.rmSync(d, { recursive: true, force: true }); }
+  const full = messageFor(from, [text, thingLines(list, from.name), attachLines(files, from.name)].filter(Boolean).join('\n\n'));
+  const got = list.map((x) => x.thing);
+  const withIt = Object.assign({}, files.length ? { files } : {}, got.length ? { things: got } : {});
+  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt)]) });
   if ((taskRunners.get(task.id) || {}).busy) {
     const q = (conns.task(task.id) || task).queue || [];
-    conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }, withFiles)]) });
+    conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }, withIt)]) });
     pushState();
-    return 'queued';
+  } else runTask(task, full, false, Object.assign({ text, from }, withIt));
+  return got;
+}
+// How the things in a conversation are now, for its cards: by kind, workspace and name.
+const thingKey = (x) => `${x.kind}|${x.ws}|${x.item}`;
+function thingsNow(task) {
+  const out = {};
+  for (const s of (task.steps || []).concat(task.queue || [])) for (const x of s.things || []) {
+    const k = thingKey(x) + '|' + x.at;
+    if (!out[k]) { try { out[k] = Object.assign(THINGS.now(x), { away: x.ws === wsOfTask(task) ? '' : workspaces.of(x.ws).name }); } catch (e) { out[k] = { title: x.title, state: 'gone', away: '' }; } }
   }
-  runTask(task, full, false, Object.assign({ text, from }, withFiles));
-  return 'sent';
+  return out;
 }
 // A message to a task, from its page or a script (pyl tasks message). Written while a card waits (a
 // sign-in, a key, a payment, an approval): the card is answered Not now (No for an approval), and
@@ -3979,7 +4035,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -6389,7 +6445,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        ...stepUses(task), files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...stepUses(task), thingNow: thingsNow(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -6498,6 +6554,27 @@ async function pageCommand(t, cmd, arg) {
       const out = [];
       for (const f of r.filePaths.slice(0, 20)) { try { out.push(attachSave({ path: f })); } catch (e) { out.push({ error: e.message }); } }
       return out;
+    }
+    // A file's card in a message: its picture and what it is; null once it's gone.
+    case 'attach-card': {
+      const f = inAtt(a);
+      if (!f) return null;
+      const size = fs.statSync(f).size, img = IMG_EXT.test(f) ? nativeImage.createFromPath(f) : null, d = img && !img.isEmpty() ? img.getSize() : null;
+      return { pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
+    }
+    case 'thing-pic': return THINGS.pic(a);
+    // A card of a design, a note or a sheet, clicked: the real one, beside the conversation it's in.
+    case 'thing-open': {
+      const task = conns.task(String(a.id || ''));
+      const x = task && (task.steps || []).concat(task.queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
+      if (!x) throw new Error('That isn’t there any more.');
+      if (a.restore) THINGS.restore(x);
+      if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error('That isn’t there any more.');
+      const S = THINGS.store(x.kind, x.ws), p = x.kind === 'sheet' ? path.join(S.dir, path.basename(x.item)) : '', key = `${x.kind}:${p || x.item}`;
+      if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
+      const o = { task: task.id, ws: x.ws };
+      const tab = x.kind === 'design' ? openDesign(x.item, o) : x.kind === 'note' ? openNote(x.item, o) : openSheet(p, o);
+      return { tab: tab ? tab.id : '' };
     }
     case 'attach-thumb': { const f = inAtt(a); return f && IMG_EXT.test(f) ? attachThumb(f) : ''; }
     // A picture large, for looking at it in the task (big enough for a full screen).

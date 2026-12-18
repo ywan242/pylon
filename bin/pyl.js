@@ -128,18 +128,26 @@ async function runWith(body, r, cmd) {
 
 // pyl agents message … --file <path> (and pyl tasks message): the files are read here, in the caller's
 // own process and sandbox, and their contents sent. Pylon opens no path an agent names, so an agent
-// can send only what it can read itself.
+// can send only what it can read itself. --attach takes a file too, or the name of a design, a note or
+// a sheet, which Pylon finds in the agent's workspace.
 const SEND_MAX = 20 * 1024 * 1024, SEND_FILES = 10;
 function takeFiles(argv) {
-  const rest = [], files = [];
+  const rest = [], files = [], attach = [];
   let total = 0;
   const stop = (why) => { process.stderr.write(`pyl: ${why}\n`); process.exit(64); };
   for (let i = 0; i < argv.length; i++) {
-    const eq = /^--file=([\s\S]*)$/.exec(argv[i]);
-    if (argv[i] !== '--file' && !eq) { rest.push(argv[i]); continue; }
-    const given = eq ? eq[1] : argv[++i];
-    if (!given) stop('--file needs a path: --file <picture or file>');
+    const eq = /^--(file|attach)=([\s\S]*)$/.exec(argv[i]);
+    if (argv[i] !== '--file' && argv[i] !== '--attach' && !eq) { rest.push(argv[i]); continue; }
+    const any = eq ? eq[1] === 'attach' : argv[i] === '--attach';
+    const given = eq ? eq[2] : argv[++i];
+    if (!given) stop(any ? '--attach needs a name or a path: --attach "<design, note, sheet>" or --attach <picture or file>' : '--file needs a path: --file <picture or file>');
     const f = path.resolve(given.replace(/^~(?=$|\/)/, os.homedir()));
+    if (any) {
+      let st = null;
+      try { st = fs.statSync(f); } catch (e) { /* a name, or a path that's wrong (said below) */ }
+      const pathLike = /^(~|\.{0,2})\//.test(given);
+      if (/^(designs?|notes?|sheets?):/i.test(given) || (!st && !pathLike) || (st && st.isDirectory())) { attach.push(st && pathLike ? f : given); continue; }
+    }
     let data;
     try {
       const st = fs.statSync(f);
@@ -151,7 +159,7 @@ function takeFiles(argv) {
     files.push({ name: path.basename(f), data: data.toString('base64') });
     if (files.length > SEND_FILES) stop(`At most ${SEND_FILES} files in a message. Nothing was sent.`);
   }
-  return { rest, files };
+  return { rest, files, attach };
 }
 
 // Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
@@ -184,8 +192,8 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
   }
   const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd(), quiet: quiet() };
   if ((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) {
-    const { rest, files } = takeFiles(argv);
-    if (files.length) Object.assign(body, { argv: rest, files });
+    const { rest, files, attach } = takeFiles(argv);
+    if (files.length || attach.length) Object.assign(body, { argv: rest, files, attach });
   }
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {

@@ -171,8 +171,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .cclip { overflow: clip; }
 .side2 .convo { max-width: none; margin: 0; padding: var(--s-5); }
 .you { align-self: flex-end; max-width: 80%; background: var(--bg-soft); box-shadow: var(--e-0); border-radius: var(--r-xl); padding: var(--s-2) var(--s-3); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.you .youfrom { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); max-width: 100%; text-align: left; cursor: default; }
-.you .youfrom:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .you .youon { display: block; color: var(--text-faint); font-size: var(--t-sm); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A line in the conversation that isn't anyone's words: working, waiting, stopped, done. */
 .cline { color: var(--text-dim); display: flex; align-items: center; gap: 10px; }
@@ -203,9 +201,9 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .send:hover, .stopb:hover { background: color-mix(in srgb, var(--solid) 86%, var(--bg)); }
 .send.off { opacity: 0.3; }
 .send.hid { display: none; }
-/* A message sent while the task works, waiting: faded, with Send now under it. */
+/* A message sent while the task works, waiting: with Send now under it. */
 .queued { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
-.queued .you { max-width: 100%; opacity: 0.6; }
+.queued .you { max-width: 100%; }
 .queued .qfoot { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-sm); color: var(--text-dim); }
 .stopb span { width: 10px; height: 10px; border-radius: 2px; background: var(--on-solid); }
 .dock { container-type: inline-size; }
@@ -548,14 +546,52 @@ body.float .send, body.float .stopb, body.float .bar2 .ic { width: var(--h-sm); 
 .att:hover .attx, .attx:focus-visible { display: grid; }
 body.dropping .bar2 { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
 .youfiles { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 80%; margin-bottom: calc(-1 * var(--s-1)); }
-/* Files an agent sent another: on its side of the conversation, under who they went to. */
-.sentto { align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 80%; }
-.sentto .youfrom { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--text-faint); cursor: default; }
-.sentto .youfrom:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.sentto .youfiles { align-self: flex-start; justify-content: flex-start; max-width: 100%; margin: 0; }
+/* A message between agents: an outlined box as wide as the conversation (only the user's own words
+   are gray, on the right), folded when it's long. docs/DESIGN-SYSTEM.md, Messages. */
+.amark { width: 20px; height: 20px; flex: none; border-radius: var(--r-sm); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-dim); display: grid; place-items: center; font-size: var(--t-xs); font-weight: 600; }
+.msg, .msgs { border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--bg); min-width: 0; }
+.mh { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 0 var(--s-2) 0 var(--s-3); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--bg); }
+.msg.open .mh { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--line); }
+.mh .mname { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.mh .mname:hover { text-decoration: underline; text-underline-offset: 2px; }
+.mh .t, .mh .to { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
+.mfold[aria-expanded=true]:not(:hover) { background: none; }
+.mfold svg { transition: transform var(--d-fast) var(--ease-out); } .mfold.up svg { transform: rotate(180deg); }
+.mb { padding: 0 var(--s-4) 14px 40px; user-select: text; overflow-wrap: anywhere; }
+.msg.open .mb { padding-top: var(--s-2); }
+.mt1 { font-weight: 500; line-height: 1.5; } .mt2 { color: var(--text-dim); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+.mf { padding: 0 var(--s-2) var(--s-2) 32px; margin-top: -6px; }
+.rich { line-height: 1.55; } .rich > * { margin: 0 0 var(--s-2); } .rich > :last-child { margin-bottom: 0; }
+.rich ul, .rich ol { padding-left: 20px; } .rich li { margin: 3px 0; } .rich code { font: var(--t-sm) var(--mono); background: var(--bg-soft); padding: 1px 4px; border-radius: var(--r-sm); } .rich p:has(> b:only-child) { margin-top: var(--s-4); margin-bottom: var(--s-1); } .rich > :first-child { margin-top: 0 !important; }
+.qf { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) var(--s-2) 40px; margin-top: -6px; font-size: var(--t-sm); color: var(--text-faint); }
+/* Cards: what a message is about. One size for every kind, always with a picture of it. */
+.things { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); }
+.thing { width: 208px; max-width: 100%; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: default; transition: box-shadow var(--d-fast) var(--ease-out); }
+.side2 .thing:not(.more) { width: min(208px, calc(50% - 5px)); min-width: 132px; }
+.thing:not(:disabled):hover { box-shadow: var(--e-1); } .thing[data-attview] { cursor: zoom-in; }
+.thing .pv { display: block; height: 124px; background: var(--bg-soft); border-bottom: 1px solid var(--line); overflow: hidden; }
+.thing .pv img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.thing .lb { display: flex; align-items: center; gap: var(--s-2); height: 48px; padding: 0 10px; } .thing .lb > svg { flex: none; color: var(--text-dim); }
+.thing .ln { min-width: 0; line-height: 16px; } .thing .ln b, .thing .ln small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .thing .ln b { font-weight: 500; } .thing .ln small { font-size: var(--t-sm); color: var(--text-faint); }
+.thing.arch .pv > * { opacity: 0.45; } .thing.gone { background: var(--bg-soft); } .thing.gone b { color: var(--text-dim); } .thing.gone .pv > * { opacity: 0.45; }
+.thing.more { width: 88px; display: grid; place-items: center; color: var(--text-dim); font-weight: 500; }
+.pvnote { display: block; padding: 12px 14px; font-size: 9px; line-height: 13px; color: var(--text-dim); } .pvnote b { display: block; color: var(--text); font-size: 12px; line-height: 16px; margin-bottom: 4px; font-weight: 600; }
+.pvsheet { width: 100%; border-collapse: collapse; font-size: 9px; color: var(--text-dim); background: var(--bg); font-variant-numeric: tabular-nums; } .pvsheet td { border: 1px solid var(--line); height: 18px; padding: 0 6px; white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis; } .pvsheet tr:first-child td { font-weight: 600; color: var(--text); background: var(--bg-soft); }
+.thing .pvfile { display: grid; place-items: center; width: 56px; height: 68px; margin: 28px auto 0; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line-strong); color: var(--text-dim); font-size: var(--t-sm); font-weight: 600; }
+/* A row each: several messages one after another, and what this agent sent. */
+.msgs > * { border-radius: 0; } .msgs > .msg { border-width: 0; } .msgs > :not(:first-child) { border-top: 1px solid var(--line); }
+.msgs > :first-child, .msgs > :first-child .mh { border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0; } .msgs > :last-child { border-radius: 0 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px); } .msgs > .msg:not(:first-child) .mh { border-radius: 0; }
+.mr, .sent { display: flex; align-items: center; gap: var(--s-2); width: 100%; border: 0; color: var(--text); font: inherit; text-align: left; cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
+.mr { min-height: 56px; padding: var(--s-2) var(--s-3); background: none; } .mr:hover { background: var(--hover); }
+.mr .c { flex: 1; min-width: 0; line-height: 18px; } .mr .l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mr b { font-weight: 600; margin-right: var(--s-2); } .mr .s { color: var(--text-dim); }
+.mr .t, .sent .t { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; } .mr > svg, .sent > svg { color: var(--text-faint); flex: none; }
+.mini { width: 52px; height: 34px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); overflow: hidden; flex: none; background: var(--bg-soft); display: grid; place-items: center; color: var(--text-dim); } .mini img { width: 100%; height: 100%; object-fit: cover; object-position: top left; } .mini .chip img { object-fit: contain; }
+.sent { min-height: 36px; padding: 0 10px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); } .sent:hover { background: var(--hover); }
+.sent b { font-weight: 500; color: var(--text); white-space: nowrap; } .sent .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sent .mini { width: 36px; height: 24px; } .sent .mini .chip { transform: scale(0.8); }
 .yimg { width: 88px; height: 88px; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-soft); box-shadow: var(--e-0); padding: 0; transition: box-shadow var(--d-fast) var(--ease-out); }
 .yimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .yfile { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-lg); box-shadow: var(--e-0); background: var(--bg); color: var(--text); max-width: 240px; transition: box-shadow var(--d-fast) var(--ease-out); }
+.yfile svg { flex: none; }
 .yfile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yimg:hover, .yfile:hover { box-shadow: var(--e-1); }
 body.float .att, body.float .att.img, body.float .att.wait { height: 40px; }

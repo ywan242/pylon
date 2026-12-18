@@ -52,7 +52,7 @@ function entries(task, since, whole) {
     else if (x.kind === 'cmd') add(x.at, 'ran', `${x.desc ? x.desc + ' — ' : ''}${whole ? x.cmd : line(x.cmd, 300)}${x.state === 'error' ? ' (failed)' : ''}${x.out ? `\n    → ${whole ? cut(x.out, 20000) : line(x.out, 240)}` : ''}`);
     else if (x.kind === 'agent') add(x.at, 'sent a subagent', `${x.title || ''}${x.out ? `\n    → ${whole ? x.out : line(x.out, 600)}` : ''}`);
     else if (x.kind === 'files') add(x.at, 'made or changed', (x.names || []).join(', '));
-    else if (x.kind === 'sent') add(x.at, `sent files to “${x.to.name}”`, (x.files || []).join(', '));
+    else if (x.kind === 'sent') add(x.at, `wrote to “${x.to.name}”`, [whole ? x.text : cut(x.text || '', 2000), ...(x.things || []).map((y) => `with the ${y.kind} “${y.title}”`), ...(x.files || [])].filter(Boolean).join('\n'));
     else if (x.kind === 'crew' && x.op === 'msg' && whole) add(x.at, `In the crew, ${x.from}${x.to ? ` to ${x.to}` : ''}`, x.text);
   }
   return out;
