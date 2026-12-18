@@ -64,7 +64,8 @@ function patchKids(live, was, now) {
     else L[i].replaceWith(N[i].cloneNode(true));
   }
 }
-function grow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
+// An empty box is one line (its own CSS height), whatever height it had or however long its gray text.
+function grow(el) { el.style.height = 'auto'; if (!el.value) { el.style.height = ''; return; } el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
 // How long it took: seconds under a minute, then minutes, then hours and minutes.
 const took = (ms) => { const s = Math.round(ms / 1000), m = Math.round(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 // A connection's icon at 14 to 20px: the app's small drawing when it has one.
@@ -942,7 +943,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
     r.placeholder = T.ghost || hint;
     r.closest('.bar2').classList.toggle('ghost', !!T.ghost);
-    if (r.value !== keep) { r.value = keep; grow(r); }
+    if (r.value !== keep || !keep) { r.value = keep; grow(r); }
     if (T.ghost && T.suggested !== t.id + '|' + t.next) { T.suggested = t.id + '|' + t.next; r.focus(); }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
