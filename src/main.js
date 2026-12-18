@@ -3190,7 +3190,9 @@ function openOwn(p) {
     if (st.isFile()) plain = plain && /\.md$/i.test(p);
     else plain = plain && st.isDirectory() && !path.extname(p) && !fs.existsSync(path.join(p, 'Contents')); // no .app, named so or not
   } catch (e) { return false; }
-  if (plain) shell.openPath(p); else shell.showItemInFolder(p);
+  // A memory opens in the Mac's text editor: the file itself may name another app (its Open With).
+  if (plain && /\.md$/i.test(p)) execFile('/usr/bin/open', ['-t', p], () => {});
+  else if (plain) shell.openPath(p); else shell.showItemInFolder(p);
   return true;
 }
 function agentSystem(task) {

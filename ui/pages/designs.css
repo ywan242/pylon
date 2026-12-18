@@ -51,9 +51,11 @@
   --dot: rgba(16,17,20,.16);
   background: #ECECEF radial-gradient(circle, var(--dot) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
 @media (prefers-color-scheme: dark) { .canvas { --dot: rgba(255,255,255,.10); background-color: #1C1D21; } }
-.stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; align-items: flex-start; gap: 64px; padding: 40px; width: max-content; }
+.stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: grid; align-items: start; justify-items: start; gap: 64px; width: max-content; }
 .board { flex: none; }
-.board .bt { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); color: var(--text-faint); font-size: calc(var(--t-base) * var(--iz, 1)); transform-origin: 0 100%; white-space: nowrap; }
+.board .bt { display: flex; align-items: center; gap: var(--s-2); height: calc(22px * var(--iz, 1)); margin-bottom: calc(8px * var(--iz, 1)); column-gap: calc(8px * var(--iz, 1)); color: var(--text-faint); font-size: calc(var(--t-base) * var(--iz, 1)); line-height: 1.6; white-space: nowrap; overflow: hidden; }
+.board .bt b, .board .bt > span { overflow: hidden; text-overflow: ellipsis; }
+.board .bt > span:not(.dnote) { flex: 0 1000 auto; }
 .board .bt b { color: var(--text); font-weight: 500; }
 .board.sel .bt b { color: var(--accent-text); }
 .bframe { position: relative; background: var(--paper); box-shadow: 0 0 0 1px rgba(16,17,20,.10), 0 4px 16px -4px rgba(16,17,20,.18); }

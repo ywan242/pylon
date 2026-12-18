@@ -146,7 +146,7 @@ function boards() {
   S.sig = sig;
   S.h = {};
   if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState('No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
-  stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}">
+  stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}" style="width:${b.w}px">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
     <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}${WSQ}"></iframe>
     <div class="ov"><div class="mk"></div></div></div></section>`).join('');
@@ -195,7 +195,7 @@ function drawDraft() {
       if (sec) sec.remove();
       const miss = stage.querySelector('.ui-empty');
       if (miss) miss.remove();
-      stage.insertAdjacentHTML('beforeend', `<section class="board draftb" data-draft="${esc(D.board)}"><div class="bt"><b>${esc(D.title || D.board)}</b>${note}</div><div class="bframe" style="width:${D.w}px;height:600px"></div></section>`);
+      stage.insertAdjacentHTML('beforeend', `<section class="board draftb" data-draft="${esc(D.board)}" style="width:${D.w}px"><div class="bt"><b>${esc(D.title || D.board)}</b>${note}</div><div class="bframe" style="width:${D.w}px;height:600px"></div></section>`);
       sec = stage.querySelector('[data-draft]');
       S.draftN = 0;
       layout();
@@ -227,19 +227,58 @@ function drawDraft() {
 // The canvas: the stage is moved and scaled, not scrolled, so it pans freely in any direction.
 // S.px, S.py: where the stage's top left sits in the canvas, in screen pixels.
 const topPad = () => parseFloat(getComputedStyle(canvas).paddingTop) || 0;
+// Fit: the artboards in as many columns as show them best. All of them in view and centered when
+// they're readable so; else as many columns as stay readable, from the top, and scrolling goes down
+// them (S.tall). S.fit 'all': all in view however small (a second click on the percentage).
+const EDGE = 24, GAP = 64, LABEL = 30; // EDGE and LABEL (a title over its artboard) on screen, GAP on the stage
+const READ = 480; // an artboard is readable this wide on screen, or at two thirds of its size
+function fitPlan() {
+  const els = [...stage.querySelectorAll('.board > .bframe')].map((x) => ({ w: x.offsetWidth, h: x.offsetHeight }));
+  const W = canvas.clientWidth - 2 * EDGE, top = topPad() + EDGE, H = canvas.clientHeight - top - EDGE;
+  const n = els.length;
+  if (!n) return { cols: 1, zoom: 1, top };
+  const widest = Math.max(...els.map((x) => x.w)), read = Math.min(READ, widest * 2 / 3) / widest;
+  const at = (cols) => {
+    const cw = Array(cols).fill(0), rh = Array(Math.ceil(n / cols)).fill(0);
+    els.forEach((x, k) => { cw[k % cols] = Math.max(cw[k % cols], x.w); const r = Math.floor(k / cols); rh[r] = Math.max(rh[r], x.h); });
+    const sum = (a) => a.reduce((p, x) => p + x, 0) + GAP * (a.length - 1);
+    const wide = Math.min(1, W / sum(cw));
+    return { cols, wide, all: Math.min(wide, Math.max(0, H - LABEL * rh.length) / sum(rh)) };
+  };
+  const tries = els.map((x, k) => at(k + 1));
+  const best = tries.reduce((p, x) => (x.all > p.all + 0.001 ? x : p));
+  if (best.all >= read || S.fit === 'all') return { cols: best.cols, zoom: best.all, top };
+  const c = tries.filter((x) => x.wide >= read).pop() || tries[0];
+  return { cols: c.cols, zoom: c.wide, top, tall: true };
+}
 function layout() {
+  if (!canvas.clientWidth || !canvas.clientHeight) return; // not on screen: drawn once it is
   const z = S.zoom;
   if (S.fit) {
-    const w = stage.offsetWidth;
-    const fit = w ? Math.max(ZMIN, Math.min(1, (canvas.clientWidth - 8) / w)) : 1;
-    S.zoom = Math.round(fit * 100) / 100;
-    S.px = Math.max(0, (canvas.clientWidth - w * S.zoom) / 2);
-    S.py = topPad();
+    const p = fitPlan(), down = S.tall && S.down ? S.down : 0;
+    S.zoom = Math.max(S.fit === 'all' ? 0.02 : ZMIN, Math.floor(p.zoom * 100) / 100);
+    S.tall = !!p.tall; S.top = p.top;
+    stage.style.gridTemplateColumns = `repeat(${p.cols}, max-content)`;
+    stage.style.setProperty('--iz', String(1 / S.zoom)); // the titles' size, before it's measured
+    S.px = (canvas.clientWidth - stage.offsetWidth * S.zoom) / 2;
+    S.py = p.tall ? p.top - down * S.zoom : p.top + Math.max(0, (canvas.clientHeight - p.top - EDGE - stage.offsetHeight * S.zoom) / 2);
+    if (p.tall) clampDown();
+  } else if (S.cw) { // a canvas that changed size keeps what's in its middle there
+    S.px += (canvas.clientWidth - S.cw) / 2;
+    S.py += (canvas.clientHeight - S.ch) / 2;
   }
+  S.cw = canvas.clientWidth; S.ch = canvas.clientHeight;
   place();
   $('pct').textContent = Math.round(S.zoom * 100) + '%';
   if (z !== S.zoom) placeComposer();
 }
+// Down the columns: never past the first or the last. S.down: how far, on the stage.
+function clampDown() {
+  const last = canvas.clientHeight - EDGE - stage.offsetHeight * S.zoom;
+  S.py = Math.max(Math.min(S.top, last), Math.min(S.top, S.py));
+  S.down = (S.top - S.py) / S.zoom;
+}
+const fitNow = (how) => { S.fit = how || true; S.down = 0; layout(); };
 // Keeps some of the artboards in view, so they can't be panned away and lost.
 function place() {
   const w = stage.offsetWidth * S.zoom, h = stage.offsetHeight * S.zoom;
@@ -266,7 +305,7 @@ function setZoom(z, at) {
   layout();
 }
 function panBy(dx, dy, smooth) {
-  S.fit = false;
+  S.fit = false; S.down = 0;
   S.px += dx;
   S.py += dy;
   if (smooth) {
@@ -306,8 +345,8 @@ function marks() {
 // The Changes panel: a floating list of every change and how it's going. Closed, a small summary
 // takes its place.
 function panelOpen() {
-  if (S.panel === null) S.panel = localStorage.getItem('designs.panel') !== '0' && innerWidth > 760;
-  return S.panel;
+  if (S.panel === null && S.ch.length) S.panel = S.ch.some(live) && localStorage.getItem('designs.panel') !== '0' && innerWidth > 760; // not over the artboards when there's nothing in it
+  return !!S.panel;
 }
 function setPanel(on) { S.panel = on; try { localStorage.setItem('designs.panel', on ? '1' : '0'); } catch (e) { /* none */ } panel(); }
 function counts() {
@@ -557,6 +596,8 @@ canvas.addEventListener('wheel', (e) => {
     return;
   }
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+  // Down the columns: straight, and still fitted, so it follows the window's size.
+  if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; clampDown(); place(); return; }
   panBy(-dx, -dy);
 }, { passive: false });
 
@@ -597,7 +638,7 @@ canvas.addEventListener('click', (e) => {
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') setSpace(false); });
 window.addEventListener('blur', () => setSpace(false));
-window.addEventListener('resize', () => { if (S.fit) layout(); });
+new ResizeObserver(() => layout()).observe(canvas); // the window, or a panel beside it
 
 
 document.addEventListener('click', async (e) => {
@@ -607,7 +648,7 @@ document.addEventListener('click', async (e) => {
   const z = t.closest('[data-zoom]');
   if (z) {
     const i = ZOOMS.findIndex((x) => x >= S.zoom - 0.001);
-    if (z.dataset.zoom === 'fit') { S.fit = true; layout(); }
+    if (z.dataset.zoom === 'fit') fitNow(S.fit === true && S.tall ? 'all' : true);
     else if (z.dataset.zoom === 'in') setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS[i] > S.zoom + 0.001 ? i : i + 1)] || 2);
     else setZoom(ZOOMS[Math.max(0, i - 1)] || 0.25);
     return;
@@ -670,7 +711,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (typing || e.altKey) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
-  if (e.shiftKey && e.code === 'Digit1') { e.preventDefault(); S.fit = true; layout(); return; }
+  if (e.shiftKey && e.code === 'Digit1') { e.preventDefault(); fitNow(); return; }
   if (e.shiftKey && e.code === 'Digit0') { e.preventDefault(); setZoom(1); return; }
   if (e.key === 'Escape') { if (S.draft) cancelDraft(); else if (S.mode) setMode(null); else if (S.open) closeChange(); else if (S.sel) select(null); }
   else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setMode('ask'); }
