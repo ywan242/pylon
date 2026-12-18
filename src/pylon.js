@@ -2730,7 +2730,12 @@ function makePylon(o) {
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
       // Improve Pylon, from any workspace: by "improve" (or its id, to answer it).
       const imp = conns.tasks.find((x) => x.improve);
-      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? imp : seen.find((x) => x.id === argv[1]) || (imp && imp.id === argv[1] ? imp : null);
+      // From another workspace: an agent, or a task that wrote to this one, so it gets its answer.
+      // Only to write to; its record (show) stays its workspace's.
+      const me = ctx.task && conns.task(ctx.task);
+      const wroteMe = (id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id);
+      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? imp : seen.find((x) => x.id === argv[1]) || (imp && imp.id === argv[1] ? imp : null)
+        || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || null;
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
