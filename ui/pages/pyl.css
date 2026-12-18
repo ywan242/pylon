@@ -655,3 +655,9 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .reviewbtn:hover { color: var(--text); background: var(--hover); }
 .reviewbtn.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 500; }
 .rvb { margin-left: 6px; vertical-align: 1px; }
+
+/* An agent's page before its first turn: who it is and what it's for. */
+.aintro { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 18px; }
+.aintro .ai-n { font-size: var(--t-lg); font-weight: 600; color: var(--text); }
+.aintro .ai-a { color: var(--text-dim); }
+.aintro .ai-h { color: var(--text-faint); font-size: var(--t-sm); margin-top: 4px; }

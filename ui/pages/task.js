@@ -934,7 +934,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : 'Ask a follow-up';
+    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     patch($('dbox'), `<div>${qhtml}</div><div>` + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span>${reviewBtn(!!t.review)}</div>` : ''));
@@ -1200,7 +1200,12 @@ function renderTask() {
   // The conversation
   const scroller = $('scroller');
   const atEnd = T.atEnd;
-  let h = youFiles(t.attached) + `<div class="you">${fromLine(t.from)}${esc(t.prompt)}</div>`;
+  // An agent starts with no message of yours: its name and what it's for instead, and a word on how
+  // it works while it has had no turn yet.
+  const fresh = t.kind === 'agent' && !(t.steps || []).length;
+  let h = t.kind === 'agent' && !t.prompt
+    ? `<div class="aintro"><div class="ai-n">${esc(t.name)}</div>${t.about ? `<div class="ai-a">${esc(t.about)}</div>` : ''}${fresh ? '<div class="ai-h">Tell it what to do first. It keeps one conversation and remembers what matters, so you can come back to it any time.</div>' : ''}</div>`
+    : youFiles(t.attached) + `<div class="you">${fromLine(t.from)}${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
@@ -1217,11 +1222,11 @@ function renderTask() {
   for (const m of t.queue || []) h += `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${fromLine(m.from)}${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
-  if (t.files && t.files.length && !working && !t.turnAt) h += outFiles(t.files, kbOf);
+  if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
-  if (t.status === 'done' || t.status === 'failed') {
+  if ((t.status === 'done' || t.status === 'failed') && !fresh) {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
     h += `<div class="cline meta">${esc(bits.join(' · '))}</div>`;
   }

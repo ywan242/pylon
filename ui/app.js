@@ -84,6 +84,8 @@ const MI = {
   term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
   copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  memo: '<path d="M4 2.5h6l2.5 2.5v8.5H4zM6 7h4.5M6 9.5h4.5"/>',
+  agent: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/>',
   archive: '<rect x="2.5" y="3" width="11" height="3" rx="0.8"/><path d="M3.5 6v6.2c0 .5.4.8.8.8h7.4c.5 0 .8-.3.8-.8V6M6.5 8.5h3"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
@@ -114,11 +116,27 @@ function menuItems() {
     const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
     return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
   }
+  const conf = (text, act, label) => `<div class="conf">${text}</div><div class="cb"><button class="r" data-ract="${act}">${label}</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  if (RM.kind === 'ws') {
+    const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
+    if (!w) return '';
+    if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Workspaces brings it back.`, 'ws-archive-yes', 'Archive');
+    return mi('agent-new', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
+      + sep + mi('ws-new', 'plus', 'New workspace…') + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
+  }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
-  if (RM.confirm) return `<div class="conf">Archive <b>${esc(t.title)}</b>? It leaves the list. Nothing is deleted: its conversation and files are kept.</div><div class="cb"><button class="r" data-ract="delete-yes">Archive</button><button class="q" data-ract="cancel">Cancel</button></div>`;
+  if (RM.kind === 'agent') {
+    if (RM.confirm) return conf(`Archive <b>${esc(t.title)}</b>? It leaves the list${(S.tasks || []).some((x) => x.parent === t.id) ? ', with the agents under it' : ''}. Nothing is deleted: its conversation, memory and files are kept.`, 'delete-yes', 'Archive');
+    const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
+    return mi('rename', 'pen', 'Rename') + mi('agent-memory', 'memo', 'Memory') + mi('files', 'folder', 'Show files')
+      + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
+      + sep + mi('delete', 'archive', 'Archive agent…');
+  }
+  if (RM.confirm === 'agent') return conf(`Make <b>${esc(t.title)}</b> an agent? It keeps its conversation and files, and stays in the list as an agent you come back to, with its own memory.`, 'to-agent-yes', 'Make it an agent');
+  if (RM.confirm) return conf(`Archive <b>${esc(t.title)}</b>? It leaves the list. Nothing is deleted: its conversation and files are kept.`, 'delete-yes', 'Archive');
   const working = t.status === 'running' || t.status === 'needs';
-  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + sep + mi('delete', 'archive', 'Archive…');
+  return mi('rename', 'pen', 'Rename') + (working ? mi('stop', 'stop', 'Stop') : mi('again', 'again', 'Run again')) + mi('files', 'folder', 'Show files') + mi('to-agent', 'agent', 'Make it an agent…') + sep + mi('delete', 'archive', 'Archive…');
 }
 // A menu open in the sidebar may reach over the page, which is drawn above this window: while
 // it's open, this window's layer goes on top (see-through where it draws nothing).
@@ -147,10 +165,11 @@ function renderRowMenu() {
     renderSub();
     return;
   }
-  const r = (row.closest('.row, .trow') || row).getBoundingClientRect();
+  const r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
   const h = m.offsetHeight;
   m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
+  renderSub();
 }
 function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.sub = ''; RM.check = null; renderSide(); }
 
@@ -218,16 +237,27 @@ function renderSub() {
   let f = $('rowSub');
   const m = $('rowMenu');
   const item = m && RM.sub && m.querySelector(`[data-sub="${RM.sub}"]`);
-  if (!item || RM.kind !== 'multi' || RM.step === 'confirm') { if (f) f.remove(); return; }
+  if (!item || (RM.kind !== 'multi' && RM.kind !== 'agent') || RM.step === 'confirm') { if (f) f.remove(); return; }
   if (!f) { f = document.createElement('div'); f.id = 'rowSub'; f.className = 'rowmenu'; f.setAttribute('role', 'menu'); document.body.appendChild(f); }
-  put(f, subItems());
+  put(f, RM.kind === 'agent' ? agentSubItems() : subItems());
   const r = item.getBoundingClientRect(), mr = m.getBoundingClientRect(), w = f.offsetWidth, h = f.offsetHeight;
   const right = mr.right + 2 + w <= window.innerWidth - 8;
   f.style.left = (right ? mr.right + 2 : Math.max(8, mr.left - 2 - w)) + 'px';
   f.style.top = Math.max(8, Math.min(r.top - 4, window.innerHeight - h - 8)) + 'px';
 }
+// An agent's Move to workspace / Put under an agent: where it can go.
+function agentSubItems() {
+  const all = S.tasks || [], me = all.find((x) => x.id === RM.id);
+  if (!me) return '';
+  if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${wsDot(w)}<span class="name">${esc(w.name)}</span></button>`).join('');
+  const team = new Set([me.id]);
+  for (let grew = true; grew;) { grew = false; for (const x of all) if (x.agent && team.has(x.parent) && !team.has(x.id)) { team.add(x.id); grew = true; } }
+  const can = all.filter((x) => x.agent && x.ws === me.ws && !team.has(x.id));
+  return (me.parent ? `<button class="wsi" role="menuitem" data-ract="under:"><span class="name">On its own</span></button><div class="sep"></div>` : '')
+    + (can.length ? can.map((x) => `<button class="wsi" role="menuitem" data-ract="under:${esc(x.id)}"${x.id === me.parent ? ' disabled' : ''}><span class="av" style="background:${hue(x.title)}">${esc((x.title[0] || '?').toUpperCase())}</span><span class="name">${esc(x.title)}</span>${x.id === me.parent ? '<span class="k">Now</span>' : ''}</button>`).join('') : '<div class="conf">No other agents in this workspace yet.</div>');
+}
 document.addEventListener('mouseover', (e) => {
-  if (RM.kind !== 'multi' || !e.target.closest) return;
+  if ((RM.kind !== 'multi' && RM.kind !== 'agent') || !e.target.closest) return;
   if (e.target.closest('#rowSub')) return;
   const it = e.target.closest('#rowMenu [data-sub]');
   const sub = it ? it.dataset.sub : e.target.closest('#rowMenu .wsi') ? '' : RM.sub;
@@ -238,7 +268,7 @@ async function multiAct(act) {
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
   if (act === 'cancel') { closeMenu(); return; }
   if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
-  if (act === 'newws') { closeMenu(); WSM.open = true; WSM.edit = 'new'; renderWs(); return; }
+  if (act === 'newws') { closeMenu(); WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); return; }
   if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
   if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
   if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
@@ -293,25 +323,27 @@ document.addEventListener('contextmenu', (e) => {
   renderSide();
 });
 function startRename(kind, id) {
-  const x = kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
-  Object.assign(RN, { kind, id, value: kind === 'task' ? x.title : x.name, err: '', fresh: true });
+  Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' ? x.title : x.name, err: '', fresh: true });
   renderSide();
+  sideKeys(true).then(() => { const i = $('rnInput'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
 }
 async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
+    try { await api.invoke(kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
     catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
   RN.kind = ''; RN.id = ''; RN.err = '';
   renderSide();
+  sideKeys(false);
 }
 async function rowAct(act) {
   if (RM.kind === 'multi') return multiAct(act);
@@ -321,6 +353,11 @@ async function rowAct(act) {
   const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
   if (act === 'rename') { startRename(kind, id); return; }
   if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
+  if (act === 'to-agent') { RM.confirm = 'agent'; renderRowMenu(); return; }
+  if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; }
+  const err = (e) => sideToast(String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, ''));
+  if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
+  if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   closeMenu();
   if (act === 'task') api.invoke('task-new', c ? c.id : '');
@@ -332,6 +369,14 @@ async function rowAct(act) {
   else if (act === 'again') api.invoke('row-task-again', id);
   else if (act === 'files') api.invoke('row-task-files', id);
   else if (act === 'delete-yes') api.invoke('row-task-delete', id);
+  else if (act === 'to-agent-yes') api.invoke('task-to-agent', id);
+  else if (act === 'agent-memory') api.invoke('agent-memory', id);
+  else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
+  else if (act === 'agent-new') newAgent(id, '');
+  else if (act === 'ws-memory') api.invoke('ws-memory', id);
+  else if (act === 'ws-reveal') api.invoke('ws-reveal', id);
+  else if (act === 'ws-new') { WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); }
+  else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
 document.addEventListener('keydown', (e) => {
@@ -360,57 +405,126 @@ document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest
 window.addEventListener('blur', () => { if (RM.kind) closeMenu(); });
 $('side').addEventListener('scroll', () => { if (RM.kind) closeMenu(); }, true);
 const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
-// The workspace switcher: the one shown; its pop-up switches, adds one (a name, then it's made and
-// shown), or opens Settings › Workspaces (rename, remove). Each has its own color, by its place.
+// Workspaces: each a label in the left panel you can fold, with its agents (a tree: an agent's team
+// under it) and then its tasks. Its + makes an agent there; its ⋯ has the rest. The one shown (its
+// apps and connections above) is the one you last opened something in, or clicked the name of.
 const WS_COLORS = ['#3B6FD8', '#1F8A5B', '#7A4E9C', '#B5602B', '#2C6E91', '#9C4E6A', '#5A6B2F', '#4E5A9C'];
-const WSM = { open: false, edit: '', err: '' }; // edit: '' | 'new'
+const WSM = { edit: '', err: '' }; // edit: 'new' while a new workspace's name is typed
+const AN = { ws: '', parent: '', name: '', about: '', err: '' }; // a new agent being named in a workspace
 const wsColor = (id) => WS_COLORS[Math.max(0, (S.ws.list.findIndex((w) => w.id === id))) % WS_COLORS.length];
 const wsDot = (w) => `<span class="wsdot" style="background:${wsColor(w.id)}">${esc((w.name[0] || '?').toUpperCase())}</span>`;
-const CHECK = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
-const SELECT = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></svg>';
-function renderWs() {
-  if (!S.ws) { put($('wsNav'), ''); return; }
-  const cur = S.ws.list.find((w) => w.id === S.ws.cur) || S.ws.list[0];
-  let h = `<button class="wsb ${WSM.open ? 'open' : ''}" id="wsBtn" title="${esc(cur.name)} · ${esc(cur.folder)}" aria-haspopup="menu" aria-expanded="${WSM.open}">${wsDot(cur)}<span class="name">${esc(cur.name)}</span><span class="sel">${SELECT}</span></button>`;
-  if (WSM.open) {
-    h += '<div class="wsmenu" role="menu">';
-    h += S.ws.list.map((w) => `<button class="wsi" role="menuitem" data-ws="${esc(w.id)}" title="${esc(w.folder)}">${wsDot(w)}<span class="name">${esc(w.name)}</span>${w.id === cur.id ? `<span class="ok">${CHECK}</span>` : ''}</button>`).join('');
-    h += '<div class="sep"></div>';
-    if (WSM.edit) {
-      h += `<input id="wsName" placeholder="Workspace name" spellcheck="false" autocomplete="off" aria-label="Workspace name">`;
-      if (WSM.err) h += `<div class="err">${esc(WSM.err)}</div>`;
-    } else {
-      h += `<button class="wsi dim" id="wsNew" role="menuitem"><span class="wsdot plain">${ICON.plus}</span><span class="name">New workspace</span></button>`;
-      h += `<button class="wsi dim" id="wsManage" role="menuitem"><span class="wsdot plain">${ICON.gear}</span><span class="name">Manage workspaces…</span></button>`;
-    }
-    h += '</div>';
-  }
-  put($('wsNav'), h);
-  const i = $('wsName');
-  if (i && document.activeElement !== i) { i.focus(); i.select(); }
+const CHEV = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6l3.5 3.5L11.5 6"/></svg>';
+const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
+let FOLD = new Set();
+try { FOLD = new Set(JSON.parse(localStorage.getItem('pylon.fold') || '[]')); } catch (e) { /* none folded */ }
+// A workspace's tasks: under a Tasks row of their own, open where you are (until you fold it).
+let TOPEN = {};
+try { TOPEN = JSON.parse(localStorage.getItem('pylon.tasksOpen') || '{}') || {}; } catch (e) { /* defaults */ }
+const tasksOpen = (ws) => (ws in TOPEN ? TOPEN[ws] : ws === S.ws.cur);
+const fold = (id, on) => { if (on) FOLD.add(id); else FOLD.delete(id); localStorage.setItem('pylon.fold', JSON.stringify([...FOLD])); };
+const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return WS_COLORS[h % WS_COLORS.length]; };
+function agentRow(t, depth) {
+  const on = S.activeTask === t.id;
+  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
+  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
+  const pad = `style="padding-left:${10 + depth * 16}px"`;
+  const av = `<span class="av" style="background:${hue(t.title)}">${esc((t.title[0] || '?').toUpperCase())}</span>`;
+  if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
 }
-function wsClose() {
-  const m = document.querySelector('.wsmenu:not(.leaving)');
-  WSM.open = false; WSM.edit = ''; WSM.err = ''; renderWs();
-  if (m) fadeOut(m, $('wsNav'));
+// A workspace's agents, each followed by its team, oldest first (an agent stays where you put it).
+function agentTree(list) {
+  const ids = new Set(list.map((t) => t.id)), out = [];
+  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => (a.created || 0) - (b.created || 0));
+  const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
+  walk('', 0);
+  return out.join('');
+}
+function newAgentRows() {
+  return `<div class="trow renaming anew"><span class="av plain">${PLUS}</span><input class="rname" id="anName" value="${esc(AN.name)}" placeholder="Agent name" spellcheck="false" autocomplete="off" aria-label="Agent name"></div>`
+    + `<div class="trow renaming anew sub"><input class="rname" id="anAbout" value="${esc(AN.about)}" placeholder="What it’s for (Enter to make it)" spellcheck="false" autocomplete="off" aria-label="What it’s for"></div>`
+    + (AN.err ? `<div class="rerr">${esc(AN.err)}</div>` : '');
+}
+function wsGroups() {
+  if (!S.ws) return '';
+  const all = S.tasks || [];
+  let h = S.ws.list.map((w) => {
+    const mine = all.filter((t) => t.ws === w.id), folded = FOLD.has(w.id) && AN.ws !== w.id, cur = w.id === S.ws.cur;
+    const n = mine.filter((t) => t.status === 'needs').length;
+    const label = RN.kind === 'ws' && RN.id === w.id ? renameRow('wsl', '')
+      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button><span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
+    if (folded) return `<div class="wsg">${label}</div>`;
+    const agents = mine.filter((t) => t.agent), tasks = mine.filter((t) => !t.agent);
+    const open = tasksOpen(w.id), busy = tasks.filter((t) => t.status === 'needs').length ? 'needs' : tasks.some((t) => t.status === 'running') ? 'running' : '';
+    const thead = tasks.length ? `<button class="trow tasksrow" data-tasksfold="${esc(w.id)}" aria-expanded="${open}"><span class="chev ${open ? '' : 'shut'}">${CHEV}</span><span class="name">Tasks</span>${open ? '' : cue(busy)}<span class="count">${tasks.length}</span></button>` : '';
+    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${AN.ws === w.id ? newAgentRows() : ''}${thead}${open ? tasks.map(taskRow).join('') : ''}${agents.length || tasks.length || AN.ws === w.id ? '' : '<div class="empty-side">No agents yet. + makes one.</div>'}</div></div>`;
+  }).join('');
+  if (WSM.edit) h += `<div class="wsg"><div class="wsl renaming"><input class="rname" id="wsName" placeholder="Workspace name" spellcheck="false" autocomplete="off" aria-label="Workspace name"></div>${WSM.err ? `<div class="rerr">${esc(WSM.err)}</div>` : ''}</div>`;
+  return h;
 }
 async function wsSubmit() {
   const name = (($('wsName') || {}).value || '').trim();
-  if (!name) { WSM.err = 'Enter a name.'; renderWs(); return; }
-  try {
-    await api.invoke('ws-new', name);
-    wsClose();
-  } catch (err) { WSM.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderWs(); }
+  if (!name) { WSM.edit = ''; WSM.err = ''; renderSide(); return; }
+  try { await api.invoke('ws-new', name); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
+  catch (err) { WSM.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderSide(); }
 }
+async function anSubmit() {
+  if (!AN.name.trim()) { AN.ws = ''; renderSide(); return; }
+  try { await api.invoke('agent-new', { ws: AN.ws, parent: AN.parent, name: AN.name, about: AN.about }); Object.assign(AN, { ws: '', parent: '', name: '', about: '', err: '' }); renderSide(); }
+  catch (err) { AN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderSide(); }
+}
+// A field in the panel takes the keys from the page beside it while it's open.
+const sideKeys = (on) => api.invoke('side-keys', on).catch(() => {});
+function newAgent(ws, parent) { fold(ws, false); Object.assign(AN, { ws, parent: parent || '', name: '', about: '', err: '' }); renderSide(); sideKeys(true).then(() => { const i = $('anName'); if (i) i.focus(); }); }
 document.addEventListener('keydown', (e) => {
-  if (e.target.id !== 'wsName') return;
-  if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
-  else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderWs(); }
+  const id = e.target.id;
+  if (id === 'wsName') {
+    if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
+  } else if (id === 'anName' || id === 'anAbout') {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); AN.ws = ''; renderSide(); sideKeys(false); }
+    else if (e.key === 'Enter' && id === 'anName') { e.preventDefault(); if (AN.name.trim()) $('anAbout').focus(); }
+    else if (e.key === 'Enter') { e.preventDefault(); anSubmit(); }
+  }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && WSM.open && e.target.id !== 'wsName') { wsClose(); $('wsBtn').focus(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = $('wsName').nextElementSibling; if (n && n.classList.contains('err')) n.remove(); } });
-document.addEventListener('mousedown', (e) => { if (WSM.open && !e.target.closest('#wsNav')) wsClose(); });
-window.addEventListener('blur', () => { if (WSM.open && !WSM.edit) wsClose(); }); // a click on the page beside it
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = e.target.parentNode.nextElementSibling; if (n && n.classList.contains('rerr')) n.remove(); }
+  if (e.target.id === 'anName') AN.name = e.target.value;
+  if (e.target.id === 'anAbout') AN.about = e.target.value;
+  if ((e.target.id === 'anName' || e.target.id === 'anAbout') && AN.err) { AN.err = ''; const x = document.querySelector('.wsg .rerr'); if (x) x.remove(); }
+});
+// Leaving the new agent's fields empty puts them away; leaving them with a name keeps them for later.
+document.addEventListener('focusout', (e) => {
+  if (!['anName', 'anAbout', 'wsName'].includes(e.target.id)) return;
+  setTimeout(() => {
+    const f = document.activeElement && document.activeElement.id;
+    if (f === 'anName' || f === 'anAbout' || f === 'wsName') return;
+    if (e.target.id === 'wsName' && !e.target.value.trim()) { WSM.edit = ''; WSM.err = ''; renderSide(); }
+    if (e.target.id !== 'wsName' && AN.ws && !AN.name.trim()) { AN.ws = ''; renderSide(); }
+  }, 0);
+});
+// Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
+let dragId = '';
+document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
+document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon')); });
+const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-wsl]') : null);
+document.addEventListener('dragover', (e) => {
+  const t = dropAt(e);
+  document.querySelectorAll('.dropon').forEach((x) => { if (x !== t) x.classList.remove('dropon'); });
+  if (!t || t.dataset.agent === dragId) return;
+  e.preventDefault(); t.classList.add('dropon');
+});
+document.addEventListener('drop', (e) => {
+  const t = dropAt(e);
+  if (!t || t.dataset.agent === dragId) return;
+  e.preventDefault();
+  const id = dragId; dragId = '';
+  document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
+  const me = (S.tasks || []).find((x) => x.id === id);
+  if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
+  else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
+  else api.invoke('agent-under', { id, parent: '' });
+});
 // The sidebar's connections in the order the user picked (the sort button), and with grouping,
 // each one's group: its provider (AWS, Google…, from its address) or its kind.
 const PROVIDERS = [[/(^|\.)(aws\.amazon\.com|amazonaws\.com)$/, 'AWS'], [/(^|\.)(google\.com|googleapis\.com|gmail\.com)$/, 'Google'], [/(^|\.)(github\.com|githubusercontent\.com)$/, 'GitHub'], [/(^|\.)(microsoft\.com|live\.com|office\.com|azure\.com)$/, 'Microsoft']];
@@ -442,7 +556,6 @@ function ordered(list, p) {
   return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
 }
 function renderSide() {
-  if (!WSM.edit) renderWs(); // not while a name is being typed
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
   // own is shown, with how many there are.
   const appsAll = S.conns.filter((x) => x.kind === 'app');
@@ -455,14 +568,14 @@ function renderSide() {
   put($('homeNav'), (S.setupNeeds || S.src === 'home' ? navRow('home', S.src === 'home', ICON.setup, 'Set up', 0, S.setupNeeds ? '<span class="cue needs"></span>' : '') : '')
     + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
     + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length));
-  const all = S.tasks || [];
-  // Every task, newest first: none hidden behind a Show more; the list scrolls.
-  put($('tasks'), all.map(taskRow).join('')
-    + (all.length ? '' : '<div class="empty-side">No tasks yet.</div>'));
+  // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
+  const typing = document.activeElement && (((document.activeElement.id === 'anName' || document.activeElement.id === 'anAbout') && AN.ws) || (document.activeElement.id === 'wsName' && WSM.edit));
+  if (!typing) put($('tasks'), wsGroups()); // not while a name is typed there
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
     + micRow());
   renderRowMenu();
+  const nw = $('wsName'); if (nw && WSM.edit === 'new' && document.activeElement !== nw) nw.focus();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
   else if (i && document.activeElement !== i) i.focus();
@@ -796,13 +909,16 @@ document.addEventListener('click', async (e) => {
   if ((el = q('#handBack'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: false, back: true }); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
-  if (q('#wsBtn')) { if (WSM.open) wsClose(); else { WSM.open = true; WSM.edit = ''; WSM.err = ''; renderWs(); } return; }
-  if ((el = q('[data-ws]'))) { const id = el.dataset.ws; wsClose(); if (id !== S.ws.cur) api.invoke('ws-switch', id); return; }
-  if (q('#wsNew')) { WSM.edit = 'new'; renderWs(); return; }
-  if (q('#wsManage')) { wsClose(); api.invoke('ws-manage'); return; }
+  if ((el = q('[data-tasksfold]'))) { const w = el.dataset.tasksfold; TOPEN[w] = !tasksOpen(w); localStorage.setItem('pylon.tasksOpen', JSON.stringify(TOPEN)); renderSide(); return; }
+  if ((el = q('[data-wsadd]'))) { newAgent(el.dataset.wsadd, ''); return; }
+  if ((el = q('[data-wsfold]'))) {
+    // The chevron folds; the name shows that workspace (its apps and connections), and opens it.
+    const id = el.dataset.wsfold;
+    if (q('.chev') || id === S.ws.cur) { fold(id, !FOLD.has(id)); renderSide(); return; }
+    fold(id, false); api.invoke('ws-switch', id); return;
+  }
   if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
-  if (q('#newTaskSide')) { api.invoke('task-new', ''); return; }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#impBtn')) { api.invoke('improve-open'); return; }

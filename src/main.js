@@ -1088,8 +1088,11 @@ function taskList(keep) {
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
   // Improve Pylon's task has its own button beside Settings, with its cue there.
-  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && wsOfTask(t) === wsNow()).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated }));
+  // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
+  const live = new Set(workspaces.list().map((w) => w.id));
+  return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
+      ...(t.kind === 'agent' ? { agent: true, parent: t.parent || '', about: t.about || '' } : {}) }));
 }
 // Improve Pylon's button beside Settings: shown when this Pylon can change itself, with the same
 // cue a task row has (working, needs you, done or failed and not opened).
@@ -3137,6 +3140,68 @@ function agentSystem(task) {
 const wsByName = (q) => { const k = String(q || '').trim().toLowerCase(); return k ? workspaces.list().find((w) => w.id === k || w.name.toLowerCase() === k) || null : null; };
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
 const agentTeam = (id) => { const out = []; const walk = (p) => { for (const t of conns.tasks) if (t.kind === 'agent' && t.parent === p && !out.includes(t)) { out.push(t); walk(t.id); } }; walk(id); return out; };
+// From the left panel (the user's own click, so no card): a new agent in a workspace, maybe under one.
+function agentMake({ ws, name, about, parent }) {
+  name = String(name || '').replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!name) throw new Error('Give it a name.');
+  if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is an agent “${name}” already.`);
+  const w = workspaces.get(String(ws || '')) || workspaces.of(wsNow());
+  const up = parent && conns.task(parent);
+  const base = path.join(workspaces.dir(w.id), 'Agents');
+  let dir = name.replace(/^\.+/, '') || 'Agent';
+  for (let n = 2; fs.existsSync(path.join(base, dir)); n++) dir = `${name} ${n}`;
+  const t = conns.addTask({ kind: 'agent', name, about: String(about || '').trim().slice(0, 300), dir, parent: up && up.kind === 'agent' && wsOfTask(up) === w.id ? up.id : '', ws: w.id, prompt: '', mentions: [], agent: settings.get('agent'), mode: settings.get('mode') });
+  try { fs.mkdirSync(path.join(base, dir), { recursive: true }); fs.writeFileSync(agentMemPath(t), AGENT_HEAD(name)); } catch (e) { console.error('Agent folder:', e.message); }
+  if (w.id !== wsNow()) switchWs(w.id);
+  openTask(t.id);
+  pushState();
+  return { id: t.id };
+}
+// A task the user wants to come back to: it becomes an agent, keeping its conversation and folder.
+function taskToAgent(id) {
+  const t = conns.task(String(id));
+  if (!t || t.kind === 'agent') return false;
+  let name = taskName(t).replace(/…$/, '').trim() || 'Agent';
+  for (let n = 2; agentsLive().some((x) => x.name.toLowerCase() === name.toLowerCase()); n++) name = `${taskName(t).replace(/…$/, '').trim()} ${n}`;
+  // What it was told as a task: its next turn hears what changed (that it is an agent now, its memory).
+  if (t.session) { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t), taskSystem(t), { mode: 0o600 }); } catch (e) { /* told whole */ } }
+  const line = String(t.prompt || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const about = (line.match(/^.*?[.!?](?=\s|$)/) || [line])[0].slice(0, 160);
+  conns.updateTask(t.id, { kind: 'agent', name, about, folder: true });
+  pushState();
+  return true;
+}
+// Into another workspace: its folder moves along (a workspace's agents work only in its own), and so
+// does its team. The agent's conversation is kept by folder, so it goes on from a hand-over.
+function agentMove(id, to) {
+  const t = conns.task(String(id)), w = workspaces.get(String(to || ''));
+  if (!t || t.kind !== 'agent' || !w || w.archived || wsOfTask(t) === w.id) return false;
+  for (const x of [t].concat(agentTeam(t.id))) {
+    if (ACTIVE.has(x.status) || (taskRunners.get(x.id) || {}).busy) throw new Error(`${x.name} is working. Move it once it's done.`);
+  }
+  for (const x of [t].concat(agentTeam(t.id))) {
+    const from = pylon.taskDir(x.id);
+    conns.updateTask(x.id, { ws: w.id, session: '', handoff: '' });
+    const into = pylon.taskDir(x.id);
+    try { fs.rmdirSync(into); fs.renameSync(from, into); } catch (e) { console.error('Moving the folder of', x.id, e.message); }
+    taskRunners.delete(x.id);
+  }
+  if (t.parent && wsOfTask(conns.task(t.parent) || {}) !== w.id) conns.updateTask(t.id, { parent: '' });
+  pushState();
+  return true;
+}
+// Under another agent of its workspace ('' : on its own). Never under itself or its own team.
+function agentUnder(id, parent) {
+  const t = conns.task(String(id));
+  if (!t || t.kind !== 'agent') return false;
+  if (!parent) { conns.updateTask(t.id, { parent: '' }); pushState(); return true; }
+  const up = conns.task(String(parent));
+  if (!up || up.kind !== 'agent' || up.id === t.id || agentTeam(t.id).includes(up)) return false;
+  if (wsOfTask(up) !== wsOfTask(t)) agentMove(t.id, wsOfTask(up));
+  conns.updateTask(t.id, { parent: up.id });
+  pushState();
+  return true;
+}
 const AGENTS = {
   async create({ name, about, ws, parent }, who, ctx) {
     name = String(name).replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -3168,14 +3233,21 @@ const AGENTS = {
     const at = Date.now();
     for (const x of all) conns.updateTask(x.id, { archived: at });
     pushState();
+    sendPages('ws', null);
     return { out: `Archived ${t.name}${more ? ` and the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. pyl agents restore "${t.name}" brings ${more ? 'them' : 'it'} back.`, code: 0 };
   },
   // Back with the agents archived with it; under its agent only if that one is back too.
   async restore(t) {
     const all = [t].concat(agentTeam(t.id).filter((x) => x.archived === t.archived));
-    for (const x of all) conns.updateTask(x.id, { archived: 0 });
+    for (const x of all) {
+      // Its name taken meanwhile by another agent: it comes back as “Name 2”.
+      let name = x.name;
+      for (let n = 2; agentsLive().some((y) => y !== x && y.name.toLowerCase() === name.toLowerCase()); n++) name = `${x.name} ${n}`;
+      conns.updateTask(x.id, { archived: 0, archivedWith: '', name });
+    }
     if (t.parent && (conns.task(t.parent) || {}).archived) conns.updateTask(t.id, { parent: '' });
     pushState();
+    sendPages('ws', null);
     return { out: `${t.name} is back${all.length > 1 ? `, with ${all.length - 1} under it` : ''}.`, code: 0 };
   },
 };
@@ -5831,6 +5903,7 @@ function renameTask(id, raw) {
   if (!t) return null;
   const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) throw new Error('Give it a name.');
+  if (t.kind === 'agent' && agentsLive().some((x) => x !== t && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is an agent “${name}” already.`);
   t.name = name;
   conns.saveTasks();
   pushState();
@@ -5857,6 +5930,7 @@ function deleteTask(id) {
   if (wasOn) showSource('home');
   pushState();
   sendPages('tasks', null);
+  sendPages('ws', null); // Settings › Archived
   return true;
 }
 // Running a task again: a new task with the same prompt, agent and connections.
@@ -6013,6 +6087,18 @@ async function pageCommand(t, cmd, arg) {
     }
     // Workspaces, from Settings.
     case 'ws-list': return wsList();
+    // Archived agents and tasks of the live workspaces (an archived workspace's come back with it).
+    case 'archived-list': {
+      const live = new Set(workspaces.list().map((w) => w.id));
+      return conns.tasks.filter((t) => t.archived && !t.hidden && live.has(wsOfTask(t)) && !(t.kind === 'agent' && t.parent && (conns.task(t.parent) || {}).archived === t.archived))
+        .sort((x, y) => y.archived - x.archived).map((t) => ({ id: t.id, name: taskName(t), agent: t.kind === 'agent', ws: workspaces.of(wsOfTask(t)).name, at: t.archived }));
+    }
+    case 'task-restore': {
+      const t = conns.task(String(a));
+      if (!t || !t.archived) return false;
+      if (t.kind === 'agent') return AGENTS.restore(t).then(() => true);
+      conns.updateTask(t.id, { archived: 0 }); pushState(); sendPages('ws', null); return true;
+    }
     case 'ws-add': { const w = workspaces.add(String(a || '')); bundle(w.id); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-rename': { workspaces.rename(String(a.id || ''), String(a.name || '')); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-switch': switchWs(String(a || '')); return wsList();
@@ -7005,7 +7091,11 @@ async function command(cmd, arg) {
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
-    case 'open-task': openTask(String(arg)); return true;
+    case 'open-task': { // from the left panel: a task or agent of another workspace shows that workspace
+      const t = conns.task(String(arg)), w = t && wsOfTask(t);
+      if (w && w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
+      openTask(String(arg)); return true;
+    }
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
     case 'side-closed': return sideClosed(arg);
@@ -7033,6 +7123,17 @@ async function command(cmd, arg) {
     case 'row-task-again': runAgain(String(arg)); return true;
     case 'row-task-files': { if (!conns.task(String(arg))) return false; shell.openPath(pylon.taskDir(String(arg))); return true; }
     case 'row-task-delete': return deleteTask(String(arg));
+    // A field in the left panel (a name being typed): the keys come here, then go back to the page.
+    case 'side-keys': if (arg === false) { if (tabs.active) giveKeys(tabs.active); } else { keysTo = ''; ui.webContents.focus(); } return true;
+    case 'agent-new': return agentMake(arg || {});
+    case 'agent-move': return agentMove(arg.id, arg.ws);
+    case 'agent-under': return agentUnder(arg.id, arg.parent || '');
+    case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); shell.openPath(agentMemPath(t)); return true; }
+    case 'task-to-agent': return taskToAgent(String(arg));
+    case 'ws-memory': { const w = workspaces.get(String(arg)); if (!w) return false; memOf(w.id).ensure(); shell.openPath(memPath(w.id)); return true; }
+    case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) shell.openPath(workspaces.dir(w.id)); return true; }
+    case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
+    case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
     case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));

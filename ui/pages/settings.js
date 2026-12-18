@@ -214,11 +214,24 @@ function renderWorkspaces() {
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
   }).join('') + row('New workspace', '', `<input class="ui-field wsname" id="wsAdd" placeholder="Name" spellcheck="false" aria-label="New workspace">` + btn('Add', 'ws-add', {}, 'small')) + '</div>'
-    // Archived: off the list, kept as they were; Restore brings one back with its agents.
-    + ((W.archived || []).length ? '<div class="group">' + W.archived.map((w) => row(esc(w.name), `Archived · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>' : '') + msg('ws');
+    + msg('ws');
   $('workspaces').innerHTML = h;
 }
-async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); }
+/* ---------- Archived ---------- */
+// Pylon deletes nothing: an archived workspace, agent or task is kept as it was, and Restore brings
+// it back (a workspace with the agents archived along with it; an agent with its team).
+function renderArchived() {
+  const W = S.ws, A = S.archived || [];
+  let h = head('Archived', 'Nothing in Pylon is deleted. What you archive is kept here as it was.');
+  const ws = (W && W.archived) || [];
+  if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>'; return; }
+  const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
+  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.agent ? 'Agent' : 'Task'} · ${esc(t.ws)} · archived ${esc(when(t.at))}`, btn('Restore', 'task-restore', { id: t.id }, 'small quiet'))).join('') + '</div>';
+  $('archived').innerHTML = h;
+}
+async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
+async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); loadArchived(); }
 async function wsRename(input) {
   const w = S.ws.list.find((x) => x.id === input.dataset.wsName);
   const name = input.value.trim();
@@ -406,7 +419,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderSharing(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
+  renderAppearance(); renderWorkspaces(); renderArchived(); renderSharing(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
 }
 
 /* ---------- Loading ---------- */
@@ -425,7 +438,7 @@ async function confirmThen(d) {
     const W = S.ws, w = W.list.find((x) => x.id === id);
     if (!w) return;
     if (!(await ui.confirm(`Archive ${w.name}?`, `It leaves the list${w.tasks ? ` with its ${w.tasks === 1 ? 'task' : 'tasks'} and agents` : ''}. Nothing is deleted: its folder stays where it is, and it can be brought back.`, 'Archive'))) return;
-    try { S.ws = await call('ws-remove', w.id); renderWorkspaces(); toast(`Archived ${w.name}`); } catch (e) { renderWorkspaces(); }
+    try { S.ws = await call('ws-remove', w.id); renderWorkspaces(); loadArchived(); toast(`Archived ${w.name}`); } catch (e) { renderWorkspaces(); }
   } else if (kind === 'vault') {
     const i = S.vault.items.find((x) => x.id === id);
     if (!i || !(await ui.confirm(`Delete “${i.title}”?`, 'It can’t be undone.', 'Delete'))) return;
@@ -505,7 +518,8 @@ document.addEventListener('click', async (e) => {
     }
     case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
-    case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); toast('Restored'); break;
+    case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); loadArchived(); toast('Restored'); break;
+    case 'task-restore': await call('task-restore', d.id); loadArchived(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-add': wsAdd(); break;
     case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
