@@ -164,8 +164,15 @@ function marked(text) {
   if (!words.length) return esc(text);
   return String(text).split(new RegExp(`(${words.join('|')})`, 'gi')).map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
 }
+// What it is, from just before the first word searched for when that's further on than the row shows.
+function near(text) {
+  const low = text.toLowerCase(), at = Math.min(...(F.q ? F.q.toLowerCase().split(/\s+/).filter(Boolean) : []).map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  if (!(at > 24 && at < Infinity)) return text;
+  const from = text.lastIndexOf(' ', at - 12) + 1;
+  return from ? '…' + text.slice(from) : text;
+}
 function itemRow(x, last) {
-  const what = x.hit ? `“…${x.hit.trim()}…”` : x.about || '';
+  const what = x.hit ? `“…${x.hit.trim()}…”` : near(x.about || '');
   const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : x.kind === 'folder' ? plural(x.count, 'file') : last === 'where' ? esc(x.folder ? crumb(x.folder) : 'Not in a folder')
     : x.agent ? `<button class="fromw" data-of="${esc(x.maker)}" title="${esc(x.from)}’s files">${esc(x.from)}</button>` : esc(x.from);
   return `<div class="row${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" ${x.kind === 'folder' ? `data-folder="${esc(x.item)}" data-kept="${x.kept ? 1 : ''}"` : `data-key="${esc(x.key)}"`}><span class="nm">${LOOKS[x.look] || FILE}<span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</span>`
@@ -591,6 +598,13 @@ let changeT = 0;
 api.on('files', (d) => {
   if (!d) return;
   if (d.open) openItem(d.open);
+  if (d.moved && F.open && F.open.key === d.moved[0]) { // renamed while it's beside the list: still that one
+    const [kind, , ...item] = d.moved[1].split('|');
+    F.open.key = d.moved[1];
+    if (kind === 'doc') F.open.rel = item.join('|');
+    const last = (k) => k.split(/[|/]/).pop();
+    if ($('sname').textContent === last(d.moved[0])) $('sname').textContent = last(d.moved[1]);
+  }
   if (d.progress) onProgress(d.progress);
   if (d.change) { clearTimeout(changeT); changeT = setTimeout(load, 120); }
 });

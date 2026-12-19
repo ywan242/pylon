@@ -106,6 +106,8 @@ class Designs extends EventEmitter {
   rename(item, title) {
     const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 100);
     if (!t) throw new Error('Give it a name.');
+    const lock = this.lockOf ? this.lockOf(item) : '';
+    if (lock) throw new Error(lock);
     if (this.list().some((d) => d.item !== item && d.title.toLowerCase() === t.toLowerCase())) throw new Error(`There’s already a design “${t}”.`);
     this.saveMeta(item, Object.assign(this.meta(item), { title: t }));
     this.emit('change', { item, by: 'You', what: 'renamed' });

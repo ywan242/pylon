@@ -200,15 +200,30 @@ class Notes extends EventEmitter {
 }
 
 // A note's title (its first heading, else its file name), first lines and length.
+const SETTINGS = /^---\r?\n[\s\S]*?\n---[ \t]*(\r?\n|$)/;
+// Its title's line: the first # heading, not one in its settings, a comment or a code block.
+function heading(text) {
+  const blank = (s) => s.replace(/[^\r\n]/g, ' ');
+  const seen = String(text).replace(SETTINGS, blank).replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*[ \t]*\r?$|(?![\s\S]))/gm, blank);
+  const m = /^#[ \t]+\S.*$/m.exec(seen);
+  return m ? { at: m.index, end: m.index + m[0].length, title: m[0].replace(/^#\s+/, '').trim() } : null;
+}
+// The same note under another title; one without a heading gets it under its settings.
+function retitle(text, title) {
+  const h = heading(text), s = h ? null : SETTINGS.exec(text);
+  if (h) return text.slice(0, h.at) + `# ${title}` + text.slice(h.end);
+  const top = s ? s[0] + (s[0].endsWith('\n') ? '' : '\n') : '';
+  return `${top}# ${title}\n\n${text.slice(s ? s[0].length : 0)}`;
+}
 function summary(text, rel) {
   // Settings at the top (between ---) and comments aren't what it says.
-  const lines = String(text).replace(/^---\r?\n[\s\S]*?\n---[ \t]*(\r?\n|$)/, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
-  const h = lines.find((l) => /^#\s+\S/.test(l));
-  const title = h ? h.replace(/^#\s+/, '').trim() : path.basename(rel, '.md');
-  const body = lines.filter((l) => l.trim() && l !== h && !/^#{1,6}\s/.test(l) && !/^\s*(\||-{3,}|```)/.test(l))
+  const lines = String(text).replace(SETTINGS, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const h = heading(text), title = h ? h.title : path.basename(rel, '.md');
+  const body = lines.filter((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(\||-{3,}|```)/.test(l))
     .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\s*>\s?/, '')).join(' · ')
     .replace(/[*_`#[\]]/g, '').replace(/\(https?:[^)]+\)/g, '').replace(/\s+/g, ' ').trim();
   return { title, snippet: body.slice(0, 160), words: (String(text).match(/\S+/g) || []).length };
 }
 
-module.exports = { Notes, summary, YOU };
+module.exports = { Notes, summary, retitle, YOU };

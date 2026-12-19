@@ -843,6 +843,7 @@ const shelf = () => shelfNow || (shelfNow = new SHELF.Shelf({ file: path.join(ap
 // Renamed or moved: its pin goes with it, and so do its cards in conversations.
 function shelfMoved(from, to) {
   shelf().moved(from, to);
+  sendPages('files', { moved: [from, to] });
   const k = SHELF.parseKey(to), name = path.basename(k.item), title = name.replace(/\.[^.]+$/, '') || name, has = (s) => (s.things || []).some((x) => thingKey(x) === from);
   const on = (l) => l.map((s) => (has(s) ? Object.assign({}, s, { things: s.things.map((x) => (thingKey(x) === from ? Object.assign({}, x, { item: k.item, title }, x.name ? { name } : {}, x.sub && x.sub === x.name ? { sub: name } : {}) : x)) }) : s));
   for (const t of conns.tasks) if ((t.steps || []).some(has) || (t.queue || []).some(has)) conns.updateTask(t.id, { steps: on(t.steps || []), ...(t.queue ? { queue: on(t.queue) } : {}) });
@@ -913,7 +914,7 @@ const shelfUrl = (x, task) => {
 // Files page), in its workspace.
 async function shelfOpen(key) {
   const x = shelf().get(String(key || ''));
-  if (!x) { shelfStale(SHELF.parseKey(key).ws, SHELF.parseKey(key).kind); throw new Error('That isn’t there any more.'); }
+  if (!x || (x.kind === 'shown' && !taskFilePath(x.task, x.item.slice(x.task.length + 1)))) { shelfStale(SHELF.parseKey(key).ws, SHELF.parseKey(key).kind); throw new Error('That isn’t there any more.'); }
   const a = tabs.active, task = a && isTask(a) && conns.task(param(a, 'id'));
   const B = bundle(x.ws), p = x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : '';
   if (task) {
@@ -941,6 +942,25 @@ async function shelfView(t, key) {
   if (!x || (x.kind !== 'doc' && x.kind !== 'shown')) throw new Error('That isn’t there any more.');
   return { tab: await filesViewer(t, shelfUrl(x)), name: x.name, at: x.folder || (x.kind === 'shown' ? x.from : '') };
 }
+// A file that's open under another name now: the sheet open in it is saved there from now on, and the
+// pages showing it go on with it. is: what else to change in a page's address, when it shows it.
+const flushBook = (p) => Promise.all([...WS.values()].map((B) => B.sheets.flush(p)));
+function fileMoved(from, to, is) {
+  for (const { sheets: S } of WS.values()) {
+    const b = S.open.get(from);
+    S.open.delete(from);
+    if (b && !(b instanceof Promise)) { b.file = to; S.open.set(to, b); try { b.savedAt = fs.statSync(to).mtimeMs; } catch (e) { /* gone since */ } }
+    if (S.meta.books[from]) { S.meta.books[to] = S.meta.books[from]; delete S.meta.books[from]; S.saveMeta(); }
+  }
+  for (const t of tabs.all()) {
+    if (t.wc.isDestroyed() || kindOf(t) !== 'file') continue;
+    const set = param(t, 'sheet') === from ? { sheet: to } : is(t);
+    if (!set) continue;
+    const u = new URL(t.wc.getURL() || t.wanted);
+    for (const [k, v] of Object.entries(set)) u.searchParams.set(k, v);
+    t.go(`${u.href.split('?')[0]}?${[...u.searchParams].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`);
+  }
+}
 async function shelfRename(key, name) {
   const x = shelf().get(String(key || ''));
   name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
@@ -948,11 +968,10 @@ async function shelfRename(key, name) {
   if (!name) throw new Error('Give it a name.');
   const B = bundle(x.ws);
   if (x.kind === 'note') { // its title is its first heading
-    const text = B.notes.read(x.item), h = /^#[ \t]+\S.*$/m;
-    B.notes.write(x.item, h.test(text) ? text.replace(h, () => `# ${name}`) : `# ${name}\n\n${text}`, 'You');
+    B.notes.write(x.item, require('./notes').retitle(B.notes.read(x.item), name), 'You');
   } else if (x.kind === 'sheet') await renameSheet(B, path.join(B.sheets.dir, x.item), name);
   else if (x.kind === 'design') B.designs.rename(x.item, name);
-  else if (x.kind === 'doc') B.files.moveTo(x.item, x.folder, name);
+  else if (x.kind === 'doc') { await flushBook(B.files.abs(x.item)); B.files.moveTo(x.item, x.folder, name); }
   else { // an agent's own: its answers name it as it's called now
     const from = taskFilePath(x.task, x.item.slice(x.task.length + 1)), was = x.item.slice(x.task.length + 1), ext = path.extname(was);
     const base = name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/^[.\s]+/, '').trim();
@@ -960,11 +979,13 @@ async function shelfRename(key, name) {
     const now = path.join(path.dirname(was), path.extname(base).toLowerCase() === ext.toLowerCase() ? base : base + ext), to = path.join(path.dirname(from), path.basename(now));
     if (to === from) return true;
     if (fs.existsSync(to) && to.toLowerCase() !== from.toLowerCase()) throw new Error(`There’s already a file “${path.basename(now)}”.`);
+    await flushBook(from);
     fs.renameSync(from, to);
     const t = conns.task(x.task);
     conns.updateTask(t.id, { steps: t.steps.map((s) => (s.kind === 'files' && (s.names || []).includes(was) ? Object.assign({}, s, { names: s.names.map((n) => (n === was ? now : n)) }) : s)) });
     shelfMoved(x.key, SHELF.keyOf('shown', x.ws, `${x.task}/${now}`));
     shelfStale(x.ws, 'shown');
+    fileMoved(from, to, (y) => !param(y, 'f') && param(y, 'task') === x.task && param(y, 'name') === was && { name: now });
   }
   return true;
 }
@@ -1085,7 +1106,10 @@ function openBundle(w) {
     if (data.task) madeBy().made(key, '', data.task, data.by); else madeBy().gone(key);
   });
   B.files.on('moved', (from, to, all) => {
-    for (const [a, b] of all) { madeBy().move(madeKey('doc', B.id, a), madeKey('doc', B.id, b)); shelfMoved(madeKey('doc', B.id, a), madeKey('doc', B.id, b)); }
+    for (const [a, b] of all) {
+      if (a !== b) fileMoved(B.files.abs(a), B.files.abs(b), (t) => param(t, 'f') === a && (pageWs(t) || wsNow()) === B.id && Object.assign({ f: b }, param(t, 'name') ? { name: path.basename(b) } : {}));
+      madeBy().move(madeKey('doc', B.id, a), madeKey('doc', B.id, b)); shelfMoved(madeKey('doc', B.id, a), madeKey('doc', B.id, b));
+    }
     shelf().moved(madeKey('folder', B.id, from), madeKey('folder', B.id, to));
   });
   B.sheets.on('list', () => { if (here()) { sendPages('sheets', { list: true }); pushState(); } });
@@ -9152,7 +9176,7 @@ async function start() {
   }
 
   win.on('resize', layout);
-  win.on('focus', () => { giveKeys(tabs && tabs.active); checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { giveKeys(tabs && tabs.active); shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   // No coding agent signed in: Set up, unless something else was opened meanwhile.
   const opened = tabs.active;
   setTimeout(() => checkSetup().then((s) => { const a = assistant(); if (s && !s.agent.ok && a && !a.steps.length && tabs.active === opened && isTask(opened) && param(opened, 'id') === a.id) openPage(HOME); }), 3000);
