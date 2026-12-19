@@ -1,6 +1,6 @@
 /* Something that needs you outside a task (an approval, a question, a sign-in, saving to the vault):
-   the same card as in a task's dock, a step brighter than the page (near-black on light, a lifted
-   gray on dark). Who asks is a muted prefix to one sentence; answers are rows with quiet digits;
+   the same card as in a task's dock (white with an edge and a shadow on light, a lifted gray on
+   dark). Who asks is a muted prefix to one sentence; answers are rows with quiet digits;
    actions are buttons. It sits at the bottom in the middle of the page, nothing dimmed. */
 :root {
   /* From the design system (system.css, which Pylon puts in this view). */
@@ -30,7 +30,7 @@ body.corner #note { animation: drop 0.18s cubic-bezier(.2,.8,.2,1); }
 /* Who asks: no header of its own, a muted prefix to the sentence (filled in by note.js). */
 .nhead { display: none; }
 .pfrom { color: var(--dim); }
-.pfrom b { color: var(--risk); font-weight: 500; }
+.pfrom b { color: var(--risk); font-weight: var(--w-label); }
 /* Closing: only on a card that doesn't ask (Esc and the card's own buttons answer one that does). */
 .nclose { position: absolute; top: 9px; right: 8px; width: 22px; height: 22px; border-radius: var(--r-md); display: none; place-items: center; color: var(--dim); }
 body.toast .nclose, body.corner .nclose { display: grid; }
@@ -45,8 +45,8 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 #note.question .nfoot { padding: 8px 16px 12px; }
 .nbtns { display: flex; gap: 10px; flex-wrap: wrap; }
 .nbtns:empty { display: none; }
-.nbtns button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--soft); color: var(--ask-text); font-weight: 500; white-space: nowrap; }
-.nbtns button:hover { background: color-mix(in srgb, var(--soft) 80%, var(--ask-text)); }
+.nbtns button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--soft); color: var(--ask-text); font-weight: var(--w-label); white-space: nowrap; }
+.nbtns button:hover { background: var(--ask-hover); }
 .nbtns button.primary { background: var(--btn); color: var(--btn-text); }
 .nbtns button.primary:hover { background: var(--btn-hover); }
 #note.risky .nbtns button.primary { background: var(--risk); color: #FFFFFF; }
@@ -94,9 +94,10 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 .qother { display: flex; align-items: center; gap: 10px; padding: 6px 4px 2px; }
 .qother input { flex: 1; min-width: 0; font-family: var(--font); }
 
-/* A toast that only says how it went: one slim dark line with a tick, like the macOS HUD. */
-#note.info { width: fit-content; max-width: 320px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--solid); color: var(--on-solid); box-shadow: var(--e-2); border-radius: var(--r-lg); }
+/* A toast that only says how it went: one slim line with a tick. */
+#note.info { width: fit-content; max-width: 320px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--float); color: var(--on-float); box-shadow: var(--e-2); border-radius: var(--r-lg); }
 #note.info .nclose, #note.info .nfoot, #note.info .pdetail, #note.info .nfade { display: none; }
-#note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--on-solid); }
+#note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--on-float); }
 #note.info .nbody::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 4.5px; margin-top: -4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
-#note.info .ptitle { margin: 0; padding: 0; font-size: var(--fs); font-weight: 500; color: var(--on-solid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-color-scheme: light) { #note.info .nbody::before { color: var(--float-ok); } }
+#note.info .ptitle { margin: 0; padding: 0; font-size: var(--fs); font-weight: var(--w-label); color: var(--on-float); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

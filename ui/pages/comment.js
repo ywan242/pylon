@@ -67,7 +67,7 @@ function pylonComments(o) {
     .part { border-radius: 5px; box-shadow: 0 0 0 1.5px var(--accent); }
     .part.wait { box-shadow: 0 0 0 1px var(--accent); opacity: .7; } .part.hover { background: var(--accent-soft); }
     .tag { background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
-    .pin { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 600 11px/1 var(--font, system-ui); font-variant-numeric: tabular-nums; background: var(--bg); color: var(--text-dim); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 3px rgba(16,17,20,.16); pointer-events: auto; transition: opacity 160ms; }
+    .pin { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: var(--w-title, 500) 11px/1 var(--font, system-ui); font-variant-numeric: tabular-nums; background: var(--bg); color: var(--text-dim); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 3px rgba(16,17,20,.16); pointer-events: auto; transition: opacity 160ms; }
     .pin::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
     .pin.draft { color: var(--accent-text); box-shadow: 0 0 0 1.5px var(--accent), 0 1px 3px rgba(16,17,20,.16); }
     .pin.working { color: var(--text); box-shadow: 0 0 0 2px var(--agent), 0 1px 3px rgba(16,17,20,.16); }
@@ -80,9 +80,9 @@ function pylonComments(o) {
     .box textarea::placeholder { color: var(--text-faint); }
     .ft { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; }
     .to { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--text-dim); min-width: 0; }
-    .to:hover { background: var(--hover); } .to.open { background: var(--pressed); } .to b { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .to svg { color: var(--text-faint); flex: none; }
+    .to:hover { background: var(--hover); } .to.open { background: var(--pressed); } .to b { font-weight: var(--w-label, 450); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .to svg { color: var(--text-faint); flex: none; }
     .mark { width: 18px; height: 18px; flex: none; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--bg); color: var(--text-dim); display: grid; place-items: center; font: 600 10px/1 var(--font, system-ui); }
-    .send { margin-left: auto; flex: none; height: 28px; min-width: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--solid); color: var(--on-solid); font: 500 12px/1 var(--font, system-ui); }
+    .send { margin-left: auto; flex: none; height: 28px; min-width: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--solid); color: var(--on-solid); font: var(--w-label, 450) 12px/1 var(--font, system-ui); }
     .send.n { padding: 0 8px 0 11px; } .send:disabled { opacity: .3; }
     .err { padding: 0 14px 10px; font-size: 12px; line-height: 16px; color: var(--bad); }
     .menu { position: absolute; width: 260px; max-height: 380px; overflow: auto; overscroll-behavior: contain; padding: 4px; border-radius: 8px; background: var(--bg-raised); box-shadow: var(--e-2); pointer-events: auto; }

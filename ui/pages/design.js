@@ -98,6 +98,7 @@ function boards() {
     f.addEventListener('load', () => {
       let doc = null;
       try { doc = f.contentDocument; } catch (e) { doc = null; }
+      if (doc) doc.addEventListener('wheel', (e) => wheelFrom(f, e), { passive: false });
       if (doc && !b.h) {
         // Measured in a short frame, so the page isn't stretched to fill the old height.
         f.parentElement.style.height = '1px';
@@ -312,20 +313,38 @@ const C = pylonComments({
   },
 });
 // Scroll pans; ⌘ or ctrl with scroll (and a trackpad pinch) zooms at the pointer.
-canvas.addEventListener('wheel', (e) => {
+canvas.addEventListener('wheel', (e) => wheelAt(e, e.clientX, e.clientY), { passive: false });
+let wheeled = 0; // when it last panned: a gesture goes on panning, whatever comes under the pointer
+// x, y: where the pointer is on this page (over an artboard, the event has the artboard's own).
+function wheelAt(e, x, y) {
   e.preventDefault();
+  wheeled = Date.now();
   const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
   let dx = e.deltaX * k, dy = e.deltaY * k;
   if (e.ctrlKey || e.metaKey) {
     const r = canvas.getBoundingClientRect();
-    setZoom(S.zoom * Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), { x: e.clientX - r.left, y: e.clientY - r.top });
+    setZoom(S.zoom * Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), { x: x - r.left, y: y - r.top });
     return;
   }
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
   // Down the columns: straight, and still fitted, so it follows the window's size.
   if (S.fit && S.tall && Math.abs(dy) >= Math.abs(dx)) { S.py -= dy; S.went = true; S.goto = ''; clampDown(); place(); return; }
   panBy(-dx, -dy);
-}, { passive: false });
+}
+// Over an artboard: its frame gets the scroll, so it's passed on. A part of it that scrolls itself
+// does so first, unless the canvas is already moving.
+function wheelFrom(f, e) {
+  if (!e.ctrlKey && !e.metaKey && Date.now() - wheeled > 250) {
+    const canGo = (pos, size, all, d) => (d < 0 ? pos > 0 : d > 0 && pos + size < all - 1);
+    for (let el = e.target && e.target.nodeType === 1 ? e.target : null; el; el = el.parentElement) {
+      const st = f.contentWindow.getComputedStyle(el), root = el === f.contentDocument.scrollingElement;
+      const may = (o) => (root ? o !== 'hidden' && o !== 'clip' : /auto|scroll/.test(o));
+      if ((may(st.overflowY) && canGo(el.scrollTop, el.clientHeight, el.scrollHeight, e.deltaY)) || (may(st.overflowX) && canGo(el.scrollLeft, el.clientWidth, el.scrollWidth, e.deltaX))) return;
+    }
+  }
+  const r = f.getBoundingClientRect(), k = r.width / (f.clientWidth || 1);
+  wheelAt(e, r.left + e.clientX * k, r.top + e.clientY * k);
+}
 
 // Drag to pan: hold space and drag, drag with the middle button, or drag when not pointing.
 let pan = null, panned = false, space = false;

@@ -17,7 +17,7 @@
 .ntable tbody tr[data-rel]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ntable tbody tr.none td { height: 44px; color: var(--text-faint); }
 .ntable tbody tr.none:hover td { background: none; }
-.ntable .t { font-weight: 500; display: flex; align-items: center; gap: var(--s-2); }
+.ntable .t { font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }
 .ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ntable { table-layout: fixed; }
 .ntable td:not(:first-child) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -32,7 +32,7 @@
 /* Triggers, below the list (the section comes from common.js) */
 .notespage .sec { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-5); }
 .notespage .shead { display: flex; align-items: center; gap: var(--s-2); }
-.notespage .shead h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; color: var(--text); }
+.notespage .shead h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); color: var(--text); }
 .notespage .box { border-radius: var(--r-lg); box-shadow: var(--e-0); }
 .notespage .box.pad { box-shadow: none; padding: 0; }
 
@@ -51,9 +51,9 @@
 /* The note's reading type: larger than the app's, still steps from --fs. */
 .doc { max-width: 720px; margin: 0 auto; padding: var(--s-10) var(--s-8) 120px; font-size: var(--t-md); line-height: 1.65; outline: none; user-select: text; caret-color: var(--accent); min-height: 60vh; }
 .doc > :first-child { margin-top: 0; }
-.doc h1 { font-size: calc(var(--fs) + 17px); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 18px; }
-.doc h2 { font-size: calc(var(--fs) + 7px); line-height: 1.3; font-weight: 600; margin: 28px 0 8px; }
-.doc h3 { font-size: calc(var(--fs) + 4px); line-height: 1.35; font-weight: 600; margin: 22px 0 6px; }
+.doc h1 { font-size: calc(var(--fs) + 17px); line-height: 1.2; font-weight: var(--w-title); letter-spacing: -0.01em; margin: 0 0 18px; }
+.doc h2 { font-size: calc(var(--fs) + 7px); line-height: 1.3; font-weight: var(--w-title); margin: 28px 0 8px; }
+.doc h3 { font-size: calc(var(--fs) + 4px); line-height: 1.35; font-weight: var(--w-title); margin: 22px 0 6px; }
 .doc p { margin: 0 0 var(--s-3); }
 .doc ul, .doc ol { margin: 0 0 var(--s-3); padding-left: var(--s-6); }
 .doc li { margin: 2px 0; }
@@ -64,7 +64,7 @@
 .doc li:has(> input[type=checkbox]) > :is(ul, ol) { padding-left: calc(22px + var(--s-5)); margin-bottom: 0; display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; color: var(--text); text-decoration: none; }
 .doc table { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: var(--t-base); font-variant-numeric: tabular-nums; }
 .doc th, .doc td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; }
-.doc th { background: var(--bg-soft); font-weight: 600; }
+.doc th { background: var(--bg-soft); font-weight: var(--w-title); }
 .doc [align=right] { text-align: right; } .doc [align=center] { text-align: center; }
 .doc code { font: var(--t-base) var(--mono); background: var(--bg-soft); padding: 1px 4px; border-radius: var(--r-sm); }
 .doc pre { background: var(--bg-soft); padding: var(--s-3) 14px; border-radius: var(--r-lg); overflow: auto; }
@@ -77,6 +77,6 @@ body.framed .ntool .meta, body.framed [data-act="export"], body.framed [data-act
 body.locked .fmt { visibility: hidden; }
 
 /* Who just changed the note, in their color (whoColor), white text on it. */
-.nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: 500; white-space: nowrap; }
+.nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); white-space: nowrap; }
 .nwho.go { animation: ui-rise var(--d-base) var(--ease-out), nwho-out var(--d-fast) var(--ease-in) 4.85s forwards; }
 @keyframes nwho-out { to { opacity: 0; } }

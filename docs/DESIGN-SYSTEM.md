@@ -80,7 +80,7 @@ thing is for, not what color it is.
 | `--hover` | `rgba(22,23,26,0.045)` | a row or quiet button under the pointer |
 | `--pressed` | `rgba(22,23,26,0.08)` | while pressed; an open menu's button |
 | `--selected` | `#E5E5E0` | the chosen row in a list or the sidebar |
-| `--solid` | `#16171A` | primary buttons, switches on, the toast |
+| `--solid` | `#16171A` | primary buttons, send and stop, switches on |
 | `--on-solid` | `#FFFFFF` | text on `--solid` |
 | `--accent` | `#4F5BD5` | focus ring, selected cells and items, checkboxes, the current day |
 | `--accent-soft` | `rgba(79,91,213,0.10)` | a selection's fill, a field's focus halo |
@@ -117,10 +117,18 @@ The same names, a second set of values under `prefers-color-scheme: dark`:
 `--agent #FF6B3D`, `--ok #6CCB84`, `--warn #E0A447`, `--bad #FF8A75`,
 `--scrim rgba(0,0,0,0.5)`. Shadows get darker and the 1px ring lighter (below).
 
-**Something for you to act on** has its own colors, a step brighter than the conversation:
-`--ask` (light `#1C1D21`, dark `#2A2B31`), `--ask-text`, `--ask-dim` (who asks, as a muted prefix),
-`--ask-soft` (a lit answer row, secondary buttons), `--ask-well` (a command, a field), `--ask-ring`
+**Something for you to act on** has its own colors. In light it's white with a thin gray edge and a
+shadow (never a colored edge); in dark it's a step brighter than the conversation. `--ask` (light
+`#FFFFFF`, dark `#2A2B31`), `--ask-text`, `--ask-dim` (who asks, as a muted prefix), `--ask-soft` (a
+lit answer row, secondary buttons), `--ask-hover`, `--ask-well` (a command, a field), `--ask-ring`
 (the faint edge, dark only). They're for the action card only (Components).
+
+**What floats and goes by itself** (toasts, tooltips, how it went): `--float` with `--on-float`,
+`--float-link`, `--float-soft`, `--float-ok`, `--float-bad`. White in light, held by its edge and
+shadow. `--solid` is for what you press, never for a surface in light mode. Also light in light mode
+and dark in dark: the terminal (`--term`, a gray a step
+darker than the sidebar, so it doesn't blend with the app), the agent's live pill (`--live`), a picture's backdrop
+(`--pic`), the tile of a terminal or a crew member (`--plate`), the voice bar.
 
 ### Type
 
@@ -130,14 +138,15 @@ fixed px value.
 
 | Token | Default | Line height | Weight | Use |
 | --- | --- | --- | --- | --- |
-| `--t-xs` | 11px | 14px | 500 | badges, keyboard keys, tiny counts |
+| `--t-xs` | 11px | 14px | 450 | badges, keyboard keys, tiny counts |
 | `--t-sm` | 12px | 16px | 400 | captions, hints, table headers, menu shortcuts |
-| `--t-base` | 13px | 20px | 400 / 500 | everything else: body, labels, buttons, rows |
-| `--t-md` | 15px | 22px | 600 | section titles ("Triggers"), dialog titles, empty-state titles |
-| `--t-lg` | 18px | 24px | 600 | the page title, one per page |
-| `--t-xl` | 24px | 30px | 600 | rare: a big number on a dashboard tile |
+| `--t-base` | 13px | 20px | 400 / 450 | everything else: body, labels, buttons, rows |
+| `--t-md` | 14px | 22px | 500 | section titles ("Triggers"), dialog titles, empty-state titles |
+| `--t-lg` | 16px | 24px | 500 | the page title, one per page |
+| `--t-xl` | 22px | 30px | 500 | rare: a big number on a dashboard tile |
 
-Weights: 400 for text, 500 for labels, buttons and the chosen row, 600 for titles. No 650 or 700.
+Weights: 400 for text, `--w-label` (450) for labels, names, buttons and the chosen row, `--w-title`
+(500) for titles. 600 only for bold inside an answer and the letters in a mark.
 No uppercase labels with letter spacing; section labels are sentence case. Numbers in tables use
 `font-variant-numeric: tabular-nums`.
 
@@ -219,7 +228,7 @@ outline-offset: 2px`, shown on `:focus-visible` only. Fields show it as their bo
   `--line-strong` ring), `quiet` (no fill until hover; toolbars), `danger` (default look, `--bad`
   text; filled `--bad` only in a confirm dialog).
 - Sizes: `sm` 24px, md 28px, `lg` 32px. Padding 10px (sm 8px). Radius `--r-md`. Text `--t-base`
-  500. An icon sits 6px before the label.
+  450. An icon sits 6px before the label.
 - `ui-icon-button`: square, same heights, quiet by default, an `aria-label` always.
 - A keyboard hint inside a button: `ui-kbd`, 60% opacity.
 
@@ -228,7 +237,7 @@ outline-offset: 2px`, shown on `:focus-visible` only. Fields show it as their bo
 - Focus: `--accent` border and halo. Error: `--bad` border, the message under it in `--t-sm --bad`.
 - `ui-search`: a field with a 16px search icon inside on the left, up to 240px wide, the same in
   every app.
-- A label sits above its field (`--t-sm` 500 `--text-dim`), or to the left in Settings rows.
+- A label sits above its field (`--t-sm` 450 `--text-dim`), or to the left in Settings rows.
 
 **Segmented control** `ui-seg`: a `--bg-soft` track, 2px inset, `--r-md`; the chosen item is a
 white thumb with `--e-1`. 24px (sm) or 28px. For 2 to 4 short choices, like Week, Month, Year.
@@ -263,7 +272,8 @@ try, as rows that put their words in the box (nothing is sent until the person d
 an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.
 A new kind of ask uses this card; it never gets a card, banner or box of its own.
 - *Look:* `--ask` with `--ask-text`, `--r-xl`, 12px 14px padding, `--e-2` plus the `--ask-ring`.
-  Light and dark both: one step brighter than what's around it.
+  In light, the shadow makes it stand out, and nothing else in a conversation has one; its main
+  button is its only dark part. In dark, it's one step brighter than what's around it.
 - *Words:* who asks as a muted `--ask-dim` prefix, then one sentence ("Claude Code · Run this on
   pylon-server?"). No title, no badge, no header row. Detail only when it's the thing acted on.
 - *The thing acted on:* a command or a field sits in an `--ask-well` (`--r-lg`, mono for code).
@@ -283,13 +293,13 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
 title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`
 (fade plus scale from 0.98), closes at `--d-fast`. Escape closes it; focus stays inside.
 
-**Toast** `ui-toast`: `--solid` with `--on-solid` text, `--r-lg`, `--e-3`, bottom center, 36px high;
-one line and at most one action (Undo) in `--accent` on dark. Stays 4s, longer while hovered.
+**Toast** `ui-toast`: `--float` with `--on-float` text, `--r-lg`, `--e-3`, bottom center, 36px high;
+one line and at most one action (Undo) in `--float-link`. Stays 4s, longer while hovered.
 
-**Tooltip** `ui-tooltip`: `--solid`, `--t-sm`, `--r-sm`, after 500ms of hover, for icon-only
+**Tooltip** `ui-tooltip`: `--float`, `--e-2` in light, `--t-sm`, `--r-sm`, after 500ms of hover, for icon-only
 buttons and cut-off names.
 
-**Badge** `ui-badge`: `--t-xs` 500, 18px, `--r-sm`, `--bg-soft` fill and `--text-dim` text; tinted
+**Badge** `ui-badge`: `--t-xs` 450, 18px, `--r-sm`, `--bg-soft` fill and `--text-dim` text; tinted
 kinds `ok`, `warn`, `bad`, `accent`. For counts and short states ("Draft", "Shared"), never for
 labels the page already shows.
 
@@ -297,14 +307,14 @@ labels the page already shows.
 The **agent caret** (a 3×11px `--agent` bar, blinking) means an agent is working; it is the only
 blinking thing in Pylon.
 
-**Tabs** `ui-tabs`: pills 28px, `--r-md`; the current one `--bg-soft` with `--line` ring and 500
+**Tabs** `ui-tabs`: pills 28px, `--r-md`; the current one `--bg-soft` with `--line` ring and 450
 weight. Same in the shell's strip and inside apps (a sheet's tabs, Settings' sections).
 
 **List row** `ui-row`: 28px, `--r-md`, 8px across, 16px icon, name, then a count or a status at the
-right; hover `--hover`, chosen `--selected` and 500. The sidebar, Settings' sections and any picker
+right; hover `--hover`, chosen `--selected` and 450. The sidebar, Settings' sections and any picker
 use it. Its ⋯ shows on hover in place of the status.
 
-**Table** `ui-table`: header row `--t-sm` `--text-faint` 500 on `--bg`, rows 36px (44px with a
+**Table** `ui-table`: header row `--t-sm` `--text-faint` 450 on `--bg`, rows 36px (44px with a
 second line), `--line` between rows, `--hover` under the pointer, the chosen row `--accent-soft`.
 Inside a card when it sits among other content; edge to edge when it is the page.
 
@@ -334,7 +344,7 @@ a list to check (`.clist`: 32px rows in a field's border, a search on top over 8
 scrolls, so the buttons always show.
 
 **An agent's header** (`.thead.on`, task page): 44px with a line under it, so it runs on into the
-panel's tabs beside it: its letter (24px), its name (`--t-md`, 600), what it's for in
+panel's tabs beside it: its letter (20px), its name (`--t-base`, `--w-title`), what it's for in
 `--text-faint` on the same line, cut short with …, then on the right its ⋯ (Memory, Show files) and
 the panel's switch. A task has only its title. The conversation never repeats them.
 
@@ -365,8 +375,9 @@ outlined box (`.msg`) as wide as the conversation, with its gray letter tile (`.
 
 ## Icons
 
-- Our own set, drawn on a 16px grid with a 1.5px stroke, round caps and joins, `currentColor`, no
-  fills except small dots. 12px versions (chevrons, ×) also use 1.5px.
+- Our own set, drawn on a 16px grid, round caps and joins, `currentColor`, no
+  fills except small dots. One line thickness on screen, `--icon` (1.1px; 1.4px on a
+  dark button), whatever the icon's size: the shared styles set it, not the drawing.
 - Sizes: 16px in rows, buttons and menus; 12px in small controls; 20px in empty states. App icons
   are the only filled, colored icons.
 - Pages draw them inline as SVG. An icon-only button always has an

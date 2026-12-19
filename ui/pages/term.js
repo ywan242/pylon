@@ -3,12 +3,27 @@
 // the session Pylon keeps open, and agents run their commands over it.
 const ID = params.get('id');
 let term = null, fit = null, info = null;
+// Light, with darker versions of the usual colors (on a gray a step darker than the app's, so it stands apart), or dark, with
+// the terminal's own. minimumContrastRatio: every color, and a program's own white or pale text, reads at 4.5:1.
+const DARK = matchMedia('(prefers-color-scheme: dark)');
+const LOOKS = {
+  light: { cursor: '#E8572B', cursorAccent: '#FFFFFF', selectionBackground: 'rgba(232,87,43,0.20)',
+    black: '#24262B', red: '#B42318', green: '#22703D', yellow: '#855400', blue: '#1F5BC4', magenta: '#8E35A3', cyan: '#0B6B7A', white: '#5D6067',
+    brightBlack: '#6C6F76', brightRed: '#C8371F', brightGreen: '#2F7D4A', brightYellow: '#946000', brightBlue: '#3A6FDB', brightMagenta: '#A445BA', brightCyan: '#147B8B', brightWhite: '#16171A' },
+  dark: { cursor: '#FF6B3D', selectionBackground: 'rgba(255,107,61,0.3)' },
+};
+// Its ground and text are tokens (--term, --term-text), so they match what's around it.
+const look = () => {
+  const st = getComputedStyle(document.documentElement), v = (k) => st.getPropertyValue(k).trim();
+  return { theme: Object.assign({ background: v('--term'), foreground: v('--term-text') }, DARK.matches ? LOOKS.dark : LOOKS.light), minimumContrastRatio: DARK.matches ? 1 : 4.5 };
+};
+DARK.addEventListener('change', () => { if (term) Object.assign(term.options, look()); });
 
 function makeTerm() {
   if (term) return;
   term = new window.Terminal({
     fontFamily: 'ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.35, cursorBlink: true,
-    theme: { background: '#050506', foreground: '#D6D6DC', cursor: '#FF6B3D', selectionBackground: 'rgba(255,107,61,0.3)' },
+    ...look(),
   });
   fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);

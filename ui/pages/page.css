@@ -11,7 +11,7 @@ a[data-href], a[data-dlink], .doc a { color: var(--link); text-decoration: under
 a[data-href]:hover, a[data-dlink]:hover, .doc a:hover { text-decoration-color: currentColor; }
 .grow { flex: 1; min-width: 0; }
 code, .mono { font-family: var(--mono); font-size: var(--t-sm); }
-kbd { font: 500 var(--t-xs) var(--font); color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: var(--r-sm); padding: 1px 5px; }
+kbd { font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: var(--r-sm); padding: 1px 5px; }
 
 /* The ember mark, as in the pill */
 .mark { display: inline-block; width: 7px; height: 16px; border-radius: 1px; background: var(--ember); flex: none; }
@@ -24,7 +24,7 @@ kbd { font: 500 var(--t-xs) var(--font); color: var(--text-dim); box-shadow: ins
 @media (prefers-color-scheme: dark) { .chip.fav { background: transparent; } }
 
 /* Buttons: the same as ui-button in system.css. */
-.btn { height: var(--h-md); padding: 0 10px; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-weight: 500; font-size: var(--t-base); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.btn { height: var(--h-md); padding: 0 10px; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-weight: var(--w-label); font-size: var(--t-base); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .btn:hover:not(:disabled) { background: var(--bg-soft); }
 .btn:active:not(:disabled) { background: var(--pressed); }
 .btn svg { flex: none; }
@@ -40,7 +40,7 @@ kbd { font: 500 var(--t-xs) var(--font); color: var(--text-dim); box-shadow: ins
 
 /* Segmented choice: the same as ui-seg. */
 .seg { display: inline-flex; padding: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); gap: 2px; flex: none; }
-.seg button { height: calc(var(--h-md) - 4px); padding: 0 10px; border-radius: calc(var(--r-md) - 1px); color: var(--text-dim); font-weight: 500; font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-base) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.seg button { height: calc(var(--h-md) - 4px); padding: 0 10px; border-radius: calc(var(--r-md) - 1px); color: var(--text-dim); font-weight: var(--w-label); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-base) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--bg-raised); color: var(--text); box-shadow: var(--e-1); }
 
@@ -60,14 +60,12 @@ select.field { padding-right: 6px; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Shared by Pylon's pages */
-.kind { font: 500 var(--t-xs) var(--font); color: var(--text-dim); background: var(--bg-soft); border-radius: var(--r-sm); padding: 0 6px; line-height: 18px; flex: none; }
+.kind { font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); background: var(--bg-soft); border-radius: var(--r-sm); padding: 0 6px; line-height: 18px; flex: none; }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
 .dot.ok { background: var(--ok); } .dot.needs { background: var(--agent); } .dot.off { background: transparent; box-shadow: inset 0 0 0 1px var(--text-off); } .dot.bad { background: var(--bad); }
 .card { background: var(--bg); box-shadow: var(--e-0); border-radius: var(--r-lg); }
-.label { font-size: var(--t-sm); color: var(--text-faint); font-weight: 500; }
-.term-block { font-family: var(--mono); font-size: calc(var(--fs) - 1px); background: #16181D; color: #E4E4E7; border-radius: 8px; padding: 12px 14px; line-height: 1.75; overflow-x: auto; white-space: pre; user-select: text; }
-.term-block .p { color: #8A8A94; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-radius: var(--r-lg); background: var(--solid); color: var(--on-solid); font-weight: 500; box-shadow: var(--e-3); animation: ui-toast-in var(--d-base) var(--ease-out); z-index: var(--z-toast); white-space: nowrap; }
+.label { font-size: var(--t-sm); color: var(--text-faint); font-weight: var(--w-label); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-radius: var(--r-lg); background: var(--float); color: var(--on-float); font-weight: var(--w-label); box-shadow: var(--e-3); animation: ui-toast-in var(--d-base) var(--ease-out); z-index: var(--z-toast); white-space: nowrap; }
 
 /* Scroll bars: in system.css. */
 
@@ -75,7 +73,7 @@ select.field { padding-right: 6px; }
 .trigs .trow { display: flex; align-items: center; gap: var(--s-3); padding: 10px var(--s-3); }
 .trigs .trow + .trow { border-top: 1px solid var(--line); }
 .trigs .trow.off .tw { color: var(--text-faint); }
-.trigs .tw b { font-weight: 500; }
+.trigs .tw b { font-weight: var(--w-label); }
 .trigs .tl { font-size: var(--t-sm); margin-top: 1px; }
 .trigs .bad { color: var(--bad); }
 
@@ -88,11 +86,11 @@ select.field { padding-right: 6px; }
 .pmenu button.danger { color: var(--bad); }
 /* Share: the card under a Share button, and the marks on shared things in a list. */
 .spop { position: fixed; z-index: var(--z-popover); width: 340px; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font-size: var(--t-base); color: var(--text); animation: ui-rise var(--d-base) var(--ease-out); }
-.sp-h { padding: 12px 14px 8px; font-weight: 600; }
+.sp-h { padding: 12px 14px 8px; font-weight: var(--w-title); }
 .sp-note { margin: 0; padding: 0 14px 14px; color: var(--dim); font-size: 12.5px; }
 .sp-ps { padding: 0 14px 6px; }
 .sp-p { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-.sp-av { width: 24px; height: 24px; border-radius: 12px; color: #FFFFFF; font-size: 11px; font-weight: 600; display: grid; place-items: center; flex: none; }
+.sp-av { width: 24px; height: 24px; border-radius: 12px; color: #FFFFFF; font-size: 11px; font-weight: var(--w-title); display: grid; place-items: center; flex: none; }
 .sp-n { flex: 1; min-width: 0; }
 .sp-n > div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-s { font-size: 11.5px; color: var(--faint); }
@@ -100,7 +98,7 @@ select.field { padding-right: 6px; }
 .sp-r { font-size: 12px; color: var(--faint); }
 .sp-link { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--dim); }
 .sp-link .grow { flex: 1; color: var(--text); }
-.sp-as { border: 0; background: none; font: inherit; color: var(--text); font-weight: 500; padding: 0; }
+.sp-as { border: 0; background: none; font: inherit; color: var(--text); font-weight: var(--w-label); padding: 0; }
 .sp-foot { display: flex; align-items: center; padding: 6px 14px 10px; font-size: 12px; }
 .sp-foot .grow { flex: 1; }
 .sp-foot .link { background: none; border: 0; text-decoration: none; font: inherit; color: var(--faint); padding: 0; cursor: default; }

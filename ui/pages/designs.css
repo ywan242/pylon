@@ -20,7 +20,7 @@
 .dthumb .none { align-self: center; color: var(--text-faint); font-size: var(--t-sm); }
 .dfoot { padding: 10px var(--s-3); display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .dfoot .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.dfoot .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dfoot .nm { font-weight: var(--w-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dfoot .s { color: var(--text-faint); font-size: var(--t-sm); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dfoot .ui-badge { gap: 6px; }
 .dfoot .ui-caret { height: 9px; }
@@ -52,13 +52,14 @@
 .board .bt { display: flex; align-items: center; gap: var(--s-2); height: calc(22px * var(--iz, 1)); margin-bottom: calc(8px * var(--iz, 1)); column-gap: calc(8px * var(--iz, 1)); color: var(--text-faint); font-size: calc(var(--t-base) * var(--iz, 1)); line-height: 1.6; white-space: nowrap; overflow: hidden; }
 .board .bt b, .board .bt > span { overflow: hidden; text-overflow: ellipsis; }
 .board .bt > span:not(.dnote) { flex: 0 1000 auto; }
-.board .bt b { color: var(--text); font-weight: 500; }
+.board .bt b { color: var(--text); font-weight: var(--w-label); }
 .board.sel .bt b { color: var(--accent-text); }
 .bframe { position: relative; background: var(--paper); box-shadow: 0 0 0 1px rgba(16,17,20,.10), 0 4px 16px -4px rgba(16,17,20,.18); }
 @media (prefers-color-scheme: dark) { .bframe { box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 8px 24px -6px rgba(0,0,0,.6); } }
 .board.sel .bframe { box-shadow: 0 0 0 calc(2px * var(--iz, 1)) var(--accent); }
 .bframe iframe { display: block; border: 0; width: 100%; height: 100%; background: var(--paper); }
 body.pan-ready .canvas, body.pan-ready .canvas * { cursor: grab !important; }
+body.pan-ready .bframe iframe, body.panning .bframe iframe { pointer-events: none; } /* space and drag starts over an artboard too */
 body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 .dlock { padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); color: var(--text-dim); background: var(--bg); }
 /* An artboard an agent is drawing right now (drawDraft). */

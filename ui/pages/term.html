@@ -12,15 +12,14 @@
   body { display: flex; flex-direction: column; background: var(--bg); }
   .tbar { height: 56px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-6); }
   body.framed .tbar { display: none; }
-  .tbar .s { font-weight: 500; white-space: nowrap; margin-left: var(--s-1); }
+  .tbar .s { font-weight: var(--w-label); white-space: nowrap; margin-left: var(--s-1); }
   .tbar .h { color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; margin-left: var(--s-2); }
-  /* The terminal keeps its own colors. */
-  #term { flex: 1; min-height: 0; background: #050506; padding: 12px 6px 6px 16px; }
-  .xterm .xterm-viewport { background: #050506 !important; }
-  .idle { flex: 1; display: grid; place-items: center; background: #050506; color: #A3A3AD; text-align: center; }
+  /* The terminal: its own ground and colors, light or dark as Pylon is (term.js). */
+  #term { flex: 1; min-height: 0; background: var(--term); padding: 12px 6px 6px 16px; }
+  .xterm .xterm-viewport { background: var(--term) !important; }
+  .idle { flex: 1; display: grid; place-items: center; background: var(--term); color: var(--text-dim); text-align: center; }
   .idle p { margin: 0 0 var(--s-4); max-width: 460px; line-height: 1.6; }
-  .idle code { color: #E4E4E7; }
-  .idle .ui-button.primary { background: #F2F2F0; color: #111214; }
+  .idle code { color: var(--text); }
 </style>
 </head>
 <body>

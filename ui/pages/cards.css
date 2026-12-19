@@ -13,9 +13,9 @@ body.cardspage { overflow: hidden; }
 .list:has(.ui-empty) { flex: 1; }
 .ccard { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; color: var(--text); padding: var(--s-3) var(--s-4); }
 .ccard.on, .ccard.on:hover { box-shadow: 0 0 0 2px var(--accent); }
-.ccard .t { font-weight: 500; }
+.ccard .t { font-weight: var(--w-label); }
 .ccard .s { color: var(--text-dim); font-size: var(--t-sm); }
-.brand { width: 44px; height: 28px; border-radius: var(--r-sm); color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
+.brand { width: 44px; height: 28px; border-radius: var(--r-sm); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-title); display: flex; align-items: center; justify-content: center; flex: none; }
 /* Payments by agents */
 .pay { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-4); }
 .pay .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -31,13 +31,13 @@ body.cardspage { overflow: hidden; }
   transition: opacity var(--d-fast) var(--ease-in), transform var(--d-fast) var(--ease-in), visibility 0s linear var(--d-fast); }
 .side.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity var(--d-slow) var(--ease-out), transform var(--d-slow) var(--ease-out); }
 .side .top { display: flex; align-items: center; gap: var(--s-2); }
-.side .top h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; flex: 1; }
+.side .top h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); flex: 1; }
 .saved { opacity: 0; gap: 4px; transition: opacity var(--d-fast) var(--ease-out); }
 .saved.on { opacity: 1; }
 .saved svg { width: 12px; height: 12px; }
 .plastic { height: 168px; border-radius: var(--r-xl); color: #FFFFFF; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; justify-content: space-between; flex: none; }
 .plastic .r { display: flex; justify-content: space-between; font-size: var(--t-sm); opacity: 0.88; }
-.plastic .r b { font-weight: 600; }
+.plastic .r b { font-weight: var(--w-title); }
 .plastic .n { font-size: var(--t-lg); font-family: var(--mono); }
 .rule { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-3); }
 .rule .val { display: flex; align-items: center; }
@@ -57,7 +57,7 @@ body.cardspage { overflow: hidden; }
 .billpick { display: flex; flex-direction: column; }
 .billpick .opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; }
 .billpick .opt input { margin: 3px 0 0; }
-.billpick .opt b { font-weight: 500; margin-right: 6px; }
+.billpick .opt b { font-weight: var(--w-label); margin-right: 6px; }
 .billpick .opt.link { color: var(--accent-text); }
 .billpick .newaddr { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 12px 12px 36px; }
 .billpick .newaddr[hidden] { display: none; }

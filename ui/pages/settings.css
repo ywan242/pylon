@@ -5,7 +5,7 @@ body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 1
 
 /* It fills the window, as Home does (no tab above it): its left column moves the window. */
 #nav { position: sticky; top: 0; height: 100vh; padding: var(--s-4) var(--s-3); border-right: 1px solid var(--line); -webkit-app-region: drag; display: flex; flex-direction: column; gap: 1px; user-select: none; }
-.navhead { font-size: var(--t-lg); line-height: 24px; font-weight: 600; padding: 0 var(--s-2) var(--s-3); }
+.navhead { font-size: var(--t-lg); line-height: 24px; font-weight: var(--w-title); padding: 0 var(--s-2) var(--s-3); }
 #nav a { -webkit-app-region: no-drag; justify-content: space-between; }
 .flag { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); flex: none; }
 
@@ -14,18 +14,18 @@ main { --col: max(var(--page-side), calc((100% + 10px - 720px) / 2)); padding: v
 main > section { display: flex; flex-direction: column; gap: var(--s-3); }
 main > section + section { margin-top: var(--s-8); }
 main > section:empty { display: none; }
-section h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; }
+section h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); }
 .headrow { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .headrow .ui-button svg { width: 12px; height: 12px; }
 .lead { margin: 0; color: var(--text-dim); max-width: 640px; }
-h3 { margin: var(--s-3) 0 0; font-size: var(--t-base); font-weight: 500; display: flex; align-items: center; gap: var(--s-2); }
+h3 { margin: var(--s-3) 0 0; font-size: var(--t-base); font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }
 h3 .aside { font-weight: 400; color: var(--text-faint); }
 
 .group { background: var(--bg); box-shadow: var(--e-0); border-radius: var(--r-lg); }
 .row { display: flex; align-items: center; gap: var(--s-4); min-height: 52px; padding: var(--s-2) var(--s-4); }
 .row + .row, .row + .sub, .sub + .row, .row + .fold, .fold + .row, .fold > .row + .row, .sub + .sub { border-top: 1px solid var(--line); }
 .row .l { flex: 1; min-width: 0; }
-.row .t { font-weight: 500; display: flex; align-items: center; gap: var(--s-2); }
+.row .t { font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }
 .row .d { color: var(--text-faint); font-size: var(--t-sm); line-height: 16px; margin-top: 2px; overflow-wrap: anywhere; }
 .row .d code, .row .d .mono { color: var(--text-dim); }
 .row .r { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
@@ -95,6 +95,6 @@ h3 .aside { font-weight: 400; color: var(--text-faint); }
 .fold[open] > summary { border-bottom: 1px solid var(--line); }
 
 /* A workspace's name: plain text until you point at it, then a field. */
-.row .t .wsname { margin-left: -10px; width: 240px; max-width: 100%; border-color: transparent; background: none; font-weight: 500; }
+.row .t .wsname { margin-left: -10px; width: 240px; max-width: 100%; border-color: transparent; background: none; font-weight: var(--w-label); }
 .row .t .wsname:hover { border-color: var(--line-strong); }
 .row .t .wsname:focus { border-color: var(--accent); }

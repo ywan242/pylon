@@ -6144,6 +6144,7 @@ const beingBeside = (t) => !!t.build || (!!inPane && inPane.id === t.id);
 // on: the page it's for, when that's not the one the tab shows now (a draft saved as its app goes).
 async function commentCommand(t, a, on) {
   const op = String((a && a.op) || ''), P = on || commentPage(t);
+  if (!P && op === 'get') return null; // a tab whose design has been deleted
   if (!P) throw new Error('That page isn’t there any more.');
   const C = P.B.comments;
   if (op === 'get') return commentView(P);
