@@ -36,6 +36,8 @@ const CHROME = require('./chrome');
 const SETUP = require('./setup');
 const IMAGES = require('./images');
 let updater = null;
+const SETTING_UP = require('./settingup');
+let settingUp = null; // src/settingup.js: who is setting up a connection, and how far it is
 let setup = null; // src/setup.js: developer tools and agents to install
 let images = null; // src/images.js: pictures, made by the coding agents the person signed in to
 const { Notes } = require('./notes');
@@ -1215,6 +1217,13 @@ function inUse(task) {
   }
   return out;
 }
+// A connection that waits for the user: signed out, a setup's question, or a setup that stopped
+// and they haven't seen. While it's being set up, its own state says nothing yet.
+function connNeeds(c) {
+  if (c.kind === 'app') return false;
+  const s = settingUp ? settingUp.stateOf(c) : '';
+  return s === 'needs' || (s === 'stopped' && !!c.setup.unseen) || (s !== 'running' && c.state === 'needs');
+}
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
@@ -1228,7 +1237,7 @@ function pylState() {
   return {
     src: srcOf(act), tabs: stripTabs(), active: tabs.activeId, cur, activeTask, bare: bare(act),
     // Every connection, in every workspace (here: in the one shown); built-in apps are in all.
-    conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, here: inNow(c), name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
+    conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     improve: improveView(activeTask),
@@ -1878,7 +1887,11 @@ function watchTasks() {
 // Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
 function seenTask() {
   const t = tabs && tabs.active;
-  if (!t || awayNow() || kindOf(t) !== 'task') return;
+  if (!t || awayNow()) return;
+  // A connection just set up: its page or the conversation is here, so its row in the left panel goes.
+  const on = kindOf(t) === 'connection' ? param(t, 'id') : '', talk = kindOf(t) === 'task' ? param(t, 'id') : '';
+  if ((on || talk) && settingUp && settingUp.seen((c) => c.id === on || c.setup.task === talk)) pushState();
+  if (kindOf(t) !== 'task') return;
   const task = conns.task(param(t, 'id'));
   if (task && task.unseen) conns.updateTask(task.id, { unseen: false });
 }
@@ -3415,11 +3428,11 @@ const mentionsIn = (text, ws) => {
 // Setting up a connection is a task with this prompt: sign in, look around, write the memo.
 function setupPrompt(c) {
   const id = c.id;
-  const reach = c.kind === 'web' ? `Open the site: pyl web ${id} open. If it needs a sign-in, say in one line that the user should sign in on the page beside this conversation; your next pyl command waits until they have.`
+  const reach = c.kind === 'web' ? `Open the site: pyl web ${id} open. If it needs a sign-in, say in one line that the user should sign in; your next pyl command waits until they have.`
     : c.kind === 'api' ? `Try a harmless read: pyl api ${id} GET <a path that lists something>. If you don't know the paths, look for the API's docs or try / and common ones.`
       : `Run a harmless command: pyl ssh ${id} -- uptime. If it waits, the user is signing in in the terminal beside this conversation.`;
   return [`[This is the setup task for a connection the user just added: “${c.name}” (pyl name: ${id}, ${c.kind === 'web' ? 'a website at ' + c.url : c.kind === 'api' ? 'an API at ' + c.baseUrl : 'an SSH host'}).${c.usedFor ? ` They will use it for: ${c.usedFor}.` : ''}`,
-    'Set it up so later tasks can use it without exploring again:',
+    'Set it up so later tasks can use it without exploring again. The user follows it on the connection\'s page, where you report with pyl setup (below):',
     `1. Read its memo: pyl memo ${id}.`,
     `2. ${reach} Never ask for passwords, tokens or codes.`,
     `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
@@ -3431,7 +3444,8 @@ function setupPrompt(c) {
       '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, ask the user once:',
       '   pyl ask "<Site> has an API: faster and more reliable for <what it covers> than the website. Add it? I\'ll make its key on the site." --option "Add it" --option "Not now"',
       `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
-    `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and answer in a few lines: what it can do now, what is untested, and anything the user should know.]`].join('\n');
+    `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and report: pyl setup ${id} done --works "<something it can do now>" … --untested "<something you didn't test>" … (up to 6 each, a few plain words about what the user gets, not commands: “Menu: prices and sizes, for all four stores”). They are shown on its page. An API you added is reported the same way, by its own name. If it doesn't work, say why instead: pyl setup ${id} problem "<why, and what would fix it>". Then answer in a line or two, with anything the user should know.`,
+    `At each new step, say what you're doing: pyl setup ${id} now "<Reading the menu pages>". The user sees that line on its page, not this conversation.]`].join('\n');
 }
 // One of a task's files, by name: only directly in its folder (or its Attached), and only if it's there.
 function taskFilePath(id, name) {
@@ -4089,6 +4103,7 @@ function runTask(task, text, first, shown) {
   }
   if (quitting) throw new Error('Pylon is closing.');
   if (r.busy) throw new Error('This task is still working.');
+  if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
@@ -4355,6 +4370,10 @@ function wireTask(id, r) {
       if (after && (after.queue || []).length) {
         setTimeout(() => { try { sendQueued(id, upTo); } catch (e) { console.error('queued message:', e.message); } }, 0);
       }
+      // A connection set up with no problem: its conversation is archived (asking for more on the
+      // connection's page brings it back). Its tab stays: the user may be reading it.
+      else if (after && settingUp.ended(id)) conns.updateTask(id, { archived: Date.now() });
+      seenTask();
       dropAutoDesign(id);
       pushState();
       endCheck(id);
@@ -4367,7 +4386,7 @@ function wireTask(id, r) {
 // asked and the agent's last words. Not for hidden or fast tasks (an app's quick jobs).
 async function suggestNext(id) {
   const t = conns.task(id);
-  if (!t || t.status !== 'done' || t.hidden || t.fast || !t.answer) return;
+  if (!t || t.status !== 'done' || t.hidden || t.fast || t.archived || !t.answer) return;
   const you = [...(t.steps || [])].reverse().find((x) => x.kind === 'you');
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
   const n = (t.steps || []).length;
@@ -6256,6 +6275,7 @@ async function connAdd(spec) {
     return c;
   }
   setUp(c);
+  openConn(c.id);
   return c;
 }
 // An API connection's key (a token, a username and password, an AWS access key), asked for in a
@@ -6516,14 +6536,43 @@ function dropSecret(sid) {
   if (!sid || conns.list().some((c) => c.secretId === sid)) return;
   try { vault.remove(sid); } catch (e) { /* gone */ }
 }
-// Set it up: a task like any other, whose prompt is written for the user.
-function setUp(c) {
+// Set it up: a task like any other, whose prompt is written for the user. The connection's page says
+// who is at it (src/settingup.js); a click there opens the conversation. more: what the user asked
+// for on that page, when there's no conversation to carry on.
+function setUp(c, more) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
   const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow(),
-    prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.` });
+    prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.${more ? ' ' + more : ''}` });
+  settingUp.begin(c, task.id);
   runTask(task, task.prompt, true);
-  openTask(task.id);
+  pushState();
   return task;
+}
+// "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
+// archive; without one, a new setup.
+function setUpMore(c, text) {
+  const t = c.setup && conns.task(c.setup.task);
+  if (!t || (t.kind === 'agent' && t.archived) || !workspaces.list().some((w) => w.id === wsOfTask(t))) return setUp(c, text);
+  const full = `${text}\n\n[The user asked this on the page of the connection ${c.name} (${c.id}), which you set up. Do it here, as you set it up: reads only unless they say yes. When it's done, report the whole again: pyl setup ${c.id} done --works "…" --untested "…", with all it can do now, not only what's new.]`;
+  settingUp.again(c, text);
+  replyTask(t, text, [], { full });
+  pushState();
+  return t;
+}
+// Opens the conversation that sets it up, in its own workspace, archived or not.
+function setUpOpen(c) {
+  const t = c.setup && conns.task(c.setup.task);
+  if (!t) return false;
+  const w = wsOfTask(t);
+  if (w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
+  openTask(t.id);
+  return true;
+}
+// What a setup waits for from the user, in words: its question, or what kind of step.
+function setUpAsks(t) {
+  const q = asks.get(t.id), why = t.waiting || '';
+  const text = q ? q.ask || q.title || '' : '';
+  return { question: !!q && q.type === 'question', text: String(text).replace(/\s+/g, ' ').slice(0, 200), why };
 }
 function activityFor(id, n) { return pylon.activity(1000).filter((e) => e.conn === id).slice(0, n); }
 function connView(id) {
@@ -6537,7 +6586,7 @@ function connView(id) {
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
   // Another account of a site: the connection whose sign-in it's kept apart from.
   const first = c.partition ? conns.forUrl(c.url) : null;
-  return { twin: first && first.id !== c.id ? first.name : '', conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null, mode: settings.get('mode'),
+  return { twin: first && first.id !== c.id ? first.name : '', setup: settingUp.view(c), conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null, mode: settings.get('mode'),
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })(),
     handover: pylon && pylon.handover ? pylon.handover.view(c) : null };
@@ -6553,9 +6602,7 @@ async function pageCommand(t, cmd, arg) {
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'copy': clipboard.writeText(String(a || '')); return true;
     case 'home': return pylState();
-    // The Connections page's order and grouping (the same settings the side panel's list had), and
-    // which services (a website and its APIs) are open.
-    case 'conns-order': { const o = a || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
+    // Which services (a website and its APIs) are open on the Connections page.
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     case 'app-pin': return appPin(a);
     case 'show-src': showSource(String(a)); return true;
@@ -6582,7 +6629,7 @@ async function pageCommand(t, cmd, arg) {
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
     case 'conns': return conns.list().filter(inNow).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, state: c.state || '', usedAt: c.usedAt || 0, site: siteOf(c) }, look(c)));
-    case 'conn-get': { const c = conns.get(String(a)); lookAgain(c, 60000); await sshStill(c); return connView(String(a)); }
+    case 'conn-get': { const c = conns.get(String(a)); lookAgain(c, 60000); await sshStill(c); seenTask(); return connView(String(a)); }
     // How fast scripts may call it (pyl run): the user sets it here, no card.
     case 'conn-pace': {
       if (!['careful', 'normal', 'fast', 'off'].includes(a.value)) return connView(a.id);
@@ -6744,6 +6791,8 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'memo-open': openMemo(String(a)); return true;
     case 'conn-setup': { const c = conns.get(String(a)); if (c) setUp(c); return true; }
+    case 'conn-setup-more': { const c = conns.get(String(a.id)), text = String(a.text || '').trim(); if (!c || !text) return false; setUpMore(c, text); return connView(c.id); }
+    case 'conn-setup-open': { const c = conns.get(String(a)); return !!c && setUpOpen(c); }
     case 'term-open': { const c = conns.get(String(a)); if (c && c.kind === 'ssh') openTermTab(c); return true; }
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
@@ -7679,6 +7728,7 @@ async function command(cmd, arg) {
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
+    case 'conn-setup-open': { const c = conns.get(String(arg)); return !!c && setUpOpen(c); }
     case 'open-task': { // from the left panel: a task or agent of another workspace shows that workspace
       const t = conns.task(String(arg)), w = t && wsOfTask(t);
       if (w && w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
@@ -8117,6 +8167,8 @@ async function start() {
   memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
+  settingUp = SETTING_UP({ conns, asks: setUpAsks,
+    who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
   // status says when a session has ended rather than what it was hours ago.
   const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };
@@ -8349,6 +8401,8 @@ async function start() {
     onActivity: (e) => sendPages('activity', e),
     // pyl add, once the user approved it: like Just add it, without opening the connection's page,
     // so an agent adding several doesn't pull the window around.
+    settingUp,
+    seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
       const c = conns.add(spec);

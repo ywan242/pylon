@@ -3,7 +3,7 @@
 // its control on the right. Its name and what it's for, how you sign in, what agents may do, its memo
 // and its tasks. What agents need (functions, calls, the command line) is in the memo and pyl, not here.
 const ID = params.get('id');
-const V = { d: null, replacing: false, checking: false, test: '', allTasks: false };
+const V = { d: null, replacing: false, checking: false, test: '', allTasks: false, edit: '', more: '' };
 
 // What agents ask before here, besides the task's mode: only ever more.
 const ASK_BEFORE = [['', 'Task’s mode'], ['risky', 'Risky steps'], ['changes', 'Changes']];
@@ -22,15 +22,45 @@ const btn = (act, label, primary) => `<button class="ui-button sm${primary ? ' p
 const cancel = '<button type="button" class="ui-button sm quiet" data-act="cancel">Cancel</button>';
 const where = (c) => (c.kind === 'web' ? (c.home || c.url).replace(/^https?:\/\//, '').replace(/\/$/, '') : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}${c.port && c.port !== 22 ? ':' + c.port : ''}`);
 
-// General: its name, what it's for, where it is, and the workspaces it's in.
+// How long ago it began, for a setup still going.
+const soFar = (at) => { const m = Math.floor((Date.now() - at) / 60000); return m < 1 ? 'just started' : m < 60 ? `${m} min so far` : `${Math.floor(m / 60)} h ${m % 60} min so far`; };
+const TICK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const SEND = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg>';
+// Who set it up, or is at it: how far it is, what it asks, and once it's ready what it can do, what
+// nobody tried, and a box to ask for more. It's the same conversation all along.
+function setupBox(c) {
+  const s = V.d.setup;
+  if (!s) return '';
+  const open = s.open ? `<button class="ui-button" data-act="talk">Open conversation</button>` : '';
+  const top = (mark, title, sub, right) => `<div class="suhead">${mark}<div class="w"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div>${right}</div>`;
+  const box = (h) => `<section class="subox">${h}</section>`;
+  const col = (title, list, cls, mark) => (list.length ? `<div class="${cls}"><h3>${title}</h3><ul>${list.map((x) => `<li>${mark}<span>${esc(x)}</span></li>`).join('')}</ul></div>` : '');
+  const lists = s.was ? `<div class="sucols">${col('What it can do now', s.works, 'yes', TICK)}${col('Not tested', s.untested, 'no', '')}</div>` : '';
+  const atIt = `${esc(s.who)} is ${s.was ? 'working on it' : 'setting it up'}`;
+  if (s.state === 'running') return box(top('<span class="ui-caret"></span>', atIt, `${esc(s.now || (s.was && s.more) || 'Looking around')} <i>· ${soFar(s.at)}</i>`, open));
+  if (s.state === 'needs') {
+    const q = s.ask || {};
+    const [said, label] = q.question ? [`It asks: “${esc(q.text)}”`, 'Answer'] : q.why === 'sign-in' ? ['It needs you to sign in.', 'Sign in'] : [q.text ? `It asks: “${esc(q.text)}”` : 'It waits for you.', q.text ? 'Answer' : 'Open conversation'];
+    return box(top('<span class="ui-dot agent"></span>', atIt, said, `<button class="ui-button primary" data-act="talk">${label}</button>`));
+  }
+  if (s.state === 'stopped') return box(top(`<span class="ui-dot ${s.problem ? 'bad' : 'off'}"></span>`, s.was ? 'What you asked for isn’t finished' : 'The setup isn’t finished', esc(s.problem || `${s.who} stopped before saying it’s ready.`), `${open}<button class="ui-button primary" data-act="carry-on">Carry on</button>`) + lists);
+  return box(top(`<span class="sutick">${TICK}</span>`, 'Ready for your agents', `Set up by ${esc(s.who)} · ${esc(ago(s.doneAt))}`, open)
+    + lists
+    + `<form class="sumorebox" id="moreForm"><input id="more" maxlength="2000" value="${esc(V.more)}" placeholder="Ask for more: “${c.kind === 'web' && s.untested.some((x) => /sign/i.test(x)) ? 'Sign in, so it can see my past orders' : 'Test what’s left, and say what works'}”" aria-label="Ask for more" autocomplete="off"><button class="ui-button ui-icon-button primary susend" aria-label="Send"${V.more.trim() ? '' : ' disabled'}>${SEND}</button></form>`);
+}
+
+// General: its name, what it's for, where it is, and the workspaces it's in. Change turns a line into
+// its box: saved when you leave it or press Return.
 function generalGroup(c) {
-  let h = c.kind === 'app' ? '' : row('Name', `How you and agents call it. Its pyl name stays <span class="mono">${esc(c.id)}</span>.`, `<input class="ui-field" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name">`);
+  const text = (id, value, input) => (V.edit === id ? [input, ''] : [value, `<button class="ui-button sm" data-edit="${id}">Change</button>`]);
+  const pair = (t, [v, r]) => row(t, v, r);
+  let h = c.kind === 'app' ? '' : pair('Name', text('cname', `<span title="Agents call it ${esc(c.id)}">${esc(c.name)}</span>`, `<input class="ui-field" id="cname" value="${esc(c.name)}" spellcheck="false" aria-label="Name">`));
   // What it's for, in a line: how tasks find it among many (pyl list <words>).
-  h += row('What it’s for', 'Agents read this to pick the right connection.', `<input class="ui-field wide" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="Say what it’s for" spellcheck="true" aria-label="What it’s for">`);
-  if (c.kind === 'api' || c.kind === 'ssh') h += V.addr ? `<div class="setrow">${addrForm(c)}</div>` : row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('edit-addr', 'Edit'));
-  else if (c.kind === 'web') h += row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('open', 'Open tab'));
+  h += pair('What it’s for', text('about', esc(c.about || c.usedFor || '') || 'Nothing yet', `<input class="ui-field" id="about" value="${esc(c.about || c.usedFor || '')}" placeholder="Agents read this to pick the right connection" spellcheck="true" aria-label="What it’s for">`));
+  if (c.kind === 'api' || c.kind === 'ssh') h += V.addr ? `<div class="setrow">${addrForm(c)}</div>` : row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('edit-addr', 'Change'));
+  else if (c.kind === 'web') h += row('Address', `<span class="mono">${esc(where(c))}</span>`, btn('open', 'Open'));
   // The workspaces it's in (one sign-in and one memo, shared by all of them): shown once there are two.
-  if (V.d.ws && V.d.ws.length > 1) h += row('Workspaces', 'Tasks in these workspaces can use it.', V.d.ws.map((w) => `<button class="ui-button sm wchip ${w.on ? 'on' : ''}" data-wsx="${esc(w.id)}" aria-pressed="${w.on}" title="${w.on ? `Remove from ${esc(w.name)}` : `Add to ${esc(w.name)}`}">${w.on ? '✓ ' : '+ '}${esc(w.name)}</button>`).join(''));
+  if (V.d.ws && V.d.ws.length > 1) { const on = V.d.ws.filter((w) => w.on); h += row('Workspaces', esc(on.length === V.d.ws.length ? 'All workspaces' : on.map((w) => w.name).join(', ')), '<button class="ui-button sm" data-act="workspaces" aria-haspopup="menu" aria-expanded="false">Change</button>'); }
   return group('General', h);
 }
 
@@ -105,7 +135,7 @@ function handoverGroup() {
 function memoGroup() {
   const m = V.d.memo, n = (k) => (m[k] && m[k].length) || 0;
   const empty = !n('functions') && !['before', 'map', 'pitfalls'].some(n);
-  const setup = empty && !V.d.tasks.some((t) => t.setup);
+  const setup = empty && !V.d.setup && !V.d.tasks.some((t) => t.setup);
   const plural = (k, w) => n(k) && `${n(k)} ${w}${n(k) === 1 ? '' : 's'}`;
   const bits = [V.d.memoAt && 'Updated ' + ago(V.d.memoAt), plural('functions', 'function'), plural('pitfalls', 'pitfall')].filter(Boolean);
   return group('Memo', row(empty ? 'Empty' : 'What agents learned', empty ? 'Agents add what they learn as they work.' : esc(bits.join(' · ')), (setup ? btn('setup', 'Set it up') : '') + btn('memo-open', 'Open')));
@@ -128,16 +158,21 @@ function render() {
   if (!V.d) { V.html = ''; $('main').innerHTML = '<div class="ui-empty"><h2>Connection removed</h2><p>Its memo was set aside.</p></div>'; return; }
   const c = V.d.conn;
   document.title = c.name;
-  const st = c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off';
-  let h = `<header class="chead">${chipOf(c, 40)}<div class="who"><div class="nm"><h1 class="ell">${esc(c.name)}</h1><span class="ui-badge">${KIND[c.kind] || esc(c.kind)}</span>${c.production ? '<span class="ui-badge bad">Production</span>' : ''}</div>`
-    + `<div class="sub"><span class="ui-dot ${st}"></span><span class="ell">${esc(c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet'))}${c.checkedAt ? ` · checked ${esc(ago(c.checkedAt))}` : ''}</span></div></div>`
-    + `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}<button class="ui-button primary" data-act="new-task">New task</button></div></header>`;
-  h += generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
-  h += group('', row('Remove connection', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
+  const s = V.d.setup, ready = !s || s.state === 'ready' || s.was;
+  const [dot, word] = s && s.state === 'running' && !s.was ? ['off', 'Not ready yet'] : s && s.state === 'needs' ? ['agent', 'Needs you'] : s && s.state === 'stopped' && !s.was ? ['off', 'Not finished']
+    : s && c.state !== 'needs' ? ['ok', 'Ready'] : [c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off', c.stateNote || (c.kind === 'ssh' ? 'No session' : 'Not checked yet')];
+  let h = `<button class="cback" data-act="back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg>${c.kind === 'app' ? 'Apps' : 'Connections'}</button>`
+    + `<header class="chead">${chipOf(c, 40)}<div class="who"><h1 class="ell">${esc(c.name)}</h1>`
+    + `<div class="sub">${KIND[c.kind] || esc(c.kind)}${c.production ? ' · <span class="bad">Production</span>' : ''}<span>·</span><span class="ui-dot ${dot}"></span><span class="ell"${c.checkedAt ? ` title="Checked ${esc(ago(c.checkedAt))}"` : ''}>${esc(word)}</span></div></div>`
+    + (ready ? `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}<button class="ui-button${s ? '' : ' primary'}" data-act="new-task">Ask an agent</button></div>` : '') + '</header>';
+  h += setupBox(c) + generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
+  h += group('', row('Remove', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
   // Only when something's different: drawing it again closes an open list and drops a click halfway.
   if (h === V.html) return;
   V.html = h;
+  const i = document.activeElement && document.activeElement.id === 'more' ? document.activeElement : null, at = i && [i.selectionStart, i.selectionEnd];
   $('main').innerHTML = h;
+  if (i && $('more')) { $('more').focus(); $('more').setSelectionRange(...at); }
 }
 
 // A server's or an API's address, changed in place (a new IP, user or port; a new base URL).
@@ -155,14 +190,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.target.value = FIELDS[e.target.id](); e.target.blur(); }
 });
 document.addEventListener('focusout', async (e) => {
+  if (FIELDS[e.target.id]) V.edit = '';
   if (e.target.id === 'cname') {
     const name = e.target.value.replace(/\s+/g, ' ').trim();
-    if (!name || name === V.d.conn.name) { e.target.value = V.d.conn.name; return; }
-    try { V.d = await call('conn-rename', { id: ID, name }); render(); } catch (err) { e.target.value = V.d.conn.name; }
+    if (!name || name === V.d.conn.name) { render(); return; }
+    try { V.d = await call('conn-rename', { id: ID, name }); render(); } catch (err) { render(); }
   } else if (e.target.id === 'about') {
     const text = e.target.value.replace(/\s+/g, ' ').trim();
-    if (text === FIELDS.about()) return;
-    V.d.conn.about = text;
+    if (text === FIELDS.about()) { render(); return; }
+    V.d.conn.about = text; render();
     await call('conn-about', { id: ID, about: text });
   }
 });
@@ -174,13 +210,8 @@ const check = async () => {
 };
 
 document.addEventListener('click', async (e) => {
-  const wx = e.target.closest('[data-wsx]');
-  if (wx) {
-    const w = V.d.ws.find((x) => x.id === wx.dataset.wsx);
-    if (w.on && V.d.ws.filter((x) => x.on).length === 1) { toast('A connection needs at least one workspace.'); return; }
-    try { V.d = await call('conn-ws', { id: ID, ws: w.id, on: !w.on }); render(); toast(w.on ? `Removed from ${w.name}` : `Added to ${w.name}`); } catch (err) { /* shown */ }
-    return;
-  }
+  const ed = e.target.closest('[data-edit]');
+  if (ed) { V.edit = ed.dataset.edit; render(); const i = $(V.edit); if (i) { i.focus(); i.select(); } return; }
   const task = e.target.closest('[data-task]');
   if (task) { call('open-task', task.dataset.task); return; }
   const tm = e.target.closest('[data-trigmenu]');
@@ -213,6 +244,16 @@ document.addEventListener('click', async (e) => {
       try { const r = await call('conn-open', ID); if (r === 'open') toast('Signed in'); } finally { V.connecting = false; await load(); }
       break;
     }
+    case 'talk': call('conn-setup-open', ID); break;
+    case 'carry-on': b.disabled = true; try { V.d = await call('conn-setup-more', { id: ID, text: 'Carry on setting it up.' }); render(); } catch (err) { b.disabled = false; } break;
+    case 'back': call('show-src', c.kind === 'app' ? 'allapps' : 'allconns'); break;
+    case 'workspaces':
+      popMenu(b, V.d.ws.map((w) => ({ id: w.id, label: w.name, hint: w.on ? '✓' : '' })), async (id) => {
+        const w = V.d.ws.find((x) => x.id === id);
+        if (w.on && V.d.ws.filter((x) => x.on).length === 1) { toast('A connection needs at least one workspace.'); return; }
+        try { V.d = await call('conn-ws', { id: ID, ws: w.id, on: !w.on }); render(); toast(w.on ? `Removed from ${w.name}` : `Added to ${w.name}`); } catch (err) { /* shown */ }
+      });
+      break;
     case 'term': call('term-open', ID); break;
     case 'remove':
       if (await ui.confirm(`Remove ${c.name}?`, `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, 'Remove')) await call('conn-remove', ID);
@@ -244,8 +285,20 @@ document.addEventListener('change', async (e) => {
   if (e.target.id === 'pace' && e.target.value !== 'custom') { V.d = await call('conn-pace', { id: ID, value: e.target.value }); render(); }
   if (e.target.id === 'prod') { V.d = await call('conn-production', { id: ID, on: e.target.checked }); render(); toast(e.target.checked ? 'Changes here always ask' : 'Not a production server'); }
 });
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'more') return;
+  V.more = e.target.value;
+  document.querySelector('.susend').disabled = !V.more.trim();
+});
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (e.target.id === 'moreForm') {
+    const text = V.more.trim();
+    if (!text || V.sending) return;
+    V.sending = true;
+    try { const d = await call('conn-setup-more', { id: ID, text }); V.more = ''; V.d = d; render(); } catch (err) { /* shown; the words stay */ } finally { V.sending = false; }
+    return;
+  }
   if (e.target.id === 'pwForm') {
     const fd = new FormData(e.target);
     V.checking = true;
@@ -272,6 +325,7 @@ const soon = () => { const a = document.activeElement; if (V.replacing || V.pwFo
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('triggers', (id) => { if (id === ID) soon(); });
 api.on('tasks', soon);
-api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name)) soon(); });
+api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
+setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !FIELDS[(document.activeElement || {}).id]) render(); }, 20000); // “4 min so far”
 api.on('gate', soon);
 load();

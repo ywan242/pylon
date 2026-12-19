@@ -259,8 +259,8 @@ Connections:
   pyl list [<words>]                         connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
                                              (add tip | where | function | pitfall "<text>")
-  pyl add web | api | ssh <address>          add one (the user approves)
-  pyl remove <conn>                          remove one added by mistake
+  pyl add web | api | ssh <address>          add one (the user approves); pyl remove <conn> takes it back
+  pyl setup <conn> now | done | problem …    while you set one up: how it goes, on its page (pyl setup help)
 
 Using them:
   pyl web <conn> <action>                    its website, in a tab the user can watch: open, read,
@@ -540,6 +540,15 @@ user's sign-ins. Use it when your own web fetch is turned away (a 403), or a pag
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer`,
 
+  setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
+
+  pyl setup <conn> now "<what you're doing>"  one line, at each new step: "Reading the menu pages"
+  pyl setup <conn> done --works "…" --works "…" [--untested "…"]
+                                             it's ready: what it can do now, and what you didn't test. A
+                                             few plain words each, at most 6 of each: what the user gets
+                                             ("Menu: prices and sizes, for all four stores"), not commands
+  pyl setup <conn> problem "<why>"           it doesn't work: why, and what would fix it`,
+
   show: `pyl show — put files under your answer: pictures as pictures, others as links the user opens.
 
   pyl show <file> [<file> …]                 in the order to show them, at most 12. You choose: what the
@@ -716,7 +725,7 @@ function classifyApi(method, p) {
 
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay } = o;
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -756,6 +765,30 @@ function makePylon(o) {
   // A file an agent names (from its own folder, its task's, or a full path), to read.
   const inPath = (f, ctx) => mayReach(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), ctx);
   // The same, and not in another workspace.
+  // pyl setup: how setting up a connection goes, for its page (src/settingup.js).
+  function setupCmd(name, rest, ctx) {
+    const what = rest[0], task = ctx.task && conns.task(ctx.task);
+    if (!name || !['now', 'done', 'problem'].includes(what)) return { out: AREA_HELP.setup, code: 64 };
+    if (!task) return { out: 'pyl setup works in a task: it says how setting a connection up goes.', code: 64 };
+    const c = conns.find(name);
+    if (!c || c.kind === 'app') return { out: c ? `${c.name} is an app: there's nothing to set up.` : `No connection “${name}” (pyl list).`, code: 64 };
+    const words = { text: '', works: [], untested: [] };
+    for (let i = 1; i < rest.length; i++) {
+      const m = String(rest[i]).match(/^--(works|untested)(?:=([\s\S]*))?$/);
+      if (m && what === 'done') {
+        const v = m[2] !== undefined ? m[2] : rest[++i];
+        if (!String(v || '').trim()) return { out: `--${m[1]} needs some words.`, code: 64 };
+        words[m[1]].push(String(v));
+      } else if (/^--/.test(rest[i])) return { out: `pyl setup ${name} ${what} doesn't take ${rest[i]}.\n\n${AREA_HELP.setup}`, code: 64 };
+      else words.text += (words.text ? ' ' : '') + rest[i];
+    }
+    if (what !== 'done' && !words.text.trim()) return { out: `Say it in a few words: pyl setup ${c.id} ${what} "…"`, code: 64 };
+    if (what === 'done' && (!words.works.length || words.text.trim())) return { out: `Say what it can do now, each in quotes after --works: pyl setup ${c.id} done --works "…" [--untested "…"]`, code: 64 };
+    if (what === 'done' && (words.works.length > 6 || words.untested.length > 6)) return { out: 'At most 6 of each: put the ones that belong together in one.', code: 64 };
+    try { settingUp.say(c, task.id, what, words); } catch (e) { return { out: e.message, code: 2 }; }
+    if (seen) seen();
+    return { out: what === 'done' ? `${c.name} is ready: its page says what it can do.` : what === 'now' ? 'On its page.' : 'On its page. Finish with a line on it for the user.', code: 0 };
+  }
   // pyl show: the files the agent picks for the user, under this turn's answer (task.show, main.js).
   function showCmd(args, ctx) {
     const task = ctx.task && conns.task(ctx.task);
@@ -3714,6 +3747,8 @@ function makePylon(o) {
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
     if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
     conns.markUsed(c.id, who); // the user just approved this agent's use of it
+    const by = ctx.task && conns.task(ctx.task);
+    if (by && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];
     let works = true;
     if (kind === 'ssh') {
@@ -3747,7 +3782,7 @@ function makePylon(o) {
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
-    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nWrite what you know about it into its memo: pyl memo ${c.id} add tip "…"`, code: works ? 0 : 5 };
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nSet it up here, in this conversation: look around with reads only, test what it's for, write what you learn into its memo (pyl memo ${c.id} add tip "…"), and say how it goes: pyl setup ${c.id} now "<what you're doing>", and last pyl setup ${c.id} done --works "…" --untested "…" (pyl setup help). Only saved for later? Then this is all.`, code: works ? 0 : 5 };
   }
 
   // A connection that shouldn't be there (added by mistake, a wrong or retired address): removed
@@ -3806,7 +3841,7 @@ function makePylon(o) {
   // A crew member has the task agent's own rights (connections, keys, questions to the user), all
   // but running a crew of its own: the moderator runs the table.
   const CREW_OFF = new Set(['crew']);
-  const CONN_VERBS = new Set(['memo', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
+  const CONN_VERBS = new Set(['memo', 'setup', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
   // right after each edit instead (pyl check-edits).
@@ -3898,6 +3933,7 @@ function makePylon(o) {
       if (c && !inWs(c, ws)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
     }
     if (verb === 'show') return showCmd(argv.slice(1), ctx);
+    if (verb === 'setup') return setupCmd(name, rest, ctx);
     if (verb === 'ask') {
       let r;
       try { r = await askCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 64 }; }

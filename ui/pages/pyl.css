@@ -28,37 +28,50 @@ body { min-height: 100vh; }
 .lnm { font-size: var(--t-sm); line-height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lfrom { margin-top: -6px; font-size: var(--t-xs); color: var(--text-faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Connections: a card of 44px rows. */
-.crow { position: relative; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 var(--s-3); min-width: 0; cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
+/* Connections: cards of 44px rows, in columns that line up from one card to the next. */
+.chh h1 + .ui-count { margin-right: var(--s-1); }
+.ui-button.ui-ws { color: var(--text-dim); background: var(--bg-soft); } .ui-ws svg { width: 9px; height: 9px; }
+.cbody { padding-top: var(--s-1); } .cbody > .pickbar { margin-bottom: var(--s-4); }
+.conns { --ccols: minmax(0, 1.25fr) minmax(0, 1fr) 72px 208px 168px; }
+.onews .conns { --ccols: minmax(0, 1.25fr) minmax(0, 1fr) 72px 208px; }
+.crow { position: relative; height: 44px; display: grid; grid-template-columns: 18px var(--ccols); align-items: center; column-gap: var(--s-3); padding: 0 var(--s-2) 0 var(--s-3); min-width: 0; cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
+.crow.loose { display: flex; padding-right: var(--s-4); }
 .crow:hover { background: var(--hover); }
 .crow:first-child { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .crow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .crow:only-child { border-radius: var(--r-lg); }
 .crow:focus-visible { outline-offset: -2px; }
-/* Picking connections: a box in the icon's place on hover, and on every row once one is picked. */
 .crow .cpick { position: absolute; left: var(--s-3); margin: 2px; opacity: 0; z-index: 1; transition: opacity var(--d-fast) var(--ease-out); }
 .crow:hover .cpick, .conns.picking .cpick, .crow .cpick:focus-visible { opacity: 1; }
 .crow .cpick + .chip { transition: opacity var(--d-fast) var(--ease-out); }
 .crow:hover .cpick + .chip, .conns.picking .cpick + .chip, .crow .cpick:focus-visible + .chip { opacity: 0; }
-.crow.sub .cpick { left: 40px; }
-.crow.picked, .crow.picked:hover, .crow.sub.picked { background: var(--accent-soft); }
+.crow.picked, .crow.picked:hover, .crow.csub.picked { background: var(--accent-soft); }
 .pickbar { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 4px var(--s-2) 4px var(--s-3); border-radius: var(--r-lg); background: var(--accent-soft); }
 .pickbar b { font-weight: 600; color: var(--accent-text); margin-right: var(--s-1); }
 .crow .nm { font-weight: 500; white-space: nowrap; }
 .crow .lico { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--text-dim); }
-.crow .ckind, .crow .used { color: var(--text-faint); white-space: nowrap; }
+.crow .cn { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 1; }
+.crow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.crow .ckind { color: var(--text-faint); white-space: nowrap; flex: none; }
 .crow .where { color: var(--text-faint); font: var(--t-sm) var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crow .used { font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
-.crow .stt { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
-.crow.dimrow .nm { color: var(--text-dim); }
-/* Connections page: a service (a website and its APIs) opens to show them, indented; group headings. */
-.crow.sub { padding-left: 40px; background: color-mix(in srgb, var(--bg-soft) 60%, transparent); }
-.crow.sub:hover { background: var(--hover); }
-.crow.svc .ccount { color: var(--text-faint); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.crow .used { color: var(--text-faint); font-size: var(--t-sm); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.crow .stt { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding-left: var(--s-2); color: var(--text-dim); white-space: nowrap; }
+.crow .stt > .ui-dot { flex: none; } .crow .stt > .ui-caret { flex: none; margin: 0 1px; } .crow .stt .ell { min-width: 0; }
+.crow .stt .ui-button { margin-left: auto; flex: none; }
+/* Its workspaces, by name: text that turns into a button under the pointer. */
+.cws { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; text-align: left; }
+.cws span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cws svg { flex: none; opacity: 0; }
+.cws:hover, .cws[aria-expanded="true"] { background: var(--pressed); color: var(--text); } .crow:hover .cws svg, .cws:focus-visible svg, .cws[aria-expanded="true"] svg { opacity: 1; }
+/* The APIs of a site, under it. */
+.crow.csub { background: color-mix(in srgb, var(--bg-soft) 60%, transparent); }
+.crow.csub > .chip { translate: 30px 0; } .crow.csub > .cn { padding-left: 30px; }
+.crow.csub:hover { background: var(--hover); }
+.crow .ccount { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .crow.svc .chev { color: var(--text-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
 .crow.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
-.cgrp { padding: 14px var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); font-weight: 500; }
-.cgrp:first-child { padding-top: 8px; }
+/* A narrow page (beside a conversation): less in a row, the name and its state last to go. */
+@media (max-width: 1000px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 72px 200px 140px; } .onews .conns { --ccols: minmax(0, 1fr) 72px 200px; } .crow .where { display: none; } }
+@media (max-width: 760px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 190px; } .crow .used, .crow .cws { display: none; } .chh .ui-search { width: 160px; } }
 
 /* App cards (New apps, All apps). */
 .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s-3); }
@@ -72,19 +85,19 @@ body { min-height: 100vh; }
 
 /* ---------- A connection */
 /* One column of groups, as Settings (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
-.conn-page { --page-col: 720px; }
-.wrap.conn { padding: var(--s-5) max(calc(var(--page-side) - var(--page-bar)), calc((100% - var(--page-col)) / 2)) 120px; }
+.conn-page { --page-col: 800px; }
+.wrap.conn { padding: 0 max(calc(var(--page-side) - var(--page-bar)), calc((100% - var(--page-col)) / 2)) 120px; }
 .chead { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-6); }
 .chead .chip { flex: none; }
 .chead .who { flex: 1; min-width: 0; }
 .chead .nm { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.chead h1 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; min-width: 0; }
-.chead .sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; color: var(--text-dim); font-size: var(--t-sm); }
+.chead h1 { margin: 0; font-size: var(--t-xl); line-height: 28px; font-weight: 600; min-width: 0; }
+.chead .sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; color: var(--text-dim); }
 .hbtns { display: flex; align-items: center; gap: var(--s-2); flex: none; }
 /* With no tab row above it, its header moves the window; with the side panel hidden too, it starts below the window's buttons. */
 body.conn-page .chead { -webkit-app-region: drag; }
 body.conn-page .chead .hbtns { -webkit-app-region: no-drag; }
-body.sidehid .wrap.conn { padding-top: 52px; }
+body.sidehid .wrap.conn { padding-top: 40px; }
 .cgroup { display: flex; flex-direction: column; gap: var(--s-3); }
 .cgroup + .cgroup { margin-top: var(--s-8); }
 .cgroup h2 { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: 600; }
@@ -103,8 +116,28 @@ body.sidehid .wrap.conn { padding-top: 52px; }
 .setrow .r > .ui-field { width: 220px; }
 .setrow .r > .ui-field.wide { width: 300px; }
 .setrow .r > select.ui-field { width: auto; min-width: 140px; }
-.wchip.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
-.wchip.on:hover:not(:disabled) { background: var(--accent-soft); }
+/* Each setting on a line: what it is, how it is now, and its button. */
+.conn-page .setrow:not(.item) > .l { display: flex; align-items: baseline; gap: var(--s-4); }
+.conn-page .setrow > .l > .t { width: 160px; flex: none; }
+.conn-page .setrow > .l > .d { flex: 1; min-width: 0; margin: 0; color: var(--text-dim); font-size: var(--t-base); line-height: 20px; }
+.conn-page .setrow > .l > .d > .ui-field { width: 100%; }
+.cback { -webkit-app-region: no-drag; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 28px; margin: 12px 0 12px -6px; padding: 0 var(--s-2) 0 2px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; }
+.cback:hover { background: var(--hover); color: var(--text); } .cback svg { width: 16px; height: 16px; }
+/* Who sets it up, or did. */
+.subox { margin-bottom: var(--s-8); border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--bg); }
+.suhead { display: flex; align-items: center; gap: var(--s-3); padding: 14px 14px 14px 18px; }
+.suhead .w { flex: 1; min-width: 0; } .suhead b { display: block; font-weight: 600; } .suhead .w > span { color: var(--text-dim); overflow-wrap: anywhere; } .suhead i { font-style: normal; color: var(--text-faint); white-space: nowrap; }
+.suhead > .ui-caret { height: 16px; flex: none; } .suhead > .ui-dot { flex: none; } .suhead .ui-button { flex: none; }
+.sutick { display: grid; color: var(--ok); } .sutick svg, .sucols svg { width: 16px; height: 16px; }
+.sucols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); padding: 4px 18px 18px; }
+.sucols h3 { margin: 0 0 6px; font-size: var(--t-sm); font-weight: 500; color: var(--text-faint); }
+.sucols ul { margin: 0; padding: 0; list-style: none; } .sucols li { display: flex; gap: var(--s-2); padding: 4px 0; line-height: 20px; overflow-wrap: anywhere; }
+.sucols li svg { flex: none; margin-top: 2px; color: var(--ok); } .sucols .no li { color: var(--text-dim); } .sucols .no li::before { content: ""; width: 10px; height: 1.5px; margin: 9px 3px 0; flex: none; background: var(--text-faint); }
+.sumorebox { display: flex; align-items: center; gap: var(--s-2); padding: 10px 10px 10px 18px; border-top: 1px solid var(--line); }
+.sumorebox input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; } .sumorebox input::placeholder { color: var(--text-faint); }
+.sumorebox:focus-within { border-radius: 0 0 var(--r-xl) var(--r-xl); box-shadow: inset 0 0 0 1px var(--accent); }
+.susend { border-radius: 50%; }
+@media (max-width: 700px) { .sucols { grid-template-columns: 1fr; gap: var(--s-3); } .conn-page .setrow > .l > .t { width: 110px; } .suhead { flex-wrap: wrap; } }
 .addrform { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .addrform .ui-field { flex: 1; min-width: 0; }
 .addrform .sep { color: var(--text-faint); font-family: var(--mono); }
@@ -722,9 +755,3 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .aintro { padding: 22vh 0 0; text-align: center; }
 .aintro h2 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; }
 .aintro p { margin: var(--s-2) 0 0; color: var(--text-dim); }
-/* Connections: the workspaces each is in, a letter each; filled when in, dashed when not. */
-.crow .wsc { display: inline-flex; gap: 4px; margin-left: var(--s-2); flex: none; }
-.crow .wsb { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; padding: 0; font-size: 10px; font-weight: 600; line-height: 1; color: var(--text-faint); background: transparent; border: 1px dashed var(--line-strong); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), border-color var(--d-fast) var(--ease-out); }
-.crow .wsb:hover { color: var(--text); border-color: var(--text-faint); }
-.crow .wsb.on { color: #fff; border: 1px solid transparent; }
-.crow .wsb.on:hover { filter: brightness(1.12); }

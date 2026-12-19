@@ -568,17 +568,26 @@ function ordered(list, p) {
 }
 function renderSide() {
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
-  // own is shown, with how many there are.
-  const appsAll = S.conns.filter((x) => x.kind === 'app');
+  // own is shown. Beside Connections, how many wait for you; under it, each one being set up, until
+  // it's ready and you've seen it: a click opens the conversation that does it.
   const cs = S.conns.filter((x) => x.kind !== 'app');
+  const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id))).size;
+  const busy = cs.filter((x) => x.setup && (['running', 'needs'].includes(x.setup.state) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at);
+  const setupRow = (c) => {
+    const s = c.setup, run = s.state === 'running', words = run ? (s.agent ? s.who : 'Setting up') : s.state === 'needs' && s.agent ? s.who : '';
+    const cue = run ? 'run' : s.state === 'needs' ? 'needs' : s.state === 'ready' ? 'new' : 'bad';
+    const why = { run: `${s.who} is setting it up`, needs: 'It needs you', new: 'Ready', bad: 'The setup isn’t finished' }[cue];
+    return `<button class="row setup${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span>${words ? `<span class="slab">${esc(words)}</span>` : ''}<span class="cue ${cue}"></span></button>`;
+  };
   const srcConn = S.conns.find((x) => x.id === S.src);
   const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // Set up: only while something Pylon needs is missing (or its page is open), with a dot.
   put($('homeNav'), (S.setupNeeds || S.src === 'home' ? navRow('home', S.src === 'home', ICON.setup, 'Set up', 0, S.setupNeeds ? '<span class="cue needs"></span>' : '') : '')
-    + navRow('allapps', onApps, ICON.apps, 'Apps', appsAll.length)
-    + navRow('allconns', onConns, ICON.plug, 'Connections', cs.length));
+    + navRow('allapps', onApps, ICON.apps, 'Apps', 0)
+    + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
+    + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
   const typing = document.activeElement && document.activeElement.id === 'wsName' && WSM.edit;
   if (!typing) put($('tasks'), wsGroups()); // not while a name is typed there
@@ -939,6 +948,7 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   // Connections at the top: all of them, in every workspace.
   if ((el = q('[data-src]'))) { if (el.dataset.src === 'allconns') api.invoke('conns-filter', ''); api.invoke('show-src', el.dataset.src); return; }
+  if ((el = q('[data-setup]'))) { api.invoke('conn-setup-open', el.dataset.setup); return; }
   if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
   if (q('#addConn') || q('#emptyAdd')) { openAdd(); return; }
   if (q('#newTab')) { api.invoke('strip-plus'); return; }

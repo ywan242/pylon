@@ -98,6 +98,9 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .row .kglyph { display: grid; place-items: center; width: 14px; height: 14px; color: var(--side-dim); flex: none; }
 .row .kglyph svg { width: 13px; height: 13px; }
 .row.on .count { color: var(--side-on-ico); }
+/* A connection being set up, under Connections: who is at it, then the mark. */
+.row.setup .ico { display: grid; place-items: center; } .row.setup .slab { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); }
+#homeNav .row:hover .cue { display: block; }
 .row .caret { width: 4px; height: 11px; border-radius: 1px; background: var(--ember); flex: none; animation: ui-blink 1s steps(1) infinite; }
 .ico { width: 18px; height: 18px; display: grid; place-items: center; flex: none; color: var(--side-ico); }
 .row.on .ico { color: var(--side-on-ico); }
