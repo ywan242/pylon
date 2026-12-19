@@ -18,6 +18,7 @@ const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
+const { askers } = require('./stuck');
 const { countdown } = require('./countdown');
 const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
@@ -3855,7 +3856,7 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait })));
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
@@ -3864,7 +3865,7 @@ function takeInbox(id) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
-  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
+  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
   trace('inbox ' + id, { messages: q.length });
   return q.map(queuedText).join('\n\n');
 }
@@ -3928,6 +3929,51 @@ async function messageTask(fromTask, task, text, sent, attach) {
     pushState();
   } else runTask(task, full, false, Object.assign({ text, from }, withIt));
   return got;
+}
+// A task waiting on the user (a question, an approval, a sign-in) whose job came from another task:
+// the user may be in that one's conversation, not this one's. After half a minute with no answer, and
+// not while they have this task in front, whoever gave the job gets a message from it and tells them.
+// Only the user answers the card. One answered before the message was read is taken back.
+const STUCK_MS = 30000;
+const stuck = new Map(); // task id → { key: what it waits on, at: since when, told }
+// What it waits on, for another task to read: in another workspace, only what kind of thing it is.
+function waitWords(t, away) {
+  const q = asks.get(t.id), k = keyWaits.get(t.id), p = payWaits.get(t.id), g = signWaits.get(t.id);
+  const line = (...l) => l.filter(Boolean).join(': ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const kind = g ? 'a sign-in' : q ? (q.type === 'question' ? 'an answer to a question' : 'an approval') : k ? 'a key' : p ? 'a payment'
+    : { 'sign-in': 'a sign-in', approval: 'an approval', question: 'an answer to a question', key: 'a key', manual: 'the page they are driving, handed back', guide: 'the steps marked for them on a page' }[t.waiting] || 'an answer';
+  const what = away ? '' : g ? line((g.card || {}).title) : q ? line(q.ask || q.title, q.type === 'question' ? '' : q.detail) : k ? line(k.title) : p ? line(p.title) : '';
+  return { kind, what, key: (g || q || k || p || {}).id || t.waiting || 'needs' };
+}
+function tellStuck() {
+  const needs = new Map(conns.tasks.filter((t) => t.status === 'needs' && !t.archived).map((t) => [t.id, t]));
+  for (const [id, x] of stuck) {
+    const t = needs.get(id);
+    if (t && waitWords(t).key === x.key) continue;
+    stuck.delete(id);
+    if (x.told) for (const o of conns.tasks) if ((o.queue || []).some((m) => m.wait === x.key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== x.key) });
+  }
+  for (const t of needs.values()) {
+    const x = stuck.get(t.id);
+    if (!x) { stuck.set(t.id, { key: waitWords(t).key, at: Date.now(), told: false }); continue; }
+    if (x.told) continue;
+    if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
+    if (Date.now() - x.at < STUCK_MS) continue;
+    x.told = true;
+    for (const id of askers(t, (a) => (conns.task(a) || {}).parent || '')) {
+      const to = conns.task(id);
+      if (!to || to.archived) continue;
+      const from = fromOf(t), w = waitWords(t, wsOfTask(t) !== wsOfTask(to));
+      const text = `Waiting for the user: ${w.what || w.kind}`;
+      const full = `[From Pylon, not the user: “${from.name}” (${from.id}), on a job you gave it, waits for the user and can't go on until they answer.]\nIt needs ${w.kind}${w.what ? `: ${w.what}` : ''}\n\n[Tell the user now, in a line or two: that ${from.name} waits for them, for what, what it holds up, and that the card to answer is in ${from.name}'s conversation. When you can judge it, say what you would answer and why. Only the user answers it: don't do that step yourself or find a way around it. If this is part of a job another agent gave you, tell that one too. Then end your turn, or carry on with what doesn't depend on it.]`;
+      const m = { text, from, wait: x.key };
+      trace('stuck ' + t.id, { waiting: t.waiting || '', told: id });
+      try {
+        if ((taskRunners.get(id) || {}).busy) { conns.updateTask(id, { queue: (to.queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), full, at: Date.now() }, m)]) }); pushState(); }
+        else runTask(to, full, false, m);
+      } catch (e) { console.error('Telling of a wait:', e.message); }
+    }
+  }
 }
 // How the things in a conversation are now, for its cards: by kind, workspace and name.
 const thingKey = (x) => `${x.kind}|${x.ws}|${x.item}`;
@@ -4116,7 +4162,7 @@ function runTask(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -8507,6 +8553,7 @@ async function start() {
   conns.on('change', pushState);
   conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); syncComments(); pushState(); sendPages('tasks', null); });
   setInterval(dashTick, 20000);
+  setInterval(tellStuck, 5000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.

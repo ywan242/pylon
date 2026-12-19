@@ -619,7 +619,9 @@ any other, in any workspace.
                                              (10 files at most, 20 MB together; --file does too). It
                                              shows as a card in both conversations. A design, note or
                                              sheet you made and name in quotes goes with it by itself.
-                                             An agent in another workspace gets a copy of just that
+                                             An agent in another workspace gets a copy of just that.
+                                             If it has to wait for the user, you get a message saying
+                                             for what: tell them
   pyl agents new "<name>" --about "<what it's for>" [--in <workspace>] [--under <agent>]
                                              suggest a new agent: the user sees it on a card and
                                              decides. Suggest one only for a topic that will go on
