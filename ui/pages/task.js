@@ -1346,9 +1346,9 @@ function renderTask() {
     if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
   }
   T.pane.drawn = true;
-  // An agent: its letter, its name, what it's for. A task: its title.
+  // An agent: its letter and its name. A task: its title.
   const ttl = t.name || t.prompt.split('\n')[0].slice(0, 80), ag = t.kind === 'agent';
-  put($('twho'), (ag ? `<span class="ui-mark lg">${esc(([...ttl][0] || '?').toUpperCase())}</span>` : '') + `<h1 class="ttl">${esc(ttl)}</h1>` + (ag && t.about ? `<span class="tabout" title="${esc(t.about)}">${esc(t.about)}</span>` : ''));
+  put($('twho'), (ag ? `<span class="ui-mark lg">${esc(([...ttl][0] || '?').toUpperCase())}</span>` : '') + `<h1 class="ttl"${ag && t.about ? ` title="${esc(t.about)}"` : ''}>${esc(ttl)}</h1>`);
   $('tmore').hidden = !ag;
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
