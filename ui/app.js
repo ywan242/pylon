@@ -163,9 +163,11 @@ function renderRowMenu() {
     renderSub();
     return;
   }
-  const r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
+  // It starts at its button and goes on over the page, as any menu does.
+  let r = row.getBoundingClientRect();
+  if (!r.width) r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
   const h = m.offsetHeight;
-  m.style.left = Math.max(RM.kind === 'new' ? 10 : 8, r.right - m.offsetWidth) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
   renderSub();
 }

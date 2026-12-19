@@ -261,7 +261,7 @@ body.nostrip #strip { visibility: hidden; }
 .tabw.on .tabb { font-weight: var(--w-label); }
 .tabb .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tabx { position: absolute; right: 7px; top: 7px; width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; color: var(--faint); visibility: hidden; }
-.tabw:hover .tabx, .tabw.on .tabx { visibility: visible; }
+.tabw:hover .tabx, .tabw.on .tabx { visibility: inherit; } /* hidden with the strip */
 .tabx:hover { background: var(--soft); color: var(--text); }
 .busy { width: 7px; height: 7px; border-radius: 50%; background: var(--ember); flex: none; box-shadow: 0 0 0 3px var(--agent-soft); }
 .chip { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; font-size: 9px; font-weight: 600; flex: none; color: #fff; overflow: hidden; }
