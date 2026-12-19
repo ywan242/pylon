@@ -20,23 +20,17 @@
     <button class="ui-button quiet sm pct" data-zoom="fit" id="pct" data-tip="Fit to window (Shift+1)">100%</button>
     <button class="ui-button ui-icon-button sm" data-zoom="in" aria-label="Zoom in"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 4v8M4 8h8"/></svg></button>
   </div>
-  <button class="ui-button" id="chg" data-act="panel" aria-pressed="false" aria-controls="panel"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z"/></svg>Changes<span class="cdots" id="cdots"></span></button>
+  <button class="ui-button cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
   <button class="ui-button" id="export" aria-haspopup="menu" aria-expanded="false">Export</button>
   <button class="ui-button" id="share" aria-haspopup="dialog" aria-expanded="false">Share</button>
 </header>
 <div class="dmid" id="mid">
   <div class="dlock" id="lock" hidden></div>
   <div class="canvas" id="canvas"><div class="stage" id="stage"></div></div>
-  <div class="dhint" id="hint" hidden></div>
-  <div class="dtools" id="tools" role="toolbar" aria-label="Tools">
-    <button class="ui-button quiet" data-mode="ask" data-tip="Click a part or drag over an area, then say what to change"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z"/></svg>Ask for a change <span class="ui-kbd">C</span></button>
-  </div>
-  <aside class="dpanel" id="panel" aria-label="Changes" hidden></aside>
-  <button class="dsum" id="sum" data-act="panel" hidden></button>
-  <div class="thread" id="thread" role="dialog" aria-label="Change" hidden></div>
 </div>
 <script src="ui.js"></script>
 <script src="common.js"></script>
+<script src="comment.js"></script>
 <script src="design.js"></script>
 </body>
 </html>

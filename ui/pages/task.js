@@ -811,7 +811,21 @@ function sayHtml(text, t) {
   });
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
+// Comments on a page, sent as one message (comment.js): each with its part's picture, number and words.
+// Pointing at one outlines its part on the page; a click shows it there.
+const TICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+function partsHtml(c, queued) {
+  return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>Goes when this step is done</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
+}
+// What came of them, with Undo for all of it.
+function changedHtml(s, t) {
+  const c = (t.comments || {})[s.comment] || {}, n = s.names || [];
+  const names = n.length > 3 ? `<b>${n.length} parts</b>` : n.map((x) => `<b>${esc(x)}</b>`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+  return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : ''}</div>`;
+}
 function stepHtml(s, i, t, n, one) {
+  if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
+  if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
@@ -1343,7 +1357,7 @@ function renderTask() {
   else if (t.status === 'running' && !T.liveAt) { h += `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1420,6 +1434,7 @@ function foldStep(b, sel, on) {
   if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 const BAR_ICONS = {
+  comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
   back: ICONS.back, reload: ICONS.reload,
   fwd: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>',
   plus: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
@@ -1452,7 +1467,7 @@ function barHtml(cur) {
     if (a.group !== group) { if (group) h += '</span>'; group = a.group; if (group) h += '<span class="bseg">'; else h += ''; }
     const label = a.icon ? BAR_ICONS[a.icon] || esc(a.label) : esc(a.label);
     const cls = a.icon && !a.label ? 'ui-button ui-icon-button tool' : a.primary ? 'ui-button primary bbtn' : 'ui-button quiet bbtn';
-    h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
+    h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.key ? `<span class="ui-kbd">${esc(a.key)}</span>` : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
   }
   if (group) h += '</span>';
   return h;
@@ -1461,6 +1476,9 @@ function barHtml(cur) {
 function sendPane() {
   if (FLOAT) return;
   const cur = T.cur;
+  // The page beside is drawn over this one: a dialog here stays on the conversation's side (pyl.css).
+  const open = $('main').querySelector('.tp.open:not(.expand) .pane');
+  document.body.style.setProperty('--panew', (open ? Math.round(window.innerWidth - $('left').getBoundingClientRect().right) : 0) + 'px');
   let msg;
   // A picture open large: the panel beside (a view of its own, drawn over this page) steps aside.
   if (document.querySelector('.picview')) msg = { open: false, tab: '' };
@@ -1638,6 +1656,16 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-ctoggle]')) && !el('button')) { const k = b.dataset.ctoggle; if (T.openChanges.has(k)) { T.openChanges.delete(k); if (T.replyTo && T.replyTo.key === k) { T.replyTo = null; pointAt(''); } } else T.openChanges.add(k); renderTask(); return; }
+  if ((b = el('[data-cback]'))) {
+    const id = b.dataset.cback;
+    b.disabled = true;
+    const undo = (force) => call('comment-undo', { id, force });
+    undo(false).then(async (r) => {
+      if (r && r.later && await window.ui.confirm(`Put ${r.later.length === 1 ? `“${r.later[0]}”` : 'them'} back?`, `${r.later.length === 1 ? 'It has' : `${r.later.map((x) => `“${x}”`).join(', ')} have`} changed again since. That goes too.`, 'Put back', { danger: true })) await undo(true);
+    }).catch(() => {}).then(() => { b.disabled = false; loadTask(); });
+    return;
+  }
+  if ((b = el('[data-part]'))) { call('comment-show', { task: T.id, id: b.dataset.part }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; renderTask(); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
@@ -1802,8 +1830,26 @@ function pointAt(key) {
   const [item, id] = want ? want.split('|') : ['', ''];
   call('design-change-point', { item, id });
 }
-document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('[data-chg]'); pointAt(c ? c.dataset.chg : ''); });
-document.addEventListener('mouseleave', () => pointAt(''));
+document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('[data-chg]'); pointAt(c ? c.dataset.chg : ''); pointPart(e.target.closest && e.target.closest('[data-part]')); });
+document.addEventListener('mouseleave', () => { pointAt(''); pointPart(null); });
+let partOn = '';
+function pointPart(el) {
+  const id = el ? el.dataset.part : '';
+  if (id === partOn) return;
+  if (partOn) call('comment-point', { id: partOn, on: false }).catch(() => {});
+  partOn = id;
+  if (id) call('comment-point', { id, on: true }).catch(() => {});
+}
+// A comment's pin clicked on its page: the message it went in, brought into view, outlined for a moment.
+api.on('commentfocus', (m) => {
+  if (!T.task || !m || m.task !== T.task.id) return;
+  T.hotPart = m.id;
+  renderTask();
+  const el = document.querySelector(`[data-parts="${CSS.escape(String(m.id).split(':')[0])}"]`);
+  if (el) { T.stick = false; el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  clearTimeout(T.hotPT);
+  T.hotPT = setTimeout(() => { T.hotPart = ''; renderTask(); }, 2600);
+});
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.
 api.on('changefocus', (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;

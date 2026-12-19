@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
 const EVENT_WORDS = { 'note.created': 'when a note is added', 'note.changed': 'when a note changes', 'note.deleted': 'when a note is deleted', signed_out: 'when it signs you out',
-  'file.added': 'when a file is added', 'file.sorted': 'when files have been sorted', 'sheet.changed': 'when a sheet changes', 'design.change': 'when you ask for a change to a design' };
+  'file.added': 'when a file is added', 'file.sorted': 'when files have been sorted', 'sheet.changed': 'when a sheet changes', 'design.change': 'when you comment on a design' };
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const BUNDLE_MS = 20000; // events this close together make one run
 const EDIT_MS = 60000; // a note or sheet being written: once it has been left alone this long

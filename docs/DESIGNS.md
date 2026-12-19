@@ -64,22 +64,13 @@ the network: system fonts, inline SVG, and pictures from the design's `pictures/
 
 ## The pages
 
-- `browser://designs`: every design as a card with its first artboard, and how many changes are
+- `browser://designs`: every design as a card with its first artboard, and how many older changes are
   working or need you.
-- `browser://design/?d=<design>`: the artboards on a canvas. Ask for a change (C): click a part
-  or drag over an area. The Changes panel floats over the canvas and lists every change with its
-  status; closed, a small summary takes its place. After asking, only the part's pin stays; while
-  it's being changed a ring turns around the part. A finished change leaves no mark. Beside the
-  design's task, a pin (or a row in the panel) brings its card in the task into view; on its own,
-  a pin opens the change's thread beside it, with Reply, Stop and Undo.
-- In the design's task, each change is one line where it was asked: the part's picture, its
-  number, what was asked and how it's going (with Stop while it runs). Clicking it opens the agent's
-  replies and yours, with Undo and Reply; it opens by itself when the agent asks something, when
-  you reply to it, or when its pin is clicked. Reply makes the task's box
-  reply to that change (even while the task works). Hovering a card, or replying to it, outlines
-  its part on the design. The canvas pans and zooms like a design tool: scroll or drag to
-  pan (space-drag while asking), ⌘-scroll or pinch to zoom at the pointer, ⌘+ / ⌘− / ⌘0,
-  Shift+1 to fit.
+- `browser://design/?d=<design>`: the artboards on a canvas, with Comment (C) in the header
+  (docs/COMMENTS.md). The canvas pans and zooms like a design tool: scroll or drag to pan
+  (space-drag while pointing), ⌘-scroll or pinch to zoom at the pointer, ⌘+ / ⌘− / ⌘0, Shift+1 to fit.
+- Changes asked before there were comments stay as cards in the conversation they were asked in,
+  with their replies and Undo.
 
 ## Safety
 

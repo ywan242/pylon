@@ -3,6 +3,8 @@
 // New tiles wait for Keep; a tile's ··· opens its settings (refresh, time range, how it works).
 // Drag a tile's title to move it, its corner to size it.
 const ITEM = params.get('d') || '';
+let bar = { on: false, label: 'Comment', key: 'C' }; // the Comment button, as comment.js says
+const COMMENT = $('comment').querySelector('svg').outerHTML;
 const S = { d: null, open: '', asking: null, busy: new Set(), seen: null, vals: new Map() };
 // Chart series take the data colors, in this order.
 const PAL = ['blue', 'orange', 'green', 'purple', 'teal', 'yellow', 'pink', 'gray'].map((c) => `var(--c-${c})`);
@@ -145,13 +147,13 @@ function tileHtml(t) {
   if (t.error) h += `<div class="terr" title="${esc(t.error)}">${t.data ? 'Couldn’t update: ' : ''}${esc(t.error)}</div>`;
   h += srcLine(t);
   if (fresh) {
-    const ask = (t.change && t.change.ask) || t.ask;
-    h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} made this tile.`}</span>` +
+    const ask = (t.change && t.change.ask) || (t.changed ? '' : t.ask);
+    h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} ${t.changed ? 'changed' : 'made'} this tile.`}</span>` +
       `<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
-      `<button class="ui-button sm" data-act="askchange" data-id="${esc(t.id)}">Ask for changes</button>` +
+      `<button class="ui-button sm" data-act="comment" data-id="${esc(t.id)}">Comment</button>` +
       (t.data ? `<button class="ui-button sm primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : t.error ? '' : `<button class="ui-button sm primary" data-act="now" data-id="${esc(t.id)}"${t.busy || S.busy.has(t.id) ? ' disabled' : ''}>Get its data</button>`) + '</div>';
   } else if (broken) {
-    h += `<div class="tbar"><span class="why"></span><button class="ui-button sm" data-act="fix" data-id="${esc(t.id)}">Ask an agent to fix it</button></div>`;
+    h += `<div class="tbar"><span class="why"></span><button class="ui-button sm" data-act="fix" data-id="${esc(t.id)}">Fix</button></div>`;
   }
   // Being changed: a ring turns around the tile; its number shows the change in the task.
   if (work) h += `<svg class="ring" aria-hidden="true"><rect width="100%" height="100%" rx="8" pathLength="100"/><rect class="run" width="100%" height="100%" rx="8" pathLength="100"/></svg>` +
@@ -287,7 +289,7 @@ function slide(change) {
 function render() {
   if (mv && mv.on) { mv.later = true; return; }
   const d = S.d;
-  if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('refresh').hidden = true; return; }
+  if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('refresh').hidden = $('comment').hidden = true; return; }
   document.title = d.title;
   $('name').textContent = d.title;
   const n = d.tiles.length, fresh = d.tiles.filter((t) => t.state === 'new').length;
@@ -297,8 +299,8 @@ function render() {
   $('live').hidden = !lv;
   $('refresh').hidden = !d.tiles.some((t) => t.state === 'kept');
   // While it's empty, the empty state carries the one primary button.
-  $('ask').hidden = !n;
-  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [{ id: 'ask', label: 'New tile', primary: true }, { id: 'refresh', label: 'Refresh' }] });
+  $('ask').hidden = $('comment').hidden = !n;
+  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [...(n ? [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }] : []), { id: 'ask', label: 'New tile', primary: true }, { id: 'refresh', label: 'Refresh' }] });
   if (!n) {
     $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>No tiles yet</h2><p>Ask an agent for one in your own words, like “orders today”.</p><button class="ui-button primary" data-act="ask">${PLUS}New tile</button></div>`;
   } else {
@@ -390,7 +392,7 @@ function renderSet() {
   how += '</dl>';
   if (script && t.code) how += `<span class="ui-label">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
   if (t.error) how += `<span class="ui-label">Last error</span><pre>${esc(t.error)}</pre>`;
-  how += '<p class="hint">To change what it shows, ask: an agent edits the script.</p>';
+  how += '<p class="hint">To change what it shows, comment on the tile: an agent edits the script.</p>';
   const openDetails = p.querySelector('details') ? p.querySelector('details').open : false;
   // The title being typed stays as typed, and where the caret was.
   const f = p.dataset.id === t.id && document.activeElement && document.activeElement.id === 'tTitle' ? { v: document.activeElement.value, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
@@ -403,7 +405,7 @@ function renderSet() {
     <p class="hint">${esc(hint)}</p>
     ${script ? `<label class="ui-label" for="tRange">Time range</label><select id="tRange" class="ui-field">${ranges.map(([k, v]) => `<option value="${k}"${(range === 'follow' ? S.d.range : range) === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
     <details${openDetails ? ' open' : ''}><summary>How this tile works</summary>${how}</details>
-    <div class="foot"><button class="ui-button sm danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button><span class="ui-spacer"></span><button class="ui-button sm primary" data-act="askchange" data-id="${esc(t.id)}">Ask for a change</button></div>`;
+    <div class="foot"><button class="ui-button sm danger" data-act="remove" data-id="${esc(t.id)}">Remove tile</button></div>`;
   p.scrollTop = p.dataset.id === t.id ? top : 0;
   p.dataset.id = t.id;
   if (f) { const i = $('tTitle'); i.value = f.v; i.focus(); i.setSelectionRange(f.a, f.b); }
@@ -437,22 +439,21 @@ document.addEventListener('keydown', (e) => {
   else if (S.open) { const id = S.open; S.open = ''; render(); const b = document.querySelector(`[data-set="${CSS.escape(id)}"]`); if (b) b.focus(); }
 });
 
-// A new tile, or a change to one.
+// A new tile.
 const IDEAS = ['Orders today', 'Revenue by day', 'Open issues by label', 'Disk space on my server'];
-function openAsk(anchor, tileId, text) {
+function openAsk(anchor) {
   closeAsk();
-  const t = tileId && S.d.tiles.find((x) => x.id === tileId);
   const p = document.createElement('div');
   p.className = 'ui-popover askpop';
   p.setAttribute('role', 'dialog');
   p.setAttribute('aria-labelledby', 'askT');
-  p.innerHTML = `<label id="askT" for="askText">${t ? `Change “${esc(t.title)}”` : 'New tile'}</label>
-    <p>${t ? 'Say what should be different. An agent changes it; you keep the change or undo it.' : 'Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.'}</p>
-    <textarea id="askText" class="ui-field" rows="3" placeholder="${t ? 'Like: show it by week, or only paid orders' : 'Like: revenue by day, from Stripe'}">${esc(text || '')}</textarea>
-    ${t ? '' : `<div class="chips">${IDEAS.map((x) => `<button type="button" class="ui-button sm" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
-    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="ui-button sm quiet" data-act="askcancel">Cancel</button><button class="ui-button sm primary" data-act="asksend">${t ? 'Ask' : 'Make it'}</button></div>`;
+  p.innerHTML = `<label id="askT" for="askText">New tile</label>
+    <p>Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.</p>
+    <textarea id="askText" class="ui-field" rows="3" placeholder="Like: revenue by day, from Stripe"></textarea>
+    <div class="chips">${IDEAS.map((x) => `<button type="button" class="ui-button sm" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="ui-button sm quiet" data-act="askcancel">Cancel</button><button class="ui-button sm primary" data-act="asksend">Make it</button></div>`;
   document.body.appendChild(p);
-  S.asking = { el: p, tile: tileId || '', anchor };
+  S.asking = { el: p, anchor };
   const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 200, right: innerWidth / 2 + 200, bottom: 80 };
   p.style.top = Math.min(innerHeight - p.offsetHeight - 12, r.bottom + 8) + 'px';
   p.style.left = Math.max(12, Math.min(innerWidth - p.offsetWidth - 12, r.right - p.offsetWidth)) + 'px';
@@ -473,13 +474,8 @@ function closeAsk() {
 async function sendAsk() {
   const text = $('askText').value.trim();
   if (!text) { $('askText').focus(); return; }
-  const tile = S.asking.tile;
   closeAsk();
-  // Where the tile is, for its picture on the change's line in the task.
-  const el = tile && document.querySelector(`[data-tile="${CSS.escape(tile)}"]`);
-  const r = el && el.getBoundingClientRect();
-  const shot = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
-  try { await call('dash-ask', { item: ITEM, text, tile, shot }); } catch (e) { toast(e.message); }
+  try { await call('dash-ask', { item: ITEM, text }); } catch (e) { toast(e.message); }
   load();
 }
 document.addEventListener('keydown', (e) => { if (e.target.id === 'askText' && e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); sendAsk(); } });
@@ -499,6 +495,7 @@ document.addEventListener('click', async (e) => {
   if (idea) { $('askText').value = idea.dataset.idea; $('askText').focus(); return; }
   const st = e.target.closest('[data-set]');
   if (st) { S.open = S.open === st.dataset.set ? '' : st.dataset.set; render(); if (S.open) { const f = $('tTitle'); if (f) f.focus(); } return; }
+  if (e.target.closest('#comment')) { C.toggle(); return; }
   if (e.target.closest('#ask')) { openAsk($('ask')); return; }
   if (e.target.closest('#refresh')) { refreshAll($('refresh')); return; }
   const a = e.target.closest('[data-act]');
@@ -517,21 +514,50 @@ document.addEventListener('click', async (e) => {
     case 'stop': go('dash-stop'); break;
     case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
     case 'clearchange': go('dash-change-clear'); break;
-    case 'askchange': openAsk(a, id); break;
+    case 'comment': if (t) C.begin(tileHit(tileEl(id)), ''); break;
     case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;
-    case 'fix': if (t) openAsk(a, id, `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;
+    case 'fix': if (t) C.begin(tileHit(tileEl(id)), `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;
     case 'now': S.busy.add(id); render(); await call('dash-refresh', { item: ITEM, id }).catch((err) => toast(err.message)); S.busy.delete(id); load(); break;
     case 'remove': if (t && await window.ui.confirm(`Remove “${t.title}”?`, 'It comes off this dashboard.', 'Remove', { danger: true })) { S.open = ''; go('dash-tile-remove'); } break;
   }
 });
 Frame.on((id) => {
   if (id === 'back') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
+  else if (id === 'comment') C.toggle();
   else if (id === 'ask') openAsk(null);
   else if (id === 'refresh') refreshAll(null);
 });
 
 let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
+// Comments (comment.js): the parts are tiles.
+const tileEl = (id) => document.querySelector(`[data-tile="${CSS.escape(id)}"]`);
+const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+function tileHit(el) {
+  const t = el && S.d && S.d.tiles.find((x) => x.id === el.dataset.tile);
+  return t ? { anchor: Object.assign({ kind: 'el', path: `[data-tile="${t.id}"]` }, boxOf(el)), rect: boxOf(el), label: t.title } : null;
+}
+const C = pylonComments({
+  mount: () => document.body,
+  area: () => { const h = document.querySelector('.dtop').getBoundingClientRect(), top = Math.max(0, h.bottom); return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; },
+  hit: (x, y) => { const el = C.under(x, y); return tileHit(el && el.closest('[data-tile]')); },
+  rect: (it) => { let el = null; try { el = document.querySelector(it.anchor.path); } catch (e) { /* not there */ } return el ? boxOf(el) : null; },
+  call: (op, args) => api.invoke('comments', Object.assign({ op }, args)),
+  say: (e) => toast(String((e && e.message) || e)),
+  bar: (b) => {
+    if (JSON.stringify(b) === JSON.stringify(bar)) return;
+    bar = b;
+    $('comment').innerHTML = `${COMMENT}${esc(b.label)} <span class="ui-kbd">${esc(b.key)}</span>`;
+    $('comment').setAttribute('aria-pressed', String(b.on));
+    if (S.d) render();
+  },
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'c' && e.key !== 'C') || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]') || !S.d || !S.d.tiles.length) return;
+  e.preventDefault();
+  C.toggle();
+});
+api.on('comments', (m) => { if (!m || m.key !== 'dash:' + ITEM) return; if ('point' in m) C.point(m.point); else C.get(); });
 api.on('dashboards', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
 api.on('tasks', () => { if (S.d && S.d.tiles.some((t) => t.state === 'making' || (t.change && t.change.state === 'working'))) later(); });
 // Charts redraw when their box changes size (the window, a tile's width, the settings panel).

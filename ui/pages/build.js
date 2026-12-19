@@ -15,11 +15,12 @@ function where(b) {
 function head(b) {
   const busy = b.status === 'building';
   const tabs = '<div class="ui-tabs" role="tablist">' + TABS.map(([k, l]) => `<button role="tab" aria-selected="${b.tab === k}" class="${b.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'files' && b.files.length ? `<span class="n">${b.files.length}</span>` : ''}</button>`).join('') + '</div>';
-  let btn = '';
+  const c = b.tab === 'app' && b.comment;
+  let btn = c ? `<button class="ui-button sm cbtn" data-act="comment" aria-pressed="${c.on}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>${esc(c.label)}${c.key ? ` <span class="ui-kbd">${esc(c.key)}</span>` : ''}</button>` : '';
   if (b.cmd && b.state !== 'empty' && b.tab !== 'publish') {
     const label = !b.live ? 'Publish' : `Update to v${b.live + 1}`;
     const dis = busy || (b.live && b.state === 'same');
-    btn = `<button class="ui-button primary sm" data-act="pub"${dis ? ' disabled' : ''}${busy ? ' title="Wait until the agent is done"' : ''}>${label}</button>`;
+    btn += `<button class="ui-button primary sm" data-act="pub"${dis ? ' disabled' : ''}${busy ? ' title="Wait until the agent is done"' : ''}>${label}</button>`;
   }
   return `${tabs}<span class="grow"></span><span class="where">${esc(where(b))}</span>${b.live ? '<button class="ui-button quiet sm" data-act="live">Open live</button>' : ''}${btn}`;
 }
@@ -53,7 +54,7 @@ function body(b) {
   }
   // Design or App with nothing to show yet (otherwise Pylon shows it under this header).
   if (b.tab === 'design' && !b.design) return empty('design', 'No design yet', 'The agent draws one in Designs after it asks a few questions. It shows here.');
-  if (b.tab === 'app' && !b.cmd) return empty('app', 'No app yet', 'The agent builds it after the design. Then you can try it here, point at any part, and ask for a change.');
+  if (b.tab === 'app' && !b.cmd) return empty('app', 'No app yet', 'The agent builds it after the design. Then you can try it here, and comment on any part.');
   return '';
 }
 let gone = false;
@@ -87,6 +88,7 @@ document.addEventListener('click', async (e) => {
     try { const r = await call('build-publish', { id: ID, notes: $('notes').value }); toast(r.v === 1 ? 'Published v1.' : `Updated to v${r.v}.`); await call('build-tab', { id: ID, tab: 'app' }); }
     catch (err) { a.disabled = false; }
   } else if (act === 'folder') call('build-folder', { id: ID });
+  else if (act === 'comment') call('build-comment', { id: ID });
   else if (act === 'live') call('build-live', { id: ID });
 });
 api.on('builds', later);

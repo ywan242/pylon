@@ -124,7 +124,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 @media (prefers-reduced-motion: reduce) { .tile .ring rect.run { animation: none !important; stroke-dasharray: none; } }
 .tile .rn { position: absolute; top: var(--s-3); right: 44px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--agent); color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: grid; place-items: center; box-shadow: var(--e-1); z-index: var(--z-raised); }
 
-/* ---------- New tile, or a change to one (a ui-popover) */
+/* ---------- New tile (a ui-popover) */
 .askpop { width: 400px; max-width: calc(100vw - 24px); }
 .askpop label { display: block; font-size: var(--t-md); line-height: 22px; font-weight: 600; margin-bottom: var(--s-1); }
 .askpop p { margin: 0 0 var(--s-3); color: var(--text-dim); }
@@ -150,3 +150,4 @@ body.framed .tset { top: var(--s-4); }
 .tset dd { margin: 0; min-width: 0; }
 .tset pre { margin: 0; font: var(--t-xs)/1.5 var(--mono); background: var(--bg-soft); border-radius: var(--r-md); padding: var(--s-2); max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .tset .foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-4); }
+.dashpage .ui-button.cbtn[aria-pressed="true"] { background: var(--pressed); }

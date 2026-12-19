@@ -37,6 +37,7 @@ body.bhead { overflow: hidden; }
 .hb { height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 var(--s-3); border-bottom: 1px solid var(--line); }
 .hb .ui-tabs .n { color: var(--text-faint); font-weight: 400; }
 .hb .grow { flex: 1; }
+.hb .cbtn[aria-pressed="true"] { background: var(--pressed); }
 .hb .where { color: var(--text-faint); margin-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bhead #body { height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; }
 .bhead #body > * { animation: ui-rise var(--d-base) var(--ease-out); }

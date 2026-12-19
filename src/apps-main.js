@@ -274,9 +274,9 @@ function setupApps(M) {
     // A page job's answer: only from the hidden page Pylon opened for jobs.
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
     if (op === 'job-page') return !!e.sender.jobPage;
-    // Pylon's point-and-ask tools on the page (page-preload.js), beside a task that builds it.
-    if (op === 'builder') return M.builderOf(e.sender);
-    if (op === 'ask') return M.ask(e.sender, cmd, a || {}, ws);
+    // Comments on its page (ui/pages/comment.js), beside an agent or in App Builder.
+    if (op === 'builder') return M.commentOn(e.sender);
+    if (op === 'comments') return a && a.op === 'bar' ? M.commentBar(e.sender, a.bar) : M.comments(e.sender, a || {}).then((r) => { if (r && r.said) M.toast(r.said); return r; });
     // Its changes, for the rings on what's being changed; a click on one shows its card in the task.
     if (op === 'asks') { M.sendAsks(wsOf(ws), cmd); return true; }
     if (op === 'ask-focus') return M.askFocus(cmd, String(a && a.id || ''));
@@ -510,14 +510,13 @@ function setupApps(M) {
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
     else if (!o.quiet) T.select(t.id);
-    // Beside a task (one that builds it): its page gets the point-and-ask tools. A change's run
+    // Beside a task (one that builds it): its page can be commented on. A change's run
     // (hidden under that task) leaves it beside that task.
     if (o.task) { const k = M.conns().task(o.task); if (k && k.under) o = Object.assign({}, o, { task: k.under }); }
     // (A tab another task has keeps it, unless this task opens it itself: pyl apps open|new.)
     if (o.task && t.taskOf !== o.task && (o.claim || !t.taskOf || !M.conns().task(t.taskOf))) {
       t.taskOf = o.task;
-      const b = M.builderOf(t.wc);
-      if (b.on && !t.wc.isLoading()) t.wc.send('app:builder', b);
+      if (!t.wc.isLoading()) M.commentOn(t.wc);
       M.pushState();
     }
     if (o.item !== undefined && o.item !== '') {
@@ -655,7 +654,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
       return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
     }
-    // A change asked on its page (Ask for a change, or pylon.agent.ask): what was asked, and the
+    // A change asked on its page (pylon.agent.ask): what was asked, and the
     // agent's reply in its thread; --ask leaves it waiting on the person.
     if (sub === 'changes') {
       if (!cmd) return { out: 'pyl apps changes <cmd> [<n>]', code: 64 };

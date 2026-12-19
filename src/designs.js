@@ -213,7 +213,7 @@ class Designs extends EventEmitter {
     this.emit('change', { item, by, board: b.id, v: m.version, task: (ctx && ctx.task) || '', what: isNew ? 'added' : 'changed' });
     return b;
   }
-  removeBoard(item, name, by) {
+  removeBoard(item, name, by, ctx) {
     const m = this.meta(item), b = this.boardOf(item, name);
     if (!b) throw new Error(`No artboard “${name}”.`);
     m.boards = m.boards.filter((x) => x.id !== b.id);
@@ -224,7 +224,7 @@ class Designs extends EventEmitter {
     try { fs.renameSync(this.boardFile(item, b.id), path.join(hist, `${b.id}.v${m.version}.html`)); } catch (e) { /* gone */ }
     fs.rmSync(this.knownFile(item, b.id), { force: true });
     this.saveMeta(item, m);
-    this.emit('change', { item, by, board: b.id, what: 'removed' });
+    this.emit('change', { item, by, board: b.id, title: b.title, v: m.version, task: (ctx && ctx.task) || '', what: 'removed' });
     return b;
   }
   /* Direct editing: an agent may edit design.json and boards/<id>.html itself, then check. Pylon

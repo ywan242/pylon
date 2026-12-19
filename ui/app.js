@@ -461,7 +461,8 @@ function agUnder(ws, parent) {
 const agErr = (s) => { $('agErr').textContent = s || ''; $('agErr').hidden = !s; $('agName').classList.toggle('error', !!s); };
 const agCan = () => { $('agOk').disabled = AG.busy || !$('agName').value.trim(); };
 const AG = { busy: false };
-function newAgent(ws, parent) {
+function newAgent(ws, parent, page) {
+  AG.page = page || ''; // the page its comments come from, when made there
   $('agName').value = ''; $('agAbout').value = ''; agErr('');
   AG.busy = false; agCan();
   $('agWs').innerHTML = S.ws.list.map((w) => `<option value="${esc(w.id)}"${w.id === ws ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
@@ -483,7 +484,7 @@ $('agForm').addEventListener('submit', async (e) => {
   AG.busy = true; agCan();
   const ws = $('agWs').value;
   try {
-    await api.invoke('agent-new', { ws, parent: $('agUnder').value, name: $('agName').value, about: $('agAbout').value });
+    await api.invoke('agent-new', { ws, parent: $('agUnder').value, name: $('agName').value, about: $('agAbout').value, page: AG.page });
     fold(ws, false); closeAgent(); renderSide();
   } catch (err) { agErr(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')); $('agName').focus(); $('agName').select(); }
   AG.busy = false; agCan();
@@ -966,6 +967,7 @@ document.addEventListener('keydown', (e) => {
 api.on('pyl', (st) => { S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
 api.on('add-conn', (p) => openAdd(p));
+api.on('agent-window', (p) => newAgent(p.ws, '', p.page));
 api.on('focus-address', startEdit);
 // The agent's note on a tab fades after a few seconds.
 setInterval(() => { if (S) renderBar(); }, 1000);

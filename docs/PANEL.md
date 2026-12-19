@@ -41,8 +41,8 @@ named in the bar too ("This task's files").
 While a page is in the panel it has no header of its own. Instead, `common.js` gives every page:
 
 - `Frame.set({ back, title, crumbs, meta, actions })`: what the bar shows. Call it whenever that changes.
-  - Each action is `{ id, label | icon, title, primary, on, disabled, group, menu: [{ id, label } | { sep: true }] }`.
-  - `icon` is one of: back, fwd, plus, search, history, more, reload, finder, today, pin.
+  - Each action is `{ id, label | icon, title, key, primary, on, disabled, group, menu: [{ id, label } | { sep: true }] }`.
+  - `icon` is one of: back, fwd, plus, search, history, more, reload, finder, today, pin, comment. With a label too, both show; `key` is a shortcut shown after them.
 - `Frame.on(fn)`: `fn(id)` runs when something in the bar is pressed. The id is the action's, the menu item's or the crumb's, or `'back'`.
 - `body.framed`: set while the page is in the panel. The page's CSS uses it to hide its own header.
 

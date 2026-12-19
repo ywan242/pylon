@@ -6,6 +6,7 @@ const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboa
 const path = require('path');
 const fs = require('fs');
 const KEEP = require('./keep');
+const COMMENTS = require('./comments');
 const GUARD = require('./guard');
 GUARD.install(fs); // no link leads Pylon into a closed place
 const os = require('os');
@@ -761,7 +762,8 @@ function openBundle(w) {
     if (open()) sendPages('designs', ev);
     if (here() && ev.what !== 'change') pushState();
     if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
-    if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) changeEdited(B.designs, ev);
+    if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) { changeEdited(B.designs, ev); commentEdited(B, ev); }
+    if (ev.task && ev.board && ev.what === 'removed') commentEdited(B, ev);
     if (ev.what === 'deleted' && share) share.removed('designs', B.id, ev.item);
     if (ev.shared) pumpChanges(B.designs, ev.item);
     const c = designsConn();
@@ -786,6 +788,9 @@ function openBundle(w) {
   // Changes asked on apps' pages, in Pylon's data folder (src/asks.js).
   B.appAsks = new Asks(path.join(app.getPath('userData'), 'app-asks', B.id + '.json'));
   B.appAsks.on('change', (x) => { if (here()) sendPages('asks', { item: 'app:' + x.app.cmd, id: x.id, home: x.home }); sendAsks(B.id, x.app.cmd); });
+  // Comments on designs, dashboards and apps, in Pylon's data folder too (src/comments.js).
+  B.comments = new COMMENTS.Comments(path.join(app.getPath('userData'), 'comments', B.id + '.json'));
+  B.comments.on('change', (key) => sendComments(B, key));
   B.builds.on('change', () => { if (here()) sendPages('builds', null); });
   B.triggers.start();
   return B;
@@ -920,14 +925,14 @@ function taskUses(task, since) {
 // The pages a task works in, to show beside its conversation: a website's tab, an SSH host's
 // terminal when one is open. In the order it first used them; `focus` is the one it used last.
 // What a page's bar in the panel may show (docs/PANEL.md): plain words and a fixed set of icons, no markup.
-const FRAME_ICONS = ['back', 'fwd', 'plus', 'search', 'history', 'more', 'reload', 'finder', 'today', 'pin'];
+const FRAME_ICONS = ['back', 'fwd', 'plus', 'search', 'history', 'more', 'reload', 'finder', 'today', 'pin', 'comment'];
 function cleanFrame(a) {
   if (!a || typeof a !== 'object') return null;
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n || 120) : '');
   const id = (v) => str(v, 60);
   const item = (x) => (x && typeof x === 'object' ? {
     id: id(x.id), label: str(x.label, 40), title: str(x.title, 120), icon: FRAME_ICONS.includes(x.icon) ? x.icon : '',
-    primary: !!x.primary, on: !!x.on, disabled: !!x.disabled, group: str(x.group, 30),
+    primary: !!x.primary, on: !!x.on, key: str(x.key, 6), disabled: !!x.disabled, group: str(x.group, 30),
     menu: Array.isArray(x.menu) ? x.menu.slice(0, 20).map((m) => (m && m.sep ? { sep: true } : { id: id(m && m.id), label: str(m && m.label, 60), disabled: !!(m && m.disabled) })) : undefined,
   } : null);
   return {
@@ -1085,7 +1090,7 @@ function taskPages(task) {
     }
   }
   // Apps it made or opened (pyl apps new|open|check <cmd>, pyl <cmd> …), each in its tab: the app
-  // running as it does anywhere in Pylon, where the person can point at a part and ask for a change.
+  // running as it does anywhere in Pylon, where the person can comment on a part.
   if (apps) {
     const seen = [], at = {};
     const re = /pyl apps (?:new|open|check|logs|use)\s+([a-z][a-z0-9-]*)/g;
@@ -3644,7 +3649,7 @@ const BUILD_PROMPT = `[This task builds something made for Pylon with the user (
 2. Design it in Designs: pyl designs new "<app name>". Agents do the work in Pylon; the person looks and decides. So the page is for seeing results, picking, approving and asking for a change, not controls for making things by hand. Write one spec artboard (what it's for, what agents do, what the person decides, each kind of file in data/, its functions, its connections, and the first version if the app is big), then one artboard per screen, shown in Pylon: write only the app's own page and add --frame window (opened from the sidebar) or --frame task (beside a task, with --bar-title/--bar-meta/--bar-actions for Pylon's bar), and Pylon draws its window around it. Start with its home screen (--frame window), what opens from the sidebar: usually a list of its projects or files with each one's state and what needs the person, how a new one starts, and how it looks empty. Don't skip it. Then the main screens, and the ones used while an agent works (--frame task). Never draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself. Where the app shows photos or illustrations (a recipe's dish, a product, a cover), draw them as real pictures: pyl designs picture, not shapes in their place. Ask with pyl ask "<one line on the design>. Build it?" --option "Build it" and no other option: they type what to change instead, in the same answer.
 3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Pictures: ones the app ships with (an empty state's illustration, sample content) are made once with pyl image make --out <draft>/page/img/<name>.png and kept small (sips -Z 800 -s format jpeg, a JPEG under 150 KB: a shared app's files stay under 700 KB in all); ones the app makes for people as it's used (a cover for each book, a card's picture) come from its functions, with "image" in its needs and ctx.image.make (pyl apps guide, Heavy apps), shown at the url it gives, never made without the person asking. Keep icon.svg a flat glyph. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files, and show it as pyl apps guide says under Asking an agent: a thin ring turning around that part while its change is made (pylon.on('asks')), clicking it calls pylon.agent.show; no Working or Sent labels, no Resolve or check marks, no thread on the page (Reply is in the task).
 4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
-Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can point at a part of the App tab and ask for a change: each runs as a change of its own beside you (a hidden task, shown here as one line) and edits this draft's files too.]`;
+Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can comment on parts of the App tab: their comments come here as one message, with each part's element and picture.`;
 // Files the person attaches to a task's message: copied (so the originals can go anywhere) to a
 // folder of Pylon's while the message is written, then moved into the task's folder, Attached/,
 // where its agent can read them (Pylon's own data is closed to it). The agent gets their paths.
@@ -3787,9 +3792,9 @@ const sendNowAt = new Map(); // task id → the queued message Send now was pres
 // What the agent gets for a queued message: in full when it's more than it shows (who sent it, a
 // command's output), else the words and the files with it.
 const queuedText = (m) => m.full || (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text);
-function queueReply(task, text, files) {
+function queueReply(task, text, files, more) {
   const q = (conns.task(task.id) || task).queue || [];
-  conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text, files, at: Date.now() }]) });
+  conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, files, at: Date.now() }, more)]) });
   return true;
 }
 function sendQueued(id, upTo) {
@@ -3801,7 +3806,7 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: q.slice(n) });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, from: m.from, by: m.by })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by })));
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
@@ -3810,7 +3815,7 @@ function takeInbox(id) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
-  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
+  conns.updateTask(id, { queue: [], steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}))) });
   trace('inbox ' + id, { messages: q.length });
   return q.map(queuedText).join('\n\n');
 }
@@ -3888,11 +3893,13 @@ function thingsNow(task) {
 // A message to a task, from its page or a script (pyl tasks message). Written while a card waits (a
 // sign-in, a key, a payment, an approval): the card is answered Not now (No for an approval), and
 // the message goes once the agent has that; while it works, once this step is done.
-function replyTask(task, text, files) {
+// more: comments on a page with it ({ comments, full: what the agent gets }).
+function replyTask(task, text, files, more) {
   files = files || [];
   for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
-  if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files);
+  if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
+  if (more) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
   return true;
@@ -4057,7 +4064,7 @@ function runTask(task, text, first, shown) {
   if (r.busy) throw new Error('This task is still working.');
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -4519,7 +4526,7 @@ function syncBuild(id) {
     if (cur && tabs.get(cur.id) && (cur.wc.getURL() || cur.wanted) === url) return;
     if (cur && tabs.get(cur.id)) { cur.wc.loadURL(url).catch(() => {}); return; }
     const t = buildTabOf(id, url);
-    if (k === 'app') t.taskOf = b.task; // the point-and-ask tools, for its conversation
+    if (k === 'app') t.taskOf = b.task; // comments on it go to its conversation
     W.views[k] = t;
     W.w.contentView.addChildView(t.view);
     awayWins.set(t.id, W.w);
@@ -4527,7 +4534,7 @@ function syncBuild(id) {
   const d = buildDesign(B, b);
   if (d) add('design', designUrl(d));
   if (b.cmd && B.drafts.exists(b.cmd)) add('app', `app://${b.cmd}.draft/`);
-  if (W.views.app) W.views.app.taskOf = b.task;
+  if (W.views.app && W.views.app.taskOf !== b.task) { W.views.app.taskOf = b.task; if (!W.views.app.wc.isLoading()) commentOn(W.views.app.wc); } // its conversation began
   // The chat moves from the new-task page to its task once it starts.
   if (b.task && W.views.chat && !/[?&]id=/.test(W.views.chat.wc.getURL() || '')) W.views.chat.wc.loadURL(`browser://task/?id=${encodeURIComponent(b.task)}&solo=1`).catch(() => {});
   let name = b.name || 'New app';
@@ -4587,7 +4594,8 @@ function buildIn(B, b, cmd, a) {
     const files = b.cmd && B.drafts.exists(b.cmd) ? require('./builds').appFiles(B.drafts.folder(b.cmd)) : [];
     let problems = [];
     if (b.cmd) problems = B.drafts.problems(b.cmd);
-    return Object.assign(row, { tab: W ? W.tab : 'design', files, dir: b.cmd ? B.drafts.folder(b.cmd) : '', problems, designTitle: row.design ? (() => { try { return B.designs.meta(row.design).title; } catch (e) { return ''; } })() : '' });
+    const x = W && W.views.app && tabs.get(W.views.app.id);
+    return Object.assign(row, { tab: W ? W.tab : 'design', comment: (x && x.commentBar) || null, files, dir: b.cmd ? B.drafts.folder(b.cmd) : '', problems, designTitle: row.design ? (() => { try { return B.designs.meta(row.design).title; } catch (e) { return ''; } })() : '' });
   }
   if (cmd === 'build-tab') { showBuild(b.id, String(a.tab)); return true; }
   if (cmd === 'build-publish') {
@@ -4602,6 +4610,7 @@ function buildIn(B, b, cmd, a) {
     sendPages('builds', { id: b.id });
     return { v };
   }
+  if (cmd === 'build-comment') { const W = buildWins.get(b.id), x = W && W.views.app; if (x && tabs.get(x.id)) { x.wc.send('app:comments', { toggle: true }); x.wc.focus(); } return true; }
   if (cmd === 'build-file') { if (b.cmd) shell.showItemInFolder(path.join(B.drafts.folder(b.cmd), String(a.file || ''))); return true; }
   if (cmd === 'build-folder') { if (b.cmd) openOwn(B.drafts.folder(b.cmd)); return true; }
   if (cmd === 'build-live') { if (b.cmd && B.apps.exists(b.cmd)) { apps.openApp(b.cmd); win.focus(); } return true; }
@@ -4615,10 +4624,9 @@ function buildIn(B, b, cmd, a) {
   throw new Error('Unknown command');
 }
 setInterval(() => { for (const id of buildWins.keys()) syncBuild(id); }, 2000);
-// Asking for a change on an app's page: Pylon's Ask for a change pill (beside the task building
-// it), or the app's own pylon.agent.ask. Like a design's changes: each runs as a task of its own,
-// hidden under the app's task (several at once), and shows there as a one-line card; the part it's
-// about has a ring while it runs. The store: src/asks.js.
+// pylon.agent.ask, on an app's page: each runs as a task of its own, hidden under the app's task
+// (several at once), and shows there as a one-line card; the part it's about has a ring while it
+// runs. The store: src/asks.js. (Pylon's own comments on a page go to its agent: commentCommand.)
 const askRuns = new Map(); // run's task id → { ws, id }
 function builderOf(wc) {
   const t = tabs && tabs.all().find((x) => x.wc === wc);
@@ -4657,28 +4665,6 @@ async function askPictures(wc, r, dirTask) {
     }
   } catch (e) { /* no picture */ }
   return { pic, thumb };
-}
-// The pill: where they pointed and what they said.
-async function appAsk(wc, cmd, a, sp) {
-  const t = tabs.all().find((x) => x.wc === wc);
-  const home = askHome(t && t.taskOf);
-  if (!home) throw new Error('No task is building this app now.');
-  const text = String(a.text || '').trim().slice(0, 4000);
-  if (!text) throw new Error('Say what should change.');
-  const an = a.anchor && typeof a.anchor === 'object' ? a.anchor : {};
-  const num = (v) => Math.max(0, Math.round(Number(v) || 0));
-  const box = { x: num(an.x), y: num(an.y), w: num(an.w), h: num(an.h) };
-  const pad = 16, vw = num(a.vw) || 4000, vh = num(a.vh) || 4000;
-  const x0 = Math.max(0, box.x - pad), y0 = Math.max(0, box.y - pad);
-  const { pic, thumb } = await askPictures(wc, { x: x0, y: y0, w: Math.min(vw, box.x + box.w + pad) - x0, h: Math.min(vh, box.y + box.h + pad) - y0 }, home.id);
-  const A = appOfSpace(sp || wsOfTask(home), cmd);
-  const label = an.kind === 'area' ? 'An area' : String(an.label || 'A part').slice(0, 80);
-  const where = an.kind === 'area' ? `an area of its page (${box.w}×${box.h} at ${box.x},${box.y} in a ${vw}×${vh} window)` : `${label} on its page`;
-  const extra = `${me()} pointed at ${where}${an.path ? `. Element: ${String(an.path).slice(0, 300)}` : ''}${an.text ? `. Its text: “${String(an.text).slice(0, 120)}”` : ''}.${pic ? ` Picture of it: ${pic}` : ''}`;
-  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home.id, on: label.charAt(0).toUpperCase() + label.slice(1), text, by: me(), thumb, extra,
-    anchor: Object.assign({ kind: an.kind, path: an.path, label: an.label, sx: num(a.sx), sy: num(a.sy) }, box) });
-  pumpAsks(A.ws);
-  return { id: x.id, n: x.n };
 }
 // pylon.agent.ask on any app's page: what the person asks becomes a change, shown in the task that
 // works on the app (the one the page is beside; else the one that last worked on the files it names,
@@ -5304,33 +5290,25 @@ function dashTick() {
     }
   }
 }
-// Asking for a tile, or a change to one: a task for the agent, shown on the tile while it works.
+// Asking for a tile: a task for the agent, shown on the tile while it works.
 const dashRuns = new Map(); // task id → { ws, item, id, kind: make|change }
-async function dashAsk(item, text, id, page, shot) {
+async function dashAsk(item, text) {
   const B = bundle(wsNow()), S = B.dashboards;
   text = String(text || '').trim();
   if (!text) throw new Error('Say what you want to see.');
   const m = S.meta(item);
-  const t = id ? m.tiles.find((x) => x.id === id) : null;
-  if (id && !t) throw new Error('That tile is gone.');
-  if (t && (t.state === 'making' || (t.change && t.change.state === 'working'))) throw new Error('An agent is already working on that tile.');
-  const tid = t ? t.id : S.addMaking(item, text, '', me());
+  const tid = S.addMaking(item, text, '', me());
   const how = `pyl dashboards help explains a tile's script and the JSON it prints. That command runs the tile and prints its data or what went wrong: ` +
     `fix it until it shows the right thing. Use real data only, never made-up numbers. The user sees it on the dashboard as New and keeps it (or not). ` +
     `End with one short sentence saying what the tile shows.`;
-  const prompt = t
-    ? `${me()} asked for a change to the tile “${t.title}” [${t.id}] on the dashboard “${m.title}”:\n${text}\n\n` +
-      `pyl dashboards read "${m.title}" ${t.id} shows the tile: what it reads, its script's path and its last data. Make the change with\n` +
-      `  pyl dashboards tile "${m.title}" "<its title>" --id ${t.id} --as … (--script <file> --conn … | --sheet …) …\n${how}`
-    : `${me()} asked for a new tile on the dashboard “${m.title}”:\n${text}\n\n` +
+  const prompt = `${me()} asked for a new tile on the dashboard “${m.title}”:\n${text}\n\n` +
       `Find where that data is: the user's connections (pyl list) or their sheets (pyl sheet list). Write a small script that reads it and prints the tile's JSON, then add it with\n` +
       `  pyl dashboards tile "${m.title}" "<a short title>" --id ${tid} --as number|line|bar|table --script <file> --conn <conn> [--every …] [--about "<what it reads>"]\n` +
       `(or --sheet <sheet> --range <cells> for a sheet). ${how}`;
   // A change of its own, like an app's: hidden under the dashboard's task (shown there as a line,
   // with Reply), with a ring on the tile while it's made.
   const home = askHome(m.task);
-  const thumb = t && page && shot ? await changeThumb(page, shot) : '';
-  const x = B.appAsks.add({ app: { cmd: 'dash:' + item }, dash: { item, tile: tid }, home: home && wsOfTask(home) === B.id ? home.id : '', on: t ? t.title : 'New tile', text, by: me(), thumb, extra: prompt });
+  const x = B.appAsks.add({ app: { cmd: 'dash:' + item }, dash: { item, tile: tid }, home: home && wsOfTask(home) === B.id ? home.id : '', on: 'New tile', text, by: me(), thumb: '', extra: prompt });
   startAsk(B, x);
   const task = conns.task(B.appAsks.get(x.id).task);
   return { tile: tid, task: task.id };
@@ -5572,29 +5550,6 @@ function agentReply(store, item, id, text, ask, who, ctx) {
     else if (ask && c.state !== 'working') c.state = 'needs';
   }, who);
 }
-// The page and pyl ask for these. shot: where the part is on the asking page, for the change's
-// picture in the task (the page has hidden its own marks by then).
-async function askChange(item, board, anchor, text, page, shot) {
-  const thumb = page && shot ? await changeThumb(page, shot) : '';
-  const c = designs.addChange(item, { board, anchor, text }, me(), hostId());
-  if (thumb) designs.editChange(item, c.id, (x) => { x.thumb = thumb; });
-  pumpChanges(designs, item);
-  return c;
-}
-async function changeThumb(page, r) {
-  try {
-    if (page.wc.isDestroyed()) return '';
-    const pad = 8, z = page.wc.getZoomFactor ? page.wc.getZoomFactor() : 1;
-    const x = Math.max(0, Math.round((Number(r.x) - pad) * z)), y = Math.max(0, Math.round((Number(r.y) - pad) * z));
-    const w = Math.round((Number(r.w) + pad * 2) * z), h = Math.round((Number(r.h) + pad * 2) * z);
-    if (!(w > 4 && h > 4)) return '';
-    let img = await page.wc.capturePage({ x, y, width: w, height: h });
-    if (img.isEmpty()) return '';
-    const s = img.getSize(), k = 160 / Math.max(s.width, s.height);
-    if (k < 1) img = img.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: 'good' });
-    return img.toDataURL();
-  } catch (e) { return ''; }
-}
 // The changes asked of the designs a task drew: shown as cards in its conversation.
 function changesOfTask(task) {
   if (!designs) return [];
@@ -5645,6 +5600,335 @@ function undoChange(item, id, k) {
   if (designs.changes(item).some((x) => x.state === 'working' && msg.edits.some((e) => e.board === x.board))) throw new Error('Wait until the change on that artboard is done.');
   for (const e of msg.edits) designs.restore(item, e.board, e.v, me());
   designs.editChange(item, c.id, (x) => { x.msgs[k].undone = { by: me(), at: Date.now() }; x.msgs.push({ note: true, text: `${me()} undid this.`, at: Date.now() }); }, me());
+}
+
+/* ---------- Comments (docs/COMMENTS.md) ---------- */
+// On a design, a dashboard or an app's page the person points at parts and writes (ui/pages/comment.js);
+// it goes as one message to the agent that made it, in its own conversation. The store: src/comments.js.
+const alive = (id) => { let t = id ? conns.task(id) : null; if (t && t.under) t = conns.task(t.under); return t && !t.archived ? t : null; };
+// The page a tab shows, as comments know it: its key, name, workspace and maker.
+function commentPage(t) {
+  const k = t && !t.wc.isDestroyed() ? kindOf(t) : '';
+  if (k === 'design') {
+    const item = param(t, 'd'), B = bundle(pageWs(t) || wsNow());
+    if (!B.designs.exists(item)) return null;
+    const m = B.designs.meta(item);
+    return { key: 'design:' + item, kind: 'design', item, B, t, title: m.title, m, maker: alive(m.task), locked: !!B.designs.lockOf(item) };
+  }
+  if (k === 'dashboard') {
+    const item = param(t, 'd'), B = bundle(pageWs(t) || wsNow());
+    if (!B.dashboards.exists(item)) return null;
+    const m = B.dashboards.meta(item);
+    return { key: 'dash:' + item, kind: 'dash', item, B, t, title: m.title, m, maker: alive(m.task) || alive((m.tiles.find((x) => alive(x.task)) || {}).task) };
+  }
+  if (k === 'app' && apps) {
+    const h = apps.hostIn(t.wc.getURL() || t.wanted || ''), draft = /\.draft$/.test(h), cmd = h.replace(/\.draft$/, '');
+    const B = bundle(t.build && buildWins.get(t.build) ? buildWins.get(t.build).ws : wsNow()), St = draft ? B.drafts : B.apps;
+    if (!cmd || !St.exists(cmd)) return null;
+    let title = cmd;
+    try { title = St.get(cmd).name; } catch (e) { /* has problems */ }
+    const b = draft && B.builds.byCmd(cmd);
+    return { key: 'app:' + cmd + (draft ? '#draft' : ''), kind: 'app', item: cmd, draft, B, t, title, dir: St.folder(cmd), maker: alive(b && b.task) || alive(St.workerOf(cmd, [], (id) => !!alive(id))) };
+  }
+  return null;
+}
+// Who a comment goes to: who was picked for it, the maker, the conversation beside it, or the one
+// picked for this page before. An agent changes only its own workspace's things, so only those.
+function commentTo(P) {
+  const here = (t) => (t && wsOfTask(t) === P.B.id ? t : null);
+  const p = P.B.comments.to[P.key] || {}, picked = here(alive(p.id));
+  return (p.once && picked) || here(P.maker) || here(alive(P.t.taskOf)) || picked || null;
+}
+// With a maker, another agent is for the next message only.
+const commentPick = (P, id) => P.B.comments.pick(P.key, id, !!P.maker && wsOfTask(P.maker) === P.B.id);
+function commentView(P) {
+  const C = P.B.comments, to = commentTo(P), drafts = C.draftsOf(P.key);
+  const list = agentsLive().filter((t) => wsOfTask(t) === P.B.id).map((t) => ({ id: t.id, name: taskName(t), about: t.about || '' }));
+  if (to && !list.some((x) => x.id === to.id)) list.unshift({ id: to.id, name: taskName(to), about: '' });
+  return {
+    drafts: drafts.map(({ id, n, board, boardTitle, anchor, label, text }) => ({ id, n, board, boardTitle, anchor, label, text })),
+    pins: C.pins(P.key).filter((b) => !b.undone).flatMap((b) => b.items.filter((x) => !x.seen).map((x) => ({ id: `${b.id}:${x.n}`, n: x.n, state: b.state, board: x.board, anchor: x.anchor, text: x.text }))),
+    to: to ? { id: to.id, name: taskName(to) } : null, agents: list.length ? [{ name: workspaces.of(P.B.id).name, list }] : [],
+    next: Math.max(C.last[P.key] || 0, ...drafts.map((x) => x.n)) + 1, locked: !!P.locked,
+  };
+}
+const commentOf = (id) => { const [b, n] = String(id || '').split(':'); for (const w of workspaces.list()) { const B = bundle(w.id), x = B.comments.get(b); if (x) return { B, b: x, n: Number(n) || 0 }; } return null; };
+// To the pages it's on: read it again, or (point) the part a comment in the conversation is about.
+function sendComments(B, key, m) {
+  if (!tabs) return;
+  const msg = Object.assign({ key, ws: B.id }, m || {});
+  sendPages('comments', msg);
+  if (key.startsWith('app:')) for (const t of tabs.all()) { const P = kindOf(t) === 'app' && !t.wc.isDestroyed() && commentPage(t); if (P && P.key === key && P.B === B) t.wc.send('app:comments', msg); }
+}
+// The part pointed at, as the agent and the conversation see it: the part with some of what's around it.
+async function commentPic(P, a) {
+  const wc = P.t.wc, z = wc.getZoomFactor() || 1, n = (v) => Number(v) || 0, r = a.rect || {}, vw = n(a.vw) || 4000, vh = n(a.vh) || 4000;
+  const w = Math.min(vw, Math.max(n(r.w) + 32, 264)), h = Math.min(vh, Math.max(n(r.h) + 32, 151));
+  const x = Math.max(0, Math.min(vw - w, n(r.x) + n(r.w) / 2 - w / 2)), y = Math.max(0, Math.min(vh - h, n(r.y) + n(r.h) / 2 - h / 2));
+  let img = await wc.capturePage({ x: Math.round(x * z), y: Math.round(y * z), width: Math.round(w * z), height: Math.round(h * z) });
+  if (img.isEmpty()) return null;
+  if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'best' });
+  const id = crypto.randomBytes(8).toString('hex'), dir = P.B.comments.picDir;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, id + '.png'), img.toPNG());
+  return { id };
+}
+function commentThumb(f) {
+  const img = nativeImage.createFromPath(f), { width, height } = img.getSize();
+  if (!width) return '';
+  // As the card shows it (112 × 64): the width of it, or the left of a tall or wide one.
+  const cut = width / height > 1.75 ? { x: 0, y: 0, width: Math.round(height * 1.75), height } : { x: 0, y: 0, width, height: Math.min(height, Math.round(width / 1.75)) };
+  return 'data:image/jpeg;base64,' + img.crop(cut).resize({ width: Math.min(336, cut.width), quality: 'best' }).toJPEG(80).toString('base64');
+}
+function commentWhere(P, x) {
+  const on = P.kind === 'design' ? `on the artboard “${x.boardTitle || x.board}”` : P.kind === 'dash' ? 'on the dashboard' : 'on its page';
+  return x.anchor.kind === 'board' ? on.replace(/^on /, 'The whole of ').replace('The whole of its page', 'Its whole page') : `${x.label || 'A part'}, ${on}`;
+}
+// The message as the agent gets it.
+function commentFull(P, items, pics, to) {
+  const what = P.kind === 'design' ? 'design' : P.kind === 'dash' ? 'dashboard' : 'app';
+  const its = P.maker && P.maker.id === to.id ? `the ${what} you made, “${P.title}”` : `the ${what} “${P.title}”`;
+  const lines = items.map((x, i) => {
+    const s = COMMENTS.spotOf(x.anchor), tile = P.kind === 'dash' && (x.anchor.path.match(/data-tile="([^"]+)"/) || [])[1];
+    return `${x.n}. ${x.text}\n   ${[commentWhere(P, x), tile ? `Tile: ${tile}` : s ? `${x.anchor.kind === 'area' ? 'Area' : 'Element'}: ${s}` : '', pics[i] ? `Picture of it: ${pics[i]}` : ''].filter(Boolean).join('\n   ')}`;
+  }).join('\n');
+  const how = P.kind === 'design'
+    ? `pyl designs read "${P.title}" "<artboard>" gives an artboard's HTML (the element is a CSS selector in it), pyl designs shot "${P.title}" "<artboard>" shows it, and pyl designs write puts it back. To change what a picture shows: pyl designs picture "${P.title}" --edit pictures/<name> "<the change>". Look at each changed artboard with a shot.`
+    : P.kind === 'dash' ? `pyl dashboards read "${P.title}" <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile "${P.title}" "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
+      : `The app is ${P.item}${P.draft ? ' (the draft being built)' : ''}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
+  return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
+}
+// On an app's page beside an agent (or in App Builder): comment.js, in the world its preload has, where
+// the app can't reach it. Its button is in the bar over the page (the panel's, or App Builder's).
+let commentCode = '';
+function commentOn(wc) {
+  if (!wc || wc.isDestroyed() || !builderOf(wc).on) return false;
+  if (!commentCode) commentCode = `(() => {${fs.readFileSync(path.join(__dirname, '..', 'ui', 'pages', 'comment.js'), 'utf8')}\n})()`;
+  wc.executeJavaScriptInIsolatedWorld(999, [{ code: commentCode }]).catch(() => {});
+  return true;
+}
+function commentBar(wc, b) {
+  const t = tabs.all().find((x) => x.wc === wc), P = t && commentPage(t);
+  if (!P || P.kind !== 'app') return false;
+  b = b && typeof b === 'object' ? b : {};
+  // No key for it: C may be one of the app's own.
+  t.commentBar = { label: String(b.label || 'Comment').slice(0, 40), on: !!b.on, key: b.on ? 'Esc' : '' };
+  if (t.build) { sendPages('builds', { id: t.build }); return true; }
+  t.frame = cleanFrame({ title: P.title, meta: 'App', actions: [Object.assign({ id: 'comment', icon: 'comment' }, t.commentBar)] });
+  const owner = pane && tabs.get(pane.owner);
+  if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
+  return true;
+}
+// A page beside an agent's conversation, with both in front.
+function showBeside(t, task, key) {
+  const w = wsOfTask(task);
+  if (w !== wsNow()) switchWs(w);
+  if (key && (task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
+  t.taskOf = task.id;
+  const tab = openTask(task.id);
+  pushState();
+  const go = () => { if (tab && tab.wc && !tab.wc.isDestroyed() && tabs.get(t.id)) tab.wc.send('page:pane', { tab: t.id, open: true }); };
+  for (const ms of [300, 1200]) setTimeout(go, ms);
+}
+const paneKey = (P) => (P.kind === 'design' ? 'design:' : P.kind === 'dash' ? 'dashboard:' : 'app:') + P.item;
+const talkingTo = (task) => { const a = tabs && tabs.active, b = buildOfTask(task.id); return !!(b && buildWins.get(b.id)) || (!!a && isTask(a) && param(a, 'id') === task.id); };
+const beingBeside = (t) => !!t.build || (!!inPane && inPane.id === t.id);
+async function commentCommand(t, a) {
+  const op = String((a && a.op) || ''), P = commentPage(t);
+  if (!P) throw new Error('That page isn’t there any more.');
+  const C = P.B.comments;
+  if (op === 'get') return commentView(P);
+  if (op === 'open') {
+    const f = commentOf(a.id), task = f && f.b.key === P.key && alive(f.b.to);
+    if (!task) throw new Error('That conversation isn’t there any more.');
+    if (f.b.state === 'done' || f.b.state === 'failed') C.edit(f.b.id, (b) => { for (const x of b.items) if (x.n === f.n) x.seen = true; b.seen = b.items.every((x) => x.seen); });
+    const there = talkingTo(task);
+    if (!there) showBeside(t, task, paneKey(P));
+    for (const ms of there ? [0] : [900, 1800]) setTimeout(() => sendPages('commentfocus', { task: task.id, id: a.id }), ms);
+    return true;
+  }
+  if (op === 'seen') { const f = commentOf(a.id); if (f && f.b.key === P.key && !COMMENTS.OPEN.has(f.b.state)) C.edit(f.b.id, (b) => { for (const x of b.items) if (x.n === f.n) x.seen = true; b.seen = b.items.every((x) => x.seen); }); return true; }
+  if (P.locked) throw new Error('You can look at this design, but not change it.');
+  if (op === 'pic') return commentPic(P, a);
+  if (op === 'draft') {
+    const id = /^[0-9a-f]{16}$/.test(String(a.pic || '')) ? a.pic : '';
+    let thumb = '';
+    if (!a.id && id) { try { thumb = commentThumb(path.join(C.picDir, id + '.png')); } catch (e) { /* without one */ } }
+    const board = P.kind === 'design' ? P.B.designs.boardOf(P.item, String(a.board || '')) : null;
+    if (P.kind === 'design' && !a.id && !board) throw new Error('That artboard isn’t there any more.');
+    const x = C.draft(P.key, { id: String(a.id || ''), text: a.text, board: board ? board.id : '', boardTitle: board ? board.title : '', anchor: a.anchor, label: a.label, pic: id, thumb });
+    return x ? { id: x.id, n: x.n } : null;
+  }
+  if (op === 'to') {
+    const x = alive(String(a.id || ''));
+    if (!x || wsOfTask(x) !== P.B.id) throw new Error('That agent isn’t in this workspace.');
+    commentPick(P, x.id);
+    return true;
+  }
+  if (op === 'new-agent') { send('agent-window', { ws: P.B.id, page: t.id }); return true; }
+  if (op === 'send') {
+    const to = commentTo(P);
+    if (!to) throw new Error('Choose an agent first.');
+    if (a.to && a.to !== to.id) throw new Error(`It would go to ${taskName(to)} now. Send again if that’s right.`);
+    const dir = attachedDir(to), open = talkingTo(to) || beingBeside(t);
+    const b = C.send(P.key, { to: to.id, title: P.title });
+    const pics = b.items.map((x) => {
+      if (!x.pic) return '';
+      const from = path.join(C.picDir, x.pic + '.png');
+      let f = path.join(dir, `Comment ${x.n}.png`);
+      for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, `Comment ${x.n} (${n}).png`);
+      try { fs.renameSync(from, f); return f; } catch (e) { return ''; }
+    });
+    const boards = [...new Set(b.items.map((x) => x.boardTitle).filter(Boolean))];
+    const shown = { id: b.id, on: boards.length === 1 ? boards[0] : P.title, items: b.items.map((x) => ({ n: x.n, text: x.text, label: commentWhere(P, x), spot: COMMENTS.spotOf(x.anchor), thumb: x.thumb })) };
+    const text = `On ${shown.on}:\n${b.items.map((x) => `${x.n}. ${x.text}`).join('\n')}`;
+    try { replyTask(conns.task(to.id), text, [], { comments: shown, full: commentFull(P, b.items, pics, to) }); } catch (e) { C.unsend(b); throw e; }
+    if (P.kind === 'design' && designsConn()) P.B.triggers.event(designsConn().id, 'design.change', { design: P.item, by: me() });
+    syncComments();
+    if (!open) showBeside(t, conns.task(to.id), paneKey(P));
+    // Beside another conversation: you stay there, and it says where they went.
+    return { id: b.id, said: open && !talkingTo(to) ? `Sent to ${taskName(to)}` : '' };
+  }
+  throw new Error('Unknown command');
+}
+// A message's state follows its turn in the agent's conversation: waiting in its queue, worked on,
+// needing you, then done or failed. What the turn changed is kept with it, for Undo.
+const commentLost = new Map(); // message → when it was first in neither the queue nor the steps
+function syncComments() {
+  if (!workspaces || !tabs) return;
+  for (const w of workspaces.list()) {
+    let B;
+    try { B = bundle(w.id); } catch (e) { continue; }
+    for (const b of B.comments.open()) {
+      if (!COMMENTS.OPEN.has(b.state)) continue; // ended while one before it did (a task's change comes back here)
+      const t = conns.task(b.to);
+      if (!t || t.archived) { B.comments.edit(b.id, (x) => { x.state = 'failed'; }); continue; }
+      const has = (s) => s.comments && s.comments.id === b.id;
+      if ((t.queue || []).some(has)) { if (b.state !== 'waiting') B.comments.edit(b.id, (x) => { x.state = 'waiting'; }); continue; }
+      // In neither: between its queue and its turn, or gone (taken out of the queue).
+      if (!t.steps.some(has)) {
+        if (!commentLost.has(b.id)) commentLost.set(b.id, Date.now());
+        if (Date.now() - commentLost.get(b.id) > 60000) B.comments.edit(b.id, (x) => { x.state = 'failed'; });
+        continue;
+      }
+      commentLost.delete(b.id);
+      if (t.status === 'running' || t.status === 'needs') {
+        const st = t.status === 'needs' ? 'needs' : 'working';
+        if (b.state === 'waiting') commentStart(B, b);
+        if (b.state !== st) B.comments.edit(b.id, (x) => { x.state = st; });
+      } else if (!t.interrupted) commentEnd(B, b, t);
+    }
+  }
+}
+// What's there before the work, for Undo. An app's files: only the first message of a turn keeps them.
+function commentStart(B, b) {
+  b.began = Date.now();
+  // Tiles not kept yet: putting one back would take it off the dashboard, so those have no Undo.
+  if (b.key.startsWith('dash:') && B.dashboards.exists(b.key.slice(5))) b.had = B.dashboards.meta(b.key.slice(5)).tiles.filter((y) => y.state === 'new').map((y) => y.id);
+  if (!b.key.startsWith('app:') || B.comments.open().some((x) => x !== b && x.key === b.key && x.kept)) return;
+  try { COMMENTS.keepFiles(COMMENTS.appFiles(commentApp(B, b).dir), path.join(B.comments.picDir, b.id, 'before')); b.kept = true; } catch (e) { /* too big: no Undo */ }
+}
+function commentApp(B, b) { const [cmd, draft] = b.key.slice(4).split('#'), St = draft ? B.drafts : B.apps; return { cmd, St, dir: St.folder(cmd) }; }
+function commentEnd(B, b, t) {
+  let names = [], also = []; // also: changed, and not to be put back
+  const done = B.comments.edit(b.id, (x) => {
+    x.state = t.status === 'done' ? 'done' : 'failed';
+    if (x.key.startsWith('design:')) names = ((x.edits || {}).boards || []).map((y) => y.title);
+    else if (x.key.startsWith('dash:')) {
+      const item = x.key.slice(5), m = B.dashboards.exists(item) ? B.dashboards.meta(item) : { tiles: [] };
+      // Several messages in one turn: a tile goes with the message that points at it, else the first.
+      const on = (z, y) => z.items.some((q) => q.anchor.path === `[data-tile="${y.id}"]`);
+      const rest = B.comments.list.filter((z) => z !== x && z.key === x.key && z.to === x.to);
+      const tiles = m.tiles.filter((y) => y.state === 'new' && y.task === t.id && y.at >= (x.began || x.at)
+        && !rest.some((z) => (z.tiles || []).includes(`${y.id}@${y.at}`) || (COMMENTS.OPEN.has(z.state) && z.state !== 'waiting' && on(z, y) && !on(x, y))));
+      if (tiles.length) x.tiles = tiles.map((y) => `${y.id}@${y.at}`);
+      const can = tiles.filter((y) => !(x.had || []).includes(y.id));
+      if (can.length) x.edits = { tiles: can.map((y) => ({ id: y.id, title: y.title, at: y.at })) };
+      names = can.map((y) => y.title); also = tiles.filter((y) => !can.includes(y)).map((y) => y.title);
+      delete x.had;
+    } else if (x.kept) {
+      const dir = path.join(B.comments.picDir, x.id);
+      delete x.kept;
+      try {
+        const now = COMMENTS.appFiles(commentApp(B, x).dir);
+        if (!COMMENTS.same(now, COMMENTS.appFiles(path.join(dir, 'before')))) { COMMENTS.keepFiles(now, path.join(dir, 'after')); x.edits = { files: true }; names = [x.title]; }
+      } catch (e) { /* gone, or too big: no Undo */ }
+    }
+  });
+  const rows = [];
+  if (names.length) rows.push({ kind: 'changed', comment: done.id, names, at: Date.now() });
+  if (also.length) rows.push({ kind: 'changed', names: also, at: Date.now() });
+  if (rows.length) conns.updateTask(t.id, { steps: conns.task(t.id).steps.concat(rows) });
+}
+// An artboard written by an agent with comments on that design in its turn: what it was before.
+function commentEdited(B, ev) {
+  // Several messages in one turn: it goes with the one on that artboard, else the first.
+  const open = B.comments.open().filter((x) => x.to === ev.task && x.key === 'design:' + ev.item && x.state !== 'waiting');
+  const b = open.find((x) => x.items.some((y) => y.board === ev.board)) || open[0];
+  if (!b) return;
+  B.comments.edit(b.id, (x) => {
+    const l = (x.edits = x.edits || { boards: [] }).boards, was = l.find((y) => y.id === ev.board);
+    if (was) was.after = ev.v; else l.push({ id: ev.board, title: ev.title || (B.designs.boardOf(ev.item, ev.board) || {}).title || ev.board, v: ev.v, after: ev.v });
+  });
+}
+// All a message changed, put back. Changed again since: says what, and does it only when told to (force).
+async function commentUndo(id, force) {
+  const f = commentOf(id);
+  if (!f || !f.b.edits || f.b.undone) throw new Error('There’s nothing to put back.');
+  const { B, b } = f, E = b.edits;
+  if (B.comments.open().some((x) => x.key === b.key && x.state !== 'waiting')) throw new Error('An agent is changing it now. Undo once it’s done.');
+  let later = [], act;
+  if (E.boards) {
+    const item = b.key.slice(7), S = B.designs;
+    if (!S.exists(item)) throw new Error('That design isn’t there any more.');
+    if (S.lockOf(item)) throw new Error('You can look at this design, but not change it.');
+    let hist = [];
+    try { hist = fs.readdirSync(path.join(S.full(item), 'history')); } catch (e) { /* none */ }
+    later = E.boards.filter((y) => hist.some((h) => { const m = h.match(/^(.+)\.v(\d+)\.html$/); return m && m[1] === y.id && Number(m[2]) > y.after; })).map((y) => y.title);
+    act = () => { for (const y of E.boards) S.restore(item, y.id, y.v, me()); };
+  } else if (E.tiles) {
+    const item = b.key.slice(5), S = B.dashboards;
+    if (!S.exists(item)) throw new Error('That dashboard isn’t there any more.');
+    const now = (y) => S.tileOf(item, y.id);
+    const kept = E.tiles.filter((y) => { const x = now(y); return x && x.state === 'kept'; });
+    if (kept.length) throw new Error(`You kept “${kept[0].title}”, so it stays. Comment on it to change it again.`);
+    later = E.tiles.filter((y) => { const x = now(y); return x && x.at !== y.at; }).map((y) => y.title);
+    act = () => { for (const y of E.tiles) { if (!now(y)) continue; const back = S.discard(item, y.id, me()); if (back) dashRefresh(B, item, back).catch(() => {}); } };
+  } else {
+    const { dir } = commentApp(B, b), own = path.join(B.comments.picDir, b.id);
+    const before = COMMENTS.appFiles(path.join(own, 'before')), now = COMMENTS.appFiles(dir);
+    if (!COMMENTS.same(now, COMMENTS.appFiles(path.join(own, 'after')))) later = [b.title];
+    act = () => { COMMENTS.keepFiles(now, path.join(own, 'undone')); COMMENTS.putFiles(dir, before); };
+  }
+  if (later.length && !force) return { later };
+  act();
+  B.comments.edit(b.id, (x) => { x.undone = Date.now(); });
+  return { done: true };
+}
+// For the conversation: how each message's comments stand.
+function commentsOfTask(task) {
+  const out = {};
+  for (const s of task.steps || []) {
+    const id = s.kind === 'changed' ? s.comment : '';
+    if (!id) continue;
+    const f = commentOf(id);
+    out[id] = { undo: !!(f && f.b.edits && !f.b.undone), undone: !!(f && f.b.undone) };
+  }
+  return out;
+}
+// A comment in the conversation, clicked: its page beside it, at that part.
+function commentShow(task, id) {
+  const f = commentOf(id);
+  if (!f) throw new Error('That isn’t there any more.');
+  const { B, b, n } = f, x = b.items.find((y) => y.n === n) || b.items[0], [kind, item] = [b.key.slice(0, b.key.indexOf(':')), b.key.slice(b.key.indexOf(':') + 1)];
+  let tab;
+  const key = `${kind === 'dash' ? 'dashboard' : kind}:${item}`;
+  if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
+  if (kind === 'design') { if (!B.designs.exists(item)) throw new Error('That design isn’t there any more.'); tab = openDesign(item, { task: task.id, ws: B.id, go: x.board && B.designs.boardOf(item, x.board) ? x.board : '' }); }
+  else if (kind === 'dash') { if (!B.dashboards.exists(item)) throw new Error('That dashboard isn’t there any more.'); tab = openDashboard(item, { task: task.id, ws: B.id }); }
+  else if (item.endsWith('#draft')) { const y = B.builds.byCmd(item.slice(0, -6)); if (y) showBuild(y.id, 'app'); return {}; }
+  else { if (!B.apps.exists(item)) throw new Error('That app isn’t there any more.'); tab = apps.openApp(item, { task: task.id, quiet: true, claim: true }); }
+  return { tab: tab ? tab.id : '' };
 }
 
 // A note as a page of its own, for exports and screenshots.
@@ -6394,7 +6678,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        ...stepUses(task), thingNow: thingsNow(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -6462,6 +6746,7 @@ async function pageCommand(t, cmd, arg) {
       const all = [...(p.frame.crumbs || []), ...(p.frame.actions || [])];
       const it = a.id === 'back' ? { id: 'back' } : all.find((x) => x.id === a.id);
       if (!it) return false;
+      if (kindOf(p) === 'app') { if (it.id === 'comment') p.wc.send('app:comments', { toggle: true }); return true; }
       if (!it.menu) { p.wc.send('page:frame', { act: it.id }); return true; }
       const z = t.wc.getZoomFactor() || 1, b = pageBounds(t), r = a.rect || {};
       Menu.buildFromTemplate(it.menu.map((m) => (m.sep ? { type: 'separator' } : { label: m.label, enabled: !m.disabled, click: () => { if (!p.wc.isDestroyed()) p.wc.send('page:frame', { act: m.id }); } })))
@@ -6728,7 +7013,6 @@ async function pageCommand(t, cmd, arg) {
       const go = (t && designGo.get(t.id)) || ''; if (go) designGo.delete(t.id);
       return Object.assign(d, { go, home: home ? home.id : '', beside: !!(home && t && t.taskOf === home.id), changes: ch, locked: designs.lockOf ? designs.lockOf(item) : '', me: me(), agent: AGENT_LABEL[settings.get('agent')] || 'The agent', conn: (designsConn() || {}).id || '' });
     }
-    case 'design-change-add': return askChange(String(a.item), String(a.board), a.anchor, a.text, t && t.wc ? t : null, a.shot);
     // A change's card in its task and its part on the design point at each other.
     case 'design-change-point': {
       const it = String(a.item || '');
@@ -6746,6 +7030,11 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-resolve': return designs.editChange(String(a.item), String(a.id), (x) => { if (x.state === 'working' || x.state === 'queued') return false; x.state = a.open ? 'done' : 'resolved'; }, me());
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
     case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
+    // Comments: from the page they're on; a message's own from its conversation.
+    case 'comments': return commentCommand(t, a);
+    case 'comment-undo': return commentUndo(String(a.id), !!a.force);
+    case 'comment-show': { const x = conns.task(String(a.task)); return x ? commentShow(x, String(a.id)) : null; }
+    case 'comment-point': { const f = commentOf(a.id); if (f) sendComments(f.B, f.b.key, { point: a.on ? String(a.id) : '' }); return true; }
     case 'design-open': openDesign(String(a)); return true;
     // A link to an artboard in an agent's words, [name](design:<design>/<artboard>): in its workspace.
     case 'design-link': {
@@ -6767,7 +7056,7 @@ async function pageCommand(t, cmd, arg) {
     case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
     case 'dash-rename': dashboards.rename(String(a.item), String(a.title || ''), me()); return true;
     case 'dash-delete': { const item = String(a); const t = dashTab(item); dashboards.remove(item, me()); if (t) closeTab(t.id); return true; }
-    case 'dash-ask': return dashAsk(String(a.item), a.text, a.tile ? String(a.tile) : '', t && t.wc ? t : null, a.shot);
+    case 'dash-ask': return dashAsk(String(a.item), a.text);
     case 'dash-keep': {
       const item = String(a.item), id = String(a.id);
       if (!dashboards.keep(item, id, me())) return false;
@@ -7290,7 +7579,13 @@ async function command(cmd, arg) {
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
     case 'side-keys': if (arg === false) { if (tabs.active) giveKeys(tabs.active); } else { keysTo = ''; ui.webContents.focus(); } return true;
-    case 'agent-new': return agentMake(arg || {});
+    case 'agent-new': {
+      const r = agentMake(arg || {});
+      // Made from a comment's picker: it's the one that page's comments go to, with the page beside it.
+      const pt = arg && arg.page && tabs.get(String(arg.page)), P = pt && commentPage(pt), x = P && conns.task(r.id);
+      if (P && wsOfTask(x) === P.B.id) { commentPick(P, x.id); showBeside(pt, x, paneKey(P)); }
+      return r;
+    }
     case 'agent-move': return agentMove(arg.id, arg.ws);
     case 'agent-under': return agentUnder(arg.id, arg.parent || '');
     case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); openOwn(agentMemPath(t)); return true; }
@@ -7961,7 +8256,7 @@ async function start() {
   try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, ask: appAsk, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, commentOn, comments: (wc, a) => commentCommand(tabs.all().find((x) => x.wc === wc), a), commentBar, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
@@ -7985,7 +8280,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); pushState(); sendPages('tasks', null); });
+  conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); syncComments(); pushState(); sendPages('tasks', null); });
   setInterval(dashTick, 20000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's

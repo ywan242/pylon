@@ -153,6 +153,8 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .say .mdpre { background: var(--bg-soft); box-shadow: var(--e-0); border-radius: var(--r-lg); padding: 10px var(--s-3); font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; margin: 0 0 var(--s-2); }
 .say.err, .err { color: var(--bad); white-space: pre-wrap; }
 .tp { position: fixed; inset: 0; display: flex; }
+/* A dialog, centered in the conversation: the page beside it is drawn over this one (sendPane). */
+.taskpage .ui-scrim { padding-right: var(--panew, 0px); } .taskpage .ui-dialog { max-width: calc(100vw - var(--panew, 0px) - 32px); }
 .left { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 /* The panel beside a task slides open: its width, from nothing to the rest of the window. */
 .tp .pane { flex: none; width: 0; position: relative; overflow: hidden; border-left-color: transparent; transition: width var(--d-slow) var(--ease-move), border-color var(--d-slow) var(--ease-move); }
@@ -203,6 +205,18 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .send.off { opacity: 0.3; }
 .send.hid { display: none; }
 /* A message sent while the task works, waiting: with Send now under it. */
+/* Comments sent on a page (comment.js): a row for each part; then what they changed, with Undo. */
+.you.parts { max-width: 92%; padding: 10px; display: flex; flex-direction: column; gap: 10px; white-space: normal; }
+.you.parts small { padding: 0 2px; font-size: var(--t-sm); color: var(--text-faint); }
+.you.parts.hot { box-shadow: 0 0 0 1.5px var(--accent); }
+.yp { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 0; border: 0; border-radius: var(--r-md); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; user-select: text; }
+.yp img { flex: none; width: 112px; height: 64px; object-fit: cover; object-position: 0 0; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line-strong); background: var(--bg); transition: box-shadow var(--d-fast) var(--ease-out); }
+.yp:hover img { box-shadow: 0 0 0 1.5px var(--accent); }
+.ypn { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 600 var(--t-xs)/1 var(--font); font-variant-numeric: tabular-nums; background: var(--bg); color: var(--text-dim); box-shadow: 0 0 0 1px var(--line-strong); }
+.ypw { min-width: 0; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.you.parts .qf { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px; font-size: var(--t-sm); color: var(--text-dim); }
+.did { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 4px 6px 4px 12px; border-radius: var(--r-lg); box-shadow: var(--e-0); color: var(--text-dim); }
+.did b { font-weight: 500; color: var(--text); } .did .dw { min-width: 0; overflow-wrap: anywhere; } .did .ok { flex: none; color: var(--ok); }
 .queued { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
 .queued .you { max-width: 100%; }
 .queued .qfoot { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-sm); color: var(--text-dim); }
@@ -334,7 +348,9 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pbar .bcrumb { border: 0; background: none; padding: 0; color: var(--text-dim); flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; border-radius: var(--r-sm); }
 .pbar .bcrumb:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .pbar .bsep, .pbar .bmeta { color: var(--text-faint); flex: none; }
+.pbar .bmeta { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pbar .bmeta { font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.pbar .bbtn { white-space: nowrap; flex: none; } .pbar .bbtn.on { background: var(--pressed); color: var(--text); } .pbar .bbtn .ui-kbd { margin-left: 4px; }
 .pbar .bbtn.primary { margin-left: var(--s-1); }
 .pbar .bseg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); flex: none; margin: 0 2px; }
 .pbar .bseg .ui-button { height: calc(var(--h-md) - 4px); }

@@ -31,10 +31,10 @@ const APP_HELP = {
   To pay at a checkout: pyl web <conn> pay --amount <39.00> --to '<who>' [--for '<what>'] --button <Pay>
   (pyl web help). The user says yes each time; a payment over a card's limits is refused.
   Single quotes: in double quotes the shell drops "$39" and the user sees a blank price.`,
-  designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and ask changes of).
+  designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and comment on).
 A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
-the design shows beside it. When the user points at a part and asks for a change, that change comes to
-an agent as a task of its own; the agent's last words are its reply in the change's thread.
+the design shows beside it. The user comments on parts of it: their comments come to you as one message
+in your conversation, each with the part's element, artboard and picture.
   pyl designs list                           every design: its artboards, version, changes in progress
   pyl designs new "<title>"                  a new design (then add artboards with write)
   pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>]
@@ -65,7 +65,8 @@ an agent as a task of its own; the agent's last words are its reply in the chang
                                              default 2), a PDF with a page per artboard, SVG, or the
                                              HTML. Several artboards as pictures, SVG or HTML: a
                                              folder with a file each
-  pyl designs changes <design> [<n>] [--all] the changes asked for: what each is on (an element's path
+  pyl designs changes <design> [<n>] [--all] older changes, asked for before there were comments:
+                                             what each is on (an element's path
                                              and words, or an area x,y,w,h in the artboard's pixels)
                                              and its thread. --all: resolved ones too
   pyl designs reply <design> <n> "<text>" [--ask]
@@ -245,7 +246,7 @@ const SKILLS = [
   { id: 'calendar', when: 'dates, deadlines and events',
     how: 'Add entries in plain words (pyl calendar add "Dentist Thursday 3pm"). Agent work on a schedule is a trigger (pyl triggers), and shows on the Agents calendar.' },
   { id: 'designs', when: 'a screen, a page, a layout or a mockup for the user to look at and comment on',
-    how: 'Each artboard is one HTML page with its own CSS. Look at it with pyl designs shot and fix what looks wrong before you say it\'s ready. The user then points at parts of it and asks for changes; each change comes to an agent as a task of its own.' },
+    how: 'Each artboard is one HTML page with its own CSS. Look at it with pyl designs shot and fix what looks wrong before you say it\'s ready. The user then comments on parts of it; their comments come to you as one message.' },
   { id: 'dashboards', when: 'numbers the user wants to keep an eye on (sales, sign-ups, a server\'s disk, a sheet\'s totals)',
     how: 'A tile is a small script that reads one of their connections and prints JSON; Pylon refreshes it by itself once the user keeps it.' },
 ];
@@ -2375,7 +2376,7 @@ function makePylon(o) {
         if (!pos[1]) return { out: 'pyl designs remove <design> "<artboard>"', code: 64 };
         locked(it);
         if (!(await change(`Remove the artboard “${pos[1]}” from ${store.meta(it).title}`))) return no;
-        const b = store.removeBoard(it, pos[1], who);
+        const b = store.removeBoard(it, pos[1], who, ctx);
         return { out: `Removed the artboard “${b.title}” (kept in its history).`, code: 0 };
       }
       if (sub === 'delete') {

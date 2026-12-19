@@ -38,16 +38,12 @@
 .dtop .meta { color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; }
 .zoom { display: inline-flex; align-items: center; gap: 2px; height: var(--h-md); padding: 0 2px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line-strong); flex: none; }
 .zoom .pct { width: auto; min-width: 48px; padding: 0 4px; color: var(--text); font-variant-numeric: tabular-nums; }
-#chg[aria-pressed="true"] { background: var(--selected); }
-.cdots { display: inline-flex; gap: 6px; font-variant-numeric: tabular-nums; color: var(--text-dim); }
-.cdots:empty { display: none; }
-.cdots span { display: inline-flex; align-items: center; gap: 4px; }
-.cdots .ui-dot.needs, .dsum .ui-dot.needs, .cst .ui-dot.needs { background: var(--accent); }
+.designpage .ui-button.cbtn[aria-pressed="true"] { background: var(--pressed); }
 
 .dmid { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; background: var(--bg-soft); }
 /* A cooler gray than the page, with a dot grid that pans and zooms with the stage (place() in
    design.js sets --gx, --gy, --gs), so a design's own grays never run into it. */
-.canvas { flex: 1; min-height: 0; overflow: hidden; position: relative; touch-action: none;
+.canvas { flex: 1; min-height: 0; overflow: hidden; position: relative; isolation: isolate; touch-action: none;
   --dot: rgba(16,17,20,.16);
   background: #ECECEF radial-gradient(circle, var(--dot) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
 @media (prefers-color-scheme: dark) { .canvas { --dot: rgba(255,255,255,.10); background-color: #1C1D21; } }
@@ -62,95 +58,8 @@
 @media (prefers-color-scheme: dark) { .bframe { box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 8px 24px -6px rgba(0,0,0,.6); } }
 .board.sel .bframe { box-shadow: 0 0 0 calc(2px * var(--iz, 1)) var(--accent); }
 .bframe iframe { display: block; border: 0; width: 100%; height: 100%; background: var(--paper); }
-.ov { position: absolute; inset: 0; }
 body.pan-ready .canvas, body.pan-ready .canvas * { cursor: grab !important; }
 body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
-.mode-ask .ov { cursor: crosshair; }
-
-/* Pointing at a part, or a marked area: the accent, as for anything chosen. */
-.ov .hl { position: absolute; outline: calc(2px * var(--iz, 1)) solid var(--accent); outline-offset: 1px; background: var(--accent-soft); pointer-events: none; border-radius: 2px; }
-.ov .hl.on { background: none; }
-.ov .area { position: absolute; border: calc(2px * var(--iz, 1)) solid var(--accent); background: var(--accent-soft); pointer-events: none; border-radius: var(--r-sm); }
-.ov .area.needs { background: none; }
-.ov .area.queued, .ov .area.stopped, .ov .area.failed, .ov .area.done, .ov .area.resolved { border-color: var(--text-off); background: none; }
-.ov .tag { position: absolute; transform: translateY(-100%) scale(var(--iz, 1)); transform-origin: 0 100%; background: var(--accent); color: var(--bg); font-size: var(--t-xs); font-weight: 500; line-height: 16px; padding: 1px 6px; border-radius: var(--r-sm) var(--r-sm) var(--r-sm) 0; white-space: nowrap; pointer-events: none; }
-
-/* Pins, by how the change is going: working (the agent's color), needs you (the accent), waiting or
-   stopped (faint), done (ok). A cut-out ring keeps them clear on any artboard. */
-.pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 12px 12px 12px 2px; background: var(--agent); color: var(--bg); font-size: var(--t-sm); font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--bg), var(--e-1); transform: scale(var(--iz, 1)); pointer-events: auto; cursor: default; z-index: var(--z-raised); animation: ui-fade var(--d-base) var(--ease-out); }
-.pin.needs { background: var(--accent); }
-.pin.queued, .pin.stopped, .pin.failed { background: var(--text-faint); }
-.pin.done, .pin.resolved { background: var(--ok); }
-.pin.hot { z-index: 2; outline: 2px solid var(--text); outline-offset: 2px; }
-
-/* The note for a new change, under its part. */
-.composer { position: absolute; z-index: 3; width: 280px; transform: scale(var(--iz, 1)); transform-origin: 0 0; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); pointer-events: auto; cursor: default; animation: ui-fade var(--d-base) var(--ease-out); }
-.composer .on { color: var(--text-faint); font-size: var(--t-sm); display: flex; align-items: center; gap: 6px; min-width: 0; }
-.composer .on span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer textarea.ui-field { min-height: 64px; width: 100%; }
-.composer .row { display: flex; gap: var(--s-2); align-items: center; }
-.composer .who { flex: 1; color: var(--text-faint); font-size: var(--t-sm); }
-
-/* The tool bar at the bottom of the board, and the hint over it. */
-.dtools { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); z-index: var(--z-sticky); }
-.dtools .ui-button.on { background: var(--accent-soft); color: var(--accent-text); }
-.dhint { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); background: var(--solid); color: var(--on-solid); border-radius: var(--r-md); padding: 4px 10px; font-size: var(--t-sm); line-height: 16px; z-index: var(--z-sticky); pointer-events: none; white-space: nowrap; animation: ui-toast-in var(--d-base) var(--ease-out); }
-
-/* Status words */
-.cst { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; flex: none; }
-.cst.working { color: var(--text-dim); }
-.cst.working .ui-spinner { border-top-color: var(--agent); }
-.cst.needs { color: var(--accent-text); font-weight: 500; }
-.cst.done { color: var(--ok); }
-.cst.bad { color: var(--bad); }
-.cpin { flex: none; width: 18px; height: 18px; border-radius: 9px 9px 9px 2px; background: var(--agent); color: var(--bg); font-size: var(--t-xs); font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
-.cpin.needs { background: var(--accent); }
-.cpin.queued, .cpin.stopped, .cpin.failed { background: var(--text-faint); }
-.cpin.done, .cpin.resolved { background: var(--ok); }
-
-/* The Changes panel, floating over the board; closed, a small summary takes its place. */
-.dpanel, .thread, .dsum { position: absolute; z-index: var(--z-popover); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); }
-.dpanel { right: var(--s-3); top: var(--s-3); width: 320px; max-height: calc(100% - 24px); display: flex; flex-direction: column; }
-.dpanel[hidden], .thread[hidden], .dsum[hidden] { display: none; }
-.dpanel .ph { height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 var(--s-2) 0 var(--s-4); }
-.dpanel .ph h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: 600; flex: 1; }
-.plist { overflow: auto; padding: 0 4px 4px; display: flex; flex-direction: column; gap: 1px; }
-.crow { display: flex; gap: var(--s-2); padding: var(--s-2) 10px; border: 0; border-radius: var(--r-md); background: none; text-align: left; width: 100%; color: var(--text); transition: background-color var(--d-fast) var(--ease-out); }
-.crow:hover { background: var(--hover); }
-.crow.hot { background: var(--selected); }
-.crow .cb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.crow .ct { display: flex; gap: var(--s-2); align-items: center; }
-.crow .cw { flex: 1; min-width: 0; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crow .cl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.crow .cl b { font-weight: 600; }
-.pempty { color: var(--text-faint); padding: 4px var(--s-3) var(--s-3); }
-.pfoot { border-top: 1px solid var(--line); padding: var(--s-2) var(--s-4); color: var(--text-faint); font-size: var(--t-sm); flex: none; }
-.dsum { right: var(--s-3); top: var(--s-3); height: var(--h-lg); padding: 0 var(--s-3); border: 0; display: flex; align-items: center; gap: var(--s-3); color: var(--text-faint); font-size: var(--t-sm); transition: background-color var(--d-fast) var(--ease-out); }
-.dsum:hover { background: var(--bg-soft); }
-.dsum span { display: inline-flex; align-items: center; gap: 6px; }
-.dsum .w { color: var(--text-dim); } .dsum .w .ui-spinner { border-top-color: var(--agent); }
-.dsum .n { color: var(--accent-text); font-weight: 500; }
-
-/* A change's thread, beside its pin */
-.thread { width: 300px; max-height: min(520px, calc(100% - 16px)); display: flex; flex-direction: column; }
-.thd { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 6px 0 var(--s-3); border-bottom: 1px solid var(--line); }
-.thd .tt { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tbody { padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-3); overflow: auto; min-height: 0; }
-.tmsg { display: flex; gap: var(--s-2); }
-.tmsg .av { width: 20px; height: 20px; flex: none; border-radius: var(--r-full); background: var(--c-indigo); color: #FFFFFF; font-size: var(--t-xs); font-weight: 600; display: grid; place-items: center; }
-.tmsg.agent .av { background: var(--c-orange); }
-.tmsg .tb2 { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tmsg .tw { color: var(--text-faint); font-size: var(--t-sm); }
-.tmsg .tw b { color: var(--text); font-weight: 500; }
-.tmsg .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tnote { color: var(--text-faint); font-size: var(--t-sm); padding-left: 28px; }
-.tstate { display: flex; align-items: center; gap: var(--s-2); padding-left: 28px; color: var(--text-faint); }
-.tstate.w { color: var(--text-dim); } .tstate.w .ui-spinner { border-top-color: var(--agent); }
-.tstate > span:not(.ui-spinner) { flex: 1; }
-.tstate .link { margin-left: auto; }
-.tfoot { flex: none; padding: var(--s-2); border-top: 1px solid var(--line); display: flex; gap: 6px; align-items: flex-end; }
-.tfoot textarea.ui-field { flex: 1; min-height: var(--h-md); resize: none; padding: 4px 10px; line-height: 18px; }
-
 .dlock { padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); color: var(--text-dim); background: var(--bg); }
 /* An artboard an agent is drawing right now (drawDraft). */
 .bframe iframe.dlive { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity var(--d-fast) var(--ease-out); }
@@ -162,22 +71,12 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 .stage > .ui-empty { width: 360px; padding-top: 80px; }
 .designpage > .ui-empty, .dmid > .ui-empty { margin: auto; }
 @media (max-width: 760px) {
-  .dtools .ui-kbd { display: none; }
-  .dpanel { width: min(320px, calc(100% - 24px)); }
   .dtop .meta { display: none; }
 }
-/* Beside a task: the page's own header gives way to the task panel's, but zoom and Changes stay. */
+/* Beside a task: the page's own header gives way to the task panel's, but zoom and the list of artboards stay. */
 body.framed .dtop { height: 36px; border-bottom: 0; position: absolute; right: 10px; left: 10px; top: 0; z-index: var(--z-popover); background: none; padding: 6px 0 0; pointer-events: none; }
 body.framed .dtop > * { pointer-events: auto; }
 body.framed #list { margin-right: auto; }
-body.framed .dtop h1, body.framed .dtop .meta, body.framed .dtop .back, body.framed #share, body.framed #export, body.framed .dtop .ui-spacer { display: none; }
-body.framed .dtop .zoom, body.framed #list, body.framed #chg:not([aria-pressed="true"]) { background: var(--bg); }
-body.framed .dpanel, body.framed .dsum { top: 44px; }
+body.framed .dtop h1, body.framed .dtop .meta, body.framed .dtop .back, body.framed #share, body.framed #export, body.framed #comment, body.framed .dtop .ui-spacer { display: none; }
+body.framed .dtop .zoom, body.framed #list { background: var(--bg); }
 body.framed .canvas { padding-top: 30px; }
-/* A change being made: a ring turning around its part, the board's own spinner. */
-.ov .ring { position: absolute; overflow: visible; pointer-events: none; }
-.ov .ring rect { fill: none; stroke: var(--agent); stroke-opacity: 0.2; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-.ov .ring rect.run { stroke-opacity: 1; stroke-linecap: round; stroke-dasharray: 22 78; animation: ringrun 1.6s linear infinite; }
-@keyframes ringrun { to { stroke-dashoffset: -100; } }
-@media (prefers-reduced-motion: reduce) { .ov .ring rect.run { animation: none !important; stroke-dasharray: none; } }
-body.shooting .ov > *, body.shooting #hint, body.shooting .askbar { visibility: hidden; }

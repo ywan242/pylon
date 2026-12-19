@@ -175,8 +175,7 @@ button.onclick = async () => {
   it asks the person with `pyl apps reply <cmd> <n> "<question>" --ask`.
 - **Only after a click or a key:** it fails otherwise, so a page can't start agents on its own.
 
-**How the page shows it** (the same as Pylon's own Ask for a change, in Designs and on an app's
-page):
+**How the page shows it** (Pylon's own comments on a page are another thing: docs/COMMENTS.md):
 
 - While a change is being made, a thin ring turns around the part it's about (the project's card,
   the row, the picture): `pylon.on('asks', ({ list }) => …)` gives the changes waiting or being

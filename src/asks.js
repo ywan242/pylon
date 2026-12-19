@@ -1,5 +1,5 @@
 'use strict';
-// Changes asked on an app's page (the Ask for a change pill beside the task building it, or the
+// Changes asked on an app's page (the Ask for a change pill there was before comments, or the
 // app's own pylon.agent.ask): each runs as a task of its own, hidden under the app's task, and shows
 // there as a one-line card, like a design's changes (docs/APPS.md, Asking an agent). A dashboard
 // tile's changes too (kind 'dash', app.cmd 'dash:<item>'). Kept per workspace in Pylon's own data folder.
