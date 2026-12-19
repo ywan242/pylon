@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Pylon</title>
+<link rel="stylesheet" href="system.css">
+<style>
+  /* Whose Pylon is shown where, over the whole window (src/home.js, src/there.js); and in place of a website that's on the other Mac. */
+  html, body { height: 100%; }
+  body { -webkit-app-region: drag; user-select: none; }
+  body.web { -webkit-app-region: no-drag; }
+  .away { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); text-align: center; padding: var(--s-6); }
+  .away > div { max-width: 380px; }
+  .away svg.mac { width: 40px; height: 40px; color: var(--text-faint); --icon: 1.1px; }
+  .away h2 { margin: 14px 0 0; font-size: var(--t-lg); line-height: 24px; font-weight: var(--w-title); }
+  .away p { margin: 6px 0 18px; color: var(--text-dim); }
+  .away .b { display: flex; gap: 8px; justify-content: center; }
+  button { -webkit-app-region: no-drag; }
+  .away .f { margin-top: 18px; color: var(--text-faint); font-size: var(--t-sm); }
+  /* The connection dropped: the last screen stays under it, faded. */
+  body.lost { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+  .note { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; border-radius: 8px; background: var(--float); color: var(--on-float); box-shadow: var(--e-3); white-space: nowrap; animation: ui-drop var(--d-slow) var(--ease-out); }
+</style>
+</head>
+<body>
+<div id="page"></div>
+<script src="away.js"></script>
+</body>
+</html>

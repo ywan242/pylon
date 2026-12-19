@@ -106,7 +106,7 @@ class Room extends EventEmitter {
       } catch (e) { /* tried again */ }
       clearTimeout(quiet); clearTimeout(knock);
       this.set(false);
-      if (!this.ended) await wait(Math.min(500 * 2 ** tries++, 15000));
+      if (!this.ended) await new Promise((r) => { this.hurry = r; setTimeout(r, Math.min(500 * 2 ** tries++, 15000)); });
     }
   }
   end() { this.ended = true; if (this.stop) this.stop.abort(); this.removeAllListeners(); }
@@ -121,7 +121,12 @@ const roomOf = (code) => b64u(sha('pylon pairing ' + code.slice(0, 4)));
 const proof = (nonce, side, i, join, home, ch) => hmac(nonce, side, String(i), join, home, ch);
 // What both keep: the key, and where on the relay they meet from now on.
 const linkRoom = (key) => b64u(derive(key, 'pylon', 'room'));
-const deviceName = () => os.hostname().replace(/\.(local|lan|home)$/i, '').replace(/-/g, ' ');
+// The Mac's own name, as in System Settings ("Yu's MacBook Air").
+let named = '';
+const deviceName = () => {
+  if (!named) try { named = require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 }).trim().slice(0, 60); } catch (e) { /* not a Mac */ }
+  return named || (named = os.hostname().replace(/\.(local|lan|home)$/i, '').replace(/-/g, ' '));
+};
 
 // The home's side: shows `code`, and waits. o: { relay, name, ask(device) → true | false }
 // 'code' (a new one, after too many wrong tries), 'asking' (device), 'done' ({ key, room, owner, name }), 'end' (why)
@@ -373,9 +378,34 @@ class Link extends EventEmitter {
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
   }
   failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }
+  // Tried again at once, not at its next turn.
+  now() { this.trying = null; if (this.room.hurry) this.room.hurry(); this.beat(); }
   lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.failCalls('The connection was lost.'); this.emit('lost'); }
   // The home disconnects this device for good: its place on the relay goes too.
   end(owner) { this.ended = true; clearInterval(this.tick); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
 }
 
-module.exports = { Offer, join, Link, Room, makeCode, cleanCode, isCode, deviceName };
+// What pages and Pylon say to each other may hold bytes (a pasted picture): kept through JSON.
+function pack(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (v instanceof ArrayBuffer) return { $bytes: Buffer.from(v).toString('base64'), as: 'ArrayBuffer' };
+  if (ArrayBuffer.isView(v)) return { $bytes: Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64'), as: 'Uint8Array' };
+  if (v instanceof Date) return { $date: v.getTime() };
+  if (Array.isArray(v)) return v.map(pack);
+  if (v instanceof Map || v instanceof Set) return { $list: pack([...v]), as: v instanceof Map ? 'Map' : 'Set' };
+  const o = {};
+  for (const [k, x] of Object.entries(v)) if (typeof x !== 'function') o[k] = pack(x);
+  return o;
+}
+function unpack(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(unpack);
+  if (typeof v.$bytes === 'string') { const b = Uint8Array.from(Buffer.from(v.$bytes, 'base64')); return v.as === 'ArrayBuffer' ? b.buffer : b; }
+  if (typeof v.$date === 'number') return new Date(v.$date);
+  if (v.$list) { const l = unpack(v.$list); return v.as === 'Map' ? new Map(l) : new Set(l); }
+  const o = {};
+  for (const [k, x] of Object.entries(v)) o[k] = unpack(x);
+  return o;
+}
+
+module.exports = { pack, unpack, Offer, join, Link, Room, makeCode, cleanCode, isCode, deviceName };

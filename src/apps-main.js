@@ -121,7 +121,7 @@ function setupApps(M) {
   function notify(sp, app, title, body, item) {
     if (store(sp).local(app.cmd).quiet) return;
     try {
-      const n = new Notification({ title: (title || app.name) + (isDraft(sp) ? ' (draft)' : ''), body: body || '', silent: false });
+      const n = (M.note || ((o) => new Notification(o)))({ title: (title || app.name) + (isDraft(sp) ? ' (draft)' : ''), body: body || '', silent: false });
       n.on('click', () => (isDraft(sp) ? M.openBuildOf && M.openBuildOf(wsOf(sp), app.cmd) : openApp(app.cmd, { item })));
       n.show();
     } catch (e) { /* no notifications here */ }

@@ -7,11 +7,11 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'builds', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setupstate', 'setup', 'ws', 'design'];
+  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'builds', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setupstate', 'setup', 'ws', 'design', 'devices'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
-    pathOf: (f) => { try { return webUtils.getPathForFile(f) || ''; } catch (e) { return ''; } },
+    pathOf: (f) => { try { const p = webUtils.getPathForFile(f) || ''; ipcRenderer.send('dropped', p); return p; } catch (e) { return ''; } },
     on: (ch, fn) => { if (EVENTS.includes(ch)) ipcRenderer.on('page:' + ch, (e, d) => fn(d)); },
   });
 } else if (location.protocol === 'app:') {

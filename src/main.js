@@ -131,6 +131,14 @@ const NOTE_W = 320, NOTE_ASK_W = 440, NOTE_PAD = 16, NOTE_INSET = 12;
 let noteBox = { visible: false, height: 0, mode: 'modal' };
 let vbar = null, vbarBox = { visible: false, w: 0, h: 0 }; // the voice bar, over the page while voice is on (ui/voicebar.html)
 
+// This Pylon used from another Mac, and another Mac's Pylon shown here (devices.js).
+let devices = null;
+const usedThere = () => (devices && devices.home.user) || null;
+// The window's size as Pylon lays it out: the other Mac's while it's used from there.
+const winSize = () => (usedThere() ? usedThere().size : win && !win.isDestroyed() ? win.getContentSize() : [0, 0]);
+// In front of the user, here or there.
+const inFront = () => (usedThere() ? usedThere().focused && usedThere().link.isOpen : !!win && !win.isDestroyed() && win.isFocused());
+
 const file = (name) => path.join(app.getPath('userData'), name);
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
 function writeJson(name, value) {
@@ -139,11 +147,12 @@ function writeJson(name, value) {
 }
 function send(channel, data) { if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, data); }
 function sendNote(channel, data) { if (note && !note.webContents.isDestroyed()) note.webContents.send(channel, data); }
-// To Pylon's own pages open in tabs.
+// To Pylon's own pages open in tabs. While another Mac uses this Pylon its pages are there (home.js).
 function sendPages(channel, data) {
   if (!tabs) return;
-  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed()) t.wc.send('page:' + channel, data);
-  if (floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
+  const there = !!devices && devices.home.pages(channel, data);
+  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(there && devices.home.asleep(t.wc))) t.wc.send('page:' + channel, data);
+  if (!there && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
 
 // Typed text → address. Phrases become a search.
@@ -525,7 +534,7 @@ let curSrc = 'home', prevSrc = 'home';
 let keysTo = '';
 function giveKeys(t) {
   if (!t || t.id === keysTo || t.wc.isDestroyed() || cmdScope.getStore()) return;
-  if (!win || win.isDestroyed() || !win.isFocused() || overlay || (noteBox.visible && noteBox.mode === 'modal')) return;
+  if (!win || win.isDestroyed() || !inFront() || overlay || (noteBox.visible && noteBox.mode === 'modal')) return;
   keysTo = t.id;
   t.wc.focus();
 }
@@ -1635,6 +1644,7 @@ function pylState() {
     improve: improveView(activeTask),
     files: shelfSide(act),
     tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
+    devices: devices ? devices.view() : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
     svcs: Object.fromEntries([...SV.services(conns.list(), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
@@ -1686,7 +1696,7 @@ const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings']
 const BARE_ALONE = new Set(['connection', 'notes', 'designs', 'dashboards']);
 const bare = (t) => !!t && (BARE.has(kindOf(t)) || (BARE_ALONE.has(kindOf(t)) && srcTabs(srcOf(t)).length <= 1));
 function pageBounds(t) {
-  const [w, h] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0];
+  const [w, h] = winSize();
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
   // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
@@ -1700,7 +1710,7 @@ function pageBounds(t) {
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
   if (!win || win.isDestroyed()) return;
-  const [w, h] = win.getContentSize();
+  const [w, h] = winSize();
   ui.setBounds({ x: 0, y: 0, width: w, height: h });
   // Not the page beside a task: placePane sizes that one. Setting it to the full size here and
   // back there resized the page twice on every refresh, and pages that lay out again on resize
@@ -1785,6 +1795,7 @@ function placeFloat() {
 const awayWins = new Map(); // tab id → its window
 function sendAway(t) {
   if (!t || t.away || isTask(t)) return false;
+  if (usedThere()) { toast(`A window of its own opens only on ${devices.name()}.`); return false; }
   const o = t.view.getBounds();
   const w = new BaseWindow({ width: Math.max(800, o.width || 0), height: Math.max(600, (o.height || 0) + 28), title: t.title || 'Pylon', backgroundColor: pageBg(), show: false });
   t.away = true;
@@ -1912,7 +1923,7 @@ function beside(t, taskId) {
 // one that only says how it went (Downloaded), or offers to save a password, is a toast there too.
 function placeNote() {
   if (!win || win.isDestroyed() || !note) return;
-  const [w, h] = win.getContentSize();
+  const [w, h] = winSize();
   const nh = Math.min(noteBox.height, h - NOTE_INSET * 4);
   const bw = (noteBox.mode === 'modal' ? NOTE_ASK_W : NOTE_W) + NOTE_PAD * 2, bh = Math.max(0, nh) + NOTE_PAD * 2;
   if (noteBox.mode === 'modal') {
@@ -1944,7 +1955,7 @@ function placeNote() {
 function placeVbar() {
   if (!vbar || !win || win.isDestroyed() || !vbarBox.visible) return;
   const a = tabs && tabs.active;
-  const [w, h] = win.getContentSize();
+  const [w, h] = winSize();
   const b = a ? pageBounds(a) : { x: 0, y: 0, width: w, height: h };
   // A task with a page open beside it: over the conversation, not across both.
   if (a && isTask(a) && pane && pane.open && pane.owner === a.id && pane.rect) {
@@ -1983,6 +1994,7 @@ function stack() {
   const kids = cv.children.filter((v) => want.includes(v));
   if (kids.length === want.length && kids.every((v, i) => v === want[i])) return;
   for (const v of want) cv.addChildView(v);
+  if (devices) devices.home.onTop();
 }
 
 /* ---------- Appearance ---------- */
@@ -2005,7 +2017,8 @@ function prefs() { return { sideClosed: settings.get('sideClosed') || {}, svcOpe
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
-  nativeTheme.themeSource = settings.get('theme');
+  if (!devices || !devices.there) nativeTheme.themeSource = settings.get('theme');
+  if (usedThere()) devices.home.out('theme', { t: settings.get('theme') });
   if (win) win.setBackgroundColor(frameBg());
   if (tabs) for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL()));
   send('prefs', prefs());
@@ -2236,19 +2249,19 @@ function cardsWaiting() {
 // isn't in front, a notification says so (a click opens the task), and the Dock's badge counts the
 // tasks that need you.
 const taskWas = new Map(); // task id → its status when last seen here
-const awayNow = () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused(); // destroyed: Pylon is quitting while a task still talks
+const awayNow = () => !win || win.isDestroyed() || (!usedThere() && (!win.isVisible() || win.isMinimized())) || !inFront(); // destroyed: Pylon is quitting while a task still talks
 function taskOnShow(id) {
   const t = tabs && tabs.active;
   return !!(t && !awayNow() && kindOf(t) === 'task' && param(t, 'id') === id);
 }
 // The same, with another app in front too: its window is open, and this is what it shows.
-const taskUp = (id) => { const t = tabs && tabs.active; return !!(t && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && kindOf(t) === 'task' && param(t, 'id') === id); };
+const taskUp = (id) => { const t = tabs && tabs.active; return !!(t && win && !win.isDestroyed() && (usedThere() ? usedThere().link.isOpen : win.isVisible() && !win.isMinimized()) && kindOf(t) === 'task' && param(t, 'id') === id); };
 function notifyAway(title, body, taskId) {
   if (!awayNow()) return;
   try {
     const { Notification } = require('electron');
     if (!Notification.isSupported()) return;
-    const n = new Notification({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) });
+    const n = devices.home.note({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) });
     n.on('click', () => {
       if (!win) return;
       win.show(); win.focus();
@@ -2278,6 +2291,7 @@ function watchTasks() {
     }
   }
   if (app.dock) app.dock.setBadge(needs ? String(needs) : '');
+  if (usedThere()) devices.home.out('badge', { n: needs });
 }
 // Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
 function seenTask() {
@@ -2819,11 +2833,11 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
   let notice = null;
-  if (win && !win.isFocused()) {
+  if (win && !inFront()) {
     try {
       const { Notification } = require('electron');
       if (Notification.isSupported()) {
-        notice = new Notification({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
+        notice = devices.home.note({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
         notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab, taskId); });
         notice.show();
       }
@@ -3079,7 +3093,7 @@ async function pylonPasskey(t, m) {
   const site = rpId.replace(/^www\./, '');
   let ok = false;
   try {
-    if (systemPreferences.canPromptTouchID()) { await systemPreferences.promptTouchID(create ? `save a passkey for ${site}` : `sign in to ${site} with a passkey`); ok = true; }
+    if (systemPreferences.canPromptTouchID()) { ok = await touchId(create ? `save a passkey for ${site}` : `sign in to ${site} with a passkey`, t.id); }
     else ok = await new Promise((res) => prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '',
       title: create ? `Save a passkey for ${site}?` : `Sign in to ${site} with your passkey?`, detail: '',
       buttons: [{ id: 'yes', label: create ? 'Save passkey' : 'Sign in', primary: true }, { id: 'no', label: 'Cancel' }] }, (c) => res(c === 'yes'), 2 * 60 * 1000));
@@ -3608,7 +3622,8 @@ function openOwn(p) {
     else plain = plain && st.isDirectory() && !path.extname(p) && !fs.existsSync(path.join(p, 'Contents')); // no .app, named so or not
   } catch (e) { return false; }
   // A memory opens in the Mac's text editor: the file itself may name another app (its Open With).
-  if (plain && /\.md$/i.test(p)) execFile('/usr/bin/open', ['-t', p], () => {});
+  if (usedThere()) shell.showItemInFolder(p); // (says where it is)
+  else if (plain && /\.md$/i.test(p)) execFile('/usr/bin/open', ['-t', p], () => {});
   else if (plain) shell.openPath(p); else shell.showItemInFolder(p);
   return true;
 }
@@ -3903,7 +3918,7 @@ async function runTrigger(t, events, why, ws) {
     if (!awayNow()) { prompt({ type: 'ack', tone: 'done', from: c.name, state: '', title: `${c.name}: ${t.do.text}`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return { ok: true, result: 'Told you' }; }
     const { Notification } = require('electron');
     if (Notification.isSupported()) {
-      const n = new Notification({ title: c.name, body });
+      const n = devices.home.note({ title: c.name, body });
       n.on('click', () => { if (!win) return; win.show(); win.focus(); if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
       n.show();
     }
@@ -5739,7 +5754,7 @@ function calTickIn(calendar) {
     calTold.add(key);
     const { Notification } = require('electron');
     if (Notification.isSupported()) {
-      const n = new Notification({ title: e.title, body: e.allDay ? 'Today' : `${o.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${e.remind ? ` · in ${e.remind} min` : ''} · ${(calendar.cal(e.cal) || {}).name || ''}` });
+      const n = devices.home.note({ title: e.title, body: e.allDay ? 'Today' : `${o.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${e.remind ? ` · in ${e.remind} min` : ''} · ${(calendar.cal(e.cal) || {}).name || ''}` });
       n.on('click', () => { const c = calConn(); if (c) openConn(c.id); });
       n.show();
     }
@@ -7483,6 +7498,10 @@ async function pageCommand(t, cmd, arg) {
       if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
       return true;
     }
+    case 'devices-state': return devices.view();
+    case 'devices-open': send('device-dialog', { step: a === 'type' ? 'type' : 'code' }); return true;
+    case 'devices-disconnect': return devices.disconnect(String(a));
+    case 'devices-forget': return devices.forget(String(a));
     case 'framed': return !!inPane && inPane.id === t.id;
     case 'frame-act': {
       const p = tabs.get(String(a && a.tab));
@@ -8118,9 +8137,16 @@ function dirSize(dir) {
   try { for (const f of fs.readdirSync(dir)) { const s = fs.statSync(path.join(dir, f)); if (s.isFile()) { n += s.size; files++; } } } catch (e) { /* none */ }
   return { bytes: n, files };
 }
+// Touch ID is on the Mac that has everything. Used from another one, a card there says so, with a way out.
+async function touchId(reason, tab) {
+  if (!usedThere()) { await systemPreferences.promptTouchID(reason); return true; }
+  let close = () => {};
+  const not = new Promise((res) => { const id = prompt({ tab: tab || '', type: 'approve', tone: 'needs', from: 'Touch ID', state: '', title: `${reason[0].toUpperCase() + reason.slice(1)} needs Touch ID on ${devices.name()}.`, detail: 'The request waits there.', buttons: [{ id: 'no', label: 'Not now' }] }, () => res(false)); close = () => answer(id, null); });
+  try { return await Promise.race([systemPreferences.promptTouchID(reason).then(() => true, () => false), not]); } finally { close(); }
+}
 // Showing a saved secret asks for Touch ID (or the Mac's password) first, where the Mac can.
 async function confirmOwner(reason) {
-  try { if (systemPreferences.canPromptTouchID()) { await systemPreferences.promptTouchID(reason); return true; } } catch (e) { return false; }
+  try { if (systemPreferences.canPromptTouchID()) return await touchId(reason); } catch (e) { return false; }
   return true;
 }
 
@@ -8147,7 +8173,8 @@ const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwit
 // What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
 const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed())
   .flatMap((v) => { const o = v.getBounds(), b = { x: x + o.x, y: y + o.y, width: o.width, height: o.height }; return [{ v, b }].concat(viewsIn(v, b.x, b.y)); });
-const viewsInOrder = () => viewsIn(win.contentView, 0, 0);
+const shownWin = () => (devices && devices.there ? devices.there.win : win);
+const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   if (cmd === 'test-pane') {
     // What's opened for a task (a page waiting on the user, a design, a note) must land beside it,
@@ -8224,8 +8251,8 @@ async function testCommand(cmd, arg) {
   }
   if (cmd === 'test-window') {
     // The window's views, bottom to top, each with its place and a picture of it.
-    if (arg && arg.w && arg.h) { win.setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
-    const [w, h] = win.getContentSize();
+    if (arg && arg.w && arg.h) { shownWin().setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
+    const [w, h] = shownWin().getContentSize();
     const parts = [];
     for (const { v, b } of viewsInOrder()) {
       if (b.width < 1 || b.height < 1) continue;
@@ -8269,6 +8296,14 @@ async function command(cmd, arg) {
   const t = tabs.active;
   switch (cmd) {
     case 'state': return pylState();
+    case 'device-offer': return devices.offerStart((x) => send('devices', x)).catch((e) => ({ error: e.message }));
+    case 'device-answer': return devices.offerAnswer(!!arg);
+    case 'device-offer-end': return devices.offerEnd();
+    case 'keep-awake': settings.set('keepAwake', !!arg); return true;
+    case 'device-join': return devices.join(String(arg || ''), () => send('devices', { wait: true }));
+    case 'device-join-end': return devices.joinEnd();
+    case 'devices-open': openSettings('devices'); return true;
+    case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
     case 'voice-level': sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
@@ -8380,6 +8415,9 @@ async function command(cmd, arg) {
   }
 }
 
+// The menu bar's commands are for the Pylon that's shown: another Mac's gets them over the connection.
+const menuActs = new Map(); // 'File/New Task' → what it does here
+function menuGo(menu, label) { if (devices && devices.there) devices.there.tell('menu', { path: [menu, label] }); else { const f = menuActs.get(menu + '/' + label); if (f) f(); } }
 function buildMenu() {
   const tabAt = (i) => () => { const list = stripTabs(); const v = list[i === 9 ? list.length - 1 : i - 1]; if (v) selectTab(v.id); };
   const zoomBy = (d) => () => { const t = tabs.active; if (t && !t.isInternal()) t.wc.setZoomLevel(t.wc.getZoomLevel() + d); };
@@ -8418,8 +8456,17 @@ function buildMenu() {
     { label: 'Window', submenu: [
       ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => ({ label: i === 9 ? 'Last Tab' : `Tab ${i}`, accelerator: `CmdOrCtrl+${i}`, click: tabAt(i) })),
       { type: 'separator' }, { role: 'minimize' }, { role: 'zoom' },
+      ...(devices && devices.data.homes.length ? [{ type: 'separator' }, ...devices.data.homes.map((h) => ({ label: `Use ${h.name}’s Pylon`, here: true, type: 'radio', checked: !!devices.there && devices.there.home.id === h.id, click: () => devices.show(h.id) })),
+        { label: 'Use This Mac’s Pylon', here: true, type: 'radio', checked: !devices.there, click: () => devices.showHere() }] : []),
     ] },
   ];
+  menuActs.clear();
+  for (const m of template) for (const it of m.submenu || []) {
+    if (!it.click || it.here) continue;
+    const name = m.label, label = it.label;
+    menuActs.set(name + '/' + label, it.click);
+    if (!/^Developer Tools/.test(label)) it.click = () => menuGo(name, label);
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -8685,8 +8732,16 @@ function watchDesign() { if (designStop) designStop(); designStop = designDir() 
 
 function serveInternal() {
   eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req) : new Response('Not found', { status: 404 }))));
-  eachSession((ses) => ses.protocol.handle('browser', (req) => {
+  eachSession((ses) => ses.protocol.handle('browser', internal));
+}
+function internal(req) {
     const u = new URL(req.url);
+    // Pylon's own layer, for another Mac that shows it (there.js): the window's files.
+    if (u.hostname === 'shell') {
+      const f = path.join(ROOT, 'ui', path.normalize(u.pathname));
+      if (!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
+      return net.fetch(pathToFileURL(f).toString());
+    }
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;
       const p = ok && (u.searchParams.get('f') ? filesPath(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
@@ -8716,7 +8771,6 @@ function serveInternal() {
     if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
     // Pylon's own pages, styles and scripts: never kept from an earlier version.
     return net.fetch(pathToFileURL(f).toString()).then((r) => { const h = new Headers(r.headers); h.set('cache-control', 'no-store'); return new Response(r.body, { status: r.status, headers: h }); });
-  }));
 }
 
 let saveTimer = null;
@@ -8730,6 +8784,89 @@ function saveSession() {
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);
 }
+
+// What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
+// Pylon shown here it goes to that Mac; from this one's copies while it's used there, nowhere (home.js).
+function asked(ch, e, cmd, arg) {
+  const T = devices && devices.there;
+  const away = devices && ((T && e.sender === T.over.webContents) || (devices.home.cover && e.sender === devices.home.cover.webContents));
+  if (away || (T && T.owns(e.sender))) {
+    if (/^away-/.test(cmd)) return awayCommand(e.sender, cmd);
+    if (away) return null;
+    if (ch === 'ui' && cmd === 'devices-menu') return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => T.ask(e.sender, 'ui', 'devices-open').catch(() => {}));
+    if (ch === 'ui' && cmd === 'device-join') return devices.join(String(arg || ''), () => e.sender.send('devices', { wait: true }));
+    if (ch === 'ui' && cmd === 'device-join-end') return devices.joinEnd();
+    return T.ask(e.sender, ch, cmd, arg);
+  }
+  if (!e.there && devices && devices.home.asleep(e.sender) && !(TEST_COPY && /^test-/.test(cmd))) return devices.home.unanswered();
+  if (ch === 'app') return apps ? apps.ipc(e, cmd, arg) : null;
+  if (ch === 'ui') return e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null;
+  return pageAsked(e, cmd, arg);
+}
+// The page that says whose Pylon is shown where (ui/pages/away.html).
+function awayCommand(wc, cmd) {
+  const T = devices.there, over = T && wc === T.over.webContents;
+  if (cmd === 'away-here') { if (over) T.again().catch((e) => console.error('Devices:', e.message)); else devices.home.drop(true); }
+  else if (cmd === 'away-try' && over) T.link.now();
+  else if (cmd === 'away-local' && over) devices.showHere();
+  else if (cmd === 'away-back' && T) { const f = T.of(wc); if (f) T.tell('webback', { v: f.v }); }
+  return true;
+}
+// Pylon's own pages, and only them: the request has to come from a tab showing browser://.
+async function pageAsked(e, cmd, arg) {
+  // The view a comment is written in speaks for the app's page it's laid over (commentWrite).
+  const over = [...commentOver.values()].find((x) => x.wc === e.sender);
+  if (over && e.senderFrame && !e.senderFrame.parent && /^browser:\/\/comment\//.test(e.senderFrame.url)) return commentOverCommand(over, cmd, arg);
+  // The floating conversation speaks for the task page it floats over.
+  const t = tabs.all().find((x) => x.wc === e.sender) || [...tabs.leaving].find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
+  if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
+  // A page of another workspace: its apps for the part of the command that runs now.
+  const w = pageWs(t);
+  if (!w || w === wsNow()) return pageCommand(t, cmd, arg);
+  useWs(w);
+  try { return pageCommand(t, cmd, arg); } finally { useWs(wsNow()); }
+}
+// What devices.js needs of Pylon.
+const shellFile = (wc) => (wc === ui.webContents ? 'index.html' : wc === note.webContents ? 'note.html' : 'voicebar.html');
+function mineViews() {
+  if (!ui) return [];
+  const out = [ui, note, vbar].filter((v) => v && !v.webContents.isDestroyed()).map((v) => ({ wc: v.webContents, kind: 'shell', file: shellFile(v.webContents) }));
+  if (tabs) for (const t of [...tabs.all(), ...tabs.leaving]) if (!t.away && !t.build && !t.wc.isDestroyed() && kindOf(t) !== 'web') out.push({ wc: t.wc, view: t.view, kind: 'page' });
+  if (floatView && !floatView.webContents.isDestroyed()) out.push({ wc: floatView.webContents, view: floatView, kind: 'page' });
+  for (const O of commentOver.values()) if (!O.wc.isDestroyed()) out.push({ wc: O.wc, view: O.view, kind: 'page' });
+  return out;
+}
+// The cards a page of its own shows come back with it when it loads again.
+const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if (p.said) sendNote('prompt', p.said); syncCards(); };
+function makeDevices() {
+  const D = require('./devices');
+  const own = () => { overlay = false; keysTo = ''; noteBox = Object.assign({}, noteBox, { visible: false }); vbarBox = { visible: false, w: 0, h: 0 }; };
+  return new D.Devices({
+    file: file('devices.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, settings,
+    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
+    say: (text) => toast(text),
+    // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
+    leave: async () => { if (voice) voice.stop(); send('voice-toggle', { stop: true }); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
+    there: { partition: PARTITION, bg: pageBg },
+    home: {
+      win: () => win, views: mineViews, partition: PARTITION, bg: pageBg, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
+      radius: (v) => (v === floatView ? (v.getBounds().height <= 44 ? Math.floor(v.getBounds().height / 2) : 8) : radii.has(v) ? radii.get(v) : tabs.all().some((t) => t.view === v) ? RADIUS : 0),
+      invoke: (ch, e, cmd, arg) => asked(ch, e, cmd, arg),
+      get: (scheme, req) => (scheme === 'app' ? (apps ? apps.serve(req) : new Response('', { status: 404 })) : internal(req)),
+      layout: () => { layout(); stack(); },
+      settle: async () => { if (voice) voice.stop(); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); own(); },
+      back: (slept) => { if (voice) voice.stop(); own(); for (const wc of slept) if (!wc.isDestroyed()) wc.reload(); note.webContents.once('did-finish-load', notesAgain); layout(); stack(); pushState(); applyAppearance(); },
+      fresh: (wc) => { if (wc === note.webContents) notesAgain(); else pushState(); },
+      focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
+      open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
+      say: (text) => toast(text),
+      site: (wc) => { const t = tabs.all().find((x) => x.wc === wc), c = t && connOfTab(t); return { what: c ? c.name : '', url: t ? t.url : '', back: true }; },
+      webBack: (wc) => { const t = tabs.all().find((x) => x.wc === wc); if (!t) return; if (paneNow() === t) { const a = tabs.active; a.wc.send('page:pane', { act: 'hide' }); } else if (prevSrc && prevSrc !== curSrc) showSource(prevSrc); else openHome(); },
+      busyHere: () => win.isFocused() && require('electron').powerMonitor.getSystemIdleTime() < 60,
+    },
+  });
+}
+const toast = (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
 
 async function start() {
   conf = readJson('connect.json', {});
@@ -8766,11 +8903,13 @@ async function start() {
       if (d.reason === 'clean-exit') return;
       console.error(`Pylon's own page crashed (${d.reason}):`, path.basename(v.webContents.getURL()));
       // The cards it had on show come back with it.
-      if (v === note) v.webContents.once('did-finish-load', () => { inNote.clear(); for (const p of prompts.values()) if (p.said) sendNote('prompt', p.said); syncCards(); });
+      if (v === note) v.webContents.once('did-finish-load', notesAgain);
       setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
     });
     return v;
   };
+  devices = makeDevices(); // before any view: it follows each one
+  devices.on('menu', (p) => { const f = Array.isArray(p) && menuActs.get(p.join('/')); if (f) f(); });
   ui = layer();
   ui.setBackgroundColor('#00000000');
   win.contentView.addChildView(ui);
@@ -9021,8 +9160,9 @@ async function start() {
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: VOICE_ACTS,
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
-  try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }
+  try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
   apps = setupApps({
+    note: (o) => devices.home.note(o),
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
@@ -9124,32 +9264,22 @@ async function start() {
     s.on('done', (r) => onSignInDone(id, r));
   }
 
-  ipcMain.handle('app', (e, op, arg) => (apps ? apps.ipc(e, op, arg) : null));
-  ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null));
-  // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
-  ipcMain.handle('page', async (e, cmd, arg) => {
-    // The view a comment is written in speaks for the app's page it's laid over (commentWrite).
-    const over = [...commentOver.values()].find((x) => x.wc === e.sender);
-    if (over && e.senderFrame && !e.senderFrame.parent && /^browser:\/\/comment\//.test(e.senderFrame.url)) return commentOverCommand(over, cmd, arg);
-    // The floating conversation speaks for the task page it floats over.
-    const t = tabs.all().find((x) => x.wc === e.sender) || [...tabs.leaving].find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
-    if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
-    // A page of another workspace: its apps for the part of the command that runs now.
-    const w = pageWs(t);
-    if (!w || w === wsNow()) return pageCommand(t, cmd, arg);
-    useWs(w);
-    try { return pageCommand(t, cmd, arg); } finally { useWs(wsNow()); }
-  });
+  ipcMain.handle('app', (e, op, arg) => asked('app', e, op, arg));
+  ipcMain.handle('ui', (e, cmd, arg) => asked('ui', e, cmd, arg));
+  ipcMain.handle('page', (e, cmd, arg) => asked('page', e, cmd, arg));
+  // A file dropped on another Mac's Pylon is on this Mac (there.js).
+  ipcMain.on('dropped', (e, p) => { if (devices && devices.there) devices.there.dropped(e.sender, p); });
   settings.on('change', (key) => {
     if (['theme', 'uiText'].includes(key)) applyAppearance();
     else sendPages('settings', settings.all);
+    if (key === 'keepAwake') { devices.awake(); sendPages('devices', null); }
     if (key === 'gate' || key === 'mode') sendPages('gate', settings.get('gate'));
     // Assistant, until it's first used, is as a new agent would be: Set up may have changed which one.
     const a = ['agent', 'mode'].includes(key) && assistant();
     if (a && !a.steps.length) conns.updateTask(a.id, { [key]: settings.get(key) });
     if (key === 'pageZoom') for (const t of tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
   });
-  nativeTheme.on('updated', () => { win.setBackgroundColor(frameBg()); for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); send('prefs', prefs()); sendNote('prefs', prefs()); });
+  nativeTheme.on('updated', () => { if (win.isDestroyed()) return; win.setBackgroundColor(frameBg()); for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); send('prefs', prefs()); sendNote('prefs', prefs()); });
 
   const saved = readJson('session.json', null);
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
@@ -9175,6 +9305,7 @@ async function start() {
     openHome();
   }
 
+  devices.start();
   win.on('resize', layout);
   win.on('focus', () => { giveKeys(tabs && tabs.active); shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   // No coding agent signed in: Set up, unless something else was opened meanwhile.
@@ -9190,18 +9321,19 @@ async function start() {
   console.log(`Pylon at http://127.0.0.1:${mcp.port} (pyl: ${path.join(PYL_BIN, 'pyl')})`);
 }
 
-app.on('second-instance', () => { if (win) win.focus(); });
+app.on('second-instance', () => { if (win) shownWin().focus(); });
 app.on('window-all-closed', () => app.quit());
 let leftSaved = false;
 process.on('exit', () => { if (conns) try { conns.flushTasks(); } catch (e) { /* as it was */ } });
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
+  const T = devices && !leftSaved ? devices.there : null;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
-  if (un.length || books.length) {
+  if (un.length || books.length || T) {
     e.preventDefault();
     leftSaved = true;
-    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()))), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()), T ? [T.end()] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
     return;
   }
   if (voice) voice.quit();

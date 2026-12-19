@@ -35,6 +35,7 @@ const DEFAULTS = {
   memoryAgents: true,     // agents may add to memory
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
+  keepAwake: false,       // this Mac stays awake for the devices that use it, while plugged in
   yourName: '',           // what people you share with see; empty: your Mac's user name
   sideClosed: {},          // the sidebar's sections closed: { apps: true, conns: true }
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)

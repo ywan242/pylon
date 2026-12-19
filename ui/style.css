@@ -53,6 +53,31 @@ body.sidehid #sideShow { display: grid; animation: ui-fade var(--d-slow) var(--e
 .row.mic.v-speaking, .row.mic.v-speaking .ico { color: var(--accent); }
 .row.mic .micerr { margin-left: auto; color: #C4552D; }
 body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
+/* Which Mac's Pylon is shown, over Talk to Pylon. */
+.row.macrow .dn { margin-left: auto; flex: none; color: var(--side-faint); }
+/* Connect a device. */
+#dvForm { width: 480px; }
+.chs { display: grid; gap: var(--s-2); margin-top: var(--s-4); }
+.chc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border: 0; border-radius: var(--r-lg); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); text-align: left; color: var(--text); font: inherit; }
+.chc:hover, .chc.on { background: var(--hover); }
+.chc svg { flex: none; color: var(--text-dim); }
+.chc b, .mrow b { display: block; font-weight: var(--w-label); }
+.chc small { display: block; color: var(--text-dim); font-size: var(--t-sm); margin-top: 2px; }
+.chc em { margin-left: auto; display: grid; }
+.chc em svg { color: var(--text-faint); }
+.bigc { font: 400 24px/34px var(--mono); letter-spacing: 0.06em; margin-top: var(--s-2); user-select: text; }
+.codein { position: relative; margin-top: var(--s-4); }
+.codein input { position: absolute; inset: 0; width: 100%; opacity: 0; z-index: 1; cursor: text; }
+.cbx { display: grid; grid-template-columns: repeat(4, 1fr) 10px repeat(4, 1fr); align-items: center; gap: 6px; }
+.cbx i { height: 1px; background: var(--line-strong); }
+.cbx b { height: 44px; display: grid; place-items: center; border-radius: var(--r-md); font: 400 20px/1 var(--mono); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.cbx b.on { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+#dvErr { margin-top: var(--s-2); }
+.mrow { display: flex; align-items: center; gap: 12px; margin-top: var(--s-4); padding: 12px 14px; border-radius: var(--r-lg); background: var(--bg-soft); }
+.mrow svg { color: var(--text-dim); }
+#dvForm .awake { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--text-dim); }
+#dvForm .waitl { display: flex; align-items: center; gap: var(--s-2); }
+#dvForm .back { margin-right: auto; }
 .sechead { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 10px 0 18px; color: var(--side-faint); font-size: var(--t-sm); font-weight: var(--w-label); }
 .sechead.gap { margin-top: 14px; }
 .sechead .heads { display: flex; gap: 2px; }

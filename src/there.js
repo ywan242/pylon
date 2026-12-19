@@ -1,0 +1,324 @@
+'use strict';
+// Another Mac's Pylon, used here (that Mac's side is home.js; the connection, link.js): a window of
+// its own with a view for each of that Pylon's, loading its pages from there and passing on what
+// they ask. Nothing is kept here but the pages' own small settings (what's folded). When the
+// connection drops the last screen stays, faded, with what was typed in it, and goes on when it's back.
+const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, Notification, nativeTheme } = require('electron');
+const { EventEmitter } = require('events');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { Link, pack, unpack, deviceName } = require('./link');
+const { real, sendFile } = require('./home');
+
+const EARLY_MS = 5000; // said to a page not made here yet: kept this long
+const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
+const LOST_MS = 15000;
+const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
+
+// o: { home: { id, name, key, room, relay, last }, bounds, partition (this Pylon's own, for its pages about the connection), bg() }
+// 'change', 'bye' (disconnected for good there), 'close' (its window was closed), 'reached' (its name)
+class There extends EventEmitter {
+  constructor(o) {
+    super();
+    this.o = o; this.home = o.home;
+    this.views = new Map(); // its number there → { view, kind, n, url, files: paths dropped on it }
+    this.kept = new Map(); // address → its answer, for this start of that Pylon
+    this.state = 'opening'; // opening, on, lost, far (can't be reached), taken
+    this.saving = new Map();
+    this.early = new Map(); // a page's number → what was said to it before it was made here
+    this.partition = `persist:there-${o.home.id}`;
+    this.serve();
+    this.win = new BaseWindow({ ...(o.bounds || { width: 1440, height: 900 }), minWidth: 960, minHeight: 600, title: 'Pylon', backgroundColor: o.bg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } });
+    this.win.on('resize', () => { this.size(); this.fitOver(); });
+    this.win.on('focus', () => this.tell('focus', { on: true }));
+    this.win.on('blur', () => this.tell('focus', { on: false }));
+    this.win.on('close', (e) => { if (!this.ended) { e.preventDefault(); this.emit('close'); } });
+    this.over = new WebContentsView({ webPreferences: { partition: o.partition, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    this.over.setBackgroundColor('#00000000');
+    this.win.contentView.addChildView(this.over);
+    this.link = new Link(Object.assign({ home: false }, o.home)).start();
+    this.link.on('open', () => { if (this.state !== 'taken') this.take().catch((e) => console.error('There:', e.message)); });
+    this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
+    this.link.on('gone', () => { this.gone = true; if (this.state !== 'taken') this.say('far'); });
+    this.link.on('event', (n, d) => this.got(n, d));
+    this.answers();
+    this.say('opening');
+  }
+  tell(name, d) { if (this.link.isOpen && this.state === 'on') this.link.event(name, d); }
+  size() { const [w, h] = this.win.getContentSize(); this.tell('size', { w, h }); }
+
+  async take() {
+    const [w, h] = this.win.getContentSize();
+    const r = await this.link.call('take', { w, h, boot: this.boot || '', focused: this.win.isFocused(), auto: !!this.was });
+    if (r.taken) { this.by = r.taken; this.say('taken'); return; }
+    this.was = true;
+    this.gone = false;
+    if (this.boot !== r.boot) { for (const id of [...this.views.keys()]) this.forget(id); this.kept.clear(); }
+    // Another start of it, or taken back there meanwhile: its pages begin again.
+    else if (!r.again) for (const id of [...this.views.keys()]) this.forget(id);
+    this.boot = r.boot;
+    this.home.last = Date.now();
+    this.emit('reached', r.name);
+    if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
+    this.say('on');
+    if (r.again) for (const [v, x] of this.views) if (x.asked) { x.asked = false; this.tell('loaded', { v }); }
+  }
+  // Use it here, when it was taken there.
+  again() { this.was = false; this.state = 'opening'; if (this.link.isOpen) return this.take(); this.say('opening'); return Promise.resolve(); }
+
+  /* ---------- What's over it: connecting, lost, can't be reached, taken ---------- */
+  say(state) {
+    clearTimeout(this.lostT);
+    this.state = state;
+    if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
+    const show = state !== 'on';
+    if (show) {
+      const s = state === 'far' && this.gone ? 'gone' : state;
+      this.over.webContents.loadURL(`browser://away/?state=${s}&name=${encodeURIComponent(this.home.name)}&by=${encodeURIComponent(this.by || '')}&last=${this.home.last || 0}`).catch(() => {});
+      this.over.setBackgroundColor(state === 'lost' ? '#00000000' : this.o.bg());
+    }
+    this.over.setVisible(show);
+    this.fitOver();
+    if (show && this.win.isFocused()) this.over.webContents.focus();
+    this.emit('change');
+  }
+  fitOver() {
+    const [w, h] = this.win.getContentSize(), cv = this.win.contentView;
+    this.over.setBounds({ x: 0, y: 0, width: w, height: h });
+    if (this.over.getVisible() && cv.children[cv.children.length - 1] !== this.over) cv.addChildView(this.over);
+  }
+
+  /* ---------- Its pages ---------- */
+  serve() {
+    const ses = session.fromPartition(this.partition);
+    this.ses = ses;
+    const answer = async (req) => {
+      const key = req.url.replace(/[?#].*$/, ''), was = req.method === 'GET' && this.kept.get(key);
+      const back = (r) => new Response(r.status === 204 || r.status === 304 ? null : Buffer.from(r.body, 'base64'), { status: r.status, headers: r.headers.filter(([k]) => !HOP.has(k.toLowerCase())) });
+      if (was) return back(was);
+      const headers = {};
+      for (const k of ['range', 'accept', 'content-type']) { const v = req.headers.get(k); if (v) headers[k] = v; }
+      try {
+        const r = await this.call('get', { url: req.url, headers });
+        if (r.keep) this.kept.set(key, r);
+        return back(r);
+      } catch (e) { return new Response('', { status: 503 }); }
+    };
+    // (Made for the same Mac before, this start: the latest window answers.)
+    for (const s of ['browser', 'app']) { if (ses.protocol.isProtocolHandled(s)) ses.protocol.unhandle(s); ses.protocol.handle(s, answer); }
+    ses.setPermissionRequestHandler((wc, what, cb, d) => {
+      const x = [...this.views.values()].find((y) => y.view.webContents === wc);
+      if (!x) return cb(false);
+      // Talk to Pylon: this Mac's microphone.
+      if (what === 'media' && !((d && d.mediaTypes) || []).includes('video')) { systemPreferences.askForMediaAccess('microphone').then((ok) => cb(ok), () => cb(false)); return undefined; }
+      return cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(what));
+    });
+  }
+  // While the connection is down for a moment, what a page asks waits for it.
+  async call(fn, d) {
+    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) await new Promise((r) => setTimeout(r, 100));
+    return this.link.call(fn, d);
+  }
+  of(wc) { for (const [v, x] of this.views) if (x.view.webContents === wc) return { v, x }; return null; }
+  owns(wc) { return wc === this.over.webContents || [...this.views.values()].some((x) => x.view.webContents === wc); }
+  async ask(wc, ch, cmd, arg) {
+    const f = this.of(wc);
+    if (!f) return null;
+    return unpack(await this.call('invoke', { v: f.v, ch, cmd, arg: pack(await this.carry(f.x, arg)) }));
+  }
+  // A file dropped on a page is named by where it is on this Mac: it goes over, and the page's
+  // request names where it is there.
+  dropped(wc, p) { const f = this.of(wc); if (f && p) f.x.files.add(String(p)); }
+  async carry(x, arg) {
+    if (!x.files.size) return arg;
+    const there = new Map();
+    const walk = async (v) => {
+      if (typeof v === 'string') {
+        if (!x.files.has(v)) return v;
+        if (!there.has(v)) there.set(v, (await this.send([v]))[0] || v);
+        return there.get(v);
+      }
+      if (Array.isArray(v)) { const l = []; for (const y of v) l.push(await walk(y)); return l; }
+      if (v && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const [k, y] of Object.entries(v)) o[k] = await walk(y); return o; }
+      return v;
+    };
+    return walk(arg);
+  }
+  // Files of this Mac, to that one. Gives where each is there.
+  async send(paths) {
+    const out = [];
+    for (const p of paths) {
+      const id = crypto.randomBytes(6).toString('hex'), put = (x) => this.call('put', Object.assign({ id }, x));
+      const go = async (from, rel) => {
+        const st = await fs.promises.stat(from);
+        if (st.isFile()) return sendFile(from, (x) => put(Object.assign(x, { rel })));
+        if (!st.isDirectory()) return '';
+        const at = await put({ rel, dir: true });
+        for (const n of await fs.promises.readdir(from)) if (n !== '.DS_Store') await go(path.join(from, n), path.join(rel, n));
+        return at;
+      };
+      out.push(await go(p, path.basename(p)));
+    }
+    return out;
+  }
+
+  /* ---------- What's on screen there ---------- */
+  got(name, d) {
+    if (name === 'bye') { this.emit('bye'); return; }
+    if (name === 'taken') { if (this.state !== 'taken') { this.by = d.by; this.say('taken'); } return; }
+    const x = d && d.v ? this.views.get(d.v) : null, wc = x && !x.view.webContents.isDestroyed() ? x.view.webContents : null;
+    if (name === 'scene') this.scene(d);
+    else if (name === 'send') {
+      if (wc && !x.loading) wc.send(d.ch, ...unpack(d.a));
+      else if (x) x.q.push(d);
+      else { const l = this.early.get(d.v) || []; l.push(Object.assign({ at: Date.now() }, d)); this.early.set(d.v, l.slice(-200)); }
+    }
+    else if (name === 'pages') { const v = unpack(d.d); if (d.ch === 'design') { this.kept.clear(); this.css(); } for (const y of this.views.values()) if (y.kind === 'page' && !y.view.webContents.isDestroyed()) y.view.webContents.send('page:' + d.ch, v); }
+    else if (name === 'focus') { if (wc && this.win.isFocused()) wc.focus(); }
+    else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
+    else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
+    else if (name === 'theme') nativeTheme.themeSource = d.t;
+    else if (name === 'badge') { if (app.dock) app.dock.setBadge(d.n ? String(d.n) : ''); }
+  }
+  scene(s) {
+    const want = [];
+    for (const it of s.list) {
+      let x = this.views.get(it.v);
+      if (!x) x = this.make(it);
+      this.show(x, it);
+      want.push(x.view);
+    }
+    const on = new Set(s.list.map((i) => i.v)), all = new Set(s.all);
+    for (const [v, x] of [...this.views]) {
+      if (on.has(v)) continue;
+      if (!all.has(v)) { this.forget(v); continue; }
+      if (x.view.getVisible()) { x.view.setVisible(false); x.at = Date.now(); }
+    }
+    const idle = [...this.views].filter(([v, x]) => !on.has(v) && x.kind === 'page').sort((a, b) => b[1].at - a[1].at);
+    for (const [v] of idle.slice(KEEP_VIEWS)) this.forget(v);
+    const cv = this.win.contentView, kids = cv.children.filter((v) => want.includes(v));
+    if (!(kids.length === want.length && kids.every((v, i) => v === want[i]))) for (const v of want) cv.addChildView(v);
+    this.fitOver();
+  }
+  make(it) {
+    const web = it.k === 'web';
+    const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
+    const x = { view, kind: it.k, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
+    this.views.set(it.v, x); this.early.delete(it.v);
+    view.setBackgroundColor(it.k === 'shell' || /[?&]float=1/.test(it.u || '') || /^browser:\/\/comment\//.test(it.u || '') ? '#00000000' : this.o.bg());
+    if (web) return x;
+    wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) x.loading = true; });
+    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });
+    wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page') this.tell('nav', { v: it.v, url: e.url }); });
+    wc.setWindowOpenHandler(({ url }) => { this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
+    wc.on('did-navigate-in-page', (e, url, main) => { if (main && it.k === 'page' && url !== x.url) { x.url = url; this.tell('inpage', { v: it.v, url }); } });
+    wc.on('page-title-updated', (e, title) => { if (it.k === 'page') this.tell('title', { v: it.v, title }); });
+    wc.on('did-finish-load', () => { if (it.k !== 'shell') return; if (this.state === 'on') this.tell('loaded', { v: it.v }); else x.asked = true; });
+    if (it.k === 'shell') wc.on('dom-ready', () => this.css(x));
+    wc.on('render-process-gone', (e, g) => { if (g.reason !== 'clean-exit' && !wc.isDestroyed()) setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 500); });
+    wc.on('context-menu', (e, p) => {
+      const m = [];
+      if (p.linkURL) m.push({ label: 'Copy link address', click: () => real.write.call(require('electron').clipboard, p.linkURL) }, { type: 'separator' });
+      if (p.isEditable) m.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }); else if (p.selectionText) m.push({ role: 'copy' });
+      if (m.length) Menu.buildFromTemplate(m).popup({ window: this.win, here: true });
+    });
+    return x;
+  }
+  show(x, it) {
+    const [a, b, w, h] = it.b, o = x.view.getBounds();
+    if (o.x !== a || o.y !== b || o.width !== w || o.height !== h) x.view.setBounds({ x: a, y: b, width: w, height: h });
+    if (x.r !== it.r) { x.r = it.r; if (typeof x.view.setBorderRadius === 'function') x.view.setBorderRadius(it.r || 0); }
+    const wc = x.view.webContents;
+    if (it.k === 'shell') { if (x.n < 0) { x.n = 0; wc.loadURL(`browser://shell/${it.f}`).catch(() => {}); } }
+    else if (it.k === 'web') {
+      const url = `browser://away/?state=web&by=${encodeURIComponent(this.home.name)}&what=${encodeURIComponent(it.what || '')}&url=${encodeURIComponent(it.url || '')}&back=${it.back ? 1 : ''}`;
+      if (x.url !== url) { x.url = url; wc.loadURL(url).catch(() => {}); }
+    } else {
+      if (x.n !== it.n) { x.n = it.n; x.url = it.u; x.files.clear(); wc.loadURL(it.u).catch(() => {}); }
+      if (x.z !== it.z) { x.z = it.z; wc.setZoomFactor(it.z || 1); }
+    }
+    if (!x.view.getVisible()) x.view.setVisible(true);
+  }
+  forget(v) {
+    const x = this.views.get(v);
+    if (!x) return;
+    this.views.delete(v);
+    try { this.win.contentView.removeChildView(x.view); } catch (e) { /* not there */ }
+    if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
+  }
+  // The design system's styles, in Pylon's own layer (its pages link them).
+  async css(only) {
+    const l = only ? [only] : [...this.views.values()].filter((x) => x.kind === 'shell');
+    const text = l.length ? await this.call('css').catch(() => '') : '';
+    for (const x of l) { if (x.view.webContents.isDestroyed()) continue; const old = x.css; try { x.css = await x.view.webContents.insertCSS(text); if (old) x.view.webContents.removeInsertedCSS(old).catch(() => {}); } catch (e) { /* it's loading again */ } }
+  }
+  shell(file) { const [x] = [...this.views.values()].filter((y) => y.kind === 'shell' && y.view.webContents.getURL().includes(file)); return x ? x.view.webContents : null; }
+
+  /* ---------- What that Pylon asks of this Mac ---------- */
+  answers() {
+    const l = this.link, { dialog, clipboard } = require('electron');
+    const page = (v) => { const x = this.views.get(v); if (!x || x.view.webContents.isDestroyed()) throw new Error('Not shown'); return x.view.webContents; };
+    l.handle('exec', (a) => (a.w ? page(a.v).executeJavaScriptInIsolatedWorld(a.w, [{ code: a.code }]) : page(a.v).executeJavaScript(a.code, a.g)));
+    l.handle('shot', async (a) => (await page(a.v).capturePage(a.r || undefined)).toPNG().toString('base64'));
+    l.handle('settle', () => this.settle());
+    l.handle('popup', (a) => new Promise((done) => {
+      let got = null;
+      const tpl = (items) => items.map((i) => (i.t === 'separator' ? { type: 'separator' } : i.r && i.r !== 'undefined' ? { role: i.r, label: i.l || undefined } : { label: i.l, type: i.s ? 'submenu' : i.t, enabled: i.e, checked: i.c, accelerator: i.a || undefined, registerAccelerator: false, submenu: i.s ? tpl(i.s) : undefined, click: () => { got = i.p; } }));
+      Menu.buildFromTemplate(tpl(a.items)).popup({ window: this.win, x: a.x, y: a.y, here: true, callback: () => setTimeout(() => done(got), 30) });
+    }));
+    l.handle('open-files', async (o) => {
+      const r = await real.open.call(dialog, this.win, o);
+      return { canceled: r.canceled, filePaths: r.canceled ? [] : await this.send(r.filePaths) };
+    });
+    l.handle('save-file', async (o) => {
+      const r = await real.save.call(dialog, this.win, Object.assign(o, { defaultPath: path.join(app.getPath('downloads'), path.basename(String(o.defaultPath || 'File'))) }));
+      if (!r.canceled && r.filePath) this.saving.set(r.filePath, []);
+      return { canceled: r.canceled, filePath: r.filePath };
+    });
+    // Only where the user just chose to save, and beside it (an export of several files).
+    l.handle('save-put', async (a) => {
+      if (!this.saving.has(a.to)) throw new Error('Not asked for');
+      const dir = path.dirname(a.to), to = path.join(dir, path.normalize(String(a.rel)));
+      if (!to.startsWith(dir + path.sep)) throw new Error('Not allowed');
+      const got = this.saving.get(a.to);
+      if (a.first) {
+        // Another of that name (the one asked about aside) stays.
+        if (to !== a.to && fs.existsSync(to)) throw new Error(`There’s already a file “${path.basename(to)}” there.`);
+        await fs.promises.mkdir(path.dirname(to), { recursive: true });
+        got.push(to);
+      }
+      this.saveIds = this.saveIds || new Map(); this.saveIds.set(a.id, a.to);
+      await (a.first ? fs.promises.writeFile : fs.promises.appendFile)(to, Buffer.from(a.d, 'base64'));
+      return true;
+    });
+    l.handle('save-show', (a) => { const to = this.saveIds && this.saveIds.get(a.id), got = to && this.saving.get(to); if (got && got[0]) real.reveal.call(shell, got[0]); this.saving.delete(to); return true; });
+    l.handle('box', async (o) => { const r = await real.box.call(dialog, this.win, o); return { response: r.response, checkboxChecked: r.checkboxChecked }; });
+    l.handle('paste', () => real.read.call(clipboard));
+    l.handle('notify', (o) => new Promise((done) => {
+      const n = new Notification({ title: String(o.title || '').slice(0, 120), body: String(o.body || '').slice(0, 240) });
+      n.on('click', () => { this.win.show(); this.win.focus(); done(true); });
+      n.on('close', () => done(false));
+      setTimeout(() => done(false), 10 * 60000);
+      n.show();
+    }));
+  }
+  // What's typed and not saved yet, saved before it's shown somewhere else.
+  async settle() {
+    await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
+      .map((x) => Promise.race([x.view.webContents.executeJavaScript('window.pylonLeave && window.pylonLeave().then(() => 1)').catch(() => {}), new Promise((r) => setTimeout(r, 3000))])));
+    return true;
+  }
+  // The other Pylon goes on alone.
+  async end() {
+    if (this.ended) return;
+    if (this.link.isOpen && this.state === 'on') { await this.settle(); await Promise.race([this.link.call('leave').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
+    this.ended = true;
+    clearTimeout(this.lostT);
+    this.link.end();
+    if (!this.win.isDestroyed()) this.win.destroy();
+    for (const x of [...this.views.values(), { view: this.over }]) if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
+    this.views.clear();
+  }
+}
+module.exports = { There, deviceName };

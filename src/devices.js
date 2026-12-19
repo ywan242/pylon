@@ -1,0 +1,136 @@
+'use strict';
+// This Pylon's devices: the Macs that may use it (home.js), and the other Macs' Pylons it opens
+// (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
+const { app, Menu, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { EventEmitter } = require('events');
+const crypto = require('crypto');
+const fs = require('fs');
+const KEEP = require('./keep');
+const { Offer, join, deviceName } = require('./link');
+const { Home } = require('./home');
+const { There } = require('./there');
+
+// o: { file, safe (seals: safeStorage, or a test copy's own), relay(), settings, home: Home's options, there: There's, win(), prefsTheme(), changed() }
+class Devices extends EventEmitter {
+  constructor(o) {
+    super();
+    this.o = o;
+    this.there = null;
+    this.offer = null; this.joining = null;
+    this.home = new Home(o.home);
+    this.home.on('change', () => { const d = this.home.user && this.device(this.home.user.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
+    this.home.on('menu', (p) => this.emit('menu', p));
+    this.data = { devices: [], homes: [], shown: '' };
+    try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
+    for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
+  }
+  start() {
+    for (const d of this.data.devices) this.home.add(d);
+    this.awake();
+    if (this.data.shown && this.homeOf(this.data.shown)) this.show(this.data.shown);
+  }
+  device(id) { return this.data.devices.find((d) => d.id === id); }
+  homeOf(id) { return this.data.homes.find((d) => d.id === id); }
+  // (What couldn't be opened isn't written over.)
+  save() { if (!this.shut) KEEP.write(this.o.file, this.o.safe.encryptString(JSON.stringify(this.data)).toString('base64'), { mode: 0o600 }); }
+  name() { return deviceName(); }
+  // For the window and Settings.
+  view() {
+    const on = this.home.user;
+    return { mac: this.name(), on: on ? on.name : '', awake: !!this.o.settings.get('keepAwake'),
+      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, last: d.last || 0, now: !!on && on.id === d.id })),
+      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
+  }
+  // Only while it's plugged in, and something can reach it.
+  awake() {
+    const want = !!this.o.settings.get('keepAwake') && this.data.devices.length > 0 && !powerMonitor.isOnBatteryPower();
+    if (want && this.block === undefined) this.block = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!want && this.block !== undefined) { powerSaveBlocker.stop(this.block); this.block = undefined; }
+  }
+
+  /* ---------- This Pylon, on another device ---------- */
+  // say(what): { code } (a new one after too many wrong), { asking: name }, { done: name }, { end: why }
+  async offerStart(say) {
+    this.offerEnd();
+    if (!this.o.safe.isEncryptionAvailable() || this.shut) throw new Error('Pylon can’t open its Keychain, where the connection’s key is kept.');
+    const f = this.offer = new Offer({ relay: this.o.relay(), name: this.name(), kind: 'mac', ask: (d) => new Promise((res) => { this.answer = res; say({ asking: d.name }); }) });
+    f.on('code', (code) => say({ code }));
+    f.on('end', (why) => { if (this.offer === f) { this.offer = null; this.answer = null; say({ end: why || 'ended' }); } });
+    f.on('done', (r) => {
+      const d = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
+      this.data.devices.push(d); this.save();
+      this.home.add(d); this.awake();
+      say({ done: d.name });
+      this.o.changed();
+    });
+    try { await f.start(); } catch (e) { this.offerEnd(); throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); }
+    return { code: f.code };
+  }
+  offerAnswer(yes) { const a = this.answer; this.answer = null; if (a) a(!!yes); return !!a; }
+  offerEnd() { const f = this.offer; this.offer = null; if (this.answer) { this.answer(false); this.answer = null; } if (f) f.end(); return true; }
+  disconnect(id) {
+    const d = this.device(id);
+    if (!d) return false;
+    this.data.devices = this.data.devices.filter((x) => x !== d);
+    this.save(); this.home.remove(d); this.awake(); this.o.changed();
+    return true;
+  }
+
+  /* ---------- Another Mac's Pylon, here ---------- */
+  async join(code, step) {
+    this.joinEnd();
+    const stop = this.joining = new AbortController();
+    try {
+      const r = await join({ relay: this.o.relay(), code, name: this.name(), kind: 'mac', step, signal: stop.signal });
+      if (stop.signal.aborted) return { ended: true };
+      const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0 };
+      this.data.homes.push(h); this.save();
+      setImmediate(() => this.show(h.id).catch((e) => console.error('Devices:', e)));
+      return { name: h.name };
+    } catch (e) {
+      if (stop.signal.aborted) return { ended: true };
+      return { error: ['wrong', 'old', 'no', 'busy', 'offline'].includes(e.code) ? e.message : 'Pylon’s relay can’t be reached. Check the internet connection and try again.', code: e.code || '' };
+    } finally { if (this.joining === stop) this.joining = null; }
+  }
+  joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
+  forget(id) {
+    const h = this.homeOf(id);
+    if (!h) return false;
+    if (this.there && this.there.home.id === id) this.showHere();
+    this.data.homes = this.data.homes.filter((x) => x !== h);
+    this.save(); this.o.changed();
+    return true;
+  }
+  // Pylon's window shows that Mac's. This one's goes on behind it: its own agents, its own devices.
+  async show(id) {
+    const h = this.homeOf(id), win = this.o.win();
+    if (!h || (this.there && this.there.home.id === id)) return;
+    await this.o.leave();
+    const bounds = (this.there ? this.there.win : win).getBounds();
+    if (this.there) await this.close();
+    const T = this.there = new There(Object.assign({ home: h, bounds }, this.o.there));
+    T.on('reached', (name) => { if (name) h.name = name; this.save(); });
+    T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
+    T.on('close', () => app.quit());
+    win.hide();
+    this.data.shown = id; this.save(); this.o.changed();
+  }
+  async showHere() {
+    if (!this.there) return;
+    const win = this.o.win(), b = this.there.win.getBounds();
+    this.data.shown = ''; this.save();
+    await this.close();
+    win.setBounds(b); win.show(); win.focus();
+    this.o.changed();
+  }
+  async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); nativeTheme.themeSource = this.o.settings.get('theme'); }
+  // The row at the bottom of the side panel: which Pylon is shown.
+  menu(at, openSettings) {
+    const shown = this.there ? this.there.home.id : '';
+    const items = this.data.homes.map((h) => ({ label: h.name, type: 'radio', checked: h.id === shown, click: () => this.show(h.id) }));
+    Menu.buildFromTemplate([...items, { label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, { type: 'separator' }, { label: 'Devices…', click: openSettings }])
+      .popup({ window: this.there ? this.there.win : this.o.win(), x: Math.round(at.x), y: Math.round(at.y), here: true });
+    return true;
+  }
+}
+module.exports = { Devices };

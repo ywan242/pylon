@@ -86,6 +86,7 @@ const MI = {
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
   folder: '<path d="M2 4.5A1 1 0 0 1 3 3.5h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  mac: '<rect x="2.2" y="2.8" width="11.6" height="7.8" rx="1.3"/><path d="M6 13.4h4M8 10.6v2.8"/>',
   code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
@@ -97,7 +98,7 @@ function menuItems() {
   const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
   if (RM.kind === 'multi') return multiItems(mi, sep);
-  if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection'); // the + at the top
+  if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection') + sep + mi('device', 'mac', 'Connect a device…'); // the + at the top
   if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
@@ -385,6 +386,7 @@ async function rowAct(act) {
   else if (act === 'new-ws') newWs();
   else if (act === 'new-agent') newAgent(S.ws.cur, '');
   else if (act === 'new-conn') openAdd();
+  else if (act === 'device') deviceDialog('');
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
   else if (act === 'ws-pylon' || act === 'ws-pylon-yes') api.invoke('ws-pylon', { id, on: act === 'ws-pylon-yes' }).catch(err);
 }
@@ -653,6 +655,105 @@ $('wsFind').addEventListener('keydown', (e) => {
 $('wsCancel').addEventListener('click', closeWs);
 // A click beside it puts it away, but never with something typed or checked.
 $('wsModal').addEventListener('mousedown', (e) => { if (e.target === $('wsModal') && !WD.ws && !$('wsName').value.trim() && !WD.on.size) closeWs(); });
+/* ---------- Connect a device: this Pylon on another Mac, or another Mac's here (src/devices.js) ---------- */
+// One window, one step at a time: the choices, then the code this Mac shows and its question, or the
+// code typed from the other one. from: the choice a step was opened from (Settings opens one straight).
+const DV = { step: '', from: false, code: '', typed: '', name: '', err: '', busy: false, awake: false, run: 0 };
+const DEV = { code: () => (S && S.devices && S.devices.on ? `Use ${S.devices.mac}’s Pylon on another device` : 'Use this Pylon on another device'), type: 'Use another Mac’s Pylon here' };
+const dvSvg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const LAPTOP = '<rect x="3.2" y="3.2" width="9.6" height="6.8" rx="1.2"/><path d="M1.8 12.6h12.4"/>', TWO = '<path d="M8.6 10.4H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2h7.4A1.2 1.2 0 0 1 12 4.4M1.6 12.8h7"/><rect x="10.4" y="6.4" width="4" height="6.8" rx="1"/>';
+function deviceDialog(step) {
+  closeAgent(); closeWs(); if (!$('modal').hidden) closeAdd();
+  Object.assign(DV, { step: '', from: !step, pick: 'code' });
+  $('dvModal').hidden = false;
+  document.body.classList.add('over');
+  api.invoke('overlay', { on: true, keep: true, keys: true });
+  dvGo(step || 'choose');
+}
+function dvEnds() { DV.run++; if (['code', 'ask'].includes(DV.step)) api.invoke('device-offer-end'); if (DV.step === 'wait' || DV.busy) api.invoke('device-join-end'); }
+async function dvGo(step) {
+  dvEnds();
+  const run = DV.run;
+  Object.assign(DV, { step, code: '', typed: '', err: '', busy: false });
+  if (step === 'code' || step === 'type') DV.pick = step;
+  dvDraw();
+  if (step !== 'code') return;
+  const r = await api.invoke('device-offer').catch((e) => ({ error: plainErr(e) }));
+  if (run !== DV.run) return;
+  if (r.error) DV.err = r.error; else DV.code = DV.code || r.code;
+  dvDraw();
+}
+function dvDraw() {
+  const chev = `<em>${dvSvg('<path d="M6.2 4l4 4-4 4"/>', 14)}</em>`, back = DV.from ? '<button type="button" class="ui-button lg back" data-dv="back">Back</button>' : '', cancel = '<button type="button" class="ui-button lg" data-dv="close">Cancel</button>';
+  const opt = (k, ic, t, d) => `<button type="button" class="chc ${DV.pick === k ? 'on' : ''}" data-dv="${k}">${dvSvg(ic, 20)}<span><b>${esc(t)}</b><small>${d}</small></span>${chev}</button>`;
+  const err = `<div class="ui-error" id="dvErr" role="alert"${DV.err ? '' : ' hidden'}>${esc(DV.err)}</div>`;
+  const H = {
+    choose: () => `<h2 id="dvTitle">Connect a device</h2><div class="chs">${opt('code', TWO, DEV.code(), 'Shows a code to type on the other Mac.')}${opt('type', MI.mac, DEV.type, 'Type the code the other Mac shows. Nothing is copied.')}</div><div class="ui-actions">${cancel}</div>`,
+    code: () => `<h2 id="dvTitle">${esc(DEV.code())}</h2><p>In the other Mac’s Pylon, choose + and “Connect a device”, then “Use another Mac’s Pylon here”. Type:</p>${DV.err ? err : `<div class="bigc" role="status">${DV.code ? `${DV.code.slice(0, 4)}-${DV.code.slice(4)}` : '<span class="ui-spinner sm"></span>'}</div><div class="ui-note">Works once, for 10 minutes.</div>`}<div class="ui-actions">${back}${DV.err ? '<button type="button" class="ui-button lg" data-dv="code">New code</button>' : ''}${cancel}</div>`,
+    ask: () => `<h2 id="dvTitle">Let ${esc(DV.name)} use this Pylon?</h2><p>It can do everything you can do here: agents, files, sign-ins and approvals.</p><div class="mrow">${dvSvg(LAPTOP, 24)}<b>${esc(DV.name)}</b></div>${S.devices && !S.devices.awake ? '<label class="ui-check-row awake"><input type="checkbox" class="ui-check" id="dvAwake"><span>Keep this Mac awake while it’s plugged in, so it can always be reached</span></label>' : ''}<div class="ui-actions"><button type="button" class="ui-button lg" data-dv="no">Not now</button><button type="button" class="ui-button primary lg" data-dv="yes">Connect</button></div>`,
+    type: () => `<h2 id="dvTitle">${DEV.type}</h2><p>In the other Mac’s Pylon, choose + and “Connect a device”, then “Use this Pylon on another device”. Type the code it shows.</p><div class="codein"><input id="dvCode" aria-label="Code" aria-describedby="dvErr" maxlength="16" spellcheck="false" autocapitalize="characters"><div class="cbx" id="dvBoxes"></div></div>${err}<div class="ui-actions">${back}${cancel}<button type="submit" class="ui-button primary lg" id="dvOk" disabled>Connect</button></div>`,
+    wait: () => `<h2 id="dvTitle">${DEV.type}</h2><p class="waitl" role="status"><span class="ui-spinner sm"></span>Say yes on the other Mac</p><div class="ui-actions">${cancel}</div>`,
+  };
+  $('dvForm').innerHTML = H[DV.step]();
+  if (DV.step === 'type') { $('dvCode').value = DV.typed; dvBoxes(); }
+  const f = { choose: '.chc.on', ask: '[data-dv="yes"]', type: '#dvCode' }[DV.step] || '[data-dv="close"]';
+  setTimeout(() => { const x = $('dvForm').querySelector(f); if (x && !$('dvModal').hidden) x.focus(); }, 30);
+}
+const dvClean = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+function dvBoxes() {
+  const v = DV.typed, on = document.activeElement === $('dvCode') ? Math.min(v.length, 7) : -1;
+  const b = (i) => `<b class="${i === on ? 'on' : ''}">${esc(v[i] || '')}</b>`;
+  $('dvBoxes').innerHTML = [0, 1, 2, 3].map(b).join('') + '<i></i>' + [4, 5, 6, 7].map(b).join('');
+  $('dvOk').disabled = v.length < 8 || DV.busy;
+  $('dvOk').textContent = DV.busy ? 'Connecting…' : 'Connect';
+}
+function closeDevice() {
+  if ($('dvModal').hidden) return;
+  dvEnds();
+  DV.step = '';
+  $('dvModal').hidden = true;
+  document.body.classList.remove('over');
+  api.invoke('overlay', { on: false });
+}
+$('dvForm').addEventListener('input', (e) => { if (e.target.id !== 'dvCode') return; DV.typed = dvClean(e.target.value); e.target.value = DV.typed; if (DV.err) { DV.err = ''; $('dvErr').hidden = true; } dvBoxes(); });
+for (const ev of ['focusin', 'focusout']) $('dvForm').addEventListener(ev, () => { if (DV.step === 'type' && $('dvBoxes')) setTimeout(() => { if ($('dvBoxes')) dvBoxes(); }); });
+$('dvForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (DV.step !== 'type' || DV.typed.length < 8 || DV.busy) return;
+  DV.busy = true; DV.err = ''; dvBoxes();
+  const typed = DV.typed, run = DV.run;
+  const r = await api.invoke('device-join', typed).catch((err) => ({ error: plainErr(err) }));
+  if (run !== DV.run || $('dvModal').hidden) return;
+  DV.busy = false;
+  if (r && r.name) { closeDevice(); return; } // its window takes this one's place
+  Object.assign(DV, { step: 'type', typed, err: (r && r.error) || '' }); dvDraw();
+});
+$('dvForm').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-dv]');
+  if (!b) return;
+  const a = b.dataset.dv;
+  if (a === 'close') closeDevice();
+  else if (a === 'back') dvGo('choose');
+  else if (a === 'code' || a === 'type') dvGo(a);
+  else if (a === 'no') { api.invoke('device-answer', false); DV.step = ''; closeDevice(); }
+  else if (a === 'yes') { b.disabled = true; if ($('dvAwake') && $('dvAwake').checked) await api.invoke('keep-awake', true); api.invoke('device-answer', true); }
+});
+$('dvForm').addEventListener('keydown', (e) => {
+  if (DV.step !== 'choose' || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  DV.pick = DV.pick === 'code' ? 'type' : 'code';
+  $('dvForm').querySelectorAll('.chc').forEach((x) => { x.classList.toggle('on', x.dataset.dv === DV.pick); if (x.dataset.dv === DV.pick) x.focus(); });
+});
+$('dvModal').addEventListener('mousedown', (e) => { if (e.target === $('dvModal') && DV.step === 'choose') closeDevice(); });
+api.on('device-dialog', (o) => deviceDialog(o && o.step === 'type' ? 'type' : 'code'));
+api.on('devices', (x) => {
+  if (!x || $('dvModal').hidden) return;
+  if (x.wait && DV.step === 'type') { DV.step = 'wait'; dvDraw(); }
+  else if (x.code && DV.step === 'code') { DV.code = x.code; dvDraw(); }
+  else if (x.asking && DV.step === 'code') { DV.step = 'ask'; DV.name = x.asking; dvDraw(); }
+  else if (x.done) { DV.step = ''; closeDevice(); sideToast(`${x.done} is connected`); }
+  else if (x.end && x.end !== 'done' && ['code', 'ask'].includes(DV.step)) { DV.run++; DV.step = 'code'; DV.err = x.end === 'old' ? 'That code has run out.' : 'That code isn’t used any more.'; dvDraw(); }
+});
 // An agent's files. Before the row's own click (which opens the conversation): the arrow opens the list.
 $('tasks').addEventListener('click', (e) => {
   if (e.target.closest('[data-rmenu]')) return;
@@ -759,7 +860,7 @@ function renderSide() {
   put($('tasks'), groups);
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
-    + micRow());
+    + macRow() + micRow());
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -875,6 +976,13 @@ function micRow() {
   const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Codex/.test(VS.error) ? 'Needs Codex' : /Plus/.test(VS.error) ? 'Needs Plus' : 'Didn’t start'}</span>`
     : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
   return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
+}
+// Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
+// (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
+function macRow() {
+  const d = S.devices;
+  if (!d || (!d.on && !d.homes.length)) return '';
+  return `<button class="row macrow" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
 function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
 function talk(o) {
@@ -1108,6 +1216,7 @@ document.addEventListener('click', async (e) => {
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#impBtn')) { api.invoke('improve-open'); return; }
   if (q('#micRow')) { talk(); return; }
+  if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
@@ -1131,11 +1240,11 @@ $('addrInput').addEventListener('keydown', (e) => {
 $('addrInput').addEventListener('blur', endEdit);
 // Escape closes the dialog; Tab stays inside it.
 document.addEventListener('keydown', (e) => {
-  const ag = !$('agModal').hidden, nw = !$('wsModal').hidden;
-  if (!ag && !nw && $('modal').hidden) return;
-  if (e.key === 'Escape' && !e.isComposing) { if (ag) closeAgent(); else if (nw) closeWs(); else closeAdd(); }
+  const ag = !$('agModal').hidden, nw = !$('wsModal').hidden, dv = !$('dvModal').hidden;
+  if (!ag && !nw && !dv && $('modal').hidden) return;
+  if (e.key === 'Escape' && !e.isComposing) { if (dv) closeDevice(); else if (ag) closeAgent(); else if (nw) closeWs(); else closeAdd(); }
   if (e.key !== 'Tab') return;
-  const f = [...$(ag ? 'agForm' : nw ? 'wsForm' : 'addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
+  const f = [...$(dv ? 'dvForm' : ag ? 'agForm' : nw ? 'wsForm' : 'addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
   if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 });
 
