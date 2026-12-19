@@ -492,8 +492,8 @@ const isOn = (id) => id === T.connId || T.picked.has(id);
 const TRY = [['sheets', 'Put my subscriptions and what they cost in a sheet'], ['calendar', 'Add the due dates in these bills to my calendar'], ['notes', 'Compare three standing desks and write up the best one'], ['', 'Connect a site I use and show me what you can do there']];
 const WHEN = (r) => (r.status === 'running' ? `<span class="when live">${MARK('running')}Working</span>` : r.status === 'needs' ? `<span class="when live">${MARK('needs')}Needs you</span>` : r.status === 'failed' ? `<span class="when">${MARK('failed')}Failed</span>` : `<span class="when">${esc(ago(r.created))}</span>`);
 // A workspace with nothing in it yet: what to do first, until it has an agent or a task.
-const PLUGI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
-const CHATI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2A1.7 1.7 0 0 1 4.2 2.5h7.6a1.7 1.7 0 0 1 1.7 1.7v5a1.7 1.7 0 0 1-1.7 1.7H7.2L4.3 13.4v-2.5a1.7 1.7 0 0 1-1.8-1.7z"/></svg>';
+const PLUGI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/></svg>';
+const CHATI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/></svg>';
 function startRows(st) {
   const line = (ico, title, sub, act, label, main) => `<div><span class="g">${ico}</span><span class="w"><b>${esc(title)}</b><span title="${esc(sub)}">${esc(sub)}</span></span><button class="ui-button${main ? ' primary' : ''}" data-act="${act}">${label}</button></div>`;
   const n = st.conns.length;
@@ -692,7 +692,7 @@ const ICON_STEP = {
   memo: '<path d="M4 1.8h6l3 3v9.4H4z"/><path d="M6.2 8h4.6M6.2 10.6h4.6"/>',
   vault: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
   shot: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><circle cx="8" cy="8" r="2.2"/>',
-  add: '<path d="M8 3v10M3 8h10"/>',
+  add: '<path d="M8 2.5v11M2.5 8h11"/>',
   edit: '<path d="M3 13l.7-2.9 6.9-6.9 2.2 2.2-6.9 6.9z"/>',
   find: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>',
   file: '<path d="M4 1.8h6l3 3v9.4H4z"/>',
@@ -1483,7 +1483,7 @@ const BAR_ICONS = {
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
   back: ICONS.back, reload: ICONS.reload,
   fwd: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>',
-  plus: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+  plus: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
   search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
   history: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.6"/></svg>',
   more: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>',

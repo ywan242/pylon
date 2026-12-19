@@ -14,8 +14,8 @@ const COLORS = ['#7B4BA8', '#2F7A5A', '#B5562E', '#2F6DB5', '#A8455F', '#56708A'
 const colorOf = (name) => COLORS[[...String(name)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 const ico = (d) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const APPS = ico('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/>');
-const PLUG = ico('<path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/>');
+const APPS = ico('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.5"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.5"/>');
+const PLUG = ico('<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>');
 const MIC = ico('<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14"/>');
 
 // Pylon's side panel as it is now (ui/index.html): the workspace, Apps, Connections, the tasks.

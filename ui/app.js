@@ -39,13 +39,13 @@ const ICON = {
   web: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12"/></svg>',
   api: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5c-1.4 0-2 .7-2 1.9v1.8c0 .9-.5 1.6-1.5 1.8 1 .2 1.5.9 1.5 1.8v1.8c0 1.2.6 1.9 2 1.9M10 2.5c1.4 0 2 .7 2 1.9v1.8c0 .9.5 1.6 1.5 1.8-1 .2-1.5.9-1.5 1.8v1.8c0 1.2-.6 1.9-2 1.9"/></svg>',
   ssh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.3l2 1.7-2 1.7M8.6 10h2.8"/></svg>',
-  gear: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 1.75h2.4l.35 1.75 1.05.6 1.7-.57 1.2 2.08-1.35 1.18v1.22l1.35 1.18-1.2 2.08-1.7-.57-1.05.6-.35 1.75H6.8l-.35-1.75-1.05-.6-1.7.57-1.2-2.08 1.35-1.18V7.39L2.5 6.21l1.2-2.08 1.7.57 1.05-.6z"/><circle cx="8" cy="8" r="2"/></svg>',
+  gear: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.00 2.00L8.39 2.09L8.75 2.32L9.06 2.65L9.34 3.00L9.60 3.29L9.88 3.47L10.20 3.54L10.59 3.52L11.03 3.47L11.49 3.46L11.91 3.54L12.24 3.76L12.46 4.09L12.54 4.51L12.53 4.97L12.48 5.41L12.46 5.80L12.53 6.12L12.71 6.40L13.00 6.66L13.35 6.94L13.68 7.25L13.91 7.61L14.00 8.00L13.91 8.39L13.68 8.75L13.35 9.06L13.00 9.34L12.71 9.60L12.53 9.88L12.46 10.20L12.48 10.59L12.53 11.03L12.54 11.49L12.46 11.91L12.24 12.24L11.91 12.46L11.49 12.54L11.03 12.53L10.59 12.48L10.20 12.46L9.88 12.53L9.60 12.71L9.34 13.00L9.06 13.35L8.75 13.68L8.39 13.91L8.00 14.00L7.61 13.91L7.25 13.68L6.94 13.35L6.66 13.00L6.40 12.71L6.12 12.53L5.80 12.46L5.41 12.48L4.97 12.53L4.51 12.54L4.09 12.46L3.76 12.24L3.54 11.91L3.46 11.49L3.47 11.03L3.52 10.59L3.54 10.20L3.47 9.88L3.29 9.60L3.00 9.34L2.65 9.06L2.32 8.75L2.09 8.39L2.00 8.00L2.09 7.61L2.32 7.25L2.65 6.94L3.00 6.66L3.29 6.40L3.47 6.12L3.54 5.80L3.52 5.41L3.47 4.97L3.46 4.51L3.54 4.09L3.76 3.76L4.09 3.54L4.51 3.46L4.97 3.47L5.41 3.52L5.80 3.54L6.12 3.47L6.40 3.29L6.66 3.00L6.94 2.65L7.25 2.32L7.61 2.09L8.00 2.00z"/><circle cx="8" cy="8" r="2"/></svg>',
   home: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg>',
   x: '<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
 };
-ICON.setup = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6"/></svg>';
-ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></svg>';
-ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
+ICON.setup = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.5 8.25 7.25 10l3.25-3.75"/></svg>';
+ICON.apps = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.5"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.5"/></svg>';
+ICON.plug = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/></svg>';
 ICON.cog = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>';
 ICON.spark = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7 4.7 1.5-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>';
 ICON.memo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h6l3 3v9.4H4z"/><path d="M10 1.8v3h3M6.2 8h4.6M6.2 10.6h4.6"/></svg>';
@@ -70,23 +70,23 @@ const RN = { kind: '', id: '', value: '', err: '', fresh: false };
 const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const MI = {
   pen: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
-  plus: '<path d="M8 3v10M3 8h10"/>',
+  plus: '<path d="M8 2.5v11M2.5 8h11"/>',
   tick: '<path d="M3.5 8.5l3 3 6-7"/>',
   check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/>',
   go: '<path d="M6 3.5h6.5V10M12.5 3.5L4 12"/>',
   term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
   copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
-  plug: '<path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/>',
+  plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M4 2.5h6l2.5 2.5v8.5H4zM6 7h4.5M6 9.5h4.5"/>',
-  chat: '<path d="M2.5 4.2A1.7 1.7 0 0 1 4.2 2.5h7.6a1.7 1.7 0 0 1 1.7 1.7v5a1.7 1.7 0 0 1-1.7 1.7H7.2L4.3 13.4v-2.5a1.7 1.7 0 0 1-1.8-1.7z"/>',
+  chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/>',
   archive: '<rect x="2.5" y="3" width="11" height="3" rx="0.8"/><path d="M3.5 6v6.2c0 .5.4.8.8.8h7.4c.5 0 .8-.3.8-.8V6M6.5 8.5h3"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
   again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
-  folder: '<path d="M2 4.5A1 1 0 0 1 3 3.5h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
-  mac: '<rect x="2.2" y="2.8" width="11.6" height="7.8" rx="1.3"/><path d="M6 13.4h4M8 10.6v2.8"/>',
+  folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
+  mac: '<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>',
   code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
@@ -439,7 +439,7 @@ const FICON = {
   picture: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>',
   design: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.3" r="1"/><path d="M2.5 11.5l3.2-3 2.6 2.3 2-1.8 3.2 2.8"/>',
   doc: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
-  folder: '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>',
+  folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
   pin: '<path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/>',
 };
 const madeOf = (id) => ((S.files || {}).agents || {})[id] || null;
@@ -970,7 +970,7 @@ function endEdit() {
 }
 
 /* ---------- Talk to Pylon: the mic at the bottom of the side panel (ui/voice.js does the call) ---------- */
-const MIC = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></svg>';
+const MIC = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/></svg>';
 const VS = { state: 'off', speaking: false, error: '' };
 function micRow() {
   const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';

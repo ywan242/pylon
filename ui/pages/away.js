@@ -4,7 +4,7 @@
 const q = new URLSearchParams(location.search), state = q.get('state');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const name = esc(q.get('name')), by = esc(q.get('by')), what = esc(q.get('what'));
-const MAC = '<svg class="mac" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="2.8" width="11.6" height="7.8" rx="1.3"/><path d="M6 13.4h4M8 10.6v2.8"/></svg>';
+const MAC = '<svg class="mac" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/></svg>';
 const last = () => {
   const t = Number(q.get('last'));
   if (!t) return '';
