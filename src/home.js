@@ -36,6 +36,7 @@ class Home extends EventEmitter {
     this.saves = new Map(); // a folder here → where on the other Mac its files go
     this.cover = null;
     this.waits = [];
+    this.held = new Map(); // webContents id → a message being written in it
     this.slept = new Set(); // pages used there since it was taken
     app.on('web-contents-created', (e, wc) => this.watch(wc));
     this.patch();
@@ -77,7 +78,7 @@ class Home extends EventEmitter {
     this.links.set(d.id, l);
     const using = (fn) => (a) => { if (!this.user || this.user.id !== d.id) throw new Error(`Pylon is in use on ${this.o.name()}.`); return fn(a); };
     l.handle('take', (a) => this.take(d, l, a || {}));
-    l.handle('leave', () => { if (this.user && this.user.id === d.id) this.drop(false); return true; });
+    l.handle('leave', (a) => { if (this.user && this.user.id === d.id) { this.drafts(a && a.drafts); this.drop(false); } return true; });
     l.handle('invoke', using((a) => this.invoke(a)));
     l.handle('get', using((a) => this.get(a)));
     l.handle('css', using(() => this.o.css()));
@@ -121,7 +122,7 @@ class Home extends EventEmitter {
     const taken = a.auto && (this.user && this.user.id !== d.id ? this.user.name : !this.user && (this.left === d.id || this.o.busyHere()) ? this.o.name() : '');
     if (taken) return { taken };
     this.left = '';
-    if (this.user && this.user.id !== d.id) { const was = this.user; if (was.link.isOpen) was.link.event('taken', { by: d.name }); }
+    if (this.user && this.user.id !== d.id) { const was = this.user; await this.saved(was); if (was.link.isOpen) was.link.event('taken', { by: d.name }); }
     // What's typed here and not saved yet is saved first.
     if (!this.user) await this.o.settle();
     const again = this.user && this.user.id === d.id && a.boot === BOOT;
@@ -135,12 +136,16 @@ class Home extends EventEmitter {
     this.emit('change');
     return { boot: BOOT, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
   }
+  // Messages being written there, for their pages here (or on the next Mac).
+  drafts(l) { for (const x of Array.isArray(l) ? l : []) this.held.set(Number(x.v), String(x.text)); }
+  draft(wc) { const t = this.held.get(wc.id) || ''; this.held.delete(wc.id); return t; }
+  async saved(on) { if (on.link.isOpen) this.drafts(await Promise.race([on.link.call('settle').catch(() => []), new Promise((r) => setTimeout(r, 4000))])); }
   // save: what's typed there is saved first (“Use it here”).
   async drop(save) {
     const on = this.user;
     if (!on) return;
     if (save) {
-      if (on.link.isOpen) await Promise.race([on.link.call('settle').catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+      await this.saved(on);
       if (this.user !== on) return;
       if (on.link.isOpen) on.link.event('taken', { by: this.o.name() }); else this.left = on.id;
     }

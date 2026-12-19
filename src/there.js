@@ -265,7 +265,7 @@ class There extends EventEmitter {
     l.handle('popup', (a) => new Promise((done) => {
       let got = null;
       const tpl = (items) => items.map((i) => (i.t === 'separator' ? { type: 'separator' } : i.r && i.r !== 'undefined' ? { role: i.r, label: i.l || undefined } : { label: i.l, type: i.s ? 'submenu' : i.t, enabled: i.e, checked: i.c, accelerator: i.a || undefined, registerAccelerator: false, submenu: i.s ? tpl(i.s) : undefined, click: () => { got = i.p; } }));
-      Menu.buildFromTemplate(tpl(a.items)).popup({ window: this.win, x: a.x, y: a.y, here: true, callback: () => setTimeout(() => done(got), 30) });
+      Menu.buildFromTemplate(tpl(a.items)).popup({ window: this.win, x: a.x, y: a.y, here: true, callback: () => setTimeout(() => done(got), 80) });
     }));
     l.handle('open-files', async (o) => {
       const r = await real.open.call(dialog, this.win, o);
@@ -303,16 +303,18 @@ class There extends EventEmitter {
       n.show();
     }));
   }
-  // What's typed and not saved yet, saved before it's shown somewhere else.
+  // What's typed and not saved yet, saved before it's shown somewhere else; messages not sent yet, given.
   async settle() {
     await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
       .map((x) => Promise.race([x.view.webContents.executeJavaScript('window.pylonLeave && window.pylonLeave().then(() => 1)').catch(() => {}), new Promise((r) => setTimeout(r, 3000))])));
-    return true;
+    const out = [];
+    for (const [v, x] of this.views) if (x.kind === 'page' && !x.view.webContents.isDestroyed()) { const text = await x.view.webContents.executeJavaScript('window.pylonDraft ? window.pylonDraft() : ""').catch(() => ''); if (text) out.push({ v, text: String(text) }); }
+    return out;
   }
   // The other Pylon goes on alone.
   async end() {
     if (this.ended) return;
-    if (this.link.isOpen && this.state === 'on') { await this.settle(); await Promise.race([this.link.call('leave').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
+    if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
     clearTimeout(this.lostT);
     this.link.end();

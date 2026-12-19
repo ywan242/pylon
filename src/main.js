@@ -7498,6 +7498,7 @@ async function pageCommand(t, cmd, arg) {
       if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
       return true;
     }
+    case 'draft-held': return devices.home.draft(t.wc);
     case 'devices-state': return devices.view();
     case 'devices-open': send('device-dialog', { step: a === 'type' ? 'type' : 'code' }); return true;
     case 'devices-disconnect': return devices.disconnect(String(a));
@@ -8855,7 +8856,9 @@ function makeDevices() {
       invoke: (ch, e, cmd, arg) => asked(ch, e, cmd, arg),
       get: (scheme, req) => (scheme === 'app' ? (apps ? apps.serve(req) : new Response('', { status: 404 })) : internal(req)),
       layout: () => { layout(); stack(); },
-      settle: async () => { if (voice) voice.stop(); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); own(); },
+      settle: async () => { if (voice) voice.stop(); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t)));
+        for (const t of tabs.all()) if (kindOf(t) === 'task' && !t.wc.isDestroyed()) { const text = await Promise.race([t.wc.executeJavaScript('window.pylonDraft ? window.pylonDraft() : ""').catch(() => ''), new Promise((r) => setTimeout(r, 1000))]); if (text) devices.home.held.set(t.wc.id, String(text)); }
+        own(); },
       back: (slept) => { if (voice) voice.stop(); own(); for (const wc of slept) if (!wc.isDestroyed()) wc.reload(); note.webContents.once('did-finish-load', notesAgain); layout(); stack(); pushState(); applyAppearance(); },
       fresh: (wc) => { if (wc === note.webContents) notesAgain(); else pushState(); },
       focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },

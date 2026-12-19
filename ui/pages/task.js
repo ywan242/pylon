@@ -1957,14 +1957,23 @@ api.on('pane', (p) => {
 });
 window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
 
+// What's typed and not sent yet comes along when Pylon is used on another Mac, or here again (src/home.js).
+const typingBox = () => $('replyText') || $('prompt');
+window.pylonDraft = () => (typingBox() ? typingBox().value : '');
+async function takeDraft() {
+  const text = await call('draft-held').catch(() => ''), box = text && typingBox();
+  if (!box || box.value) return;
+  box.value = text; box.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, as on a new task.
-  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); return; }
+  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); takeDraft(); return; }
   // Drawn at once, to type in; the model is filled in when the agents are found.
   const full = call('agents-ready').catch(() => null);
   [T.conns, T.ready, T.recent, T.start, T.here] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start'), call('ws-shown')]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
-  buildNew();
+  buildNew(); takeDraft();
   const r = await full;
   if (r) { T.ready = r; if (T.task) renderTask(); else agentHow(); }
 })();
