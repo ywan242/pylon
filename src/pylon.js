@@ -628,9 +628,17 @@ any other, in any workspace.
                                              An agent in another workspace gets a copy of just that.
                                              If it has to wait for the user, you get a message saying
                                              for what: tell them
-  pyl agents new "<name>" --about "<what it's for>" [--in <workspace>] [--under <agent>]
+  pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
+      [--in <workspace>] [--under <agent>] [--attach "<name>"|<path>]
                                              suggest a new agent: the user sees it on a card and
-                                             decides. Suggest one only for a topic that will go on
+                                             decides. Suggest one only for a topic that will go on.
+                                             --handover is its first message, from you, and it says
+                                             hello to the user from it. A first line that says what
+                                             it's about, then: what the user asked for, in their own
+                                             words; what you found (connections and what each can do,
+                                             files, limits); what's decided; what's still open. Only
+                                             what you know, no secrets. A long one:
+                                             --handover "$(cat handover.md)"
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves. Nothing is deleted: its conversation, memory and
                                              files are kept
@@ -2735,7 +2743,7 @@ function makePylon(o) {
   /* ---------- Agents: pyl agents ---------- */
   // Agents are tasks that never end (kind 'agent'): their own conversation, memory and folder, in a
   // workspace, maybe under another agent. Any agent reaches any other, whatever its workspace.
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" [--in <workspace>] [--under <agent>] | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -2754,7 +2762,7 @@ function makePylon(o) {
     let sub = argv[0];
     if (!sub || sub === 'list' || sub === 'ls') {
       const live = agentsAll().filter((t) => !t.archived);
-      if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>"', code: 0 };
+      if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' : '';
@@ -2780,12 +2788,18 @@ function makePylon(o) {
     }
     if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
     if (sub === 'new' || sub === 'add' || sub === 'create') {
-      const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under');
-      const rest = argv.slice(1), name = rest.filter((a, i) => !/^--(about|in|under)$/.test(a) && !/^--(about|in|under)$/.test(rest[i - 1] || '')).join(' ').trim();
+      const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
+      const opt = /^--(about|in|under|handover)$/;
+      const rest = argv.slice(1), name = rest.filter((a, i) => !opt.test(a) && !opt.test(rest[i - 1] || '')).join(' ').trim();
+      if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL.replace('Nothing was sent', 'No agent was made'), code: 64 };
       if (!name || !about) return { out: `Give it a name and say what it's for: ${AGENTS_USAGE}`, code: 64 };
       const up = under ? agentBy(under) : null;
       if (under && !up) return { out: `No agent “${under}” to put it under. pyl agents lists them.`, code: 64 };
-      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '' }, who, ctx);
+      // Made by an agent, it gets what that one knows: it would begin cold otherwise, and so would the user.
+      if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
+        return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: --handover "$(cat handover.md)". --attach sends a design, note, sheet or file with it.`, code: 64 };
+      }
+      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', handover }, who, ctx);
     }
     if (sub === 'archive' || sub === 'restore') {
       const t = agentBy(argv[1], sub === 'restore');

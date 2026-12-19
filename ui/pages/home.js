@@ -296,9 +296,9 @@ document.addEventListener('click', (e) => {
   if (go && !SEL.size) { call({ talk: 'conn-setup-open', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
   const pb = e.target.closest('[data-pick]');
   if (pb) { e.preventDefault(); pick(pb.dataset.pick.split(' '), e); return; }
-  // While picking (or with ⌘ or ⇧), a click on a row picks it rather than opening it.
-  const pr = VIEW === 'conns' && (SEL.size || e.metaKey || e.shiftKey) && e.target.closest('.conns [data-conn], .conns [data-ids]');
-  if (pr) { pick(rowIds(pr), e); return; }
+  // While picking (or with ⌘ or ⇧), or beside its box, a click on a row picks it rather than opening it.
+  const pr = VIEW === 'conns' && e.target.closest('.conns [data-conn], .conns [data-ids]');
+  if (pr && (SEL.size || e.metaKey || e.shiftKey || (e.detail && e.clientX < pr.getBoundingClientRect().left))) { pick(rowIds(pr), e); return; }
   if (VIEW === 'conns') {
     const pa = e.target.closest('[data-act^="pick-"]');
     if (pa) {

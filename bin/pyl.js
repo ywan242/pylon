@@ -200,7 +200,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
   }
   const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', turn: process.env.PYL_TURN || '', cwd: process.cwd(), quiet: quiet() };
-  if ((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) {
+  if (((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) || (argv[0] === 'agents' && /^(new|add|create)$/.test(argv[1] || ''))) {
     const { rest, files, attach } = takeFiles(argv);
     if (files.length || attach.length) Object.assign(body, { argv: rest, files, attach });
   }

@@ -94,6 +94,9 @@ function md(text) {
         const from = ol ? Number(/\d+/.exec(lines[0])[0]) : 1; // numbered as written: a list may go on from an earlier one
         return `<${ol ? 'ol' : 'ul'}${from !== 1 ? ` start="${from}"` : ''}>${lines.map((l) => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`).join('')}</${ol ? 'ol' : 'ul'}>`;
       }
+      // A list right under its line of text, with no blank line between.
+      const li = lines.findIndex((_, j) => j && lines.slice(j).every((l) => /^\s*([-*]|\d+\.)\s+/.test(l)));
+      if (li > 0) return md(lines.slice(0, li).join('\n')) + md(lines.slice(li).join('\n'));
       if (/^#{1,4}\s/.test(lines[0])) return `<p><b>${inline(lines[0].replace(/^#+\s*/, ''))}</b>${lines.length > 1 ? '<br>' + lines.slice(1).map(inline).join('<br>') : ''}</p>`;
       return `<p>${lines.map(inline).join('<br>')}</p>`;
     }).join('');

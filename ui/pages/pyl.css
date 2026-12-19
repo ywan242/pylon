@@ -41,10 +41,12 @@ body { min-height: 100vh; }
 .crow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .crow:only-child { border-radius: var(--r-lg); }
 .crow:focus-visible { outline-offset: -2px; }
-.crow .cpick { position: absolute; left: var(--s-3); margin: 2px; opacity: 0; z-index: 1; transition: opacity var(--d-fast) var(--ease-out); }
+@media (max-width: 719px) { html:has(.conns) { --page-side: 30px; } .chh .ui-search.ui-search { width: 128px; } } /* room for the boxes */
+/* The box to pick it stands in the margin beside the card, so nothing in the row gives way to it.
+   ::before: the way there is the row's too, so the box doesn't go as the pointer comes. */
+.crow:has(.cpick)::before { content: ""; position: absolute; left: -20px; width: 20px; top: 0; bottom: 0; }
+.crow .cpick { position: absolute; left: -20px; margin: 2px; opacity: 0; z-index: 1; transition: opacity var(--d-fast) var(--ease-out); }
 .crow:hover .cpick, .conns.picking .cpick, .crow .cpick:focus-visible { opacity: 1; }
-.crow .cpick + .chip { transition: opacity var(--d-fast) var(--ease-out); }
-.crow:hover .cpick + .chip, .conns.picking .cpick + .chip, .crow .cpick:focus-visible + .chip { opacity: 0; }
 .crow.picked, .crow.picked:hover, .crow.csub.picked { background: var(--accent-soft); }
 .pickbar { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 4px var(--s-2) 4px var(--s-3); border-radius: var(--r-lg); background: var(--accent-soft); }
 .pickbar b { font-weight: var(--w-title); color: var(--accent-text); margin-right: var(--s-1); }
