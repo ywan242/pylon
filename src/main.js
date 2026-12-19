@@ -2124,7 +2124,7 @@ async function shareCommand(cmd, a) {
   }
   if (cmd === 'share-copy') { const s = share.S.get(String(a.id)); if (!s) throw new Error('Not shared any more.'); clipboard.writeText(share.link(s, a.as === 'edit' && share.canEdit(s))); return true; }
   if (cmd === 'share-stop') return share.stop(String(a.id));
-  if (cmd === 'share-paste') { const link = String(a.link || (await clipboard.readText()) || '').trim(); if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
+  if (cmd === 'share-paste') { const link = String(a.link || (await clipboard.readText()) || '').trim(); linksOffered.delete(link); if (offerConnect(link)) return true; if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
   return null;
 }
 function openShared(v) {
@@ -2166,7 +2166,41 @@ async function offerShare(link) {
 }
 // pylon://share?u=… from the relay's page in another browser.
 const linksEarly = [];
-app.on('open-url', (e, url) => { e.preventDefault(); if (share) offerShare(url); else linksEarly.push(url); });
+const linkOpened = (url) => { if (!offerConnect(url)) offerShare(url); };
+app.on('open-url', (e, url) => { e.preventDefault(); if (share && devices && devices.began) linkOpened(url); else linksEarly.push(url); });
+// A link that connects this Mac to another one's Pylon (src/devices.js): the window asks once. Only
+// Connect there uses the link up, never a page that opens or a preview. → true: it was one
+function offerConnect(link) {
+  const x = devices && devices.linkOpened(link);
+  if (!x) return false;
+  if (Date.now() - (linksOffered.get(link) || 0) < 5000) return true;
+  linksOffered.set(link, Date.now());
+  (async () => {
+    // Another Mac's Pylon is shown: asked in its window, if that Pylon knows how; else in this one's own.
+    const T = devices.there, wc = T && T.state === 'on' ? T.shell('index.html') : null;
+    const there = wc && await wc.executeJavaScript("typeof dvLinkOpened === 'function'").catch(() => false);
+    if (T && !there) await devices.showHere();
+    if (there) { T.win.show(); T.win.focus(); wc.send('device-dialog', Object.assign({ step: 'open' }, x)); return; }
+    if (usedThere()) return; // (this Mac is covered: it's used from another one)
+    bringUp(); send('device-dialog', Object.assign({ step: 'open' }, x));
+  })().catch((e) => console.error('Devices:', e.message));
+  return true;
+}
+async function linkJoin() {
+  const at = devices.asked && `/c/${devices.asked.room}`, r = await devices.linkJoin();
+  // The link's own page, if it was opened here, has done its job.
+  if (r.name && at) for (const t of tabs.all().slice()) if (t.wc.getURL().includes(at)) tabs.close(t.id);
+  return r;
+}
+// Who connected with this Mac's link, as a card, when its window isn't covered by them (the cover says it then).
+let connectedCard = null;
+function connectedNotice() {
+  const n = !usedThere() && devices.notice();
+  if (connectedCard && (!n || connectedCard.of !== n.id)) { const c = connectedCard; connectedCard = null; answer(c.id, 'moved'); }
+  if (!n || connectedCard) return;
+  const c = connectedCard = { of: n.id };
+  c.id = prompt({ tone: 'done', title: `${n.name} connected with your link`, detail: 'It can use this whole Pylon.', buttons: [{ id: 'off', label: 'Disconnect' }] }, (choice) => { if (choice === 'moved') return; connectedCard = null; devices.noticeDone(choice === 'off'); });
+}
 
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
@@ -8340,6 +8374,10 @@ async function command(cmd, arg) {
     case 'keep-awake': settings.set('keepAwake', !!arg); return true;
     case 'device-join': return devices.join(String(arg || ''), () => send('devices', { wait: true }));
     case 'device-join-end': return devices.joinEnd();
+    case 'device-link': return devices.link().then((r) => { if (r.made) clipboard.writeText(r.url); return r; }).catch((e) => ({ error: e.message }));
+    case 'device-link-copy': return devices.link().then((r) => { clipboard.writeText(r.url); return true; });
+    case 'device-link-cancel': return devices.linkCancel();
+    case 'device-link-join': return linkJoin();
     case 'devices-open': openSettings('devices'); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
@@ -8835,6 +8873,7 @@ function asked(ch, e, cmd, arg) {
     if (ch === 'ui' && cmd === 'devices-menu') return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => T.ask(e.sender, 'ui', 'devices-open').catch(() => {}));
     if (ch === 'ui' && cmd === 'device-join') return devices.join(String(arg || ''), () => e.sender.send('devices', { wait: true }));
     if (ch === 'ui' && cmd === 'device-join-end') return devices.joinEnd();
+    if (ch === 'ui' && cmd === 'device-link-join') return linkJoin();
     return T.ask(e.sender, ch, cmd, arg);
   }
   if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
@@ -8846,6 +8885,7 @@ function asked(ch, e, cmd, arg) {
 function awayCommand(wc, cmd) {
   const T = devices.there, over = T && wc === T.over.webContents;
   if (cmd === 'away-here') { if (over) T.again().catch((e) => console.error('Devices:', e.message)); else devices.home.drop(true); }
+  else if (/^away-link-/.test(cmd) && !over) devices.noticeDone(cmd === 'away-link-off');
   else if (cmd === 'away-try' && over) T.link.now();
   else if (cmd === 'away-local' && over) devices.showHere();
   else if (cmd === 'away-back' && T) { const f = T.of(wc); if (f) T.tell('webback', { v: f.v }); }
@@ -8998,7 +9038,7 @@ async function start() {
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
     onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
-    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && parseLink(t.wc.getURL())) offerShare(t.wc.getURL()); },
+    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && (parseLink(t.wc.getURL()) || /\/c\/[^#]+#/.test(t.wc.getURL()))) linkOpened(t.wc.getURL()); },
     onVisit: (url, title) => {
       settings.visit(url, title);
       if (title === undefined && /^https?:/.test(url)) for (const t of tabs.all()) if (t.wc.getURL() === url && t.wc.getZoomLevel() === 0) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
@@ -9117,7 +9157,6 @@ async function start() {
   // Sharing: links from other Pylons (pylon://share in another browser, or opened here).
   if (app.isPackaged && !process.env.PYLON_DATA_DIR) app.setAsDefaultProtocolClient('pylon');
   startSharing();
-  for (const u of linksEarly.splice(0)) offerShare(u);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
@@ -9355,7 +9394,14 @@ async function start() {
     openHome();
   }
 
+  devices.on('link', (x) => send('devices', { link: x }));
+  // (As it connects it takes the window a moment later: the card only when it doesn't.)
+  devices.on('notice', () => { if (devices.home.cover) devices.home.covered(); else setTimeout(connectedNotice, devices.notice() ? 6000 : 0); });
+  devices.home.on('change', () => setTimeout(connectedNotice, 500));
   devices.start();
+  devices.began = true;
+  connectedNotice();
+  for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
   win.on('focus', () => { giveKeys(tabs && tabs.active); shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   // No coding agent signed in: Set up, unless something else was opened meanwhile.

@@ -78,6 +78,13 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #dvForm .awake { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--text-dim); }
 #dvForm .waitl { display: flex; align-items: center; gap: var(--s-2); }
 #dvForm .back { margin-right: auto; }
+#dvForm .alt { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-5); padding-top: 14px; border-top: 1px solid var(--line); color: var(--text-dim); }
+#dvForm .alt .ui-button { flex: none; }
+#dvForm .lk { display: flex; gap: var(--s-2); margin: var(--s-4) 0 var(--s-2); }
+#dvForm .lk input { flex: 1; min-width: 0; font: var(--t-sm) var(--mono); color: var(--text-dim); text-overflow: ellipsis; }
+#dvForm .lk .ui-button { min-width: 92px; justify-content: center; }
+#dvForm .lk .ok svg { color: var(--ok); }
+#dvForm .warn { margin-top: var(--s-4); color: var(--text); }
 .sechead { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 10px 0 18px; color: var(--side-faint); font-size: var(--t-sm); font-weight: var(--w-label); }
 .sechead.gap { margin-top: 14px; }
 .sechead .heads { display: flex; gap: 2px; }

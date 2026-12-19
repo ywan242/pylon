@@ -5,6 +5,9 @@ own window. Nothing is copied. One device uses it at a time; the home's window i
 
 - `src/link.js`: pairing with an 8-character code, and the sealed channel over the relay's passing
   notes. The relay sees sizes and times, never the contents. Each connection makes new keys.
+  Or with a link (`<relay>/c/<id>#<secret>.<until>.<name>`): it works for a day, once, and connects who
+  opens it without a yes on the home. What's after the # never reaches the relay. The link is kept in
+  devices.json, so it waits over new starts; only Connect in the other Pylon uses it up.
 - `src/home.js`: the home's side. Each of Pylon's own views (its layer, its pages, not websites) has a
   copy on the other Mac, at the same place. What a page there asks is done here as if this Mac's copy
   had asked; what Pylon says to a page goes there. This Mac's copy of it sleeps (its requests are
@@ -24,4 +27,5 @@ Worth knowing when you change something:
 - Not over the connection yet: websites (a page says where they are), windows of their own, Touch ID
   (it's asked on the home; a card there says so).
 - To test: one test copy can connect to itself. Run `relay/server.js`, set it as the relay in
-  Settings, show a code, and `api.invoke('device-join', code)` in the same window.
+  Settings, show a code, and `api.invoke('device-join', code)` in the same window. A link: open it in a
+  tab; the window says it's for another Mac, so `DV.fault = ''; dvDraw()` there, then Connect.

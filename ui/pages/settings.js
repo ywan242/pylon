@@ -261,7 +261,7 @@ function renderDevices() {
   let h = head('Devices', 'Use one Pylon from several devices. Agents, files and sign-ins stay on the Mac they’re on.');
   if (!D) { $('devices').innerHTML = h; return; }
   const one = (x, kind, sub) => (S.unplug === x.id
-    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? 'It can’t open this Pylon again until you add it with a new code.' : 'This Mac can’t open its Pylon again until you type a new code.', btn('Cancel', 'dev-keep', {}, 'quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'danger'))
+    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? 'It can’t open this Pylon again until you add it with a new code or link.' : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'danger'))
     : `<div class="row dev">${LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id })}</div></div>`);
   if (D.devices.length) h += `<div class="group">${D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')}</div>`;
   if (D.homes.length) h += `<div class="group">${D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}`)).join('')}</div>`;

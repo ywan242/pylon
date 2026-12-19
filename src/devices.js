@@ -1,12 +1,12 @@
 'use strict';
 // This Pylon's devices: the Macs that may use it (home.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
-const { app, Menu, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { app, Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
-const { Offer, join, deviceName } = require('./link');
+const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName } = require('./link');
 const { Home } = require('./home');
 const { There } = require('./there');
 
@@ -17,15 +17,18 @@ class Devices extends EventEmitter {
     this.o = o;
     this.there = null;
     this.offer = null; this.joining = null;
-    this.home = new Home(o.home);
+    this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
+    this.asked = null; // a link opened here: read, not used yet
+    this.home = new Home(Object.assign({ notice: () => this.notice() }, o.home));
     this.home.on('change', () => { const d = this.home.user && this.device(this.home.user.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
-    this.data = { devices: [], homes: [], shown: '' };
+    this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
   }
   start() {
     for (const d of this.data.devices) this.home.add(d);
+    if (this.data.link) this.linkWait();
     this.awake();
     if (this.data.shown && this.homeOf(this.data.shown)) this.show(this.data.shown);
   }
@@ -38,12 +41,14 @@ class Devices extends EventEmitter {
   view() {
     const on = this.home.user;
     return { mac: this.name(), on: on ? on.name : '', awake: !!this.o.settings.get('keepAwake'),
+      // (When it ends, never the link itself: this goes to many places.)
+      link: this.data.link ? { until: this.data.link.until } : null,
       devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, last: d.last || 0, now: !!on && on.id === d.id })),
       homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
   }
   // Only while it's plugged in, and something can reach it.
   awake() {
-    const want = !!this.o.settings.get('keepAwake') && this.data.devices.length > 0 && !powerMonitor.isOnBatteryPower();
+    const want = !!this.o.settings.get('keepAwake') && (this.data.devices.length > 0 || !!this.data.link) && !powerMonitor.isOnBatteryPower();
     if (want && this.block === undefined) this.block = powerSaveBlocker.start('prevent-app-suspension');
     else if (!want && this.block !== undefined) { powerSaveBlocker.stop(this.block); this.block = undefined; }
   }
@@ -57,10 +62,7 @@ class Devices extends EventEmitter {
     f.on('code', (code) => say({ code }));
     f.on('end', (why) => { if (this.offer === f) { this.offer = null; this.answer = null; say({ end: why || 'ended' }); } });
     f.on('done', (r) => {
-      const d = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
-      this.data.devices.push(d); this.save();
-      this.home.add(d); this.awake();
-      say({ done: d.name });
+      say({ done: this.added(r).name });
       this.o.changed();
     });
     try { await f.start(); } catch (e) { this.offerEnd(); throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); }
@@ -68,10 +70,64 @@ class Devices extends EventEmitter {
   }
   offerAnswer(yes) { const a = this.answer; this.answer = null; if (a) a(!!yes); return !!a; }
   offerEnd() { const f = this.offer; this.offer = null; if (this.answer) { this.answer(false); this.answer = null; } if (f) f.end(); return true; }
+  added(r) {
+    const d = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
+    this.data.devices.push(d); this.save();
+    this.home.add(d); this.awake();
+    return d;
+  }
+
+  /* With a link: it waits a day, over new starts of Pylon too, and connects who opens it without asking. */
+  // → { url, until, made (just now: it's copied) }. One at a time: asked again, it's the one that waits.
+  async link() {
+    if (!this.o.safe.isEncryptionAvailable() || this.shut) throw new Error('Pylon can’t open its Keychain, where the link’s key is kept.');
+    const made = !this.data.link;
+    if (made) {
+      this.making = this.making || LinkOffer.make(this.o.relay()).finally(() => { this.making = null; });
+      const L = await this.making.catch(() => { throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); });
+      if (this.data.link !== L) { this.data.link = L; this.save(); this.linkWait(); this.awake(); this.o.changed(); }
+    }
+    const L = this.data.link;
+    return { url: makeLink(Object.assign({ name: this.name() }, L)), until: L.until, made };
+  }
+  linkWait() {
+    const L = this.data.link;
+    const w = this.waiting = new LinkOffer({ link: L, name: this.name(), done: (r) => {
+      // One save for both: the link is used, the device is there.
+      this.data.link = null;
+      const d = this.added(r);
+      this.data.notice = d.id; this.save();
+      this.emit('link', { used: d.name });
+      this.said(d);
+      this.o.changed();
+    } });
+    w.on('end', (why) => {
+      if (this.waiting === w) this.waiting = null;
+      if (this.data.link !== L) return;
+      this.data.link = null; this.save(); this.awake();
+      this.emit('link', { end: why });
+      this.o.changed();
+    });
+    w.start();
+  }
+  linkCancel() { if (this.waiting && this.data.link) this.waiting.end('cancelled'); return true; }
+  // Who connected with the link, until the user here has seen it: over the cover while it's used there
+  // (ui/pages/away.js), as a card otherwise (main.js), and as a notification behind other windows.
+  notice() { const d = this.device(this.data.notice); return d ? { id: d.id, name: d.name } : null; }
+  noticeDone(off) { const n = this.notice(); this.data.notice = ''; this.save(); if (n && off) this.disconnect(n.id); this.emit('notice'); return true; }
+  said(d) {
+    this.emit('notice');
+    const win = this.o.win();
+    if (!Notification.isSupported() || (win && !win.isDestroyed() && win.isFocused())) return;
+    const n = this.told = new Notification({ title: `${d.name} connected with your link`, body: 'It can use this whole Pylon.' });
+    n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { w.show(); w.focus(); } });
+    n.show();
+  }
   disconnect(id) {
     const d = this.device(id);
     if (!d) return false;
     this.data.devices = this.data.devices.filter((x) => x !== d);
+    if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
     this.save(); this.home.remove(d); this.awake(); this.o.changed();
     return true;
   }
@@ -83,13 +139,38 @@ class Devices extends EventEmitter {
     try {
       const r = await join({ relay: this.o.relay(), code, name: this.name(), kind: 'mac', step, signal: stop.signal });
       if (stop.signal.aborted) return { ended: true };
-      const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0 };
-      this.data.homes.push(h); this.save();
-      setImmediate(() => this.show(h.id).catch((e) => console.error('Devices:', e)));
-      return { name: h.name };
+      return { name: this.joined(r).name };
     } catch (e) {
       if (stop.signal.aborted) return { ended: true };
       return { error: ['wrong', 'old', 'no', 'busy', 'offline'].includes(e.code) ? e.message : 'Pylon’s relay can’t be reached. Check the internet connection and try again.', code: e.code || '' };
+    } finally { if (this.joining === stop) this.joining = null; }
+  }
+  joined(r, said) {
+    const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0 };
+    this.data.homes.push(h); this.save();
+    setImmediate(() => this.show(h.id, said).catch((e) => console.error('Devices:', e)));
+    return h;
+  }
+  // A link opened here: only read (nothing is used up by that). → { name, until, fault } or null: not one.
+  linkOpened(text) {
+    const L = parseConnect(text);
+    if (!L || (!/^https:/.test(L.relay) && L.relay !== String(this.o.relay()).replace(/\/+$/, ''))) return null;
+    this.asked = L;
+    const mine = this.data.link && this.data.link.room === L.room;
+    return { name: L.name, until: L.until, fault: mine ? 'mine' : Date.now() >= L.until ? 'old' : '' };
+  }
+  async linkJoin() {
+    this.joinEnd();
+    const L = this.asked, stop = this.joining = new AbortController();
+    if (!L) return { fault: 'used' };
+    try {
+      const r = await joinLink(L, { name: this.name(), kind: 'mac', signal: stop.signal });
+      if (stop.signal.aborted) return { ended: true };
+      this.asked = null;
+      return { name: this.joined(r, true).name };
+    } catch (e) {
+      if (stop.signal.aborted) return { ended: true };
+      return { fault: ['old', 'used', 'offline'].includes(e.code) ? e.code : 'net' };
     } finally { if (this.joining === stop) this.joining = null; }
   }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
@@ -102,13 +183,14 @@ class Devices extends EventEmitter {
     return true;
   }
   // Pylon's window shows that Mac's. This one's goes on behind it: its own agents, its own devices.
-  async show(id) {
+  // said: it just connected with a link, and says so once it's there.
+  async show(id, said) {
     const h = this.homeOf(id), win = this.o.win();
     if (!h || (this.there && this.there.home.id === id)) return;
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds }, this.o.there));
+    const T = this.there = new There(Object.assign({ home: h, bounds, said }, this.o.there));
     T.on('reached', (name) => { if (name) h.name = name; this.save(); });
     T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
     T.on('close', () => app.quit());

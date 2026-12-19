@@ -179,9 +179,11 @@ class Home extends EventEmitter {
     this.o.back(slept);
     this.emit('change');
   }
+  // Who connected with a link, said over the cover until it's closed there (devices.js, notice).
+  notice() { const n = this.o.notice && this.o.notice(); return n ? `&link=${encodeURIComponent(n.name)}` : ''; }
   covered() {
     const win = this.o.win();
-    const url = `browser://away/?state=taken&by=${encodeURIComponent(this.user.name)}&here=1`;
+    const url = `browser://away/?state=taken&by=${encodeURIComponent(this.user.name)}&here=1${this.notice()}`;
     if (!this.cover) {
       this.cover = new WebContentsView({ webPreferences: { partition: this.o.partition, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
       this.cover.setBackgroundColor(this.o.bg());

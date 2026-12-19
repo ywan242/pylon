@@ -76,6 +76,7 @@ class There extends EventEmitter {
     this.emit('reached', r.name);
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
     this.say('on');
+    if (this.o.said) { this.o.said = false; this.hello(); }
     if (r.again) for (const [v, x] of this.views) if (x.asked) { x.asked = false; this.tell('loaded', { v }); }
   }
   // Use it here, when it was taken there.
@@ -83,7 +84,7 @@ class There extends EventEmitter {
 
   /* ---------- What's over it: connecting, lost, can't be reached, taken ---------- */
   say(state) {
-    clearTimeout(this.lostT);
+    clearTimeout(this.lostT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
     if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
     const show = state !== 'on';
@@ -97,9 +98,18 @@ class There extends EventEmitter {
     if (show && this.win.isFocused()) this.over.webContents.focus();
     this.emit('change');
   }
+  // “Connected to …”, for a moment, over what it shows: only as big as its words need.
+  hello() {
+    this.over.setBackgroundColor('#00000000');
+    this.over.webContents.loadURL(`browser://away/?state=connected&name=${encodeURIComponent(this.home.name)}`).then(() => {
+      if (this.state !== 'on' || this.ended) return;
+      this.small = true; this.over.setVisible(true); this.fitOver();
+      this.helloT = setTimeout(() => { if (!this.small || this.ended) return; this.small = false; this.over.setVisible(false); this.fitOver(); }, 4000);
+    }, () => {});
+  }
   fitOver() {
     const [w, h] = this.win.getContentSize(), cv = this.win.contentView;
-    this.over.setBounds({ x: 0, y: 0, width: w, height: h });
+    this.over.setBounds(this.small ? { x: Math.round(w / 2 + 112 - 220), y: 44, width: 440, height: 64 } : { x: 0, y: 0, width: w, height: h });
     if (this.over.getVisible() && cv.children[cv.children.length - 1] !== this.over) cv.addChildView(this.over);
   }
 

@@ -660,13 +660,17 @@ $('wsModal').addEventListener('mousedown', (e) => { if (e.target === $('wsModal'
 /* ---------- Connect a device: this Pylon on another Mac, or another Mac's here (src/devices.js) ---------- */
 // One window, one step at a time: the choices, then the code this Mac shows and its question, or the
 // code typed from the other one. from: the choice a step was opened from (Settings opens one straight).
-const DV = { step: '', from: false, code: '', typed: '', name: '', err: '', busy: false, awake: false, run: 0 };
+// Or a link (“Get a link”) that waits a day; and the same link, opened on the other Mac: asked once.
+const DV = { step: '', from: false, code: '', typed: '', name: '', err: '', busy: false, awake: false, run: 0, url: '', until: 0, copied: false, making: false, fault: '', lerr: '', linkFrom: '' };
 const DEV = { code: () => (S && S.devices && S.devices.on ? `Use ${S.devices.mac}’s Pylon on another device` : 'Use this Pylon on another device'), type: 'Use another Mac’s Pylon here' };
 const dvSvg = (d, n) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const LAPTOP = '<rect x="3.2" y="3.2" width="9.6" height="6.8" rx="1.2"/><path d="M1.8 12.6h12.4"/>', TWO = '<path d="M8.6 10.4H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2h7.4A1.2 1.2 0 0 1 12 4.4M1.6 12.8h7"/><rect x="10.4" y="6.4" width="4" height="6.8" rx="1"/>';
+const LAPTOP = '<rect x="3.2" y="3.2" width="9.6" height="6.8" rx="1.2"/><path d="M1.8 12.6h12.4"/>', TWO = '<path d="M8.6 10.4H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2h7.4A1.2 1.2 0 0 1 12 4.4M1.6 12.8h7"/><rect x="10.4" y="6.4" width="4" height="6.8" rx="1"/>', LINKED = '<path d="M6.9 9.1a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7M9.1 6.9a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7"/>', TICK = '<path d="M3.5 8.5l3 3 6-7"/>';
+// “21 hours”, and under an hour “12 minutes”.
+const dvLeft = (until) => { const m = Math.max(1, Math.ceil((until - Date.now()) / 60000)), h = Math.ceil(m / 60), n = m < 60 ? m : h; return `${n} ${m < 60 ? 'minute' : 'hour'}${n === 1 ? '' : 's'}`; };
+const dvWaits = () => (S && S.devices && S.devices.link && S.devices.link.until > Date.now() ? S.devices.link : null);
 function deviceDialog(step) {
   closeAgent(); closeWs(); if (!$('modal').hidden) closeAdd();
-  Object.assign(DV, { step: '', from: !step, pick: 'code' });
+  Object.assign(DV, { step: '', from: !step, pick: !step && dvWaits() ? 'link' : 'code' });
   $('dvModal').hidden = false;
   document.body.classList.add('over');
   api.invoke('overlay', { on: true, keep: true, keys: true });
@@ -676,8 +680,8 @@ function dvEnds() { DV.run++; if (['code', 'ask'].includes(DV.step)) api.invoke(
 async function dvGo(step) {
   dvEnds();
   const run = DV.run;
-  Object.assign(DV, { step, code: '', typed: '', err: '', busy: false });
-  if (step === 'code' || step === 'type') DV.pick = step;
+  Object.assign(DV, { step, code: '', typed: '', err: '', busy: false, making: false, copied: false });
+  if (['code', 'type', 'link'].includes(step)) DV.pick = step;
   dvDraw();
   if (step !== 'code') return;
   const r = await api.invoke('device-offer').catch((e) => ({ error: plainErr(e) }));
@@ -685,20 +689,65 @@ async function dvGo(step) {
   if (r.error) DV.err = r.error; else DV.code = DV.code || r.code;
   dvDraw();
 }
+// Made (and copied) the first time; after that, the one that waits. The code stays up until it's there.
+async function dvGetLink() {
+  const run = DV.run, from = DV.step;
+  DV.making = true; DV.lerr = '';
+  if (from === 'code') dvDraw();
+  const r = await api.invoke('device-link').catch((e) => ({ error: plainErr(e) }));
+  if (run !== DV.run || $('dvModal').hidden) return;
+  DV.making = false;
+  if (r.error) { if (from === 'code') { DV.lerr = r.error; dvDraw(); } else sideToast(r.error); return; }
+  dvEnds();
+  Object.assign(DV, { step: 'link', linkFrom: from, url: r.url, until: r.until, copied: !!r.made, err: '' });
+  if (S.devices) S.devices.link = { until: r.until };
+  dvDraw();
+}
+// A link opened on this Mac (main.js, offerConnect): x is { name, until, fault }, never the link itself.
+function dvLinkOpened(x) {
+  deviceDialog('open');
+  Object.assign(DV, { name: x.name, until: x.until, fault: x.fault || '' });
+  dvDraw();
+}
+async function dvLinkJoin() {
+  const run = ++DV.run;
+  DV.busy = true; DV.fault = '';
+  dvDraw();
+  const r = await api.invoke('device-link-join').catch(() => ({ fault: 'net' }));
+  if (run !== DV.run || $('dvModal').hidden) return;
+  DV.busy = false;
+  if (r && (r.name || r.ended)) { closeDevice(); return; } // its window takes this one's place
+  DV.fault = (r && r.fault) || 'net'; dvDraw();
+}
+function dvFault() {
+  const n = esc(DV.name), close = (c) => `<button type="button" class="ui-button lg${c}" data-dv="close">Close</button>`;
+  const left = DV.until > Date.now() ? ` The link still works for ${dvLeft(DV.until)}.` : '';
+  const [t, p, again] = {
+    old: ['This link has run out', `It worked for 24 hours. Get a new one on ${n}.`],
+    used: ['This link doesn’t work any more', `It was used or cancelled. Get a new one on ${n}.`],
+    mine: ['This link is for another Mac', 'Open it on the Mac you want to use this Pylon from.'],
+    offline: [`${n} can’t be reached`, `It may be asleep, off or offline.${left}`, true],
+    net: [`${n} can’t be reached`, `Check the internet connection on this Mac.${left}`, true],
+  }[DV.fault];
+  return `<h2 id="dvTitle">${t}</h2><p>${p}</p><div class="ui-actions">${close(again ? '' : ' primary')}${again ? '<button type="button" class="ui-button primary lg" data-dv="join">Try again</button>' : ''}</div>`;
+}
 function dvDraw() {
   const chev = `<em>${dvSvg('<path d="M6.2 4l4 4-4 4"/>', 14)}</em>`, back = DV.from ? '<button type="button" class="ui-button lg back" data-dv="back">Back</button>' : '', cancel = '<button type="button" class="ui-button lg" data-dv="close">Cancel</button>';
   const opt = (k, ic, t, d) => `<button type="button" class="chc ${DV.pick === k ? 'on' : ''}" data-dv="${k}">${dvSvg(ic, 20)}<span><b>${esc(t)}</b><small>${d}</small></span>${chev}</button>`;
   const err = `<div class="ui-error" id="dvErr" role="alert"${DV.err ? '' : ' hidden'}>${esc(DV.err)}</div>`;
+  const alt = () => (DV.err ? '' : `<div class="alt"><span>${DV.lerr ? esc(DV.lerr) : dvWaits() ? `Your link is waiting, ${dvLeft(dvWaits().until)} left` : 'Not at the other Mac now?'}</span><button type="button" class="ui-button" data-dv="getlink"${DV.making ? ' disabled' : ''}>${DV.making ? '<span class="ui-spinner sm"></span>' : ''}${dvWaits() ? 'Show link' : 'Get a link'}</button></div>`);
   const H = {
-    choose: () => `<h2 id="dvTitle">Connect a device</h2><div class="chs">${opt('code', TWO, DEV.code(), 'Shows a code to type on the other Mac.')}${opt('type', MI.mac, DEV.type, 'Type the code the other Mac shows. Nothing is copied.')}</div><div class="ui-actions">${cancel}</div>`,
-    code: () => `<h2 id="dvTitle">${esc(DEV.code())}</h2><p>In the other Mac’s Pylon, choose + and “Connect a device”, then “Use another Mac’s Pylon here”. Type:</p>${DV.err ? err : `<div class="bigc" role="status">${DV.code ? `${DV.code.slice(0, 4)}-${DV.code.slice(4)}` : '<span class="ui-spinner sm"></span>'}</div><div class="ui-note">Works once, for 10 minutes.</div>`}<div class="ui-actions">${back}${DV.err ? '<button type="button" class="ui-button lg" data-dv="code">New code</button>' : ''}${cancel}</div>`,
+    choose: () => `<h2 id="dvTitle">Connect a device</h2><div class="chs">${dvWaits() ? opt('link', LINKED, 'Your link is waiting', `${dvLeft(dvWaits().until)} left. Copy it again, or cancel it.`) : ''}${opt('code', TWO, DEV.code(), 'Shows a code to type on the other Mac.')}${opt('type', MI.mac, DEV.type, 'Type the code the other Mac shows. Nothing is copied.')}</div><div class="ui-actions">${cancel}</div>`,
+    code: () => `<h2 id="dvTitle">${esc(DEV.code())}</h2><p>In the other Mac’s Pylon, choose + and “Connect a device”, then “Use another Mac’s Pylon here”. Type:</p>${DV.err ? err : `<div class="bigc" role="status">${DV.code ? `${DV.code.slice(0, 4)}-${DV.code.slice(4)}` : '<span class="ui-spinner sm"></span>'}</div><div class="ui-note">Works once, for 10 minutes.</div>`}${alt()}<div class="ui-actions">${back}${DV.err ? '<button type="button" class="ui-button lg" data-dv="code">New code</button>' : ''}${cancel}</div>`,
+    link: () => `<h2 id="dvTitle">Open this link on the other Mac</h2><p>It connects that Mac straight away, and works once.</p><div class="lk"><input class="ui-field" id="dvUrl" aria-label="Link" readonly value="${esc(DV.url)}"><button type="button" class="ui-button lg${DV.copied ? ' ok' : ''}" data-dv="copy">${DV.copied ? `${dvSvg(TICK, 16)}Copied` : 'Copy'}</button></div><div class="ui-note">${dvLeft(DV.until)} left</div><p class="warn">Whoever opens it gets this whole Pylon.</p>${S.devices && !S.devices.awake ? `<label class="ui-check-row awake"><input type="checkbox" class="ui-check" id="dvAwakeLink"><span>Keep ${S.devices.on ? esc(S.devices.mac) : 'this Mac'} awake while it’s plugged in, so the link works</span></label>` : ''}<div class="ui-actions"><button type="button" class="ui-button lg back" data-dv="unlink">Cancel link</button><button type="button" class="ui-button primary lg" data-dv="close">Done</button></div>`,
+    open: () => (DV.fault ? dvFault() : `<h2 id="dvTitle">Connect to ${esc(DV.name)}?</h2><p>Its Pylon opens here: agents, files and sign-ins. Nothing is copied.</p><div class="ui-actions"><button type="button" class="ui-button lg" data-dv="close">${DV.busy ? 'Cancel' : 'Not now'}</button><button type="button" class="ui-button primary lg" data-dv="join"${DV.busy ? ' disabled' : ''}>${DV.busy ? 'Connecting…' : 'Connect'}</button></div>`),
     ask: () => `<h2 id="dvTitle">Let ${esc(DV.name)} use this Pylon?</h2><p>It can do everything you can do here: agents, files, sign-ins and approvals.</p><div class="mrow">${dvSvg(LAPTOP, 24)}<b>${esc(DV.name)}</b></div>${S.devices && !S.devices.awake ? '<label class="ui-check-row awake"><input type="checkbox" class="ui-check" id="dvAwake"><span>Keep this Mac awake while it’s plugged in, so it can always be reached</span></label>' : ''}<div class="ui-actions"><button type="button" class="ui-button lg" data-dv="no">Not now</button><button type="button" class="ui-button primary lg" data-dv="yes">Connect</button></div>`,
     type: () => `<h2 id="dvTitle">${DEV.type}</h2><p>In the other Mac’s Pylon, choose + and “Connect a device”, then “Use this Pylon on another device”. Type the code it shows.</p><div class="codein"><input id="dvCode" aria-label="Code" aria-describedby="dvErr" maxlength="16" spellcheck="false" autocapitalize="characters"><div class="cbx" id="dvBoxes"></div></div>${err}<div class="ui-actions">${back}${cancel}<button type="submit" class="ui-button primary lg" id="dvOk" disabled>Connect</button></div>`,
     wait: () => `<h2 id="dvTitle">${DEV.type}</h2><p class="waitl" role="status"><span class="ui-spinner sm"></span>Say yes on the other Mac</p><div class="ui-actions">${cancel}</div>`,
   };
   $('dvForm').innerHTML = H[DV.step]();
   if (DV.step === 'type') { $('dvCode').value = DV.typed; dvBoxes(); }
-  const f = { choose: '.chc.on', ask: '[data-dv="yes"]', type: '#dvCode' }[DV.step] || '[data-dv="close"]';
+  const f = { choose: '.chc.on', ask: '[data-dv="yes"]', type: '#dvCode', link: '[data-dv="copy"]', open: '.primary:not(:disabled)' }[DV.step] || '[data-dv="close"]';
   setTimeout(() => { const x = $('dvForm').querySelector(f); if (x && !$('dvModal').hidden) x.focus(); }, 30);
 }
 const dvClean = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -712,7 +761,7 @@ function dvBoxes() {
 function closeDevice() {
   if ($('dvModal').hidden) return;
   dvEnds();
-  DV.step = '';
+  Object.assign(DV, { step: '', url: '', fault: '', lerr: '', busy: false });
   $('dvModal').hidden = true;
   document.body.classList.remove('over');
   api.invoke('overlay', { on: false });
@@ -737,19 +786,30 @@ $('dvForm').addEventListener('click', async (e) => {
   if (a === 'close') closeDevice();
   else if (a === 'back') dvGo('choose');
   else if (a === 'code' || a === 'type') dvGo(a);
+  else if (a === 'link' || a === 'getlink') dvGetLink();
+  else if (a === 'copy') { await api.invoke('device-link-copy').catch((err) => sideToast(plainErr(err))); if (DV.step !== 'link') return; DV.copied = true; dvDraw(); }
+  else if (a === 'unlink') { b.disabled = true; const from = DV.linkFrom; await api.invoke('device-link-cancel'); if (S.devices) S.devices.link = null; if (DV.step === 'link') dvGo(from === 'choose' ? 'choose' : 'code'); }
+  else if (a === 'join') dvLinkJoin();
   else if (a === 'no') { api.invoke('device-answer', false); DV.step = ''; closeDevice(); }
   else if (a === 'yes') { b.disabled = true; if ($('dvAwake') && $('dvAwake').checked) await api.invoke('keep-awake', true); api.invoke('device-answer', true); }
 });
 $('dvForm').addEventListener('keydown', (e) => {
   if (DV.step !== 'choose' || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
   e.preventDefault();
-  DV.pick = DV.pick === 'code' ? 'type' : 'code';
-  $('dvForm').querySelectorAll('.chc').forEach((x) => { x.classList.toggle('on', x.dataset.dv === DV.pick); if (x.dataset.dv === DV.pick) x.focus(); });
+  const all = [...$('dvForm').querySelectorAll('.chc')], at = all.findIndex((x) => x.dataset.dv === DV.pick);
+  DV.pick = all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].dataset.dv;
+  all.forEach((x) => { x.classList.toggle('on', x.dataset.dv === DV.pick); if (x.dataset.dv === DV.pick) x.focus(); });
 });
+$('dvForm').addEventListener('change', (e) => { if (e.target.id === 'dvAwakeLink') api.invoke('keep-awake', e.target.checked); });
 $('dvModal').addEventListener('mousedown', (e) => { if (e.target === $('dvModal') && DV.step === 'choose') closeDevice(); });
-api.on('device-dialog', (o) => deviceDialog(o && o.step === 'type' ? 'type' : 'code'));
+api.on('device-dialog', (o) => (o && o.step === 'open' ? dvLinkOpened(o) : deviceDialog(o && o.step === 'type' ? 'type' : 'code')));
 api.on('devices', (x) => {
   if (!x || $('dvModal').hidden) return;
+  if (x.link) { // used (its notice says by whom), or its day is over
+    if (DV.step === 'link' && x.link.used) closeDevice();
+    else if (DV.step === 'link' && x.link.end === 'old') { if (S.devices) S.devices.link = null; dvGo('choose'); }
+    return;
+  }
   if (x.wait && DV.step === 'type') { DV.step = 'wait'; dvDraw(); }
   else if (x.code && DV.step === 'code') { DV.code = x.code; dvDraw(); }
   else if (x.asking && DV.step === 'code') { DV.step = 'ask'; DV.name = x.asking; dvDraw(); }

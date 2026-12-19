@@ -10,6 +10,7 @@
 //   GET    /v1/s/:id/live?after=n                the log after n, then what comes, as events
 //   DELETE /v1/s/:id            x-owner: token   stop sharing: the log is gone
 //   GET    /s/:id                                the page a link opens: “Open in Pylon”
+//   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -69,12 +70,50 @@ p{margin:0 0 16px;color:#5D6067}a.b{display:inline-block;background:#16171A;colo
 <main><h1>Shared with you</h1><p>Open it in Pylon to add it.</p><a class="b" id="go" href="#">Open in Pylon</a></main>
 <script>document.getElementById('go').href='pylon://share?u='+encodeURIComponent(location.href);</script>`;
 
+// The page a link that connects a Mac opens (/c/<where they meet>#<secret>.<until>.<name>). Opening it
+// uses nothing up; what's after the # stays in the browser, and only goes to Pylon on a click.
+const CONNECT = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Connect a Mac · Pylon</title>
+<style>:root{color-scheme:light dark;--bg:#fff;--text:#16171A;--dim:#5D6067;--faint:#74777E;--line:#E2E2DE;--soft:#F6F6F4;--btn:#16171A;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#161719;--text:#ECECEA;--dim:#A3A6AC;--faint:#8B8E95;--line:#303236;--soft:#1E2023;--btn:#ECECEA;--on:#16171A}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:13px/20px -apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:120px 24px 48px;text-align:center}main>svg{width:88px;height:88px;display:block}
+h1{margin:16px 0 0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}.p{margin:8px 0 24px;font-size:15px;line-height:22px;color:var(--dim);max-width:420px;overflow-wrap:anywhere}
+.big{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:0;border-radius:8px;background:var(--btn);color:var(--on);font:500 15px/1 -apple-system,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.s{margin-top:14px;color:var(--dim);text-wrap:balance}:focus-visible{outline:2px solid #4C7DF0;outline-offset:2px}
+.no{width:100%;max-width:680px;margin-top:72px;padding-top:28px;border-top:1px solid var(--line);text-align:left}h2{margin:0 0 12px;font-size:15px;line-height:22px;font-weight:600}
+ol{margin:0;padding:0;list-style:none}li{display:flex;gap:10px;line-height:22px}li+li{margin-top:14px}li>i{font-style:normal;color:var(--faint);width:12px;flex:none}li>div{flex:1;min-width:0}
+.cmd{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 12px;border-radius:8px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);font:12px/18px ui-monospace,Menlo,monospace}.cmd span{flex:1;min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.cmd button{flex:none;height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font:500 13px/1 -apple-system,system-ui,sans-serif;cursor:pointer}.f{margin-top:14px;color:var(--faint);font-size:12px}
+body.phone main{padding-top:96px}</style>
+<main><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2E36"/><stop offset="1" stop-color="#101116"/></linearGradient><filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.35"/></filter></defs><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)" filter="url(#shadow)"/><rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="3"/><path d="M512 300 L362 490 L512 530 Z" fill="#A9E4FF"/><path d="M512 300 L662 490 L512 530 Z" fill="#62BDF2"/><path d="M362 490 L512 724 L512 530 Z" fill="#3D8FDF"/><path d="M662 490 L512 724 L512 530 Z" fill="#2563B8"/></svg>
+<h1 id="h">Connect a Mac</h1><p class="p" id="p">Open this link in Pylon on the Mac you want to connect.</p>
+<a class="big" id="go" href="#">Open in Pylon</a><button class="big" id="cp" hidden>Copy link</button>
+<div class="s" id="s">Works once. Whoever opens it gets that Mac’s whole Pylon.</div>
+<div class="no" id="no"><h2>No Pylon on this Mac?</h2><ol><li><i>1</i><div>Open Terminal and paste this. It installs Pylon and opens it.<div class="cmd"><span id="sh">curl -fsSL https://raw.githubusercontent.com/ywan242/pylon/main/install.sh | sh</span><button id="cc">Copy</button></div></div></li><li><i>2</i><div>Come back to this page and choose Open in Pylon.</div></li></ol><div class="f">Pylon needs a Mac with Apple silicon.</div></div></main>
+<script>(function(){var $=function(i){return document.getElementById(i)},part=location.hash.slice(1).split('.'),name='';
+try{name=decodeURIComponent(part.slice(2).join('.')).slice(0,60)}catch(e){}
+var phone=/iPhone|iPad|iPod|Android/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+if(!/^[A-Za-z0-9_-]{43}$/.test(part[0]||'')){$('h').textContent='Part of this link is missing';$('p').textContent='Copy the whole link from the Mac it was made on, and open it again.';$('go').hidden=$('s').hidden=$('no').hidden=true;return}
+function copy(b,t){navigator.clipboard.writeText(t).then(function(){var w=b.textContent;b.textContent='Copied';setTimeout(function(){b.textContent=w},2000)},function(){})}
+if(phone){document.body.className='phone';$('h').textContent='Open this on a Mac';$('p').textContent='This link connects a Mac to '+(name||'another Mac')+'. Send it to the Mac you want to connect.';$('go').hidden=$('no').hidden=true;$('cp').hidden=false;$('cp').onclick=function(){copy($('cp'),location.href)};return}
+if(name)$('h').textContent='Connect to '+name;
+$('go').href='pylon://connect?u='+encodeURIComponent(location.href);$('cc').onclick=function(){copy($('cc'),$('sh').textContent)}})();</script>`;
+
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x');
     const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live))?\/?$/.exec(u.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE', 'access-control-allow-headers': 'content-type,x-write,x-owner' }); return res.end(); }
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
+    const c = /^\/c\/([^/]+)\/?$/.exec(u.pathname);
+    if (c && ID.test(c[1])) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });
+      res.setHeader('referrer-policy', 'no-referrer');
+      res.setHeader('x-frame-options', 'DENY');
+      res.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+      return send(res, 200, CONNECT, 'text/html; charset=utf-8');
+    }
     if (!m || !ID.test(m[2])) return send(res, 404, { error: 'Not here' });
     const id = m[2], api = !!m[1], what = m[3] || '';
     if (!api) return req.method === 'GET' ? send(res, 200, PAGE, 'text/html; charset=utf-8') : send(res, 405, { error: 'No' });

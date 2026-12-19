@@ -9,6 +9,9 @@
 // passkey). Someone in the middle, the relay included, gets one guess at the code and can't work it
 // out from what passed. What comes out is a key only the two have. The user's yes is asked after.
 //
+// Or with a link (below): the secret in it is long, so it needs no such rounds, and whoever has it
+// connects without a yes. It works for a day, once.
+//
 // The channel. Each connection makes new keys (X25519, proven with the pairing's key), so one
 // that leaks later doesn't open what passed before. Messages are numbered, sealed in order, and sent
 // again until the other side says it has them: a dropped connection loses nothing.
@@ -248,6 +251,127 @@ async function join(o) {
   } finally { room.end(); }
 }
 
+/* ---------- A link instead of a code ---------- */
+// <relay>/c/<where they meet>#<secret>.<until>.<the home's name>: what's after the # never reaches the
+// relay. The secret is 32 random bytes, so nothing is compared piece by piece as a code is, and a wrong
+// try takes nothing: only who holds it can use it up, once.
+const LINK_MS = 24 * 3600000;
+const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
+const plain = (s) => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').trim().slice(0, 60);
+const makeLink = (o) => `${String(o.relay).replace(/\/+$/, '')}/c/${o.room}#${o.secret}.${Math.floor(o.until / 1000).toString(36)}.${encodeURIComponent(plain(o.name))}`;
+// The link, or pylon://connect?u=<link> (the relay's page hands it over so). → { relay, room, secret, until, name } or null
+function parseConnect(link) {
+  try {
+    let u = String(link || '').trim();
+    if (/^pylon:/i.test(u)) u = new URL(u).searchParams.get('u') || '';
+    const x = new URL(u), m = /^\/c\/([^/]+)\/?$/.exec(x.pathname), [secret, until, ...name] = x.hash.slice(1).split('.');
+    if (!/^https?:$/.test(x.protocol) || !m || !ROOM_ID.test(m[1]) || !/^[A-Za-z0-9_-]{43}$/.test(secret || '') || un(secret).length !== 32) return null;
+    const at = parseInt(until, 36) * 1000;
+    return { relay: x.origin, room: m[1], secret, until: Number.isFinite(at) ? at : 0, name: plain(decodeURIComponent(name.join('.'))) || 'Another Mac' };
+  } catch (e) { return null; }
+}
+const linkProof = (L, side, ...keys) => hmac(un(L.secret), 'pylon connect', side, L.room, ...keys);
+const linkKey = (L, priv, theirs, join, home) => derive(Buffer.concat([agree(priv, theirs), un(L.secret)]), join + home, 'pylon connect');
+
+// The home's side: waits where the link points, also after a new start of Pylon (L is kept: devices.js).
+// o: { link: { relay, room, secret, owner, until }, name, done(device) (kept, before the other is told) }. 'end' (why: done, old, cancelled)
+class LinkOffer extends EventEmitter {
+  constructor(o) { super(); this.L = o.link; this.o = o; this.on_ = true; this.tries = new Map(); this.used = null; }
+  static async make(relay) {
+    const L = { relay, room: b64u(rand(16)), secret: b64u(rand(32)), owner: b64u(rand(18)), until: Date.now() + LINK_MS };
+    if (!await new Room(relay, L.room).make(L.owner)) throw new Error('Couldn’t make a link. Try again.');
+    return L;
+  }
+  start() {
+    const r = this.room = new Room(this.L.relay, this.L.room);
+    r.on('note', (m) => this.got(m).catch((e) => console.error('Link:', e.message)));
+    // Its place on the relay went (the relay lost it): made again, for as long as the link works.
+    r.on('gone', () => { if (this.on_ && !this.used) r.make(this.L.owner).catch(() => {}); });
+    r.listen();
+    // By the clock, not one long timer: that one stands still while the Mac sleeps.
+    this.timer = setInterval(() => this.old(), 20000);
+    this.old();
+    return this;
+  }
+  old() { if (this.on_ && !this.used && Date.now() >= this.L.until) this.end('old'); return !this.on_; }
+  async got(m) {
+    if (this.old() || typeof m.f !== 'string') return;
+    if (m.t === 'join') {
+      const pk = String(m.pk);
+      if (!same(un(m.m), linkProof(this.L, 'join', pk))) return;
+      if (this.used) { await this.room.post({ t: 'used', to: m.f, m: b64u(linkProof(this.L, 'used', pk)) }); return; }
+      let P = this.tries.get(m.f);
+      if (!P || P.pub !== pk) { // (said again, it gets the same answer)
+        const me = keyPair();
+        P = { pub: pk, mine: me.pub, key: linkKey(this.L, me.priv, pk, pk, me.pub), owner: b64u(rand(18)) };
+        this.tries.delete(m.f); this.tries.set(m.f, P);
+      }
+      if (this.tries.size > 20) this.tries.delete(this.tries.keys().next().value);
+      await this.room.post({ t: 'pk', to: m.f, pk: P.mine, m: b64u(linkProof(this.L, 'home', pk, P.mine)) });
+      return;
+    }
+    const P = this.tries.get(m.f);
+    if (m.t !== 'who' || !P) return;
+    // Asked again: its answer was lost on the way.
+    if (this.used) { if (this.used === P && P.answer) await this.room.post({ t: 'answer', to: m.f, d: P.answer }); return; }
+    const who = open(derive(P.key, 'join', 'hello'), 1, m.d);
+    if (!who) return;
+    const d = JSON.parse(who.toString());
+    this.used = P; // from here it's this one's, whoever else comes
+    const room = linkRoom(P.key);
+    try { await new Room(this.L.relay, room).make(P.owner); } catch (e) { this.used = null; throw e; }
+    if (!this.on_) { new Room(this.L.relay, room).remove(P.owner); return; } // cancelled meanwhile
+    this.o.done({ key: b64u(P.key), room, owner: P.owner, relay: this.L.relay, name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac' });
+    P.answer = seal(derive(P.key, 'home', 'hello'), 1, JSON.stringify({ name: this.o.name || deviceName() }));
+    setTimeout(() => this.end('done'), 10000); // (there a little longer, in case the answer is asked for again)
+    await this.room.post({ t: 'answer', to: m.f, d: P.answer });
+  }
+  end(why) {
+    if (!this.on_) return;
+    this.on_ = false; clearInterval(this.timer);
+    if (this.room) { this.room.end(); this.room.remove(this.L.owner); }
+    this.emit('end', why || 'cancelled');
+  }
+}
+
+// The other side. → as join, or throws with code: old, used, offline (the home doesn't answer), net (no connection here), stopped.
+async function joinLink(L, o) {
+  const fail = (c) => Object.assign(new Error(c), { code: c }), off = () => o.signal && o.signal.aborted;
+  if (Date.now() >= L.until) throw fail('old');
+  const room = new Room(L.relay, L.room), me = keyPair(), got = [];
+  let wake = () => {}, gone = false;
+  room.on('gone', () => { gone = true; wake(); });
+  room.on('note', (m) => { if (m.to === room.me) { got.push(m); wake(); } });
+  // Said again every few seconds until what's waited for comes.
+  const ask = async (say, read, ms) => {
+    for (let end = Date.now() + ms, said = 0; Date.now() < end;) {
+      if (off()) throw fail('stopped');
+      for (let m; (m = got.shift());) { if (m.t === 'used' && same(un(m.m), linkProof(L, 'used', me.pub))) throw fail('used'); const r = read(m); if (r) return r; }
+      if (gone) return null;
+      if (Date.now() - said > 3000) { said = Date.now(); room.post(say).catch(() => {}); }
+      await new Promise((r) => { wake = r; setTimeout(r, 500); });
+    }
+    return null;
+  };
+  try {
+    const up = new Promise((r) => { room.once('up', r); room.once('gone', r); setTimeout(r, 12000); if (o.signal) o.signal.addEventListener('abort', r, { once: true }); });
+    room.listen();
+    await up;
+    if (off()) throw fail('stopped');
+    if (gone) throw fail('used');
+    if (!room.up) throw fail('net');
+    const home = await ask({ t: 'join', pk: me.pub, m: b64u(linkProof(L, 'join', me.pub)) },
+      (m) => (m.t === 'pk' && same(un(m.m), linkProof(L, 'home', me.pub, String(m.pk))) ? String(m.pk) : null), 12000);
+    if (!home) throw fail(gone ? 'used' : 'offline');
+    const key = linkKey(L, me.priv, home, me.pub, home), at = linkRoom(key);
+    const a = await ask({ t: 'who', d: seal(derive(key, 'join', 'hello'), 1, JSON.stringify({ name: o.name || deviceName(), kind: o.kind || 'mac' })) },
+      (m) => { const d = m.t === 'answer' && open(derive(key, 'home', 'hello'), 1, m.d); return d ? JSON.parse(d.toString()) : null; }, 15000);
+    // No answer, but the place only the two know of is there: it said yes, and that got lost.
+    if (!a && !await new Room(L.relay, at).post({ t: 'here' }).then(() => true, () => false)) throw fail(gone ? 'used' : 'offline');
+    return { key: b64u(key), room: at, relay: L.relay, name: plain(a && a.name) || L.name };
+  } finally { room.end(); }
+}
+
 /* ---------- The channel ---------- */
 const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, DOWN_MS = 5000;
 // o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
@@ -424,4 +548,4 @@ function unpack(v) {
   return o;
 }
 
-module.exports = { pack, unpack, Offer, join, Link, Room, makeCode, cleanCode, isCode, deviceName };
+module.exports = { pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };
