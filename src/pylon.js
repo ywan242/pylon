@@ -274,6 +274,7 @@ Using them:
 
 The user:
   pyl ask "<question>" [--option …]          ask, and wait for the answer
+  pyl show <file> …                          files for them to see, under your answer (pyl show help)
   pyl web <conn> guide …                     show them a step to do on the page
 
 More:
@@ -287,8 +288,7 @@ More:
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
   pyl image make | edit …                    make a picture, or change one (pyl image help)
-  pyl crew add | say | end …                 bring other agents in to debate, review or test your
-                                             work; you moderate (pyl crew help)
+  pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
   pyl tasks message improve "<what and why>" ask for a change to Pylon itself (Improve Pylon answers)
@@ -345,7 +345,8 @@ Each takes tens of seconds and counts against their plan: make what the task nee
   pyl image make "<what it shows>" [--size square | wide | tall | landscape | portrait]
                  [--like <picture>] [--out <file>] [--with openai | nanobanana]
                                              saves it in your task folder (or --out) and prints where;
-                                             --like starts from a picture of yours
+                                             --like starts from a picture of yours. Then pyl show
+                                             it, if it's for the user to see
   pyl image edit <picture> "<the change>" [--in-place] [--out <file>] [--with openai | nanobanana]
                                              the same picture with only that changed ("darker, less
                                              red", "remove the background"), saved next to it as
@@ -538,6 +539,15 @@ user's sign-ins. Use it when your own web fetch is turned away (a 403), or a pag
                                              can carry a note after |: --option "staging|safe to try"
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer`,
+
+  show: `pyl show — put files under your answer: pictures as pictures, others as links the user opens.
+
+  pyl show <file> [<file> …]                 in the order to show them, at most 12. You choose: what the
+                                             user asked for, or a picture that says what words can't.
+                                             Nothing else of what you save is shown, only counted in a
+                                             line ("3 files saved"). They have to be in your own folder
+                                             (its subfolders too)
+  pyl show --none                            take back what you picked this turn`,
 
   add: `pyl add / pyl remove — in a task the user started, an add needs no OK; otherwise, and for
 every remove, the user approves. An existing one is reported, not added
@@ -746,6 +756,30 @@ function makePylon(o) {
   // A file an agent names (from its own folder, its task's, or a full path), to read.
   const inPath = (f, ctx) => mayReach(path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), String(f).replace(/^~(?=$|\/)/, require('os').homedir())), ctx);
   // The same, and not in another workspace.
+  // pyl show: the files the agent picks for the user, under this turn's answer (task.show, main.js).
+  function showCmd(args, ctx) {
+    const task = ctx.task && conns.task(ctx.task);
+    if (!task) return { out: 'pyl show works in a task: it puts files under its answer.', code: 64 };
+    if (!args.length || args[0] === 'help' || args[0] === '--help') return { out: AREA_HELP.show, code: args.length ? 0 : 64 };
+    if (args.includes('--none')) { conns.updateTask(task.id, { show: [] }); return { out: 'Nothing is shown under this answer.', code: 0 }; }
+    const bad = args.find((x) => x.startsWith('--'));
+    if (bad) return { out: `pyl show doesn't take ${bad}.\n\n${AREA_HELP.show}`, code: 64 };
+    const dir = taskDir(task.id), root = KEEP.real(dir), names = [];
+    for (const a of args) {
+      const said = a.replace(/^~(?=$|\/)/, require('os').homedir());
+      const at = [ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : dir, dir].map((b) => path.resolve(b, said));
+      const p = at.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } });
+      if (!p) return { out: `There's no file ${a}. Nothing was changed.`, code: 1 };
+      const r = KEEP.real(p);
+      if (r === root || !KEEP.within(r, root)) return { out: `${a} isn't in your folder (${dir}). Copy it there first, then show it.`, code: 1 };
+      const n = path.relative(root, r);
+      if (!names.includes(n)) names.push(n);
+    }
+    const all = [...new Set((task.show || []).concat(names))];
+    if (all.length > 12) return { out: `At most 12 files under one answer${(task.show || []).length ? ` (${task.show.length} picked already)` : ''}. Pick the ones that matter, or say where the rest are.`, code: 64 };
+    conns.updateTask(task.id, { show: all });
+    return { out: `Under your answer: ${all.join(', ')}`, code: 0 };
+  }
   function mayReach(file, ctx, writing) {
     const p = mayTouch(file, writing);
     if (o.shutTo && o.shutTo(ctx, writing).some((d) => within(p, real(d)))) throw new Error(`${file} is in another workspace, which this one's agents can't ${writing ? 'write to' : 'read'}.`);
@@ -3863,6 +3897,7 @@ function makePylon(o) {
       const c = conns.find(name), ws = wsOf(ctx);
       if (c && !inWs(c, ws)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
     }
+    if (verb === 'show') return showCmd(argv.slice(1), ctx);
     if (verb === 'ask') {
       let r;
       try { r = await askCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 64 }; }

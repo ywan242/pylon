@@ -322,8 +322,9 @@ document.addEventListener('keydown', (e) => {
 // Pictures come in one by one: the page is drawn again once for those that came together.
 function drawSoon() { clearTimeout(T.drawT); T.drawT = setTimeout(renderTask, 60); }
 const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
-// What a task made, under its answer: pictures as pictures (click: large), other files as links
+// What an agent shows (pyl show), under its answer: pictures as pictures (click: large), other files as links
 // (click: open). Right-click either: Show in Finder.
+const baseOf = (n) => String(n).split('/').pop();
 function outFiles(files, kb) {
   const pics = files.filter((f) => IS_IMG.test(f.name));
   const rest = files.filter((f) => !IS_IMG.test(f.name));
@@ -331,10 +332,10 @@ function outFiles(files, kb) {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
     const src = T.thumbs[k];
     if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; drawSoon(); }).catch(() => { T.thumbs[k] = null; }); }
-    return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(f.name)} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(f.name)}</span></button>`;
+    return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(baseOf(f.name))} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(baseOf(f.name))}</span></button>`;
   };
   return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}`
-    + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(f.name)}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
+    + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(baseOf(f.name))}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
     + '</div>';
 }
 // In the conversation: what a message carried. Click one to open it.
@@ -830,7 +831,9 @@ function stepHtml(s, i, t, n, one) {
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
   if (s.kind === 'sent') return sentHtml(s, 'm' + i);
-  // What a turn made, under its answer (the ones still there).
+  // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
+  if (s.kind === 'files' && s.saved) return `<button class="saved" data-act="saved">${ICONS.file}${s.saved} file${s.saved === 1 ? '' : 's'} saved</button>`;
+  if (s.kind === 'files' && s.shown) { const list = s.names.map((n) => (t.files || []).find((f) => f.name === n)).filter(Boolean); return list.length ? outFiles(list, kbOf) : ''; }
   if (s.kind === 'files') { const list = (t.files || []).filter((f) => (s.names || []).includes(f.name)); return list.length ? outFiles(list, kbOf) : ''; }
   const read = s.cmd.match(/^read (\S+)$/);
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';
@@ -1358,7 +1361,7 @@ function renderTask() {
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
-  // What it made: each turn's files are under that turn's answer (its 'files' step). A task that
+  // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
@@ -1676,6 +1679,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
+  else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
   else if (act === 'amenu') {
     const open = (what) => call('agent-open', { id: T.id, what });
     window.ui.menu(b, [{ label: 'Memory', run: () => open('memory') }, { label: 'Show files', run: () => open('files') }]);

@@ -3052,7 +3052,8 @@ const TASK_SYSTEM = [
   'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
   'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
-  'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report), and the task page shows it to them. Each connection',
+  'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report),',
+  'then show it to them with `pyl show <file> …`: it goes under your answer. You decide what they see: only what they asked for or need to look at, a few at most, never working files or test pictures. What you don\'t show is only counted (“3 files saved”). Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
   'Run commands yourself when you can. When the user has to run one (it needs their own terminal: a sudo password, an interactive sign-in, a',
@@ -3437,7 +3438,9 @@ function taskFilePath(id, name) {
   const task = conns.task(String(id || ''));
   if (!task || !task.folder || !name) return null;
   const dir = pylon.taskDir(task.id), p = path.join(dir, String(name));
-  return (path.dirname(p) === dir || path.dirname(p) === path.join(dir, 'Attached')) && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+  // (Or in a folder of it, when the agent showed it from there: pyl show.)
+  const its = path.dirname(p) === dir || path.dirname(p) === path.join(dir, 'Attached') || KEEP.within(KEEP.real(p), KEEP.real(dir));
+  return its && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
 }
 // The task a file viewer is beside: the one it was opened in, else the file's own.
 const viewerOf = (x) => (param(x, 'task') ? x.taskOf || param(x, 'task') : '');
@@ -3505,6 +3508,11 @@ function taskFiles(task) {
   return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
+// The files an agent showed (pyl show), in its answers: wherever in its folder, while they're there.
+function shownFiles(task) {
+  const names = new Set((task.steps || []).filter((s) => s.kind === 'files' && s.shown).flatMap((s) => s.names));
+  return [...names].map((n) => { const p = taskFilePath(task.id, n); if (!p) return null; const st = fs.statSync(p); return { name: n, size: st.size, at: st.mtimeMs }; }).filter(Boolean);
+}
 // Improve Pylon (its button beside Settings, src/improve.js): one task that goes on, where an agent
 // changes Pylon itself with the person. Its first message carries this.
 function improvePrompt(im) {
@@ -3513,7 +3521,7 @@ function improvePrompt(im) {
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
-4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, copy one or two up into your folder, named Before and After.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
    Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
@@ -4070,7 +4078,7 @@ function runTask(task, text, first, shown) {
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
-  conns.updateTask(task.id, { turnAt: Date.now() }); // the files this turn makes show under it
+  conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
@@ -4312,9 +4320,12 @@ function wireTask(id, r) {
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
       // What its memory says now, it wrote or saw this turn: not told it again as a change.
       if (now) sysSeen(now);
-      // The files this turn made or changed, under its answer.
-      const made = now && now.turnAt ? taskFiles(now).filter((f) => f.at >= now.turnAt - 1000).map((f) => f.name) : [];
-      if (made.length) { const t2 = conns.task(id); conns.updateTask(id, { steps: t2.steps.concat([{ kind: 'files', names: made, at: Date.now() }]) }); }
+      // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.
+      if (now && now.turnAt) {
+        const show = (now.show || []).filter((n) => taskFilePath(id, n));
+        const made = show.length ? 0 : taskFiles(now).filter((f) => f.at >= now.turnAt - 1000 && !(now.kind === 'agent' && f.name === 'Memory.md')).length;
+        if (show.length || made) conns.updateTask(id, { show: [], steps: conns.task(id).steps.concat([Object.assign({ kind: 'files', at: Date.now() }, show.length ? { names: show, shown: true } : { names: [], saved: made })]) });
+      }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
       // stopped, or waiting for them.
       const upTo = sendNowAt.get(id);
@@ -6778,7 +6789,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: taskFiles(task), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
@@ -6823,7 +6834,7 @@ async function pageCommand(t, cmd, arg) {
     // From an agent's header: its memory, or its folder.
     case 'agent-open': {
       const x = conns.task(String((a && a.id) || ''));
-      if (!x || x.kind !== 'agent') return false;
+      if (!x || (x.kind !== 'agent' && (a.what !== 'files' || !x.folder))) return false;
       if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else openOwn(pylon.taskDir(x.id));
       return true;
     }
