@@ -8788,6 +8788,7 @@ function saveSession() {
 // What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
 // Pylon shown here it goes to that Mac; from this one's copies while it's used there, nowhere (home.js).
 function asked(ch, e, cmd, arg) {
+  if (TEST_COPY && /^test-/.test(cmd)) return testCommand(cmd, arg);
   const T = devices && devices.there;
   const away = devices && ((T && e.sender === T.over.webContents) || (devices.home.cover && e.sender === devices.home.cover.webContents));
   if (away || (T && T.owns(e.sender))) {
@@ -8798,7 +8799,7 @@ function asked(ch, e, cmd, arg) {
     if (ch === 'ui' && cmd === 'device-join-end') return devices.joinEnd();
     return T.ask(e.sender, ch, cmd, arg);
   }
-  if (!e.there && devices && devices.home.asleep(e.sender) && !(TEST_COPY && /^test-/.test(cmd))) return devices.home.unanswered();
+  if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
   if (ch === 'app') return apps ? apps.ipc(e, cmd, arg) : null;
   if (ch === 'ui') return e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null;
   return pageAsked(e, cmd, arg);

@@ -269,7 +269,7 @@ function renderDevices() {
   if (D.devices.length) h += `<div class="group">${row(D.on ? `Keep ${esc(D.mac)} awake` : 'Keep this Mac awake', 'So your devices can always reach it. Only while it’s plugged in.', toggle('keepAwake', D.awake))}</div>`;
   $('devices').innerHTML = h;
 }
-const loadDevices = async () => { S.devices = await call('devices-state'); renderDevices(); };
+const loadDevices = async () => { const first = !S.devices; S.devices = await call('devices-state'); renderDevices(); if (first && location.hash === '#devices') $('devices').scrollIntoView(); };
 api.on('devices', () => { loadDevices().catch(() => {}); });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act^="dev-"]');

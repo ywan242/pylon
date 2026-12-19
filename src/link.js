@@ -248,7 +248,7 @@ async function join(o) {
 }
 
 /* ---------- The channel ---------- */
-const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000;
+const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, DOWN_MS = 5000;
 // o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
 // disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
 class Link extends EventEmitter {
@@ -259,6 +259,8 @@ class Link extends EventEmitter {
     this.S = null; this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
     this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });
     this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); });
+    // Said soon when this end lost the relay; the other end going quiet shows by LOST_MS.
+    this.room.on('down', () => { clearTimeout(this.downT); this.downT = setTimeout(() => { if (!this.room.up) this.lose(); }, DOWN_MS); });
     this.room.on('gone', () => { if (!this.home) this.emit('gone'); });
     this.tick = setInterval(() => this.beat(), 2000);
   }

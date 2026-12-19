@@ -213,7 +213,8 @@ class Home extends EventEmitter {
   /* ---------- What a page there asks ---------- */
   async invoke(a) {
     const wc = webContents.fromId(Number(a.v));
-    if (!wc || !this.mine(wc) || !['ui', 'page', 'app'].includes(a.ch)) throw new Error('Not allowed');
+    if (!['ui', 'page', 'app'].includes(a.ch)) throw new Error('Not allowed');
+    if (!wc || !this.mine(wc)) return pack(null); // closed here meanwhile
     const e = { there: true, sender: wc, senderFrame: { url: wc.getURL(), parent: null } };
     return pack(await this.o.invoke(a.ch, e, a.cmd, unpack(a.arg)));
   }
