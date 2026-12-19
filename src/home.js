@@ -16,7 +16,6 @@ const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
 
-const BOOT = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
 const TICK = 40; // how often what's on screen is looked at, while it's used from another Mac
 const TMP = path.join(os.tmpdir(), 'pylon-there');
 const real = { popup: Menu.prototype.popup, open: dialog.showOpenDialog, save: dialog.showSaveDialog, box: dialog.showMessageBox,
@@ -24,11 +23,13 @@ const real = { popup: Menu.prototype.popup, open: dialog.showOpenDialog, save: d
 
 // o: { win, views() → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in the window), radius(view), invoke(channel, e, cmd, arg),
 //      get(scheme, request) → Response, name(), layout(), settle() (before it goes there), back(pages) (here again: those load anew), fresh(wc) (a layer's page loaded there),
-//      focused(on), open(url, wc), say(text), webBack(wc), busyHere() (someone at this Mac now) }
+//      focused(on), open(url, wc), say(text), webBack(wc), busyHere() (someone at this Mac now),
+//      pageFor(url) (the page at that address, opened behind when there's none) }
 class Home extends EventEmitter {
   constructor(o) {
     super();
     this.o = o;
+    this.boot = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
     this.links = new Map(); // device id → Link
     this.user = null; // { id, name, link, size, focused } while a device uses it
     this.nav = new Map(); // webContents id → { n: loads so far, url }
@@ -110,6 +111,13 @@ class Home extends EventEmitter {
     l.start();
     return l;
   }
+  // Pylon quits: what's typed there is saved, and it knows at once (it waits for the next start).
+  async quit() {
+    this.quitting = true;
+    const on = this.user;
+    if (on && on.link.isOpen) await Promise.race([on.link.call('settle', { off: true }).then((l) => this.drafts(l), () => {}), new Promise((r) => setTimeout(r, 4000))]);
+    for (const l of this.links.values()) l.end();
+  }
   remove(d) {
     const l = this.links.get(d.id);
     if (this.user && this.user.id === d.id) this.drop(false);
@@ -121,6 +129,7 @@ class Home extends EventEmitter {
 
   /* ---------- There, and back ---------- */
   async take(d, link, a) {
+    if (this.quitting) throw new Error('Pylon is closing there.');
     // Its connection came back by itself: not when Pylon was taken here, or by another, meanwhile.
     const taken = a.auto && (this.user && this.user.id !== d.id ? this.user.name : !this.user && (this.left.has(d.id) || this.o.busyHere()) ? this.o.name() : '');
     if (taken) return { taken };
@@ -128,7 +137,7 @@ class Home extends EventEmitter {
     if (this.user && this.user.id !== d.id) { const was = this.user; await this.saved(was); was.link.event('taken', { by: d.name }); this.left.add(was.id); }
     // What's typed here and not saved yet is saved first.
     if (!this.user) { await this.o.settle(); this.sentOver = new Set(this.held.keys()); }
-    const again = this.user && this.user.id === d.id && a.boot === BOOT;
+    const again = this.user && this.user.id === d.id && a.boot === this.boot;
     this.user = { id: d.id, name: d.name, link, size: [Math.max(400, a.w | 0), Math.max(300, a.h | 0)], focused: !!a.focused };
     if (!again) this.hold = [];
     this.last = '';
@@ -137,7 +146,7 @@ class Home extends EventEmitter {
     this.timer = setInterval(() => this.look(), TICK);
     this.o.layout();
     this.emit('change');
-    return { boot: BOOT, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
+    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
   }
   // Messages being written there, for their pages here (or on the next Mac).
   // By the page's address: after a new start its number is another's.
@@ -230,7 +239,8 @@ class Home extends EventEmitter {
 
   /* ---------- What a page there asks ---------- */
   async invoke(a) {
-    const wc = webContents.fromId(Number(a.v));
+    // url: what was typed before this start, in a page by that address (there.js, take).
+    const wc = a.url ? await this.o.pageFor(String(a.url)) : webContents.fromId(Number(a.v));
     if (!['ui', 'page', 'app'].includes(a.ch)) throw new Error('Not allowed');
     if (!wc || !this.mine(wc)) return pack(null); // closed here meanwhile
     const e = { there: true, sender: wc, senderFrame: { url: wc.getURL(), parent: null } };

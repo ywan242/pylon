@@ -58,12 +58,11 @@ class There extends EventEmitter {
     this.gone = false;
     if (!r.again) {
       // Another start of it, or taken back there meanwhile: its pages begin again, once what was typed
-      // in them is saved (a start has other pages: only messages being written go over).
-      const same = this.boot === r.boot;
+      // in them is saved (a start has other pages: they're found by address, see ask).
       this.boot = r.boot;
       if (loose) {
         this.later = {}; this.state = 'on';
-        try { await this.link.call('drafts', { drafts: await this.settle(!same) }); } catch (e) { console.error('There:', e.message); }
+        try { await this.link.call('drafts', { drafts: await this.settle() }); } catch (e) { console.error('There:', e.message); }
       }
       for (const id of [...this.views.keys()]) this.forget(id);
       this.kept.clear(); this.early.clear();
@@ -140,10 +139,12 @@ class There extends EventEmitter {
   async ask(wc, ch, cmd, arg) {
     const f = this.of(wc);
     if (!f) return null;
-    const boot = this.boot, a = pack(await this.carry(f.x, arg));
+    const a = pack(await this.carry(f.x, arg));
     await this.ready('invoke');
-    if (boot !== this.boot) throw new Error('Pylon started again there.'); // its pages have other numbers now
-    return unpack(await this.link.call('invoke', { v: f.v, ch, cmd, arg: a }));
+    // It started again: its pages have other numbers now. What's being saved goes by the page's address.
+    const anew = f.x.boot !== this.boot;
+    if (anew && !(this.later && ch === 'page' && f.x.kind === 'page')) throw new Error('Pylon started again there.');
+    return unpack(await this.link.call('invoke', anew ? { url: f.x.url, ch, cmd, arg: a } : { v: f.v, ch, cmd, arg: a }));
   }
   // A file dropped on a page is named by where it is on this Mac: it goes over, and the page's
   // request names where it is there.
@@ -226,7 +227,7 @@ class There extends EventEmitter {
   make(it) {
     const web = it.k === 'web';
     const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
-    const x = { view, kind: it.k, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
+    const x = { view, kind: it.k, boot: this.boot, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
     this.views.set(it.v, x); this.early.delete(it.v);
     view.setBackgroundColor(it.k === 'shell' || /[?&]float=1/.test(it.u || '') || /^browser:\/\/comment\//.test(it.u || '') ? '#00000000' : this.o.bg());
     if (web) return x;
@@ -283,7 +284,13 @@ class There extends EventEmitter {
     const page = (v) => { const x = this.views.get(v); if (!x || x.view.webContents.isDestroyed()) throw new Error('Not shown'); return x.view.webContents; };
     l.handle('exec', (a) => (a.w ? page(a.v).executeJavaScriptInIsolatedWorld(a.w, [{ code: a.code }]) : page(a.v).executeJavaScript(a.code, a.g)));
     l.handle('shot', async (a) => (await page(a.v).capturePage(a.r || undefined)).toPNG().toString('base64'));
-    l.handle('settle', async () => { const d = await this.settle(); this.loose = false; return d; });
+    l.handle('settle', async (a) => {
+      const d = await this.settle();
+      this.loose = false;
+      // It's closing: covered at once, and looked for anew rather than waited for.
+      if (a && a.off) { this.say('lost'); setTimeout(() => this.link.lose(), 500); }
+      return d;
+    });
     l.handle('popup', (a) => new Promise((done) => {
       let got = null;
       const tpl = (items) => items.map((i) => (i.t === 'separator' ? { type: 'separator' } : i.r && i.r !== 'undefined' ? { role: i.r, label: i.l || undefined } : { label: i.l, type: i.s ? 'submenu' : i.t, enabled: i.e, checked: i.c, accelerator: i.a || undefined, registerAccelerator: false, submenu: i.s ? tpl(i.s) : undefined, click: () => { got = i.p; } }));
@@ -327,8 +334,8 @@ class There extends EventEmitter {
     }));
   }
   // What's typed and not saved yet, saved before it's shown somewhere else; messages not sent yet, given.
-  async settle(draftsOnly) {
-    if (!draftsOnly) await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
+  async settle() {
+    await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
       .map((x) => Promise.race([x.view.webContents.executeJavaScript('window.pylonLeave && window.pylonLeave().then(() => 1)').catch(() => {}), new Promise((r) => setTimeout(r, 3000))])));
     const out = [];
     for (const x of this.views.values()) if (x.kind === 'page' && !x.view.webContents.isDestroyed()) { const text = await x.view.webContents.executeJavaScript('window.pylonDraft ? window.pylonDraft() : null').catch(() => null); if (text !== null && text !== undefined) out.push({ url: x.url, text: String(text) }); }

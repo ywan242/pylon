@@ -8253,6 +8253,17 @@ async function testCommand(cmd, arg) {
       // front: as if its window were in front, so a test needn't take the keyboard from the user.
       auto: { ms: Number(arg.ms) || 30000, pick: 'Update Pylon', ...(arg.front ? { seen: () => !!tabs.active && kindOf(tabs.active) === 'task' && param(tabs.active, 'id') === id } : {}), waits: () => String(global.testWaits || '') || othersBusy(id) } }).finally(() => conns.updateTask(id, { status: was }));
   }
+  if (cmd === 'test-home-gone') {
+    // As if the home went without a word and started again after a while: its pages have new numbers.
+    const H = devices.home;
+    if (arg && arg.quit) { await H.quit(); H.quitting = false; } // as it quits: it says so
+    for (const l of H.links.values()) l.end();
+    H.links.clear(); H.held.clear();
+    await H.drop(false);
+    H.boot = crypto.randomBytes(8).toString('hex');
+    setTimeout(() => { for (const d of devices.data.devices) H.add(d); }, Number(arg && arg.ms) || 4000);
+    return true;
+  }
   if (cmd === 'test-window') {
     // The window's views, bottom to top, each with its place and a picture of it.
     if (arg && arg.w && arg.h) { shownWin().setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
@@ -8869,6 +8880,15 @@ function makeDevices() {
       say: (text) => toast(text),
       site: (wc) => { const t = tabs.all().find((x) => x.wc === wc), c = t && connOfTab(t); return { what: c ? c.name : '', url: t ? t.url : '', back: true }; },
       webBack: (wc) => { const t = tabs.all().find((x) => x.wc === wc); if (!t) return; if (paneNow() === t) { const a = tabs.active; a.wc.send('page:pane', { act: 'hide' }); } else if (prevSrc && prevSrc !== curSrc) showSource(prevSrc); else openHome(); },
+      pageFor: async (url) => {
+        if (!/^browser:\/\//.test(url)) return null;
+        const at = (u) => String(u).replace(/#.*$/, ''), has = tabs.all().find((t) => !t.wc.isDestroyed() && at(t.wc.getURL()) === at(url));
+        if (has) return has.wc;
+        const t = tabs.open(url, { activate: false });
+        for (let i = 0; i < 50 && !t.wc.isDestroyed() && at(t.wc.getURL()) !== at(url); i++) await new Promise((r) => setTimeout(r, 50));
+        setTimeout(() => { if (tabs.get(t.id) && tabs.active !== t && !devices.home.asleep(t.wc)) tabs.close(t.id); }, 15000);
+        return t.wc;
+      },
       busyHere: () => win.isFocused() && require('electron').powerMonitor.getSystemIdleTime() < 60,
     },
   });
@@ -9319,7 +9339,7 @@ async function start() {
   const opened = tabs.active;
   setTimeout(() => checkSetup().then((s) => { const a = assistant(); if (s && !s.agent.ok && a && !a.steps.length && tabs.active === opened && isTask(opened) && param(opened, 'id') === a.id) openPage(HOME); }), 3000);
   checkPath().catch(() => {});
-  win.on('close', (e) => { if (!leftSaved && tabs && tabs.all().some((t) => t.unsaved)) { e.preventDefault(); app.quit(); } });
+  win.on('close', (e) => { if (!leftSaved && tabs && (usedThere() || tabs.all().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -9335,12 +9355,13 @@ process.on('exit', () => { if (conns) try { conns.flushTasks(); } catch (e) { /*
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const T = devices && !leftSaved ? devices.there : null;
+  const used = devices && !leftSaved ? usedThere() : null;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
-  if (un.length || books.length || T) {
+  if (un.length || books.length || T || used) {
     e.preventDefault();
     leftSaved = true;
-    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()), T ? [T.end()] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
     return;
   }
   if (voice) voice.quit();
