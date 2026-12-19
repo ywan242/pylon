@@ -1,0 +1,381 @@
+'use strict';
+// Two devices' connection to each other: one Mac's Pylon (the home) used from another. Pairing once,
+// with a code the home shows, and a live channel after that. Both go over Pylon's relay as passing
+// notes (relay/server.js, /hi: passed on, never kept), sealed: the relay sees sizes and times only.
+//
+// Pairing. The code is 8 characters: the first 4 say where on the relay the two meet, the last 4
+// are the secret, never sent. Each side makes a key pair; then, one character at a time, both show
+// they know it (a commitment first, opened after the other's came: as Bluetooth does with a typed
+// passkey). Someone in the middle, the relay included, gets one guess at the code and can't work it
+// out from what passed. What comes out is a key only the two have. The user's yes is asked after.
+//
+// The channel. Each connection makes new keys (X25519, proven with the pairing's key), so one
+// that leaks later doesn't open what passed before. Messages are numbered, sealed in order, and sent
+// again until the other side says it has them: a dropped connection loses nothing.
+const crypto = require('crypto');
+const os = require('os');
+const zlib = require('zlib');
+const { EventEmitter } = require('events');
+
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // without 0 O 1 I L
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const un = (s) => Buffer.from(String(s || ''), 'base64url');
+const rand = (n) => crypto.randomBytes(n);
+const sha = (s) => crypto.createHash('sha256').update(s).digest();
+const hmac = (key, ...parts) => { const h = crypto.createHmac('sha256', key); for (const p of parts) { const b = Buffer.from(p); const n = Buffer.alloc(4); n.writeUInt32BE(b.length); h.update(n); h.update(b); } return h.digest(); };
+const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
+const derive = (key, salt, what, n) => Buffer.from(crypto.hkdfSync('sha256', key, salt, what, n || 32));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function keyPair() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519');
+  return { pub: publicKey.export({ format: 'jwk' }).x, priv: privateKey };
+}
+function agree(priv, pub) {
+  const key = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: String(pub) }, format: 'jwk' });
+  return crypto.diffieHellman({ privateKey: priv, publicKey: key });
+}
+// iv: the message's number, never used twice with one key.
+function seal(key, n, data) {
+  const iv = Buffer.alloc(12); iv.writeUIntBE(n, 6, 6);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  return b64u(Buffer.concat([c.update(data), c.final(), c.getAuthTag()]));
+}
+function open(key, n, s) {
+  try {
+    const b = un(s), iv = Buffer.alloc(12); iv.writeUIntBE(n, 6, 6);
+    const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    d.setAuthTag(b.subarray(b.length - 16));
+    return Buffer.concat([d.update(b.subarray(0, b.length - 16)), d.final()]);
+  } catch (e) { return null; }
+}
+
+/* ---------- The relay ---------- */
+const QUIET_MS = 50000; // it says something every 20 s
+// A place on the relay both listen at. 'note' (what the other sent), 'up', 'down', 'gone' (not there).
+class Room extends EventEmitter {
+  constructor(base, id) { super(); this.base = String(base).replace(/\/+$/, ''); this.id = id; this.me = b64u(rand(6)); this.ended = false; this.up = false; }
+  url(what) { return `${this.base}/v1/s/${this.id}${what || ''}`; }
+  // Made by the home; the other side only comes to it. False: somebody has it already.
+  async make(owner) {
+    const h = (s) => sha(s).toString('hex');
+    const r = await fetch(this.url(), { method: 'PUT', body: JSON.stringify({ write: h(b64u(rand(18))), owner: h(owner) }), signal: AbortSignal.timeout(15000) });
+    if (r.status !== 201 && r.status !== 409) throw new Error(`The relay answered ${r.status}.`);
+    return r.status === 201;
+  }
+  async remove(owner) { await fetch(this.url(), { method: 'DELETE', headers: { 'x-owner': owner }, signal: AbortSignal.timeout(15000) }).catch(() => {}); }
+  async post(o) {
+    const r = await fetch(this.url('/hi'), { method: 'POST', body: JSON.stringify(Object.assign({ f: this.me }, o)), signal: AbortSignal.timeout(20000) });
+    await r.arrayBuffer();
+    if (r.status === 410) { this.set(false); this.emit('gone'); }
+    if (!r.ok) throw new Error(`The relay answered ${r.status}.`);
+  }
+  set(up) { if (this.up === up) return; this.up = up; this.emit(up ? 'up' : 'down'); }
+  async listen() {
+    for (let tries = 0; !this.ended;) {
+      const stop = this.stop = new AbortController();
+      let quiet = null, knock = null;
+      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), QUIET_MS); };
+      try {
+        alive();
+        // The relay's answer starts with the first note passed on: one of our own brings it at once.
+        const t0 = Date.now();
+        const tap = () => { knock = setTimeout(() => { this.post({ t: 'here' }).catch(() => {}); tap(); }, Date.now() - t0 < 1000 ? 60 : 1500); };
+        tap();
+        const r = await fetch(this.url('/live'), { signal: stop.signal });
+        clearTimeout(knock);
+        if (r.status === 410) { this.emit('gone'); throw new Error('gone'); }
+        if (!r.ok) throw new Error(String(r.status));
+        tries = 0;
+        this.set(true);
+        const dec = new TextDecoder();
+        let text = '';
+        for await (const part of r.body) {
+          alive();
+          text += dec.decode(part, { stream: true });
+          for (let i; (i = text.indexOf('\n\n')) >= 0;) {
+            const line = text.slice(0, i); text = text.slice(i + 2);
+            if (!line.startsWith('data: ')) continue;
+            let m; try { m = JSON.parse(line.slice(6)); } catch (e) { continue; }
+            if (m.gone) this.emit('gone');
+            if (!m.hi) continue;
+            let o; try { o = JSON.parse(m.hi); } catch (e) { continue; }
+            if (o && o.f !== this.me) this.emit('note', o);
+          }
+        }
+      } catch (e) { /* tried again */ }
+      clearTimeout(quiet); clearTimeout(knock);
+      this.set(false);
+      if (!this.ended) await wait(Math.min(500 * 2 ** tries++, 15000));
+    }
+  }
+  end() { this.ended = true; if (this.stop) this.stop.abort(); this.removeAllListeners(); }
+}
+
+/* ---------- Pairing ---------- */
+const CODE_MS = 10 * 60000, WRONG_MAX = 5, ROUNDS = 4;
+const makeCode = () => Array.from({ length: 8 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const isCode = (s) => s.length === 8 && [...s].every((c) => LETTERS.includes(c));
+const roomOf = (code) => b64u(sha('pylon pairing ' + code.slice(0, 4)));
+const proof = (nonce, side, i, join, home, ch) => hmac(nonce, side, String(i), join, home, ch);
+// What both keep: the key, and where on the relay they meet from now on.
+const linkRoom = (key) => b64u(derive(key, 'pylon', 'room'));
+const deviceName = () => os.hostname().replace(/\.(local|lan|home)$/i, '').replace(/-/g, ' ');
+
+// The home's side: shows `code`, and waits. o: { relay, name, ask(device) → true | false }
+// 'code' (a new one, after too many wrong tries), 'asking' (device), 'done' ({ key, room, owner, name }), 'end' (why)
+class Offer extends EventEmitter {
+  constructor(o) { super(); this.o = o; this.code = ''; this.wrong = 0; this.on_ = true; }
+  async start() {
+    for (let n = 0; n < 5; n++) {
+      const code = makeCode(), room = new Room(this.o.relay, roomOf(code)), owner = b64u(rand(18));
+      if (!await room.make(owner)) continue; // someone's code starts the same
+      if (!this.on_) { room.remove(owner); return ''; }
+      this.drop();
+      this.code = code; this.room = room; this.owner = owner; this.wrong = 0; this.now = null;
+      this.timer = setTimeout(() => this.end('old'), CODE_MS);
+      room.on('note', (m) => this.got(m).catch(() => this.bad()));
+      room.listen();
+      this.emit('code', code);
+      return code;
+    }
+    throw new Error('Couldn’t make a code. Try again.');
+  }
+  say(o) { return this.room.post(o); }
+  bad() {
+    if (!this.now) return;
+    const to = this.now.from; this.now = null;
+    this.say({ t: 'bad', to }).catch(() => {});
+    if (++this.wrong >= WRONG_MAX) this.start().catch((e) => this.end(e.message));
+  }
+  async got(m) {
+    const P = this.now;
+    if (m.t === 'join') {
+      if (P && (P.asking || Date.now() - P.at < 15000)) return this.say({ t: 'busy', to: m.f });
+      if (P) { this.bad(); } // one that stopped half way counts as a try
+      const me = keyPair();
+      this.now = { from: m.f, at: Date.now(), me, pub: String(m.pk), i: 0 };
+      return this.say({ t: 'pk', to: m.f, pk: me.pub });
+    }
+    if (!P || m.f !== P.from) return;
+    const ch = this.code[4 + P.i];
+    if (m.t === 'c' && m.i === P.i && !P.c) {
+      P.c = un(m.c); P.n = rand(32);
+      return this.say({ t: 'c', to: P.from, i: P.i, c: b64u(proof(P.n, 'home', P.i, P.pub, P.me.pub, ch)) });
+    }
+    if (m.t === 'r' && m.i === P.i && P.c) {
+      if (!same(P.c, proof(un(m.n), 'join', P.i, P.pub, P.me.pub, ch))) return this.bad();
+      const n = P.n, i = P.i; P.c = P.n = null; P.i++;
+      if (P.i === ROUNDS) P.key = derive(agree(P.me.priv, P.pub), P.pub + P.me.pub, 'pylon pair');
+      return this.say({ t: 'r', to: P.from, i, n: b64u(n) });
+    }
+    if (m.t === 'who' && P.key && !P.asking) {
+      const who = open(derive(P.key, 'join', 'hello'), 1, m.d);
+      if (!who) return this.bad();
+      P.asking = true;
+      const d = JSON.parse(who.toString());
+      const device = { name: String(d.name || 'Another Mac').slice(0, 60), kind: d.kind === 'phone' ? 'phone' : 'mac' };
+      this.emit('asking', device);
+      const yes = await this.o.ask(device);
+      if (this.now !== P) return;
+      const room = linkRoom(P.key), owner = b64u(rand(18));
+      if (yes) await new Room(this.o.relay, room).make(owner);
+      await this.say({ t: 'answer', to: P.from, d: seal(derive(P.key, 'home', 'hello'), 1, JSON.stringify({ ok: !!yes, name: this.o.name || deviceName() })) });
+      if (yes) this.emit('done', Object.assign({ key: b64u(P.key), room, owner, relay: this.o.relay }, device));
+      this.end(yes ? 'done' : 'no');
+    }
+  }
+  drop() { clearTimeout(this.timer); if (this.room) { const r = this.room, w = this.owner; this.room = null; setTimeout(() => { r.end(); r.remove(w); }, 1500); } }
+  end(why) { if (!this.on_) return; this.on_ = false; this.drop(); this.emit('end', why || ''); }
+}
+
+// The other side: types it. step: 'code' (right so far: waiting for the home's yes).
+// → { key, room, relay, name }, or throws with code: wrong, old, no, busy, offline.
+const spent = new Set(); // a code that failed half way shows some of itself: not used again
+async function join(o) {
+  const code = cleanCode(o.code), fail = (c, msg) => Object.assign(new Error(msg), { code: c });
+  const WRONG = 'That code doesn’t work. Check it, or get a new one on the other Mac.', OLD = 'That code has run out. Get a new one on the other Mac.';
+  if (!isCode(code)) throw fail('wrong', WRONG);
+  if (spent.has(code)) throw fail('old', OLD);
+  const room = new Room(o.relay, roomOf(code)), me = keyPair(), got = [];
+  let wake = () => {}, gone = false;
+  room.on('gone', () => { gone = true; wake(); });
+  room.on('note', (m) => { if (m.to === room.me) { got.push(m); wake(); } });
+  const next = async (t, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end && !(o.signal && o.signal.aborted);) {
+      const m = got.shift();
+      if (m && m.t === 'bad') throw fail('wrong', WRONG);
+      if (m && m.t === 'busy') throw fail('busy', 'Another device is using that code. Try again in a moment.');
+      if (m && m.t === t) return m;
+      if (m) continue;
+      if (gone) throw fail('wrong', WRONG);
+      await new Promise((r) => { wake = r; setTimeout(r, 500); });
+    }
+    throw fail('offline', o.signal && o.signal.aborted ? 'Stopped.' : 'The other Mac didn’t answer. Check that the code is still showing there.');
+  };
+  try {
+    const up = new Promise((r) => { room.once('up', r); room.once('gone', r); setTimeout(r, 12000); });
+    room.listen();
+    await up;
+    if (gone) throw fail('wrong', WRONG);
+    if (!room.up) throw fail('offline', 'No connection. Check the internet on this Mac.');
+    await room.post({ t: 'join', pk: me.pub });
+    const home = (await next('pk', 15000)).pk;
+    for (let i = 0; i < ROUNDS; i++) {
+      const ch = code[4 + i], n = rand(32);
+      await room.post({ t: 'c', i, c: b64u(proof(n, 'join', i, me.pub, home, ch)) });
+      const c = un((await next('c', 15000)).c);
+      spent.add(code);
+      await room.post({ t: 'r', i, n: b64u(n) });
+      const r = await next('r', 15000);
+      if (!same(c, proof(un(r.n), 'home', i, me.pub, home, ch))) throw fail('wrong', WRONG);
+    }
+    const key = derive(agree(me.priv, home), me.pub + home, 'pylon pair');
+    await room.post({ t: 'who', d: seal(derive(key, 'join', 'hello'), 1, JSON.stringify({ name: o.name || deviceName(), kind: o.kind || 'mac' })) });
+    if (o.step) o.step('code');
+    const a = open(derive(key, 'home', 'hello'), 1, (await next('answer', CODE_MS)).d);
+    const x = a && JSON.parse(a.toString());
+    if (!x) throw fail('wrong', WRONG);
+    if (!x.ok) throw fail('no', 'The other Mac said not now.');
+    return { key: b64u(key), room: linkRoom(key), relay: o.relay, name: String(x.name || 'Another Mac').slice(0, 60) };
+  } finally { room.end(); }
+}
+
+/* ---------- The channel ---------- */
+const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000;
+// o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
+// disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
+class Link extends EventEmitter {
+  constructor(o) {
+    super();
+    this.key = un(o.key); this.home = !!o.home; this.fns = new Map(); this.calls = new Map(); this.nextCall = 1;
+    this.room = new Room(o.relay, o.room);
+    this.S = null; this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
+    this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });
+    this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); });
+    this.room.on('gone', () => { if (!this.home) this.emit('gone'); });
+    this.tick = setInterval(() => this.beat(), 2000);
+  }
+  start() { this.room.listen(); return this; }
+  handle(name, fn) { this.fns.set(name, fn); return this; }
+
+  /* Hello: the one that comes says it, the home answers; only then do they have keys. */
+  hello() {
+    if (this.home || this.ended || !this.room.up) return;
+    this.trying = { s: b64u(rand(12)), me: keyPair(), at: Date.now() };
+    const { s, me } = this.trying;
+    this.room.post({ t: 'hello', s, e: me.pub, m: b64u(hmac(this.key, 'hello', s, me.pub)) }).catch(() => {});
+  }
+  session(s, mine, theirs, first, second) {
+    const k = derive(Buffer.concat([agree(mine, theirs), this.key]), s + first + second, 'pylon link', 64);
+    const [a, b] = [k.subarray(0, 32), k.subarray(32)];
+    return { s, tx: this.home ? a : b, rx: this.home ? b : a, out: 0, sent: new Map(), queue: [], flying: 0, in: 0, held: new Map(), parts: [] };
+  }
+  got(m) {
+    if (m.t === 'hello' && this.home) {
+      if (!same(un(m.m), hmac(this.key, 'hello', String(m.s), String(m.e)))) return;
+      const me = keyPair();
+      // Not the one in use until it has shown it holds the keys: an old hello sent again is nothing.
+      this.next = this.session(String(m.s), me.priv, m.e, String(m.e), me.pub);
+      this.room.post({ t: 'welcome', s: m.s, e: me.pub, m: b64u(hmac(this.key, 'welcome', String(m.s), String(m.e), me.pub)) }).catch(() => {});
+      return;
+    }
+    if (m.t === 'welcome' && !this.home) {
+      const T = this.trying;
+      if (!T || m.s !== T.s || !same(un(m.m), hmac(this.key, 'welcome', T.s, T.me.pub, String(m.e)))) return;
+      this.trying = null;
+      this.use(this.session(T.s, T.me.priv, m.e, T.me.pub, String(m.e)));
+      this.send({ hi: 1 });
+      return;
+    }
+    if (m.t !== 'x' && m.t !== 'a') return;
+    if (this.home && this.next && m.s === this.next.s && m.t === 'x') {
+      if (!open(this.next.rx, m.q, m.d)) return;
+      const n = this.next; this.next = null;
+      this.use(n);
+    }
+    const S = this.S;
+    if (!S || m.s !== S.s) return;
+    if (m.t === 'a') { this.heard = Date.now(); for (const q of S.sent.keys()) if (q <= m.a) S.sent.delete(q); this.flush(); return; }
+    if (!Number.isSafeInteger(m.q) || m.q <= S.in) { if (m.q <= S.in) this.ack(); return; }
+    if (S.held.has(m.q) || m.q > S.in + 4000) return;
+    const d = open(S.rx, m.q, m.d);
+    if (!d) return;
+    this.heard = Date.now();
+    S.held.set(m.q, d);
+    while (S.held.has(S.in + 1)) { const x = S.held.get(++S.in); S.held.delete(S.in); this.take(S, x); if (this.S !== S) return; }
+    this.ack();
+  }
+  use(S) {
+    const was = this.isOpen;
+    // Whatever a call was waiting for was asked on the last one: it can't come any more.
+    this.S = S; this.heard = Date.now(); this.isOpen = true;
+    this.failCalls('The connection was lost.');
+    this.emit('open', was);
+  }
+  ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.room.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, 40); }
+  // First byte: what it is (1: more pieces follow, 2: packed).
+  take(S, b) {
+    S.parts.push(b.subarray(1));
+    if (b[0] & 1) return;
+    const whole = Buffer.concat(S.parts); S.parts = [];
+    for (const o of JSON.parse((b[0] & 2 ? zlib.inflateRawSync(whole, { maxOutputLength: 512 << 20 }) : whole).toString('utf8'))) this.on1(o);
+  }
+  on1(o) {
+    if (o.ev) { this.emit('event', o.ev, o.d); return; }
+    if (o.call) {
+      const fn = this.fns.get(o.fn), S = this.S;
+      Promise.resolve().then(() => { if (!fn) throw new Error(`Unknown: ${o.fn}`); return fn(o.d); })
+        .then((r) => ({ re: o.call, d: r === undefined ? null : r }), (e) => ({ re: o.call, err: e && e.message ? e.message : String(e) }))
+        .then((r) => { if (this.S === S) this.send(r); });
+      return;
+    }
+    if (o.re) { const c = this.calls.get(o.re); if (!c) return; this.calls.delete(o.re); if (o.err !== undefined) c.no(new Error(o.err)); else c.yes(o.d); }
+  }
+  call(fn, d) {
+    if (!this.isOpen) return Promise.reject(new Error('The connection was lost.'));
+    return new Promise((yes, no) => { const call = this.nextCall++; this.calls.set(call, { yes, no }); this.send({ call, fn, d }); });
+  }
+  event(ev, d) { if (this.isOpen) this.send({ ev, d }); }
+  send(o) {
+    const S = this.S;
+    if (!S) return;
+    S.queue.push(o);
+    if (!S.soon) S.soon = setImmediate(() => { S.soon = null; this.flush(); });
+  }
+  // All that's waiting goes as one, in pieces the relay takes; a few on their way at a time.
+  flush() {
+    const S = this.S;
+    if (!S || !this.room.up || S.flying >= AT_ONCE || S.sent.size > 200) return;
+    if (S.queue.length) {
+      let b = Buffer.from(JSON.stringify(S.queue)), packed = 0;
+      S.queue = [];
+      if (b.length > 600) { const z = zlib.deflateRawSync(b, { level: 4 }); if (z.length < b.length * 0.9) { b = z; packed = 2; } }
+      for (let i = 0; i < b.length; i += PIECE) {
+        const q = ++S.out, last = i + PIECE >= b.length;
+        S.sent.set(q, { d: seal(S.tx, q, Buffer.concat([Buffer.from([(last ? 0 : 1) | packed]), b.subarray(i, i + PIECE)])), at: 0 });
+      }
+    }
+    for (const [q, x] of S.sent) { if (S.flying >= AT_ONCE) break; if (!x.at) this.put(S, q, x); }
+  }
+  put(S, q, x) {
+    x.at = Date.now(); S.flying++;
+    this.room.post({ t: 'x', s: S.s, q, d: x.d }).catch(() => { x.at = 0; return wait(400); }).then(() => { S.flying--; if (this.S === S) this.flush(); });
+  }
+  again(ms) { const S = this.S; for (const x of S.sent.values()) if (x.at && Date.now() - x.at > ms) x.at = 0; this.flush(); }
+  beat() {
+    if (this.S && this.isOpen) {
+      this.again(RESEND_MS);
+      if (Date.now() - (this.pinged || 0) > PING_MS) { this.pinged = Date.now(); this.send({ hi: 1 }); }
+      if (Date.now() - this.heard > LOST_MS) this.lose();
+    }
+    if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
+  }
+  failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }
+  lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.failCalls('The connection was lost.'); this.emit('lost'); }
+  // The home disconnects this device for good: its place on the relay goes too.
+  end(owner) { this.ended = true; clearInterval(this.tick); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
+}
+
+module.exports = { Offer, join, Link, Room, makeCode, cleanCode, isCode, deviceName };
