@@ -172,14 +172,15 @@ function makeImprove(o) {
     });
   }
   const shotPath = (dir) => {
-    const to = dir || shots;
+    // A folder of their own: the conversation shows the user each file at the top of the task's.
+    const to = dir ? path.join(dir, 'Test pictures') : shots;
     fs.mkdirSync(to, { recursive: true });
     const name = `Test copy ${new Date().toTimeString().slice(0, 8).replace(/:/g, '.')}`;
     let out = path.join(to, name + '.png');
     for (let i = 2; fs.existsSync(out); i++) out = path.join(to, `${name} ${i}.png`); // two in one second
     return out;
   };
-  const shotSaid = (out, said) => `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool; it's in this task's files, where the user sees it: rename it to say what it shows, like “Before - Settings.png”)`;
+  const shotSaid = (out, said) => `${said ? 'It returned: ' + said.slice(0, 1500) + '\n' : ''}The picture: ${out} (look at it with your file-reading tool. The user doesn't see it. To show them one, copy it up a folder with a name that says what it shows, like “Before - Settings.png”; a few at most)`;
   // The chrome page (index.html): it asks its Pylon for the test commands (main.js testCommand).
   const chrome = async () => { const ts = await targets(); const t = ts.find((x) => /\/ui\/index\.html$/.test(x.url)); if (!t) throw new Error('The test copy has no window yet.'); return t; };
   const asChrome = async (cmd, arg) => {
