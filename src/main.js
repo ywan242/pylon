@@ -8308,7 +8308,7 @@ async function command(cmd, arg) {
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
     case 'voice-level': sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
-      if (systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+      if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
       voiceView = await onScreen(false);
