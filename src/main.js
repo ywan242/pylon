@@ -3745,7 +3745,10 @@ const AGENTS = {
     const ways = [[files, attach]].concat(attach.length && files.length ? [[files, []]] : [], attach.length || files.length ? [[[], []]] : []);
     let sent = false;
     for (const [f, a] of ways) {
-      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', true); sent = [f, a]; break; } catch (e) { why.push(e.message.replace(/ ?Nothing was sent\.?/, '').trim()); }
+      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', true); sent = [f, a]; break; } catch (e) { 
+        why.push(e.message.replace(/ ?Nothing was sent\.?/, '').trim());
+        if ((conns.task(maker.id) || maker).steps.some((s) => s.kind === 'sent' && s.to.id === t.id)) break; // it went, but couldn't start: not again
+      }
     }
     if (!sent) return { out: `${made} But it didn't get your handover: ${why.pop()} Send it with pyl agents message "${name}" "…"`, code: 1 };
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
@@ -4390,7 +4393,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
     const q = (conns.task(task.id) || task).queue || [];
     conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }, withIt)]) });
     pushState();
-  } else runTask(task, full, false, Object.assign({ text, from }, withIt));
+  } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
   return got;
 }
 // A task waiting on the user (a question, an approval, a sign-in) whose job came from another task:
@@ -4445,7 +4448,8 @@ function tellEnded(x) {
   if ((x.steps || []).some((s) => s.kind === 'sent' && s.at >= since)) return;
   for (const a of conns.tasks) {
     if (!a.assistant || a.archived || a.id === x.id) continue;
-    if (!(x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === a.id && !s.wait && s.at >= since)) continue;
+    if (!(x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === a.id && !s.wait && !s.hand && s.at >= since)) continue;
+    if ((x.queue || []).some((m) => m.from && m.from.id === a.id && !m.wait)) continue; // more of it waits: it isn't done yet
     if (!(a.steps || []).some((s) => s.kind === 'sent' && s.job && s.to.id === x.id && !s.end)) continue;
     const from = fromOf(x), text = String(x.answer || '').trim() || 'Ended without a word.';
     const full = `[From Pylon: “${from.name}” (${from.id}) ended its turn on the job you gave it without writing back. Its last words there, not the user's:]\n${text}\n\n[Tell whoever the job was for what came of it: it may not have been done.]`;
@@ -4648,7 +4652,7 @@ function runTask(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }

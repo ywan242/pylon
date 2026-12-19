@@ -89,14 +89,17 @@ function md(text) {
         const around = (ls) => (ls.length ? md(ls.join('\n')) : '');
         return around(lines.slice(0, t)) + mdTable(lines.slice(t, end), inline) + around(lines.slice(end));
       }
-      if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
+      // An indented line under an item is the rest of it.
+      const ITEM = /^\s*([-*]|\d+\.)\s+/;
+      for (let j = 1; j < lines.length; j++) if (ITEM.test(lines[j - 1]) && /^\s{2,}/.test(lines[j]) && !ITEM.test(lines[j])) { lines[j - 1] += ' ' + lines[j].trim(); lines.splice(j--, 1); }
+      if (lines.every((l) => ITEM.test(l))) {
         const ol = /^\s*\d+\./.test(lines[0]);
         const from = ol ? Number(/\d+/.exec(lines[0])[0]) : 1; // numbered as written: a list may go on from an earlier one
         return `<${ol ? 'ol' : 'ul'}${from !== 1 ? ` start="${from}"` : ''}>${lines.map((l) => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`).join('')}</${ol ? 'ol' : 'ul'}>`;
       }
-      // A list right under its line of text, with no blank line between.
-      const li = lines.findIndex((_, j) => j && lines.slice(j).every((l) => /^\s*([-*]|\d+\.)\s+/.test(l)));
-      if (li > 0) return md(lines.slice(0, li).join('\n')) + md(lines.slice(li).join('\n'));
+      // A list right under its line of text, with no blank line between (not a year or a signature).
+      const li = lines.findIndex((l) => ITEM.test(l));
+      if (li > 0 && lines.slice(li).every((l) => ITEM.test(l)) && /^\s*([-*]|1\.)\s/.test(lines[li]) && (lines.length - li > 1 || /[:*]\s*$/.test(lines[li - 1]))) return md(lines.slice(0, li).join('\n')) + md(lines.slice(li).join('\n'));
       if (/^#{1,4}\s/.test(lines[0])) return `<p><b>${inline(lines[0].replace(/^#+\s*/, ''))}</b>${lines.length > 1 ? '<br>' + lines.slice(1).map(inline).join('<br>') : ''}</p>`;
       return `<p>${lines.map(inline).join('<br>')}</p>`;
     }).join('');

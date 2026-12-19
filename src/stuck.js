@@ -11,6 +11,7 @@ function askers(task, parentOf) {
   const at = new Map(); // id → { jobs: how many not answered; gave: gave one, ever; asked: this task waits on an answer from it; now: wrote in this turn }
   const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, now: false }); return at.get(id); };
   for (const s of task.steps || []) {
+    if (s.kind === 'you' && s.hand) continue; // the handover it was made with: no job
     if (s.kind === 'you' && s.from && !s.wait) {
       const x = of(s.from.id);
       if (x.asked) x.asked = false;
