@@ -2376,6 +2376,7 @@ function makePylon(o) {
             if (now !== html) { store.writeBoard(it, b.id, now, {}, who, ctx); moved.push(b.title); }
           }
           D.open(it, ctx);
+          if (o.madeSaved) o.madeSaved(it, ctx); // a new picture in it is its own change
           return { out: `Made pictures/${name} from ${was} with ${r.name} in ${Math.round(r.ms / 1000)} s${moved.length ? `; ${moved.join(', ')} now show${moved.length === 1 ? 's' : ''} it` : `; no artboard showed ${was}, so show it with src="pictures/${name}"`}. Look: pyl designs shot "${m.title}"`, code: 0 };
         }
         const size = valueOf(rest, '--size');
@@ -2387,6 +2388,7 @@ function makePylon(o) {
         try { r = await D.image(prompt, tmp, { size, like: like === undefined ? '' : here(like), with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
         const name = store.addPicture(it, r.file, valueOf(rest, '--name') || prompt.split(/\s+/).slice(0, 4).join(' '));
         try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+        if (o.madeSaved) o.madeSaved(it, ctx); // a new picture in it is its own change
         return { out: `Made pictures/${name} with ${r.name} in ${Math.round(r.ms / 1000)} s. Show it in an artboard with src="pictures/${name}" (or url(pictures/${name}) in CSS); Pylon puts it in wherever the design is shown or exported. Look at it first: ${store.picFile(it, name)}`, code: 0, file: store.picFile(it, name) };
       }
       if (sub === 'read' || sub === 'info') {
@@ -3916,6 +3918,9 @@ function makePylon(o) {
         argv = rest; ctx = Object.assign({}, ctx, { ws: w.ws });
       }
     }
+    // Its own notes and designs, before it changes one: whether they're still as it left them (an
+    // app's own check is of its own edits, so not then).
+    if (ctx.task && o.madeLook && /^(notes?|designs?)$/.test(argv[0] || '') && argv[1] !== 'check') o.madeLook(ctx);
     let r = await runCommand(argv, ctx);
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
     if (ctx.task && r && !r.run && r.code !== 77) {

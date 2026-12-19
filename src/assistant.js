@@ -35,6 +35,25 @@ function giveTo(id, reach, gave) {
   return Object.assign({}, gave, { [id]: { reach } });
 }
 
+// Whether a word of Assistant's to x answers what x last wrote: nothing was sent to x since, and the
+// user has said nothing since (in a turn that isn't the user's, what they said is about other things).
+// It's no job then, and gives x no more than its own workspace.
+function isReply(steps, x, reach) {
+  for (const s of (steps || []).slice().reverse()) {
+    if (s.kind === 'sent' && s.to && s.to.id === x) return false;
+    if (s.kind !== 'you' || s.wait || s.by === 'pylon') continue;
+    if (!s.from) { if (reach === ALL) return false; continue; }
+    if (s.from.id === x) return true;
+  }
+  return false;
+}
+// Answered: what x writes from then on is its own.
+function answered(id, gave) {
+  if (!(gave || {})[id]) return gave;
+  const left = Object.assign({}, gave); delete left[id];
+  return left;
+}
+
 // Queued messages that can go together: one turn has one reach. upTo: the one Send now was pressed
 // on, else the first. Gives [those that go, those that stay].
 function together(queue, reach, upTo) {
@@ -79,7 +98,8 @@ function jobNow(s, x, me) {
   if ((x.queue || []).some((m) => m.from && m.from.id === me && m.text === s.text)) return { state: 'queued' };
   if (x.status === 'needs') return { state: 'needs' };
   if (x.status === 'running') return { state: 'running', since: Math.max(s.at, x.turnAt || 0) };
-  return { state: x.status === 'failed' || x.status === 'stopped' ? x.status : 'done', ms: Math.max(0, (x.updated || s.at) - s.at) };
+  // Its turn is over and it hasn't written back: not done, as far as anyone knows.
+  return x.status === 'failed' || x.status === 'stopped' ? { state: x.status, ms: 0 } : { state: 'quiet' };
 }
 
-module.exports = { ALL, reachOf, fromTask, giveTo, together, takeWs, placesOf, jobNow };
+module.exports = { ALL, reachOf, fromTask, giveTo, isReply, answered, together, takeWs, placesOf, jobNow };

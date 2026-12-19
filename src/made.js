@@ -28,6 +28,18 @@ class Made {
   get(key) { return this.all[key] || null; }
   // A conversation made it (task), at the path p.
   made(key, p, task, who) { this.all[key] = { task, who: who || '', at: Date.now(), sign: signOf(p) }; this.save(); }
+  // Before a command of a conversation's on its own things: one that isn't as it left it was changed
+  // while nobody saw (with Pylon closed, say), and isn't only its own any more. Looked at first, as
+  // its own change would hide it. at(kind, item): the path.
+  look(task, ws, at) {
+    let any = false;
+    for (const [key, x] of Object.entries(this.all)) {
+      if (x.task !== task || !x.sign) continue;
+      const [kind, w, ...item] = key.split('|');
+      if (w === ws && x.sign !== signOf(at(kind, item.join('|')))) { x.sign = ''; any = true; }
+    }
+    if (any) this.save();
+  }
   // It changed. By the one that made it: as it is now is its own. By anyone else (the user, another
   // agent, an app outside Pylon): it isn't only that one's any more, for good.
   changed(key, p, task) {

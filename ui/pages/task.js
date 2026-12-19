@@ -438,11 +438,11 @@ function sentHtml(s, key) {
 }
 // A job Assistant handed over: who has it, in which workspace, the job in a few words, and how it's
 // going, in the same row until it's done. Unfolded, what was sent.
-const JOB = { queued: ['off', 'Queued'], running: ['', 'Working'], needs: ['agent', 'Needs you'], done: ['', 'Done'], stopped: ['', 'Stopped'], failed: ['', 'Failed'] };
+const JOB = { queued: ['off', 'Queued'], running: ['', 'Working'], needs: ['agent', 'Needs you'], done: ['', 'Done'], stopped: ['', 'Stopped'], failed: ['', 'Failed'], quiet: ['', 'No answer yet'] };
 function jobHtml(s, key, j) {
   const open = T.msgs.has(key), took = j.state === 'running' ? Date.now() - j.since : j.state === 'done' ? j.ms : 0, st = JOB[j.state] || JOB.done;
   const mark = j.state === 'running' ? '<span class="ui-caret"></span>' : st[0] ? `<span class="ui-dot ${st[0]}"></span>` : '';
-  const row = `<div class="sent job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${amark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${j.state === 'needs' || j.state === 'failed' ? `<button class="ui-button sm" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="jv${open ? ' up' : ''}" data-msg="${esc(key)}" tabindex="-1" aria-hidden="true">${ICONS.chev}</button></div>`;
+  const row = `<div class="sent job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${amark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${['needs', 'failed', 'quiet'].includes(j.state) ? `<button class="ui-button sm" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="jv${open ? ' up' : ''}" data-msg="${esc(key)}" tabindex="-1" aria-hidden="true">${ICONS.chev}</button></div>`;
   return open ? `<div class="jobon">${row}<div class="jobt"><div class="rich">${md(loose(s.text))}</div>${thingsHtml(s, key, true)}</div></div>` : row;
 }
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
@@ -512,8 +512,8 @@ function renderPick() {
   const st = !T.build && !T.improve && !T.connId ? T.start : null;
   $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : `New task${T.here ? ` in ${T.here.name}` : ''}`;
   $('pickHead').parentNode.classList.toggle('start', !!st);
+  if (!st && !T.build && !T.improve) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   if (st) h += startRows(st);
-  else if (!T.build && !T.improve) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   else if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
   else if (T.improve) h += '<div class="pfoot say">A bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
@@ -1852,7 +1852,7 @@ document.addEventListener('keydown', (e) => {
 });
 let soon = null;
 // A new task's page: its recent tasks, as they go on.
-const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-here'); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-shown'); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
@@ -1958,7 +1958,7 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
   if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); return; }
   // Drawn at once, to type in; the model is filled in when the agents are found.
   const full = call('agents-ready').catch(() => null);
-  [T.conns, T.ready, T.recent, T.start, T.here] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start'), call('ws-here')]);
+  [T.conns, T.ready, T.recent, T.start, T.here] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start'), call('ws-shown')]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
   const r = await full;

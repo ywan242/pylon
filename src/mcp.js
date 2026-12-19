@@ -17,7 +17,8 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
   'workspace (the shown one\'s), for everything and per site, shared by every agent: read it with memory_read at the start of a task, and add durable facts ' +
   'that would help next time with memory_add.';
 
-function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy }) {
+// taskOf(token): the task whose own key it is ('' : none). Its commands are that task's, whatever they say.
+function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl, proxy }) {
   let tokens = Object.assign({}, initial);
   const sessions = new Map(); // session id → client name
   const seen = new Map();     // client name → last time it called
@@ -45,7 +46,9 @@ function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy 
       return res.end(r.body);
     }
     const auth = String(req.headers.authorization || '');
-    const source = auth.startsWith('Bearer ') ? tokens[auth.slice(7).trim()] : undefined;
+    const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    const its = key && taskOf ? taskOf(key) : '';
+    const source = its ? 'task' : key ? tokens[key] : undefined;
     if (!source) return reply(401, { error: 'This browser needs its token. Open "Connect Claude Code" in the browser to get it.' });
 
     // Which agent is calling: the stdio bridge says so in a header; HTTP clients get a session id.
@@ -53,6 +56,7 @@ function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy 
     let who = String(req.headers['x-browser-client'] || '') || sessions.get(sid) || '';
 
     const url = req.url.split('?')[0];
+    if (its && url !== '/pyl') return reply(403, { error: 'A task reaches Pylon with pyl only.' });
     let raw = '';
     req.setEncoding('utf8'); // a letter cut between two chunks stays whole
     const most = url === '/pyl' ? 30e6 : 10e6; // pyl may carry files (a message's --file)
@@ -65,6 +69,7 @@ function startMcp({ port, sock, tokens: initial, tools, onCall, dev, pyl, proxy 
     if (url === '/pyl' && pyl && req.method === 'POST') {
       let body;
       try { body = JSON.parse(raw || '{}'); } catch (e) { return reply(400, { out: 'Bad request', code: 64 }); }
+      if (its) body.task = its; // an agent can't leave its name off, or go by another's
       // The command can wait for the user; don't let Node's server cut it off.
       req.setTimeout(0); res.setTimeout(0);
       // The command's caller went away (stopped, killed): what it asked the user is withdrawn.
