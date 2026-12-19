@@ -5718,7 +5718,7 @@ function commentWrite(t, id) {
   const on = commentOver.get(t.id);
   if (on) { on.wc.focus(); return true; }
   const view = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
-  const O = { t, view, wc: view.webContents };
+  const O = { t, view, wc: view.webContents, P };
   view.setBackgroundColor('#00000000');
   O.fit = () => { const b = t.view.getBounds(); setBounds(view, { x: 0, y: 0, width: b.width, height: b.height }); };
   O.gone = () => commentWriteEnd(t);
@@ -5731,6 +5731,10 @@ function commentWrite(t, id) {
   t.wc.on('focus', O.keys);
   t.view.on('bounds-changed', O.fit);
   t.wc.once('destroyed', O.gone);
+  // It's for this app only: when its page goes to another one, what's written is saved with this one
+  // and the view goes.
+  O.went = () => { if (commentStill(O)) return; if (!O.wc.isDestroyed()) O.wc.send('page:comments', { toggle: true }); setTimeout(() => { if (commentOver.get(t.id) === O) commentWriteEnd(t); }, 1000); };
+  t.wc.on('did-navigate', O.went);
   commentOver.set(t.id, O);
   t.view.addChildView(view);
   O.fit();
@@ -5739,12 +5743,13 @@ function commentWrite(t, id) {
   t.wc.send('app:comments', {}); // its own pins go meanwhile
   return true;
 }
+const commentStill = (O) => { const P = commentPage(O.t); return !!P && P.key === O.P.key && P.B === O.P.B; };
 function commentWriteEnd(t) {
   const O = commentOver.get(t.id);
   if (!O) return;
   commentOver.delete(t.id);
   const gone = t.wc.isDestroyed(), had = !O.wc.isDestroyed() && O.wc.isFocused();
-  try { t.view.off('bounds-changed', O.fit); t.wc.off('destroyed', O.gone); t.wc.off('focus', O.keys); t.view.removeChildView(O.view); } catch (e) { /* the tab went with it */ }
+  try { t.view.off('bounds-changed', O.fit); t.wc.off('destroyed', O.gone); t.wc.off('focus', O.keys); t.wc.off('did-navigate', O.went); t.view.removeChildView(O.view); } catch (e) { /* the tab went with it */ }
   if (!O.wc.isDestroyed()) O.wc.close();
   if (gone) return;
   if (had) t.wc.focus();
@@ -5759,12 +5764,19 @@ function commentToggle(t) {
 async function commentOverCommand(O, cmd, a) {
   const { t } = O;
   if (t.wc.isDestroyed()) throw new Error('That page isn’t there any more.');
+  if (cmd !== 'comment-close' && !commentStill(O)) {
+    if (cmd === 'comments' && a && a.op === 'draft') return commentCommand(t, a, O.P);
+    if (cmd === 'comments' && a && a.op !== 'get' && a.op !== 'seen') throw new Error('The page went to another app. What you wrote is kept with the first one.');
+    return null;
+  }
   if (cmd === 'comments') { const r = await commentCommand(t, a || {}); if (r && r.said) prompt({ type: 'ack', tone: 'done', from: '', state: '', title: r.said, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return r; }
   if (cmd === 'comment-bar') return commentBar(t.wc, a);
   if (cmd === 'comment-close') { setImmediate(() => commentWriteEnd(t)); return true; }
   if (cmd !== 'comment-ask') throw new Error('Not allowed');
   a = a && typeof a === 'object' ? a : {};
   const n = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; }, box = (r) => (r ? { x: n(r.x), y: n(r.y), w: n(r.w), h: n(r.h) } : null);
+  const z = t.wc.getZoomFactor() || 1;
+  if (Math.abs(O.wc.getZoomFactor() - z) > 0.001) O.wc.setZoomFactor(z); // zoomed while it's open
   const r = await t.wc.executeJavaScriptInIsolatedWorld(999, [{ code: `pylonPart.ask(${JSON.stringify(a)})` }]).catch(() => null); // null: it's loading
   if (a.wheel) return !!r;
   if (!a.hit) return r ? { sx: n(r.sx), sy: n(r.sy), rects: (Array.isArray(r.rects) ? r.rects : []).map(box) } : null;
@@ -5808,8 +5820,9 @@ function showBeside(t, task, key) {
 const paneKey = (P) => (P.kind === 'design' ? 'design:' : P.kind === 'dash' ? 'dashboard:' : 'app:') + P.item;
 const talkingTo = (task) => { const a = tabs && tabs.active, b = buildOfTask(task.id); return !!(b && buildWins.get(b.id)) || (!!a && isTask(a) && param(a, 'id') === task.id); };
 const beingBeside = (t) => !!t.build || (!!inPane && inPane.id === t.id);
-async function commentCommand(t, a) {
-  const op = String((a && a.op) || ''), P = commentPage(t);
+// on: the page it's for, when that's not the one the tab shows now (a draft saved as its app goes).
+async function commentCommand(t, a, on) {
+  const op = String((a && a.op) || ''), P = on || commentPage(t);
   if (!P) throw new Error('That page isn’t there any more.');
   const C = P.B.comments;
   if (op === 'get') return commentView(P);

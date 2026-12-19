@@ -20,6 +20,7 @@ and sends. All of it goes as one message to the agent that made it, in its own c
 - Over an app's page the box, the outlines, the picker and Send are in a view of Pylon's own, laid
   over the app's while Comment is on. An app can type and press keys in its own page, so nothing that
   writes or sends is in there: only the numbered pins are, without the words.
+  It's for that app only: when the page goes to another one, what's written is kept and the view goes.
 
 ## The message
 

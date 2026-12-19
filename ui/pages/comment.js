@@ -132,7 +132,7 @@ function pylonComments(o) {
   function place() {
     const a = o.area(), k = [a.left, a.top, a.width, a.height].join();
     if (k !== A.k) { A = { left: a.left, top: a.top, width: a.width, height: a.height, k }; Object.assign(host.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' }); }
-    const used = new Map();
+    const used = new Map(), first = new Map();
     for (const T of things.values()) {
       const r = o.rect(T.it), off = !r;
       for (const e of [T.pin, T.part, T.said]) if (e && e.hidden !== off) e.hidden = off;
@@ -144,6 +144,9 @@ function pylonComments(o) {
         // Several on one part sit side by side.
         const c = `${Math.round(x / 8)},${Math.round(y / 8)}`, n = used.get(c) || 0;
         used.set(c, n + 1);
+        // Then their words would cover each other's numbers: they show on pointing at one.
+        const f = first.get(c);
+        if (!f) first.set(c, T); else for (const x of [f, T]) if (x.said) { x.said.remove(); x.said = null; x.pin.title = x.it.text; }
         T.px = x - 14 + n * 24; T.py = y - 14;
         if (o.keepIn) { T.px = Math.max(4, Math.min(A.width - 24, T.px)); if (y > -10) T.py = Math.max(4, T.py); }
         put(T.pin, T.px, T.py);
