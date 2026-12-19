@@ -3508,10 +3508,29 @@ function taskFiles(task) {
   return names.filter((n) => !/^\.|^GEMINI\.md$/.test(n)).map((n) => { try { const st = fs.statSync(path.join(dir, n)); return st.isFile() ? { name: n, size: st.size, at: st.mtimeMs } : null; } catch (e) { return null; } })
     .filter(Boolean).sort((x, y) => y.at - x.at).slice(0, 50);
 }
+// How many files it saved since, in its folder's folders too. Not what Pylon puts there (messages'
+// files, screenshots, test pictures), an agent's memory, or what tools install.
+function savedSince(task, at) {
+  if (!task.folder) return 0;
+  const skip = new Set(['Attached', 'Shots', 'Test pictures', 'node_modules']);
+  let n = 0, seen = 0;
+  const walk = (dir, top) => {
+    let l = [];
+    try { l = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of l) {
+      if (++seen > 5000) return;
+      if (e.name.startsWith('.') || (top && e.name === 'GEMINI.md') || (top && task.kind === 'agent' && e.name === 'Memory.md')) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!skip.has(e.name)) walk(p); } else if (e.isFile()) { try { if (fs.statSync(p).mtimeMs >= at) n++; } catch (er) { /* gone */ } }
+    }
+  };
+  walk(pylon.taskDir(task.id), true);
+  return n;
+}
 // The files an agent showed (pyl show), in its answers: wherever in its folder, while they're there.
 function shownFiles(task) {
   const names = new Set((task.steps || []).filter((s) => s.kind === 'files' && s.shown).flatMap((s) => s.names));
-  return [...names].map((n) => { const p = taskFilePath(task.id, n); if (!p) return null; const st = fs.statSync(p); return { name: n, size: st.size, at: st.mtimeMs }; }).filter(Boolean);
+  return [...names].map((n) => { const p = taskFilePath(task.id, n); if (!p || !KEEP.within(KEEP.real(p), KEEP.real(pylon.taskDir(task.id)))) return null; const st = fs.statSync(p); return { name: n, size: st.size, at: st.mtimeMs }; }).filter(Boolean);
 }
 // Improve Pylon (its button beside Settings, src/improve.js): one task that goes on, where an agent
 // changes Pylon itself with the person. Its first message carries this.
@@ -4070,6 +4089,8 @@ function runTask(task, text, first, shown) {
   }
   if (quitting) throw new Error('Pylon is closing.');
   if (r.busy) throw new Error('This task is still working.');
+  // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
+  const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
     const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
@@ -4078,7 +4099,7 @@ function runTask(task, text, first, shown) {
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
-  conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
+  if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
@@ -4323,7 +4344,7 @@ function wireTask(id, r) {
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.
       if (now && now.turnAt) {
         const show = (now.show || []).filter((n) => taskFilePath(id, n));
-        const made = show.length ? 0 : taskFiles(now).filter((f) => f.at >= now.turnAt - 1000 && !(now.kind === 'agent' && f.name === 'Memory.md')).length;
+        const made = show.length ? 0 : savedSince(now, now.turnAt - 1000);
         if (show.length || made) conns.updateTask(id, { show: [], steps: conns.task(id).steps.concat([Object.assign({ kind: 'files', at: Date.now() }, show.length ? { names: show, shown: true } : { names: [], saved: made })]) });
       }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
