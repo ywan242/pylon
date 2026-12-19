@@ -202,9 +202,10 @@ function renderApproval() {
 
 /* ---------- Workspaces ---------- */
 // Separate places for separate work: each has its own folder and apps; connections are shared.
+const NEWPLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 function renderWorkspaces() {
   const W = S.ws;
-  let h = head('Workspaces');
+  let h = `<div class="headrow">${head('Workspaces')}<button class="ui-button" data-act="ws-new">${NEWPLUS}New workspace</button></div>`;
   if (!W) { $('workspaces').innerHTML = h; return; }
   h += '<div class="group">' + W.list.map((w) => {
     const cur = w.id === W.cur;
@@ -213,7 +214,7 @@ function renderWorkspaces() {
     let r = (cur ? '<span class="ui-badge">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
-  }).join('') + row('New workspace', '', `<input class="ui-field wsname" id="wsAdd" placeholder="Name" spellcheck="false" aria-label="New workspace">` + btn('Add', 'ws-add', {}, 'small')) + '</div>'
+  }).join('') + '</div>'
     + msg('ws');
   $('workspaces').innerHTML = h;
 }
@@ -239,14 +240,8 @@ async function wsRename(input) {
   if (!name) { input.value = w.name; return; }
   try { S.ws = await call('ws-rename', { id: w.id, name }); } catch (e) { input.value = w.name; }
 }
-async function wsAdd() {
-  const i = $('wsAdd'), name = i ? i.value.trim() : '';
-  if (!name) { if (i) i.focus(); return; }
-  try { S.ws = await call('ws-add', name); i.value = ''; renderWorkspaces(); toast(`Added ${name}`); } catch (e) { /* shown */ }
-}
 document.addEventListener('keydown', (e) => {
   if (e.target.dataset && e.target.dataset.wsName !== undefined) { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { const w = S.ws.list.find((x) => x.id === e.target.dataset.wsName); e.target.value = w ? w.name : ''; e.target.blur(); } }
-  if (e.target.id === 'wsAdd' && e.key === 'Enter') wsAdd();
 });
 document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.dataset.wsName !== undefined) wsRename(e.target); });
 
@@ -521,7 +516,7 @@ document.addEventListener('click', async (e) => {
     case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); loadArchived(); toast('Restored'); break;
     case 'task-restore': await call('task-restore', d.id); loadArchived(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
-    case 'ws-add': wsAdd(); break;
+    case 'ws-new': call('new-ws', {}); break;
     case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault

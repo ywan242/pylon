@@ -89,7 +89,9 @@ class Workspaces extends EventEmitter {
   add(name) {
     const n = cleanName(name);
     if (!n) throw new Error('Give the workspace a name.');
-    if (this.items.concat(this.archived).some((w) => w.name.toLowerCase() === n.toLowerCase())) throw new Error(`There is already a workspace called “${n}”.`);
+    const same = (w) => w.name.toLowerCase() === n.toLowerCase();
+    if (this.items.some(same)) throw new Error(`There is already a workspace called “${n}”.`);
+    if (this.archived.some(same)) throw new Error(`An archived workspace is called “${n}”. Pick another name, or restore it in Settings.`);
     let id = slug(n);
     for (let i = 2; this.get(id); i++) id = `${slug(n)}-${i}`;
     // Its folder is named after it, unless that name is taken in ~/Pylon (or is one Pylon uses).

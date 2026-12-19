@@ -83,7 +83,7 @@ function buildNew() {
   const agent = R.agent || 'claude';
   $('main').innerHTML = `<div class="nt">
     <div class="thead"><span class="dragfill"></span></div>
-    <div class="mid"><div class="pick"><h1>${T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : 'What do you need done?'}</h1><div id="pick"></div></div></div>
+    <div class="mid"><div class="pick"><h1 id="pickHead"></h1><div id="pick"></div></div></div>
     <div class="dock">
       <div class="bar2" id="box">
         <div class="attwrap" id="attsNew"></div>
@@ -479,9 +479,25 @@ const isOn = (id) => id === T.connId || T.picked.has(id);
 // connection; a task started from a connection's page has that one (the box says so).
 const TRY = [['sheets', 'Put my subscriptions and what they cost in a sheet'], ['calendar', 'Add the due dates in these bills to my calendar'], ['notes', 'Compare three standing desks and write up the best one'], ['', 'Connect a site I use and show me what you can do there']];
 const WHEN = (r) => (r.status === 'running' ? `<span class="when live">${MARK('running')}Working</span>` : r.status === 'needs' ? `<span class="when live">${MARK('needs')}Needs you</span>` : r.status === 'failed' ? `<span class="when">${MARK('failed')}Failed</span>` : `<span class="when">${esc(ago(r.created))}</span>`);
+// A workspace with nothing in it yet: what to do first, until it has an agent or a task.
+const PLUGI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/></svg>';
+const CHATI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2A1.7 1.7 0 0 1 4.2 2.5h7.6a1.7 1.7 0 0 1 1.7 1.7v5a1.7 1.7 0 0 1-1.7 1.7H7.2L4.3 13.4v-2.5a1.7 1.7 0 0 1-1.8-1.7z"/></svg>';
+function startRows(st) {
+  const line = (ico, title, sub, act, label, main) => `<div><span class="g">${ico}</span><span class="w"><b>${esc(title)}</b><span title="${esc(sub)}">${esc(sub)}</span></span><button class="ui-button${main ? ' primary' : ''}" data-act="${act}">${label}</button></div>`;
+  const n = st.conns.length;
+  return '<p class="say">Create its first agent, or describe a one-off task below.</p><div class="ui-rows first">'
+    + line(CHATI, 'Create an agent', 'It keeps one topic, like orders or ads, in one long conversation.', 'first-agent', 'New agent', true)
+    + (n ? line(PLUGI, `${n} connection${n === 1 ? '' : 's'}`, st.conns.join(', '), 'first-conns', 'Change')
+      : st.any ? line(PLUGI, 'Choose connections', 'Agents here can’t use any yet.', 'first-conns', 'Choose')
+      : line(PLUGI, 'Add a connection', 'A website, an API or a server for agents here to use.', 'add', 'Add')) + '</div>';
+}
 function renderPick() {
   let h = '';
-  if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
+  const st = !T.build && !T.improve && !T.connId ? T.start : null;
+  $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : 'What do you need done?';
+  $('pickHead').parentNode.classList.toggle('start', !!st);
+  if (st) h += startRows(st);
+  else if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
   else if (T.improve) h += '<div class="pfoot say">A bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
     h += '<div class="pfoot">Recent</div>';
@@ -1698,6 +1714,8 @@ document.addEventListener('click', async (e) => {
   else if (act === 'how') toggleHow('model');
   else if (act === 'effort') toggleHow('effort');
   else if (act === 'add') call('add-conn', {});
+  else if (act === 'first-agent') call('new-agent');
+  else if (act === 'first-conns') call('choose-conns');
   else if (act === 'plus') { T.plusOpen = !T.plusOpen; $('plusmenu').hidden = !T.plusOpen; }
   else if (act === 'attach') pickFiles();
   else if (act === 'at') {
@@ -1810,7 +1828,7 @@ document.addEventListener('keydown', (e) => {
 });
 let soon = null;
 // A new task's page: its recent tasks, as they go on.
-const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c] = await Promise.all([call('tasks-recent', T.connId), call('conns')]); if (!T.id && $('pick')) { T.recent = r; T.conns = c; renderPick(); } }, 300); };
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
@@ -1916,7 +1934,7 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
   if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); return; }
   // Drawn at once, to type in; the model is filled in when the agents are found.
   const full = call('agents-ready').catch(() => null);
-  [T.conns, T.ready, T.recent] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId)]);
+  [T.conns, T.ready, T.recent, T.start] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start')]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
   const r = await full;

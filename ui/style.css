@@ -151,7 +151,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .renaming .rname { flex: 1; min-width: 0; height: 24px; margin-left: -4px; padding: 0 4px; border-radius: 5px; border: 0; outline: 0; background: var(--field); color: var(--side-text); font: inherit; font-weight: 400; box-shadow: inset 0 0 0 1.5px var(--ember); }
 .trow.renaming .rname { margin-left: -5px; }
 .rerr { color: var(--bad); font-size: calc(var(--fs) - 1.5px); padding: 2px 18px 4px; line-height: 1.35; }
-.rowmenu { position: fixed; z-index: var(--z-menu); width: 206px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; }
+.rowmenu { -webkit-app-region: no-drag; position: fixed; z-index: var(--z-menu); width: 206px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; }
 .rowmenu .wsi { gap: 9px; }
 .rowmenu .wsi.on { background: var(--hover); }
 #rowSub { width: auto; min-width: 170px; max-width: 260px; z-index: 31; }
@@ -252,6 +252,30 @@ body.nostrip #strip { visibility: hidden; }
 .pill-live { display: inline-flex; align-items: center; gap: 9px; height: 24px; padding: 0 11px 0 10px; border-radius: var(--r-full); background: var(--solid); color: var(--on-solid); font-size: calc(var(--fs) - 1px); white-space: nowrap; max-width: 52%; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 .pill-live .caret { width: 4px; height: 11px; border-radius: 1px; background: var(--ember-hi); flex: none; animation: ui-blink 1s steps(1) infinite; }
 .pill-live span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- A new workspace ---------- */
+/* The list of connections scrolls and gives way, so the buttons always show. */
+#wsForm { display: flex; flex-direction: column; overflow: hidden; }
+#wsForm h2, #wsForm .ui-actions, #wsForm .ui-form > div:not(.cl) { flex: none; }
+#wsForm > .ui-form { min-height: 0; }
+.cl { display: flex; flex-direction: column; min-height: 0; }
+.cl[hidden], .csearch[hidden], .lab [hidden] { display: none; }
+.cl > :not(.clist) { flex: none; }
+.lab { display: flex; align-items: baseline; justify-content: space-between; }
+.lab .n { margin: 0 0 6px auto; font-size: var(--t-sm); color: var(--text-faint); }
+.csearch { position: relative; display: flex; align-items: center; }
+.csearch svg { position: absolute; left: 10px; width: 16px; height: 16px; color: var(--text-faint); z-index: 2; pointer-events: none; }
+.ui-dialog .csearch .ui-field { padding-left: 34px; border-radius: var(--r-md) var(--r-md) 0 0; position: relative; z-index: 1; }
+.clist { border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 4px; max-height: 238px; min-height: 42px; overflow-y: auto; }
+.csearch:not([hidden]) + .clist { height: 238px; border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); }
+.ci { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-sm); }
+.ci:hover { background: var(--hover); }
+.ci .ui-check { flex: none; }
+.ci .chip { width: 18px; height: 18px; border-radius: 4px; }
+.ci .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci .k { margin-left: auto; padding-left: 12px; flex: none; color: var(--text-faint); font-size: var(--t-sm); }
+.ci.stuck .nm { color: var(--text-dim); }
+.clist .none { padding: 6px 8px; color: var(--text-faint); }
 
 /* ---------- Adding a connection ---------- */
 .modal { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-slow) var(--ease-out); z-index: var(--z-modal); }

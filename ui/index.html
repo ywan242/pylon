@@ -10,7 +10,7 @@
 <!-- Left: where tabs come from. Choosing a row shows that source's tabs. Home, Apps and Connections
      (each a page of its own), then the tasks, which have the rest of the panel. -->
 <aside id="side">
-  <div class="lights"><button class="topb" id="sideHide" aria-label="Hide the side panel" title="Hide the side panel (⌘\)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M6 2.8v10.4"/></svg></button><button class="topb" id="impBtn" aria-label="Improve Pylon" title="Improve Pylon" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1.8h4M6.7 1.8v4.3L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.3 6.1V1.8"/><path d="M4.6 9.8h6.8"/></svg><span class="cue" id="impCue"></span></button><button class="topb" id="setBtn" aria-label="Settings" title="Settings (⌘,)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 1.75h2.4l.35 1.75 1.05.6 1.7-.57 1.2 2.08-1.35 1.18v1.22l1.35 1.18-1.2 2.08-1.7-.57-1.05.6-.35 1.75H6.8l-.35-1.75-1.05-.6-1.7.57-1.2-2.08 1.35-1.18V7.39L2.5 6.21l1.2-2.08 1.7.57 1.05-.6z"/><circle cx="8" cy="8" r="2"/></svg></button></div>
+  <div class="lights"><button class="topb" id="newBtn" data-rmenu="new" data-rid="new" aria-label="New" title="New" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="topb" id="sideHide" aria-label="Hide the side panel" title="Hide the side panel (⌘\)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M6 2.8v10.4"/></svg></button><button class="topb" id="impBtn" aria-label="Improve Pylon" title="Improve Pylon" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1.8h4M6.7 1.8v4.3L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.3 6.1V1.8"/><path d="M4.6 9.8h6.8"/></svg><span class="cue" id="impCue"></span></button><button class="topb" id="setBtn" aria-label="Settings" title="Settings (⌘,)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 1.75h2.4l.35 1.75 1.05.6 1.7-.57 1.2 2.08-1.35 1.18v1.22l1.35 1.18-1.2 2.08-1.7-.57-1.05.6-.35 1.75H6.8l-.35-1.75-1.05-.6-1.7.57-1.2-2.08 1.35-1.18V7.39L2.5 6.21l1.2-2.08 1.7.57 1.05-.6z"/><circle cx="8" cy="8" r="2"/></svg></button></div>
   <nav id="homeNav" class="list" aria-label="Home"></nav>
   <div class="mid">
     <nav id="tasks" class="wsgroups" aria-label="Agents and tasks"></nav>
@@ -67,6 +67,23 @@
       <div class="two"><div><label class="ui-label" for="agWs">Workspace</label><select class="ui-field" id="agWs"></select></div><div><label class="ui-label" for="agUnder">Under</label><select class="ui-field" id="agUnder"></select></div></div>
     </div>
     <div class="ui-actions"><button type="button" class="ui-button lg" id="agCancel">Cancel</button><button type="submit" class="ui-button primary lg" id="agOk" disabled>Create agent</button></div>
+  </form>
+</div>
+
+<!-- Making a workspace, over the window; the same list, alone, picks what connections one uses -->
+<div id="wsModal" class="modal" hidden>
+  <form id="wsForm" class="ui-dialog form" role="dialog" aria-modal="true" aria-labelledby="wsTitle" autocomplete="off">
+    <h2 id="wsTitle">New workspace</h2>
+    <div class="ui-form">
+      <div id="wsNameBox"><label class="ui-label" for="wsName">Name</label><input class="ui-field" id="wsName" maxlength="40" placeholder="For example, Acme shop" spellcheck="false" aria-describedby="wsNote wsErr"><div class="ui-note" id="wsNote">For one shop, client or project, with its own agents, files and memory.</div><div class="ui-error" id="wsErr" role="alert" hidden></div></div>
+      <div class="cl" id="wsConns" role="group" aria-label="Connections to use">
+        <div class="lab"><span class="ui-label" id="wsConnsLabel">Connections to use</span><span class="n" id="wsCount" role="status"></span></div>
+        <div class="csearch" id="wsFindBox"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="wsFind" spellcheck="false" aria-label="Search connections"></div>
+        <div class="clist" id="wsList"></div>
+        <div class="ui-note" id="wsListNote"></div>
+      </div>
+    </div>
+    <div class="ui-actions"><button type="button" class="ui-button lg" id="wsCancel">Cancel</button><button type="submit" class="ui-button primary lg" id="wsOk" disabled>Create workspace</button></div>
   </form>
 </div>
 

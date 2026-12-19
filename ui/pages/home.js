@@ -196,16 +196,20 @@ function pick(ids, e) {
 }
 const wsName = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: id }).name;
 const pickedLabel = (ids) => (ids.length === 1 ? (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name : `${ids.length} connections`);
-// The other workspaces, for Add to and Move to; with none, a way to make one.
+// The other workspaces, for Add to (and a new one, with these in it) and Move to.
 function wsItems(add) {
   const ids = [...SEL], here = S.connsWs || '';
   const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
-  if (!others.length) return [{ id: 'new', label: 'New workspace…' }];
+  const fresh = { id: 'new', label: 'New workspace…' };
+  if (!others.length) return [fresh];
   return others.map((w) => {
     const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
     return { id: w.id, label: w.name, hint: there ? 'Already there' : '', disabled: there };
-  });
+  }).concat(add ? [{ sep: true }, fresh] : []);
 }
+// A new workspace with the picked ones checked; they stay picked until it's made.
+let wsWas = 0;
+const newWs = () => { wsWas = S.ws.list.length; call('new-ws', { conns: [...SEL] }); };
 async function addTo(to) {
   const ids = [...SEL];
   const r = await call('conns-ws', { ids, add: [to] });
@@ -223,7 +227,7 @@ async function moveTo(to) {
   toast(`Moved ${label} to ${wsName(to)}`, { action: 'Undo', run: async () => { await call('conns-ws', { ids: r.removed, add: [from] }); await call('conns-ws', { ids: r.added, remove: [to] }); } });
 }
 function wsMenu(anchorEl, add) {
-  popMenu(anchorEl, wsItems(add), (id) => { if (id === 'new') call('settings', 'workspaces'); else if (add) addTo(id); else moveTo(id); });
+  popMenu(anchorEl, wsItems(add), (id) => { if (id === 'new') newWs(); else if (add) addTo(id); else moveTo(id); });
 }
 const rowIds = (row) => (row.dataset.ids ? row.dataset.ids.split(' ') : [row.dataset.conn]);
 document.addEventListener('contextmenu', (e) => {
@@ -234,9 +238,9 @@ document.addEventListener('contextmenu', (e) => {
   if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); anchor = ids[0]; render(); }
   const el = document.querySelector(`.conns [data-conn="${CSS.escape(ids[0])}"], .conns [data-ids="${CSS.escape(ids.join(' '))}"]`);
   const items = wsItems(true);
-  if (items[0].id === 'new') { popMenu(el, items, () => call('settings', 'workspaces')); return; }
-  popMenu(el, items.map((x) => Object.assign({}, x, { id: 'add:' + x.id, label: 'Add to ' + x.label })).concat(S.connsWs ? [{ sep: true }].concat(wsItems(false).map((x) => ({ id: 'move:' + x.id, label: 'Move to ' + x.label }))) : []),
-    (id) => { const [k, w] = id.split(':'); if (k === 'add') addTo(w); else moveTo(w); });
+  if (items[0].id === 'new') { popMenu(el, items, newWs); return; }
+  popMenu(el, items.map((x) => (x.sep || x.id === 'new' ? x : Object.assign({}, x, { id: 'add:' + x.id, label: 'Add to ' + x.label }))).concat(S.connsWs ? [{ sep: true }].concat(wsItems(false).map((x) => ({ id: 'move:' + x.id, label: 'Move to ' + x.label }))) : []),
+    (id) => { const [k, w] = id.split(':'); if (k === 'new' || w === 'new') newWs(); else if (k === 'add') addTo(w); else moveTo(w); });
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SEL.size && VIEW === 'conns') { SEL.clear(); render(); } });
 
@@ -332,7 +336,7 @@ window.addEventListener('focus', toSearch);
 let soon = null, lastX = 0;
 // The table's extra facts, again after changes: at most every few seconds while agents work.
 const refresh = () => { clearTimeout(soon); soon = setTimeout(async () => { lastX = Date.now(); X = await call('home-extra'); render(); }, Math.max(300, 4000 - (Date.now() - lastX))); };
-api.on('pyl', (st) => { S = st; render(); refresh(); });
+api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); refresh(); });
 api.on('memo', refresh);
 api.on('tasks', refresh);
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });

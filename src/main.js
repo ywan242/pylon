@@ -817,10 +817,13 @@ function switchWs(id) {
   for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
-  showSource('home');
+  // One with nothing in it yet says how to start, on a new task's page, even while Set up has something open.
+  if (wsEmpty(id) && agentOk) newTask(''); else showSource('home');
   pushState();
   return true;
 }
+// A workspace the user made, with no agent or task yet (the first one starts on "Try one" instead).
+const wsEmpty = (id) => id !== FIRST && !conns.tasks.some((t) => !t.hidden && wsOfTask(t) === id);
 // Removing a workspace: its folder (its notes, sheets, files, tasks' files) goes to the Trash, its
 // tasks leave the list, and a connection only in it moves to the workspace shown (or the first).
 // Not while one of its tasks works.
@@ -4462,7 +4465,7 @@ async function checkPath() {
 // Set up: what Pylon needs on this Mac (the coding agent for new tasks signed in, pyl on the PATH,
 // images, the tools agents use), in one place for the Set up page and the side panel, which shows
 // Set up only while something is missing. 0 until known, so it doesn't flash on.
-let setupNeeds = 0, setupAt = 0;
+let setupNeeds = 0, setupAt = 0, agentOk = true; // agentOk: the coding agent for new tasks is signed in
 async function setupState() {
   const [st, img, br, cli] = await Promise.all([agentStatus(), images.ready(), CHROME.pick().catch(() => null), cliInfo()]);
   const tools = (setup ? setup.list() : []).filter((t) => t.kind === 'tool');
@@ -4478,7 +4481,7 @@ async function setupState() {
     tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
   };
   s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
-  setupAt = Date.now();
+  setupAt = Date.now(); agentOk = s.agent.ok;
   if (s.needs !== setupNeeds) { setupNeeds = s.needs; pushState(); }
   return s;
 }
@@ -6709,7 +6712,18 @@ async function pageCommand(t, cmd, arg) {
       if (t.kind === 'agent') return AGENTS.restore(t).then(() => true);
       conns.updateTask(t.id, { archived: 0 }); pushState(); sendPages('ws', null); return true;
     }
-    case 'ws-add': { const w = workspaces.add(String(a || '')); bundle(w.id); pushState(); sendPages('ws', null); return wsList(); }
+    // Making a workspace, and picking the connections this one uses: dialogs over the window.
+    case 'new-ws': send('new-ws', { conns: ((a || {}).conns || []).map(String) }); return true;
+    case 'choose-conns': send('choose-conns', { ws: wsNow() }); return true;
+    case 'new-agent': send('agent-window', { ws: wsNow() }); return true;
+    // What a workspace with nothing in it yet shows on its new task's page: null once it has an agent or a task.
+    case 'ws-start': {
+      const id = wsNow();
+      if (!wsEmpty(id)) return null;
+      const all = conns.list().filter((c) => c.kind !== 'app'), svcs = SV.services(all, settings.get('svcNames'));
+      const names = all.filter(inNow).sort((x, y) => (y.usedAt || 0) - (x.usedAt || 0)).map((c) => (svcs.get(SV.serviceOf(c, all)) || c).name);
+      return { name: workspaces.of(id).name, conns: [...new Set(names)], any: all.length > 0 };
+    }
     case 'ws-rename': { workspaces.rename(String(a.id || ''), String(a.name || '')); pushState(); sendPages('ws', null); return wsList(); }
     case 'ws-switch': switchWs(String(a || '')); return wsList();
     case 'conns-filter': connsFilter = String(a || ''); pushState(); return true;
@@ -7800,7 +7814,12 @@ async function command(cmd, arg) {
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
-    case 'ws-new': { const w = workspaces.add(String(arg || '')); bundle(w.id); switchWs(w.id); sendPages('ws', null); return wsView(); }
+    case 'ws-new': {
+      const w = workspaces.add(String((arg || {}).name || ''));
+      bundle(w.id);
+      connsWs({ ids: (arg || {}).conns, add: [w.id] });
+      switchWs(w.id); sendPages('ws', null); return wsView();
+    }
     case 'ws-manage': openSettings('workspaces'); return true;
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;

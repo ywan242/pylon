@@ -401,6 +401,15 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pick { width: var(--page-read); max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
 .pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
 .pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
+/* A workspace just made: its first steps, in place of recent tasks. */
+.pick.start { width: 560px; }
+.pick.start h1 { margin: 0; overflow-wrap: anywhere; }
+.pick.start .say { margin: var(--s-2) 0 var(--s-6); text-align: center; color: var(--text-dim); }
+.first > * { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; padding: 8px 12px 8px 16px; }
+.first .g { width: 18px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
+.first .w { flex: 1; min-width: 0; }
+.first .w b { display: block; font-weight: 500; line-height: 20px; }
+.first .w span { display: block; font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfoot { padding: 0 var(--s-3) 6px; color: var(--text-faint); font-size: var(--t-sm); }
 .rlist { display: flex; flex-direction: column; }
 .rrow { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }

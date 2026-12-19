@@ -79,6 +79,7 @@ const MI = {
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
   plug: '<path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14"/>',
   memo: '<path d="M4 2.5h6l2.5 2.5v8.5H4zM6 7h4.5M6 9.5h4.5"/>',
+  chat: '<path d="M2.5 4.2A1.7 1.7 0 0 1 4.2 2.5h7.6a1.7 1.7 0 0 1 1.7 1.7v5a1.7 1.7 0 0 1-1.7 1.7H7.2L4.3 13.4v-2.5a1.7 1.7 0 0 1-1.8-1.7z"/>',
   agent: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/>',
   archive: '<rect x="2.5" y="3" width="11" height="3" rx="0.8"/><path d="M3.5 6v6.2c0 .5.4.8.8.8h7.4c.5 0 .8-.3.8-.8V6M6.5 8.5h3"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
@@ -96,6 +97,7 @@ function menuItems() {
   const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
   if (RM.kind === 'multi') return multiItems(mi, sep);
+  if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection'); // the + at the top
   if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
@@ -110,10 +112,10 @@ function menuItems() {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
     if (!w) return '';
     if (RM.confirm === 'pylon') return conf(`Let agents in <b>${esc(w.name)}</b> change Pylon? Each gets its own copy of Pylon's source and a test Pylon, sees every workspace and connection, and can put changes into the Pylon you use.`, 'ws-pylon-yes', 'Allow');
-    if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Workspaces brings it back.`, 'ws-archive-yes', 'Archive');
+    if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived brings it back.`, 'ws-archive-yes', 'Archive');
     return mi('agent-new', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
       + sep + mi('ws-pylon', 'code', 'Can change Pylon', w.pylon ? '✓' : '')
-      + sep + mi('ws-new', 'plus', 'New workspace…') + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
+      + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
@@ -132,7 +134,7 @@ let menuUp = false;
 function menuOver(on) {
   if (on === menuUp) return;
   menuUp = on;
-  const dialog = !$('modal').hidden || !$('agModal').hidden;
+  const dialog = !$('modal').hidden || !$('agModal').hidden || !$('wsModal').hidden;
   document.body.classList.toggle('over', on || dialog);
   if (!on && dialog) return; // a dialog still wants the layer on top
   api.invoke('overlay', { on, keep: true });
@@ -142,6 +144,8 @@ function renderRowMenu() {
   const multi = RM.kind === 'multi' && SEL.size > 0;
   const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
   const html = multi || row ? menuItems() : '';
+  const nb = $('newBtn'), nu = RM.kind === 'new' && !!html; // lit while its menu is open, and no tooltip over it
+  nb.classList.toggle('on', nu); nb.setAttribute('aria-expanded', nu); nb.title = nu ? '' : 'New';
   if (!html) { if (m) { fadeOut(m); m.remove(); } const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
@@ -156,7 +160,7 @@ function renderRowMenu() {
   }
   const r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
   const h = m.offsetHeight;
-  m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+  m.style.left = Math.max(RM.kind === 'new' ? 10 : 8, r.right - m.offsetWidth) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
   renderSub();
 }
@@ -257,7 +261,7 @@ async function multiAct(act) {
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
   if (act === 'cancel') { closeMenu(); return; }
   if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
-  if (act === 'newws') { closeMenu(); WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); return; }
+  if (act === 'newws') { closeMenu(); newWs(ids); return; }
   if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
   if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
   if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
@@ -364,7 +368,9 @@ async function rowAct(act) {
   else if (act === 'ws-memory') api.invoke('ws-memory', id);
   else if (act === 'ws-conns') api.invoke('conns-filter', id).then(() => api.invoke('show-src', 'allconns')); // its tab of Connections; the workspace shown stays
   else if (act === 'ws-reveal') api.invoke('ws-reveal', id);
-  else if (act === 'ws-new') { WSM.edit = 'new'; WSM.err = ''; renderSide(); sideKeys(true).then(() => { const i = $('wsName'); if (i) i.focus(); }); }
+  else if (act === 'new-ws') newWs();
+  else if (act === 'new-agent') newAgent(S.ws.cur, '');
+  else if (act === 'new-conn') openAdd();
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
   else if (act === 'ws-pylon' || act === 'ws-pylon-yes') api.invoke('ws-pylon', { id, on: act === 'ws-pylon-yes' }).catch(err);
 }
@@ -398,7 +404,6 @@ const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 // Workspaces: each a label in the left panel you can fold, with its agents (a tree: an agent's team
 // under it) and then its tasks. Its + makes an agent there; its ⋯ has the rest. The one shown (its
 // apps and connections above) is the one you last opened something in, or clicked the name of.
-const WSM = { edit: '', err: '' }; // edit: 'new' while a new workspace's name is typed
 const mark = (name, cls) => `<span class="ui-mark${cls ? ' ' + cls : ''}">${esc(([...String(name)][0] || '?').toUpperCase())}</span>`;
 const CHEV = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6l3.5 3.5L11.5 6"/></svg>';
 const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
@@ -434,14 +439,7 @@ function wsGroups() {
     const agents = mine.filter((t) => t.agent);
     return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
   }).join('');
-  if (WSM.edit) h += `<div class="wsg"><div class="wsl renaming"><input class="rname" id="wsName" placeholder="Workspace name" spellcheck="false" autocomplete="off" aria-label="Workspace name"></div>${WSM.err ? `<div class="rerr">${esc(WSM.err)}</div>` : ''}</div>`;
   return h;
-}
-async function wsSubmit() {
-  const name = (($('wsName') || {}).value || '').trim();
-  if (!name) { WSM.edit = ''; WSM.err = ''; renderSide(); return; }
-  try { await api.invoke('ws-new', name); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
-  catch (err) { WSM.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); renderSide(); }
 }
 // A field in the panel takes the keys from the page beside it while it's open.
 const sideKeys = (on) => api.invoke('side-keys', on).catch(() => {});
@@ -455,6 +453,7 @@ const agErr = (s) => { $('agErr').textContent = s || ''; $('agErr').hidden = !s;
 const agCan = () => { $('agOk').disabled = AG.busy || !$('agName').value.trim(); };
 const AG = { busy: false };
 function newAgent(ws, parent, page) {
+  closeWs();
   AG.page = page || ''; // the page its comments come from, when made there
   $('agName').value = ''; $('agAbout').value = ''; agErr('');
   AG.busy = false; agCan();
@@ -490,23 +489,106 @@ $('agForm').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.targ
 $('agCancel').addEventListener('click', closeAgent);
 // A click beside it puts it away, but never with something written in it.
 $('agModal').addEventListener('mousedown', (e) => { if (e.target === $('agModal') && !$('agName').value.trim() && !$('agAbout').value.trim()) closeAgent(); });
-document.addEventListener('keydown', (e) => {
-  const id = e.target.id;
-  if (id === 'wsName') {
-    if (e.key === 'Enter') { e.preventDefault(); wsSubmit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); WSM.edit = ''; WSM.err = ''; renderSide(); sideKeys(false); }
+// A new workspace: a form over the window, as a new agent's. Only the name is needed; the connections
+// it uses can be checked too (none are at first). The same list, alone ("Connections to use"), changes
+// them later. A website and its APIs are one row, as on the Connections page.
+const WD = { ws: '', units: [], on: new Set(), busy: false }; // ws: whose connections are being picked; '' for a new workspace
+const KINDS = [['web', 'Website', 'websites'], ['api', 'API', 'APIs'], ['ssh', 'SSH', 'servers']];
+function connUnits() {
+  const svcs = S.svcs || {}, by = new Map();
+  for (const c of S.conns.filter((x) => x.kind !== 'app').sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0))) {
+    const k = svcs[c.svc] ? 'svc:' + c.svc : c.id;
+    if (!by.has(k)) by.set(k, { name: svcs[c.svc] || c.name, m: [] });
+    by.get(k).m.push(c);
   }
+  return [...by.values()].map((u) => {
+    const n = (k) => u.m.filter((c) => c.kind === k).length;
+    return { name: u.name, ids: u.m.map((c) => c.id), lead: u.m.find((c) => c.kind === 'web') || u.m[0],
+      kind: KINDS.filter(([k]) => n(k)).map(([k, one, many]) => (n(k) === 1 ? one : `${n(k)} ${many}`)).join(' and '),
+      words: [u.name].concat(u.m.flatMap((c) => [c.name, c.site || ''])).join(' ').toLowerCase(),
+      // Only in this workspace: it can't leave it.
+      stuck: !!WD.ws && u.m.some((c) => (c.ws || []).length === 1 && c.ws[0] === WD.ws) };
+  });
+}
+const wsErr = (t) => { $('wsErr').textContent = t || ''; $('wsErr').hidden = !t; $('wsNote').hidden = !!t; $('wsName').classList.toggle('error', !!t); };
+const wsCan = () => { $('wsOk').disabled = WD.busy || (!WD.ws && (!$('wsName').value.trim() || !$('wsErr').hidden)); };
+const wsCount = () => { const n = WD.units.filter((u) => u.ids.some((id) => WD.on.has(id))).length; $('wsCount').textContent = n ? `${n} chosen` : WD.ws ? 'None chosen' : 'Optional'; };
+function wsRows() {
+  const q = $('wsFind').value.trim().toLowerCase().split(/\s+/);
+  const hit = WD.units.map((u, i) => [u, i]).filter(([u]) => q.every((w) => u.words.includes(w)));
+  $('wsList').innerHTML = hit.map(([u, i]) => `<label class="ci${u.stuck ? ' stuck' : ''}"${u.stuck ? ' title="Only in this workspace"' : ''}><input type="checkbox" class="ui-check" data-unit="${i}"${u.stuck ? ' disabled' : ''}>${chip(u.lead)}<span class="nm" title="${esc(u.name)}">${esc(u.name)}</span><span class="k">${esc(u.kind)}</span></label>`).join('')
+    || `<div class="none">No connection matches “${esc($('wsFind').value.trim())}”.</div>`;
+  for (const b of $('wsList').querySelectorAll('[data-unit]')) {
+    const ids = WD.units[b.dataset.unit].ids, n = ids.filter((id) => WD.on.has(id)).length;
+    b.checked = n === ids.length; b.indeterminate = n > 0 && n < ids.length; // only its website, or only its API
+  }
+  wsCount();
+}
+function wsDialog(ws, ids) {
+  closeAgent(); if (!$('modal').hidden) closeAdd();
+  WD.ws = ws; WD.busy = false;
+  WD.units = connUnits();
+  WD.on = new Set(ids);
+  $('wsTitle').textContent = ws ? 'Connections to use' : 'New workspace';
+  $('wsOk').textContent = ws ? 'Save' : 'Create workspace';
+  $('wsNameBox').hidden = !!ws; $('wsConnsLabel').hidden = !!ws;
+  $('wsName').value = ''; $('wsFind').value = ''; wsErr('');
+  $('wsConns').hidden = !WD.units.length;
+  $('wsFindBox').hidden = WD.units.length <= 8;
+  $('wsFind').placeholder = `Search ${WD.units.length} connections`;
+  $('wsListNote').textContent = WD.units.some((u) => u.stuck) ? 'A connection is in at least one workspace.' : 'They stay in your other workspaces too.';
+  wsRows(); wsCan();
+  $('wsModal').hidden = false;
+  $('wsList').scrollTop = 0;
+  document.body.classList.add('over');
+  api.invoke('overlay', { on: true, keep: true, keys: true });
+  setTimeout(() => (!ws ? $('wsName') : $('wsFindBox').hidden ? $('wsList').querySelector('input:not(:disabled)') || $('wsCancel') : $('wsFind')).focus(), 30);
+}
+const newWs = (ids) => { if (S && S.ws) wsDialog('', ids || []); };
+const chooseConns = (ws) => wsDialog(ws, S.conns.filter((c) => (c.ws || []).includes(ws)).map((c) => c.id));
+function closeWs() {
+  if ($('wsModal').hidden) return;
+  $('wsModal').hidden = true;
+  document.body.classList.remove('over');
+  api.invoke('overlay', { on: false });
+}
+$('wsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('wsOk').disabled) return;
+  WD.busy = true; wsCan();
+  try {
+    if (WD.ws) {
+      const was = new Set(S.conns.filter((c) => (c.ws || []).includes(WD.ws)).map((c) => c.id)), all = WD.units.flatMap((u) => u.ids);
+      const add = all.filter((id) => WD.on.has(id) && !was.has(id)), gone = all.filter((id) => !WD.on.has(id) && was.has(id));
+      if (add.length) await api.invoke('conns-ws', { ids: add, add: [WD.ws] });
+      if (gone.length) await api.invoke('conns-ws', { ids: gone, remove: [WD.ws] });
+    } else await api.invoke('ws-new', { name: $('wsName').value, conns: [...WD.on] });
+    closeWs();
+  } catch (err) {
+    const t = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    if (WD.ws) $('wsListNote').textContent = t; else { wsErr(t); $('wsName').focus(); $('wsName').select(); }
+  }
+  WD.busy = false; wsCan();
 });
-document.addEventListener('input', (e) => {
-  if (e.target.id === 'wsName' && WSM.err) { WSM.err = ''; const n = e.target.parentNode.nextElementSibling; if (n && n.classList.contains('rerr')) n.remove(); }
+$('wsForm').addEventListener('input', (e) => {
+  if (e.target.id === 'wsName') { wsErr(''); wsCan(); }
+  if (e.target.id === 'wsFind') { wsRows(); $('wsList').scrollTop = 0; }
 });
-document.addEventListener('focusout', (e) => {
-  if (e.target.id !== 'wsName') return;
-  setTimeout(() => {
-    if (document.activeElement && document.activeElement.id === 'wsName') return;
-    if (!e.target.value.trim()) { WSM.edit = ''; WSM.err = ''; renderSide(); }
-  }, 0);
+$('wsForm').addEventListener('change', (e) => {
+  if (e.target.dataset.unit === undefined) return;
+  for (const id of WD.units[e.target.dataset.unit].ids) if (e.target.checked) WD.on.add(id); else WD.on.delete(id);
+  wsCount();
 });
+// Return in the search checks the first one found; it never creates the workspace.
+$('wsFind').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const b = $('wsFind').value.trim() && $('wsList').querySelector('input:not(:disabled)');
+  if (b) b.click();
+});
+$('wsCancel').addEventListener('click', closeWs);
+// A click beside it puts it away, but never with something typed or checked.
+$('wsModal').addEventListener('mousedown', (e) => { if (e.target === $('wsModal') && !WD.ws && !$('wsName').value.trim() && !WD.on.size) closeWs(); });
 // Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
 let dragId = '';
 document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
@@ -552,13 +634,11 @@ function renderSide() {
     + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
-  const typing = document.activeElement && document.activeElement.id === 'wsName' && WSM.edit;
-  if (!typing) put($('tasks'), wsGroups()); // not while a name is typed there
+  put($('tasks'), wsGroups());
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
     + micRow());
   renderRowMenu();
-  const nw = $('wsName'); if (nw && WSM.edit === 'new' && document.activeElement !== nw) nw.focus();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
   else if (i && document.activeElement !== i) i.focus();
@@ -781,7 +861,7 @@ function spec() {
   return s;
 }
 function openAdd(prefill) {
-  closeAgent();
+  closeAgent(); closeWs();
   const p = prefill || {};
   A.kind = p.kind || 'web';
   A.auth = 'bearer';
@@ -929,11 +1009,11 @@ $('addrInput').addEventListener('keydown', (e) => {
 $('addrInput').addEventListener('blur', endEdit);
 // Escape closes the dialog; Tab stays inside it.
 document.addEventListener('keydown', (e) => {
-  const ag = !$('agModal').hidden;
-  if (!ag && $('modal').hidden) return;
-  if (e.key === 'Escape' && !e.isComposing) { if (ag) closeAgent(); else closeAdd(); }
+  const ag = !$('agModal').hidden, nw = !$('wsModal').hidden;
+  if (!ag && !nw && $('modal').hidden) return;
+  if (e.key === 'Escape' && !e.isComposing) { if (ag) closeAgent(); else if (nw) closeWs(); else closeAdd(); }
   if (e.key !== 'Tab') return;
-  const f = [...$(ag ? 'agForm' : 'addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
+  const f = [...$(ag ? 'agForm' : nw ? 'wsForm' : 'addForm').querySelectorAll('button, input, select, textarea')].filter((x) => !x.disabled && x.offsetParent), i = f.indexOf(document.activeElement);
   if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 });
 
@@ -941,6 +1021,8 @@ api.on('pyl', (st) => { S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
 api.on('add-conn', (p) => openAdd(p));
 api.on('agent-window', (p) => newAgent(p.ws, '', p.page));
+api.on('new-ws', (p) => newWs(p && p.conns));
+api.on('choose-conns', (p) => chooseConns(p.ws));
 api.on('focus-address', startEdit);
 // The agent's note on a tab fades after a few seconds.
 setInterval(() => { if (S) renderBar(); }, 1000);
