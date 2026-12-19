@@ -264,7 +264,7 @@ const makeLink = (o) => `${String(o.relay).replace(/\/+$/, '')}/c/${o.room}#${o.
 function parseConnect(link) {
   try {
     let u = String(link || '').trim();
-    if (/^pylon:/i.test(u)) u = new URL(u).searchParams.get('u') || '';
+    if (/^pylon:/i.test(u)) { const p = new URL(u); if (p.host !== 'connect' || !/^\/?$/.test(p.pathname)) return null; u = p.searchParams.get('u') || ''; }
     const x = new URL(u), m = /^\/c\/([^/]+)\/?$/.exec(x.pathname), [secret, until, ...name] = x.hash.slice(1).split('.');
     if (!/^https?:$/.test(x.protocol) || !m || !ROOM_ID.test(m[1]) || !/^[A-Za-z0-9_-]{43}$/.test(secret || '') || un(secret).length !== 32) return null;
     const at = parseInt(until, 36) * 1000;
@@ -550,6 +550,6 @@ function unpack(v) {
 }
 
 // A link's address without what's after its #, for what's written down (tabs, history).
-const linkBare = (url) => String(url).replace(/(\/c\/[^/?#]+\/?(?:\?[^#]*)?)#.*$/, '$1');
+const linkBare = (url) => (parseConnect(url) ? String(url).replace(/#.*$/, '') : url);
 
 module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };

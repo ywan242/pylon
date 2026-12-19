@@ -77,7 +77,7 @@ const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
-const { linkBare } = require('./link');
+const { linkBare, parseConnect } = require('./link');
 const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
@@ -2125,7 +2125,7 @@ async function shareCommand(cmd, a) {
   }
   if (cmd === 'share-copy') { const s = share.S.get(String(a.id)); if (!s) throw new Error('Not shared any more.'); clipboard.writeText(share.link(s, a.as === 'edit' && share.canEdit(s))); return true; }
   if (cmd === 'share-stop') return share.stop(String(a.id));
-  if (cmd === 'share-paste') { const link = String(a.link || (await clipboard.readText()) || '').trim(); linksOffered.delete(link); if (offerConnect(link)) return true; if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
+  if (cmd === 'share-paste') { const link = String(a.link || (await clipboard.readText()) || '').trim(); linksOffered.delete(link); if (offerConnect(link, !!usedThere())) return true; if (!parseLink(link)) throw new Error('Copy a share link first, then paste it here.'); linksOffered.delete(link); await offerShare(link); return true; }
   return null;
 }
 function openShared(v) {
@@ -3067,7 +3067,7 @@ function setUpSiteAsks() {
     const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? ''
       : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
     // “Open in Pylon” on a connect link's page opened here: not by way of macOS, which would let any page ask.
-    if (permission === 'openExternal' && /^pylon:\/\/connect/i.test((d && d.externalURL) || '')) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
+    if (permission === 'openExternal' && parseConnect(d && d.externalURL)) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
     if (!site || !what) { callback(true); return; }
     const key = site + '\n' + what;
     if (said.has(key)) { callback(said.get(key)); return; }
