@@ -95,8 +95,8 @@ if (location.protocol === 'browser:') {
       hidden: /[?&]job=1\b/.test(location.search),
     },
   });
-  // Beside an agent: Pylon's comments on its page (ui/pages/comment.js), which main runs in this
-  // world; the app's page and its pylon don't change.
+  // Beside an agent: the comments' pins on its page (ui/pages/comment.js), which main runs in this
+  // world; the app's page and its pylon don't change. Writing one is in a view of Pylon's own.
   const heard = [];
   globalThis.pylonPart = { invoke: (a) => ipcRenderer.invoke('app', 'comments', a), hear: (fn) => heard.push(fn) };
   ipcRenderer.on('app:comments', (e, m) => { for (const fn of heard) fn(m); });

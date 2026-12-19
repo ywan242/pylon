@@ -1,13 +1,16 @@
 'use strict';
 // Comment (docs/COMMENTS.md): point at parts of a page and write; what you wrote goes as one message
 // to the agent that made it. The same box, pins and picker on a design, a dashboard and an app's
-// page: design.js and dashboard.js call pylonComments themselves; on an app's page Pylon runs this
-// file beside the page, in the world its preload has (apps-main.js), where the app can't reach it.
+// page: design.js and dashboard.js call pylonComments themselves. Over an app's page the box, the
+// picker and Send are in a view of Pylon's own (comment.html, comment-over.js), as an app could type
+// and press Enter in its own page; the page itself shows only numbered pins, and says where its
+// parts are (the end of this file, run in the world its preload has).
 //
 // o: { mount (where its element goes), area() (the screen rect it may draw in), hit(x, y) → { anchor,
-//   rect, label, board, boardTitle } | null, drag(x0, y0, x1, y1) → the same, or null where areas
+//   rect, label, board, boardTitle } | null (or a promise of it), drag(x0, y0, x1, y1) → the same, or null where areas
 //   aren't a thing, rect(item) → the part's screen rect now, or null, call(op, args), bar({ on, label,
-//   key }), pans (the page under it takes the scroll wheel itself) }
+//   key }), pans (the page under it takes the scroll wheel itself), wheel(e) (it's scrolled elsewhere),
+//   apart (its marks aren't in the page's picture), write(draft) (a draft is written on elsewhere) }
 // What a part is called: “Buy now button”, “Text “Free delivery””, an image.
 const PART_KINDS = { a: 'link', button: 'button', img: 'image', svg: 'image', canvas: 'canvas', input: 'field', textarea: 'field', select: 'menu', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', p: 'text', span: 'text', b: 'text', strong: 'text', small: 'text', label: 'label', li: 'list item', ul: 'list', ol: 'list', nav: 'navigation', header: 'header', footer: 'footer', table: 'table', tr: 'row', td: 'cell', th: 'cell', aside: 'sidebar', section: 'section', form: 'form', dialog: 'dialog' };
 function partName(el) {
@@ -33,6 +36,15 @@ function partPath(el) {
   }
   return ['body'].concat(out).join(' > ');
 }
+// Scrolls what's under the mouse, as the wheel would.
+function scrollUnder(el, dx, dy) {
+  for (; el; el = el.parentElement) {
+    const s = getComputedStyle(el), root = el === document.scrollingElement;
+    const y = el.scrollHeight > el.clientHeight + 1 && (root || /auto|scroll/.test(s.overflowY)), x = el.scrollWidth > el.clientWidth + 1 && (root || /auto|scroll/.test(s.overflowX));
+    if ((y && dy) || (x && dx)) { el.scrollBy(dx, dy); return true; }
+  }
+  return false;
+}
 function pylonComments(o) {
   const S = { mode: false, drafts: [], pins: [], to: null, agents: [], next: 1, cur: null, menu: false, point: '', sending: false, err: '', seen: new Map() };
   const esc = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -40,12 +52,13 @@ function pylonComments(o) {
   const UP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg>';
   const TICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.3l2.4 2.4 4.6-5.2"/></svg>';
   const PLUS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
-  const host = document.createElement('pylon-comments');
-  host.style.cssText = 'position:fixed;z-index:2147483600;pointer-events:none;display:block;margin:0;padding:0;border:0;overflow:hidden';
+  // A plain element: a custom one's name could be taken by an app's page, which then gets its root.
+  const host = document.createElement('div');
+  host.style.cssText = 'all:initial;position:fixed;z-index:2147483600;pointer-events:none;display:block;margin:0;padding:0;border:0;overflow:hidden';
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = `<style>
     * { box-sizing: border-box; }
-    :host { font: 13px/1.5 var(--font, -apple-system, system-ui, sans-serif); color: var(--text); -webkit-font-smoothing: antialiased; text-align: left; letter-spacing: normal; }
+    #hover, #pins, #boxes { font: 13px/1.5 var(--font, -apple-system, system-ui, sans-serif); color: var(--text); -webkit-font-smoothing: antialiased; text-align: left; letter-spacing: normal; }
     button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: default; }
     [hidden] { display: none !important; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -139,7 +152,10 @@ function pylonComments(o) {
     }
     const box = $('boxes').querySelector('.box');
     if (box && S.cur) {
-      const r = o.rect(S.cur) || S.cur.rect, W = box.offsetWidth, H = box.offsetHeight;
+      // (One opened again waits a moment for where its part is; gone, it's near the top.)
+      const its = o.rect(S.cur) || S.cur.rect, since = box._at || (box._at = Date.now()), r = its || { x: A.left + A.width / 2 - 160, y: A.top + 48, w: 320, h: 0 };
+      box.style.opacity = its || Date.now() - since > 500 ? '' : '0';
+      const W = box.offsetWidth, H = box.offsetHeight;
       const x = r.x - A.left, y = r.y - A.top;
       const bx = Math.max(8, Math.min(x + W > A.width - 8 ? x + r.w - W : x, A.width - W - 8));
       let by = y + r.h + 10;
@@ -255,8 +271,8 @@ function pylonComments(o) {
       await close();
       $('hover').innerHTML = '';
       // The picture is of the page as it is: Pylon's own marks off while it's taken.
-      host.style.visibility = 'hidden';
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (!o.apart) host.style.visibility = 'hidden';
+      if (!o.apart) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       let pic = null;
       try { pic = await o.call('pic', { rect: h.rect, vw: innerWidth, vh: innerHeight }); } catch (e) { /* without one */ }
       host.style.visibility = '';
@@ -305,40 +321,54 @@ function pylonComments(o) {
     const x = h.rect.x - A.left, y = h.rect.y - A.top;
     $('hover').innerHTML = `<div class="part hover" style="transform:translate(${x}px,${y}px);width:${h.rect.w}px;height:${h.rect.h}px"></div>${tag ? `<div class="tag" style="transform:translate(${Math.max(0, x)}px,${y >= 20 ? y - 20 : y + h.rect.h + 4}px)">${esc(tag)}</div>` : ''}`;
   };
-  layer.addEventListener('mousemove', (e) => { if (drag || busy) return; const h = o.hit(e.clientX, e.clientY); if (h) show(h, h.label); else $('hover').innerHTML = ''; });
-  layer.addEventListener('mouseleave', () => { if (!drag) $('hover').innerHTML = ''; });
+  // One look at a time, always at where the mouse is now.
+  let aim = null, aiming = false;
+  layer.addEventListener('mousemove', async (e) => {
+    aim = { x: e.clientX, y: e.clientY };
+    if (aiming) return;
+    aiming = true;
+    while (aim && !drag && !busy) {
+      const p = aim;
+      let h = null;
+      try { h = await o.hit(p.x, p.y); } catch (er) { /* the page is loading */ }
+      if (!aim || drag || busy || !S.mode) break;
+      if (h) show(h, h.label); else $('hover').innerHTML = '';
+      if (aim === p) break;
+    }
+    aiming = false;
+  });
+  layer.addEventListener('mouseleave', () => { aim = null; if (!drag) $('hover').innerHTML = ''; });
   layer.addEventListener('mousedown', (e) => { if (e.button !== 0) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, h: null }; });
   addEventListener('mousemove', (e) => {
     if (!drag || (!drag.h && Math.abs(e.clientX - drag.x) < 6 && Math.abs(e.clientY - drag.y) < 6)) return;
     const h = o.drag ? o.drag(drag.x, drag.y, e.clientX, e.clientY) : null;
     if (h) { drag.h = h; show(h, ''); }
   }, true);
-  addEventListener('mouseup', (e) => {
+  addEventListener('mouseup', async (e) => {
     if (!drag) return;
     const d = drag;
     drag = null;
     if (!S.mode) return;
-    const h = d.h && d.h.rect.w >= 8 && d.h.rect.h >= 8 ? d.h : o.hit(e.clientX, e.clientY);
+    let h = d.h && d.h.rect.w >= 8 && d.h.rect.h >= 8 ? d.h : null;
+    if (!h) { try { h = await o.hit(e.clientX, e.clientY); } catch (er) { /* the page is loading */ } }
+    if (!S.mode) return;
     if (h) pick(h); else close();
   }, true);
   // The page under it still scrolls while you point.
   if (!o.pans) {
     layer.addEventListener('wheel', (e) => {
-      for (let el = under(e.clientX, e.clientY); el; el = el.parentElement) {
-        const s = getComputedStyle(el), root1 = el === document.scrollingElement;
-        const y = el.scrollHeight > el.clientHeight + 1 && (root1 || /auto|scroll/.test(s.overflowY)), x = el.scrollWidth > el.clientWidth + 1 && (root1 || /auto|scroll/.test(s.overflowX));
-        if ((y && e.deltaY) || (x && e.deltaX)) { e.preventDefault(); el.scrollBy(e.deltaX, e.deltaY); $('hover').innerHTML = ''; return; }
-      }
+      if (o.wheel ? o.wheel(e) : scrollUnder(under(e.clientX, e.clientY), e.deltaX, e.deltaY)) { e.preventDefault(); $('hover').innerHTML = ''; }
     }, { passive: false });
   }
   function under(x, y) { const v = host.style.display; host.style.display = 'none'; const el = document.elementFromPoint(x, y); host.style.display = v; return el; }
   root.addEventListener('click', (e) => {
+    if (!e.isTrusted) return; // the person's own clicks only
     const t = e.target;
     const pin = t.closest('.pin');
     if (pin) {
       const T = things.get(pin.dataset.k);
       if (!T) return;
-      if (pin.dataset.k[0] === 'd' && T.it.state === undefined) { if (T.it !== S.cur) open(T.it); }
+      if (pin.dataset.k[0] === 'd' && T.it.state === undefined) { if (o.write) o.write(T.it); else if (T.it !== S.cur) open(T.it); }
       else o.call('open', { id: T.it.id }).then(get).catch((er) => o.say && o.say(er));
       return;
     }
@@ -372,31 +402,41 @@ function pylonComments(o) {
   return {
     get, setMode, toggle: () => setMode(!S.mode), under, host,
     get mode() { return S.mode; },
+    saved: () => line,
+    // Pointing, with one written before opened again.
+    start: async (id) => { setMode(true); if (!id) return; await get(); const d = S.drafts.find((x) => x.id === id); if (d && S.mode && !S.cur) open(d); },
     point: (id) => { if (S.point !== (id || '')) { S.point = id || ''; draw(); } },
     // A comment begun by the page itself (a tile that fails: Fix).
     begin: async (h, text) => { S.mode = true; draw(); await pick(h); if (S.cur) { S.cur.text = text || ''; const ta = $('boxes').querySelector('textarea'); if (ta) { ta.value = S.cur.text; ta.dispatchEvent(new Event('input')); } } },
   };
 }
-// On an app's page (see the top).
+// On an app's page (see the top): its pins, and where its parts are for the view laid over it.
 if (typeof pylonPart !== 'undefined' && pylonPart && !pylonPart.on) {
   pylonPart.on = true;
+  const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const rectOf = (a) => {
+    a = a || {};
+    if (a.kind === 'el') { let el = null; try { el = document.querySelector(a.path); } catch (e) { /* not there */ } if (el) { const r = boxOf(el); if (r.w || r.h) return r; } }
+    return { x: a.x - (scrollX - (a.sx || 0)), y: a.y - (scrollY - (a.sy || 0)), w: a.w, h: a.h };
+  };
   const C = pylonComments({
     mount: () => document.documentElement, keepIn: true,
     area: () => ({ left: 0, top: 0, width: document.documentElement.clientWidth || innerWidth, height: innerHeight }),
-    hit: (x, y) => {
-      const el = C.under(x, y);
-      if (!el || el === document.body || el === document.documentElement) return null;
-      const r = el.getBoundingClientRect();
-      return { anchor: { kind: 'el', path: partPath(el), x: r.left, y: r.top, w: r.width, h: r.height, sx: scrollX, sy: scrollY }, rect: { x: r.left, y: r.top, w: r.width, h: r.height }, label: partName(el) };
-    },
-    drag: (x0, y0, x1, y1) => { const rect = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }; return { anchor: Object.assign({ kind: 'area', sx: scrollX, sy: scrollY }, rect), rect, label: 'An area' }; },
-    rect: (it) => {
-      const a = it.anchor || {};
-      if (a.kind === 'el') { let el = null; try { el = document.querySelector(a.path); } catch (e) { /* not there */ } if (el) { const r = el.getBoundingClientRect(); if (r.width || r.height) return { x: r.left, y: r.top, w: r.width, h: r.height }; } }
-      return { x: a.x - (scrollX - (a.sx || 0)), y: a.y - (scrollY - (a.sy || 0)), w: a.w, h: a.h };
-    },
+    hit: () => null,
+    rect: (it) => rectOf(it.anchor),
     call: (op, args) => pylonPart.invoke(Object.assign({ op }, args)),
-    bar: (b) => { const k = JSON.stringify(b); if (k !== pylonPart.bar) { pylonPart.bar = k; pylonPart.invoke({ op: 'bar', bar: b }).catch(() => {}); } },
+    write: (d) => pylonPart.invoke({ op: 'write', id: d.id }).catch(() => {}),
+    bar: () => {},
   });
-  pylonPart.hear((m) => { if (!m) return; if (m.toggle) C.toggle(); else if ('point' in m) C.point(m.point); else C.get(); });
+  pylonPart.hear((m) => { if (m && 'point' in m) C.point(m.point); else C.get(); });
+  pylonPart.ask = (q) => {
+    if (q.wheel) return scrollUnder(C.under(q.wheel.x, q.wheel.y), q.wheel.dx, q.wheel.dy);
+    if (q.hit) {
+      const el = C.under(q.hit.x, q.hit.y);
+      if (!el || el === document.body || el === document.documentElement) return null;
+      const r = boxOf(el);
+      return { anchor: Object.assign({ kind: 'el', path: partPath(el), sx: scrollX, sy: scrollY }, r), rect: r, label: partName(el) };
+    }
+    return { sx: scrollX, sy: scrollY, rects: (q.rects || []).map(rectOf) };
+  };
 }

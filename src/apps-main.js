@@ -274,9 +274,10 @@ function setupApps(M) {
     // A page job's answer: only from the hidden page Pylon opened for jobs.
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
     if (op === 'job-page') return !!e.sender.jobPage;
-    // Comments on its page (ui/pages/comment.js), beside an agent or in App Builder.
+    // Comments' pins on its page (ui/pages/comment.js), beside an agent or in App Builder. Nothing is
+    // written or sent from here: that's in a view of Pylon's own (commentWrite in main.js).
     if (op === 'builder') return M.commentOn(e.sender);
-    if (op === 'comments') return a && a.op === 'bar' ? M.commentBar(e.sender, a.bar) : M.comments(e.sender, a || {}).then((r) => { if (r && r.said) M.toast(r.said); return r; });
+    if (op === 'comments') return M.commentPins(e.sender, a || {});
     // Its changes, for the rings on what's being changed; a click on one shows its card in the task.
     if (op === 'asks') { M.sendAsks(wsOf(ws), cmd); return true; }
     if (op === 'ask-focus') return M.askFocus(cmd, String(a && a.id || ''));

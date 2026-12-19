@@ -12,11 +12,14 @@ and sends. All of it goes as one message to the agent that made it, in its own c
 - **Pins:** blue outline, not sent. Gray, sent and waiting. Orange ring, worked on. Filled orange, the
   agent needs you. A blue tick, done: it goes once it has been seen. A red "!", it didn't work; why
   is in the conversation. A click on a sent one shows its message there.
-- **To:** the agent that made it. With none (archived, gone), the agent it's open beside, or the one
-  picked for this page before; else you pick. Picking another while there's a maker is for that
+- **To:** the agent that made it. With none (archived, gone), the one picked for
+  this page before, else the agent it's open beside; else you pick. Picking another while there's a maker is for that
   message only. Only agents of the page's own workspace: an agent can't change another's things.
 - On an app's page the button is in the bar over it, beside a conversation or in App Builder, with no
   key (C may be one of the app's own).
+- Over an app's page the box, the outlines, the picker and Send are in a view of Pylon's own, laid
+  over the app's while Comment is on. An app can type and press keys in its own page, so nothing that
+  writes or sends is in there: only the numbered pins are, without the words.
 
 ## The message
 
@@ -28,7 +31,9 @@ Pointing at a row outlines its part on the page; a click shows it.
 When the turn ends, a line says what changed, with **Undo** for all of it: the artboards as they were
 (a version each), an app's own files (not its data or assets; up to 400 files and 20 MB), or the
 tiles. Something changed again since asks first. No Undo: a tile that wasn't kept yet before (that
-would take it off the dashboard), and a changed tile kept since (it's refused, and says so).
+would take it off the dashboard), a changed tile kept since (it's refused, and says so), and an app
+too big for it (the line says so). Undo on an app works only in the folder it was in when the work
+began: moved, or a link now, nothing is touched.
 
 ## The code
 
@@ -37,5 +42,7 @@ would take it off the dashboard), and a changed tile kept since (it's refused, a
 - `src/main.js`, "Comments": who it goes to, the pictures, the agent's text, the state
   (`syncComments`, with the agent's turns), Undo.
 - `ui/pages/comment.js`: pointing, the box, the pins, in a closed shadow root. `design.js` and
-  `dashboard.js` say what a part is. On an app's page Pylon runs it in the preload's own world, where
-  the app can't reach it (`commentOn`, `pylonPart`).
+  `dashboard.js` say what a part is. On an app's page Pylon runs it in the preload's own world for the
+  pins, and to say where parts are (`commentOn`, `commentPins`, `pylonPart.ask`).
+- `ui/pages/comment.html`, `comment-over.js`: the view over an app's page (`commentWrite`). It may ask
+  Pylon for comments and the app's parts, nothing else (`commentOverCommand`).

@@ -111,34 +111,62 @@ const MOST_FILES = 400, MOST_BYTES = 20 * 1048576;
 function appFiles(dir) {
   const out = new Map();
   let bytes = 0;
+  const list = []; // sizes first: nothing of an app that's too big is read
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       if (e.name.startsWith('.') || (!rel && SKIP.has(e.name))) continue;
       const r = rel ? path.join(rel, e.name) : e.name;
       if (e.isDirectory()) { walk(r); continue; }
       if (!e.isFile()) continue; // never through a link
-      const b = fs.readFileSync(path.join(dir, r));
-      bytes += b.length;
-      if (out.size >= MOST_FILES || bytes > MOST_BYTES) throw new Error('too big');
-      out.set(r, b);
+      bytes += fs.lstatSync(path.join(dir, r)).size;
+      list.push(r);
+      if (list.length > MOST_FILES || bytes > MOST_BYTES) throw Object.assign(new Error('too big'), { code: 'TOOBIG' });
     }
   };
   walk('');
+  for (const r of list) out.set(r, fs.readFileSync(path.join(dir, r)));
   return out;
+}
+// For one too big to keep: whether its files changed, by their names, sizes and times.
+function markOf(dir) {
+  const h = crypto.createHash('sha1');
+  let n = 0;
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      if (e.name.startsWith('.') || (!rel && SKIP.has(e.name))) continue;
+      const r = path.join(rel, e.name);
+      if (e.isDirectory()) { walk(r); continue; }
+      if (!e.isFile() || ++n > 20000) continue;
+      const st = fs.lstatSync(path.join(dir, r));
+      h.update(`${r}|${st.size}|${st.mtimeMs}\n`);
+    }
+  };
+  walk('');
+  return h.digest('hex');
+}
+// The app's own folder, where it really is. A link in its place has none: it leads elsewhere.
+function rootOf(dir) {
+  let st = null;
+  try { st = fs.lstatSync(dir); } catch (e) { /* gone */ }
+  return st && st.isDirectory() ? KEEP.real(dir) : '';
 }
 const same = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.has(k) && v.equals(b.get(k)));
 function keepFiles(files, to) {
   for (const [r, b] of files) { const f = path.join(to, r); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); }
 }
-// Back to `want`: what isn't in it goes, the rest is written. Only plain files in plain folders.
-function putFiles(dir, want) {
-  const now = appFiles(dir), root = KEEP.real(dir);
+// Back to `want`: what isn't in it goes, the rest is written. Only plain files in plain folders, and
+// only while the app's folder is the one it was when they were kept (root).
+function putFiles(dir, want, root) {
+  const its = () => { if (!root || rootOf(dir) !== root) throw new Error('The app’s folder was moved or is a link now, so nothing was put back.'); };
+  its();
+  const now = appFiles(dir);
   const at = (r) => {
+    its();
     const f = path.join(dir, r);
-    for (let p = path.dirname(f); p.length > dir.length; p = path.dirname(p)) { let st = null; try { st = fs.lstatSync(p); } catch (e) { continue; } if (!st.isDirectory()) throw new Error(`${r} is in a folder that’s a link now.`); }
+    for (let p = path.dirname(f); p.length > dir.length; p = path.dirname(p)) { let st = null; try { st = fs.lstatSync(p); } catch (e) { continue; } if (!st.isDirectory()) throw new Error(`${path.relative(dir, p)} was a folder and is a ${st.isSymbolicLink() ? 'link' : 'file'} now, so nothing was put back.`); }
     if (!KEEP.within(KEEP.real(path.dirname(f)), root)) throw new Error(`${r} is outside the app now.`);
     let st = null; try { st = fs.lstatSync(f); } catch (e) { /* not there */ }
-    if (st && !st.isFile()) throw new Error(`${r} isn’t a plain file any more.`);
+    if (st && !st.isFile()) throw new Error(`${r} was a file and is a ${st.isSymbolicLink() ? 'link' : 'folder'} now, so nothing was put back.`);
     return f;
   };
   for (const r of new Set([...want.keys(), ...now.keys()])) at(r); // all of it can be done, before any of it is
@@ -146,4 +174,4 @@ function putFiles(dir, want) {
   for (const [r, b] of want) if (!now.has(r) || !now.get(r).equals(b)) { const f = at(r); fs.mkdirSync(path.dirname(f), { recursive: true }); KEEP.write(f, b); }
 }
 
-module.exports = { Comments, anchorOf, spotOf, appFiles, keepFiles, putFiles, same, OPEN };
+module.exports = { Comments, anchorOf, spotOf, appFiles, markOf, rootOf, keepFiles, putFiles, same, OPEN };

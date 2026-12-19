@@ -821,7 +821,7 @@ function partsHtml(c, queued) {
 function changedHtml(s, t) {
   const c = (t.comments || {})[s.comment] || {}, n = s.names || [];
   const names = n.length > 3 ? `<b>${n.length} parts</b>` : n.map((x) => `<b>${esc(x)}</b>`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
-  return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : ''}</div>`;
+  return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : s.why ? `<span class="ui-count">${esc(s.why)}</span>` : ''}</div>`;
 }
 function stepHtml(s, i, t, n, one) {
   if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
@@ -1843,6 +1843,7 @@ function pointPart(el) {
 // A comment's pin clicked on its page: the message it went in, brought into view, outlined for a moment.
 api.on('commentfocus', (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
+  if (m.sent) { T.stick = true; loadTask(); return; } // just sent: the end, as with one sent from here
   T.hotPart = m.id;
   renderTask();
   const el = document.querySelector(`[data-parts="${CSS.escape(String(m.id).split(':')[0])}"]`);

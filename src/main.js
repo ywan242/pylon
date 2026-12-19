@@ -4610,7 +4610,7 @@ function buildIn(B, b, cmd, a) {
     sendPages('builds', { id: b.id });
     return { v };
   }
-  if (cmd === 'build-comment') { const W = buildWins.get(b.id), x = W && W.views.app; if (x && tabs.get(x.id)) { x.wc.send('app:comments', { toggle: true }); x.wc.focus(); } return true; }
+  if (cmd === 'build-comment') { const W = buildWins.get(b.id), x = W && W.views.app; if (x && tabs.get(x.id)) commentToggle(x); return true; }
   if (cmd === 'build-file') { if (b.cmd) shell.showItemInFolder(path.join(B.drafts.folder(b.cmd), String(a.file || ''))); return true; }
   if (cmd === 'build-folder') { if (b.cmd) openOwn(B.drafts.folder(b.cmd)); return true; }
   if (cmd === 'build-live') { if (b.cmd && B.apps.exists(b.cmd)) { apps.openApp(b.cmd); win.focus(); } return true; }
@@ -5637,7 +5637,7 @@ function commentPage(t) {
 function commentTo(P) {
   const here = (t) => (t && wsOfTask(t) === P.B.id ? t : null);
   const p = P.B.comments.to[P.key] || {}, picked = here(alive(p.id));
-  return (p.once && picked) || here(P.maker) || here(alive(P.t.taskOf)) || picked || null;
+  return (p.once && picked) || here(P.maker) || picked || here(alive(P.t.taskOf)) || null;
 }
 // With a maker, another agent is for the next message only.
 const commentPick = (P, id) => P.B.comments.pick(P.key, id, !!P.maker && wsOfTask(P.maker) === P.B.id);
@@ -5658,7 +5658,7 @@ function sendComments(B, key, m) {
   if (!tabs) return;
   const msg = Object.assign({ key, ws: B.id }, m || {});
   sendPages('comments', msg);
-  if (key.startsWith('app:')) for (const t of tabs.all()) { const P = kindOf(t) === 'app' && !t.wc.isDestroyed() && commentPage(t); if (P && P.key === key && P.B === B) t.wc.send('app:comments', msg); }
+  if (key.startsWith('app:')) for (const t of tabs.all()) { const P = kindOf(t) === 'app' && !t.wc.isDestroyed() && commentPage(t); if (P && P.key === key && P.B === B) { t.wc.send('app:comments', msg); const over = commentOver.get(t.id); if (over && !over.wc.isDestroyed()) over.wc.send('page:comments', msg); } }
 }
 // The part pointed at, as the agent and the conversation see it: the part with some of what's around it.
 async function commentPic(P, a) {
@@ -5698,14 +5698,89 @@ function commentFull(P, items, pics, to) {
       : `The app is ${P.item}${P.draft ? ' (the draft being built)' : ''}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
   return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
 }
-// On an app's page beside an agent (or in App Builder): comment.js, in the world its preload has, where
-// the app can't reach it. Its button is in the bar over the page (the panel's, or App Builder's).
+// On an app's page beside an agent (or in App Builder): the pins (comment.js, in the world its preload
+// has). Its button is in the bar over the page (the panel's, or App Builder's); writing is in a view
+// of Pylon's own, laid over the app's while it's on: the app could press keys in its own page, but
+// never in this one.
 let commentCode = '';
+const commentOver = new Map(); // app's tab → { t, view, wc }
 function commentOn(wc) {
   if (!wc || wc.isDestroyed() || !builderOf(wc).on) return false;
   if (!commentCode) commentCode = `(() => {${fs.readFileSync(path.join(__dirname, '..', 'ui', 'pages', 'comment.js'), 'utf8')}\n})()`;
   wc.executeJavaScriptInIsolatedWorld(999, [{ code: commentCode }]).catch(() => {});
+  const t = tabs.all().find((x) => x.wc === wc);
+  if (t && !commentOver.has(t.id)) commentBar(wc, {});
   return true;
+}
+function commentWrite(t, id) {
+  const P = commentPage(t);
+  if (!P || P.kind !== 'app' || !builderOf(t.wc).on) return false;
+  const on = commentOver.get(t.id);
+  if (on) { on.wc.focus(); return true; }
+  const view = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+  const O = { t, view, wc: view.webContents };
+  view.setBackgroundColor('#00000000');
+  O.fit = () => { const b = t.view.getBounds(); setBounds(view, { x: 0, y: 0, width: b.width, height: b.height }); };
+  O.gone = () => commentWriteEnd(t);
+  O.wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  O.wc.on('will-navigate', (e) => e.preventDefault());
+  O.wc.on('render-process-gone', O.gone);
+  O.wc.on('did-finish-load', () => { if (!t.wc.isDestroyed()) { O.wc.setZoomFactor(t.wc.getZoomFactor() || 1); O.wc.focus(); } }); // (a part's place is the same in both)
+  // The app's page is covered: the keyboard comes to it only when it loads again, or its tab is picked.
+  O.keys = () => { if (!O.wc.isDestroyed()) O.wc.focus(); };
+  t.wc.on('focus', O.keys);
+  t.view.on('bounds-changed', O.fit);
+  t.wc.once('destroyed', O.gone);
+  commentOver.set(t.id, O);
+  t.view.addChildView(view);
+  O.fit();
+  O.wc.loadURL(`browser://comment/?t=${encodeURIComponent(t.id)}${id ? `&id=${encodeURIComponent(id)}` : ''}`).catch(() => {});
+  O.wc.focus();
+  t.wc.send('app:comments', {}); // its own pins go meanwhile
+  return true;
+}
+function commentWriteEnd(t) {
+  const O = commentOver.get(t.id);
+  if (!O) return;
+  commentOver.delete(t.id);
+  const gone = t.wc.isDestroyed(), had = !O.wc.isDestroyed() && O.wc.isFocused();
+  try { t.view.off('bounds-changed', O.fit); t.wc.off('destroyed', O.gone); t.wc.off('focus', O.keys); t.view.removeChildView(O.view); } catch (e) { /* the tab went with it */ }
+  if (!O.wc.isDestroyed()) O.wc.close();
+  if (gone) return;
+  if (had) t.wc.focus();
+  commentBar(t.wc, {});
+  t.wc.send('app:comments', {});
+}
+function commentToggle(t) {
+  const O = commentOver.get(t.id);
+  if (O) O.wc.send('page:comments', { toggle: true }); else commentWrite(t);
+}
+// What the view over an app's page asks for, and nothing else of Pylon's.
+async function commentOverCommand(O, cmd, a) {
+  const { t } = O;
+  if (t.wc.isDestroyed()) throw new Error('That page isn’t there any more.');
+  if (cmd === 'comments') { const r = await commentCommand(t, a || {}); if (r && r.said) prompt({ type: 'ack', tone: 'done', from: '', state: '', title: r.said, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return r; }
+  if (cmd === 'comment-bar') return commentBar(t.wc, a);
+  if (cmd === 'comment-close') { setImmediate(() => commentWriteEnd(t)); return true; }
+  if (cmd !== 'comment-ask') throw new Error('Not allowed');
+  a = a && typeof a === 'object' ? a : {};
+  const n = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; }, box = (r) => (r ? { x: n(r.x), y: n(r.y), w: n(r.w), h: n(r.h) } : null);
+  const r = await t.wc.executeJavaScriptInIsolatedWorld(999, [{ code: `pylonPart.ask(${JSON.stringify(a)})` }]).catch(() => null); // null: it's loading
+  if (a.wheel) return !!r;
+  if (!a.hit) return r ? { sx: n(r.sx), sy: n(r.sy), rects: (Array.isArray(r.rects) ? r.rects : []).map(box) } : null;
+  return r && r.anchor ? { anchor: Object.assign({ kind: 'el', path: String(r.anchor.path), sx: n(r.anchor.sx), sy: n(r.anchor.sy) }, box(r.rect)), rect: box(r.rect), label: String(r.label).slice(0, 120) } : null;
+}
+// What an app's own page may do: show pins, say one was seen, open its conversation or the view to write in.
+async function commentPins(wc, a) {
+  const t = tabs.all().find((x) => x.wc === wc), op = String(a.op || '');
+  if (!t) return null;
+  if (op === 'write') return commentWrite(t, String(a.id || ''));
+  if (op === 'open' || op === 'seen') return commentCommand(t, { op, id: String(a.id || '') });
+  if (op !== 'get') throw new Error('Not allowed');
+  const P = commentPage(t);
+  if (!P) return null;
+  const v = commentView(P), over = commentOver.has(t.id);
+  return { drafts: over ? [] : v.drafts.map(({ id, n, anchor }) => ({ id, n, anchor })), pins: over ? [] : v.pins.map(({ id, n, state, anchor }) => ({ id, n, state, anchor })), to: null, agents: [], next: 1 };
 }
 function commentBar(wc, b) {
   const t = tabs.all().find((x) => x.wc === wc), P = t && commentPage(t);
@@ -5786,6 +5861,7 @@ async function commentCommand(t, a) {
     if (P.kind === 'design' && designsConn()) P.B.triggers.event(designsConn().id, 'design.change', { design: P.item, by: me() });
     syncComments();
     if (!open) showBeside(t, conns.task(to.id), paneKey(P));
+    else if (talkingTo(to)) sendPages('commentfocus', { task: to.id, sent: true });
     // Beside another conversation: you stay there, and it says where they went.
     return { id: b.id, said: open && !talkingTo(to) ? `Sent to ${taskName(to)}` : '' };
   }
@@ -5825,12 +5901,17 @@ function commentStart(B, b) {
   b.began = Date.now();
   // Tiles not kept yet: putting one back would take it off the dashboard, so those have no Undo.
   if (b.key.startsWith('dash:') && B.dashboards.exists(b.key.slice(5))) b.had = B.dashboards.meta(b.key.slice(5)).tiles.filter((y) => y.state === 'new').map((y) => y.id);
-  if (!b.key.startsWith('app:') || B.comments.open().some((x) => x !== b && x.key === b.key && x.kept)) return;
-  try { COMMENTS.keepFiles(COMMENTS.appFiles(commentApp(B, b).dir), path.join(B.comments.picDir, b.id, 'before')); b.kept = true; } catch (e) { /* too big: no Undo */ }
+  if (!b.key.startsWith('app:') || B.comments.open().some((x) => x !== b && x.key === b.key && (x.kept || x.big))) return;
+  try {
+    const { dir } = commentApp(B, b), root = COMMENTS.rootOf(dir);
+    if (!root) return;
+    COMMENTS.keepFiles(COMMENTS.appFiles(dir), path.join(B.comments.picDir, b.id, 'before'));
+    b.kept = true; b.root = root;
+  } catch (e) { if (e.code === 'TOOBIG') { try { b.big = COMMENTS.markOf(commentApp(B, b).dir); } catch (er) { /* gone */ } } }
 }
 function commentApp(B, b) { const [cmd, draft] = b.key.slice(4).split('#'), St = draft ? B.drafts : B.apps; return { cmd, St, dir: St.folder(cmd) }; }
 function commentEnd(B, b, t) {
-  let names = [], also = []; // also: changed, and not to be put back
+  let names = [], also = [], why = ''; // also: changed, and not to be put back
   const done = B.comments.edit(b.id, (x) => {
     x.state = t.status === 'done' ? 'done' : 'failed';
     if (x.key.startsWith('design:')) names = ((x.edits || {}).boards || []).map((y) => y.title);
@@ -5846,18 +5927,23 @@ function commentEnd(B, b, t) {
       if (can.length) x.edits = { tiles: can.map((y) => ({ id: y.id, title: y.title, at: y.at })) };
       names = can.map((y) => y.title); also = tiles.filter((y) => !can.includes(y)).map((y) => y.title);
       delete x.had;
+    } else if (x.big) {
+      try { if (COMMENTS.markOf(commentApp(B, x).dir) !== x.big) { also = [x.title]; why = 'Too big to undo'; } } catch (e) { /* gone */ }
+      delete x.big;
     } else if (x.kept) {
       const dir = path.join(B.comments.picDir, x.id);
       delete x.kept;
       try {
-        const now = COMMENTS.appFiles(commentApp(B, x).dir);
+        const its = commentApp(B, x).dir;
+        if (COMMENTS.rootOf(its) !== x.root) return; // not the folder it was: no Undo
+        const now = COMMENTS.appFiles(its);
         if (!COMMENTS.same(now, COMMENTS.appFiles(path.join(dir, 'before')))) { COMMENTS.keepFiles(now, path.join(dir, 'after')); x.edits = { files: true }; names = [x.title]; }
       } catch (e) { /* gone, or too big: no Undo */ }
     }
   });
   const rows = [];
   if (names.length) rows.push({ kind: 'changed', comment: done.id, names, at: Date.now() });
-  if (also.length) rows.push({ kind: 'changed', names: also, at: Date.now() });
+  if (also.length) rows.push(Object.assign({ kind: 'changed', names: also, at: Date.now() }, why ? { why } : {}));
   if (rows.length) conns.updateTask(t.id, { steps: conns.task(t.id).steps.concat(rows) });
 }
 // An artboard written by an agent with comments on that design in its turn: what it was before.
@@ -5896,9 +5982,10 @@ async function commentUndo(id, force) {
     act = () => { for (const y of E.tiles) { if (!now(y)) continue; const back = S.discard(item, y.id, me()); if (back) dashRefresh(B, item, back).catch(() => {}); } };
   } else {
     const { dir } = commentApp(B, b), own = path.join(B.comments.picDir, b.id);
+    if (!b.root || COMMENTS.rootOf(dir) !== b.root) throw new Error('The app’s folder was moved or is a link now, so nothing was put back.');
     const before = COMMENTS.appFiles(path.join(own, 'before')), now = COMMENTS.appFiles(dir);
     if (!COMMENTS.same(now, COMMENTS.appFiles(path.join(own, 'after')))) later = [b.title];
-    act = () => { COMMENTS.keepFiles(now, path.join(own, 'undone')); COMMENTS.putFiles(dir, before); };
+    act = () => { COMMENTS.keepFiles(now, path.join(own, 'undone')); COMMENTS.putFiles(dir, before, b.root); };
   }
   if (later.length && !force) return { later };
   act();
@@ -6746,8 +6833,8 @@ async function pageCommand(t, cmd, arg) {
       const all = [...(p.frame.crumbs || []), ...(p.frame.actions || [])];
       const it = a.id === 'back' ? { id: 'back' } : all.find((x) => x.id === a.id);
       if (!it) return false;
-      if (kindOf(p) === 'app') { if (it.id === 'comment') p.wc.send('app:comments', { toggle: true }); return true; }
-      if (!it.menu) { p.wc.send('page:frame', { act: it.id }); return true; }
+      if (kindOf(p) === 'app') { if (it.id === 'comment') commentToggle(p); return true; }
+      if (!it.menu) { if (it.id === 'comment') p.wc.focus(); p.wc.send('page:frame', { act: it.id }); return true; } // (Esc and typing go there)
       const z = t.wc.getZoomFactor() || 1, b = pageBounds(t), r = a.rect || {};
       Menu.buildFromTemplate(it.menu.map((m) => (m.sep ? { type: 'separator' } : { label: m.label, enabled: !m.disabled, click: () => { if (!p.wc.isDestroyed()) p.wc.send('page:frame', { act: m.id }); } })))
         .popup({ window: win, x: Math.round(b.x + (Number(r.x) || 0) * z), y: Math.round(b.y + ((Number(r.y) || 0) + (Number(r.height) || 0) + 4) * z) });
@@ -7396,7 +7483,10 @@ async function noteCommand(cmd, arg) {
 // more already): what its agent needs to see the whole window and use it as a person does
 // (pyl pylon test shot window, click, key).
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
-const viewsInOrder = () => win.contentView.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed());
+// What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
+const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed())
+  .flatMap((v) => { const o = v.getBounds(), b = { x: x + o.x, y: y + o.y, width: o.width, height: o.height }; return [{ v, b }].concat(viewsIn(v, b.x, b.y)); });
+const viewsInOrder = () => viewsIn(win.contentView, 0, 0);
 async function testCommand(cmd, arg) {
   if (cmd === 'test-pane') {
     // What's opened for a task (a page waiting on the user, a design, a note) must land beside it,
@@ -7476,8 +7566,7 @@ async function testCommand(cmd, arg) {
     if (arg && arg.w && arg.h) { win.setContentSize(Math.round(arg.w), Math.round(arg.h)); await new Promise((r) => setTimeout(r, 500)); }
     const [w, h] = win.getContentSize();
     const parts = [];
-    for (const v of viewsInOrder()) {
-      const b = v.getBounds();
+    for (const { v, b } of viewsInOrder()) {
       if (b.width < 1 || b.height < 1) continue;
       try { parts.push(Object.assign({ url: v.webContents.getURL(), img: (await v.webContents.capturePage()).toDataURL() }, b)); } catch (e) { /* closed meanwhile */ }
     }
@@ -7486,9 +7575,9 @@ async function testCommand(cmd, arg) {
   if (cmd === 'test-at') {
     // The view on top at a point of the window, and the point in it.
     const x = Number(arg.x), y = Number(arg.y);
-    const v = viewsInOrder().reverse().find((x0) => { const b = x0.getBounds(); return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height; });
-    if (!v) return null;
-    const b = v.getBounds();
+    const on = viewsInOrder().reverse().find(({ b }) => x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height);
+    if (!on) return null;
+    const { v, b } = on;
     return { url: v.webContents.getURL(), x: x - b.x, y: y - b.y };
   }
   if (cmd === 'test-focused') {
@@ -8256,7 +8345,7 @@ async function start() {
   try { globalShortcut.register('Alt+Space', () => send('voice-toggle', {})); } catch (e) { /* taken */ }
   apps = setupApps({
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, commentOn, comments: (wc, a) => commentCommand(tabs.all().find((x) => x.wc === wc), a), commentBar, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
+    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
@@ -8357,6 +8446,9 @@ async function start() {
   ipcMain.handle('ui', (e, cmd, arg) => (e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null));
   // Pylon's own pages, and only them: the request has to come from a tab showing browser://.
   ipcMain.handle('page', async (e, cmd, arg) => {
+    // The view a comment is written in speaks for the app's page it's laid over (commentWrite).
+    const over = [...commentOver.values()].find((x) => x.wc === e.sender);
+    if (over && e.senderFrame && !e.senderFrame.parent && /^browser:\/\/comment\//.test(e.senderFrame.url)) return commentOverCommand(over, cmd, arg);
     // The floating conversation speaks for the task page it floats over.
     const t = tabs.all().find((x) => x.wc === e.sender) || [...tabs.leaving].find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
     if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
