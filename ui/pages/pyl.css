@@ -401,6 +401,8 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pick { width: var(--page-read); max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
 .pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
 .pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
+/* (One under the title: what a task is, as an agent's page is what's there first.) */
+.pick .say.one { margin: calc(var(--s-2) - var(--s-8)) 0 var(--s-8); text-align: center; color: var(--text-dim); }
 /* A workspace just made: its first steps, in place of recent tasks. */
 .pick.start { width: 560px; }
 .pick.start h1 { margin: 0; overflow-wrap: anywhere; }
@@ -655,6 +657,15 @@ body.dropping .bar2 { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(-
 .mr .t, .sent .t { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; } .mr > svg, .sent > svg { color: var(--text-faint); flex: none; }
 .mini { width: 52px; height: 34px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); overflow: hidden; flex: none; background: var(--bg-soft); display: grid; place-items: center; color: var(--text-dim); } .mini img { width: 100%; height: 100%; object-fit: cover; object-position: top left; } .mini .chip img { object-fit: contain; }
 .sent { min-height: 36px; padding: 0 10px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); } .sent:hover { background: var(--hover); }
+/* A job Assistant handed over (jobHtml): the same row, with how it's going; its words are cut first. */
+.sent.job { min-height: 40px; padding: 0 6px 0 0; gap: 6px; } .sent.job:hover { background: var(--bg-soft); } .job:has(.jb:hover, .jv:hover) { background: var(--hover) !important; }
+.jb { display: flex; align-items: center; gap: var(--s-2); flex: 1; min-width: 0; min-height: 40px; padding: 0 0 0 10px; border: 0; border-radius: var(--r-lg); background: none; color: inherit; font: inherit; text-align: left; }
+.job .amark { background: var(--bg); } .job b { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+.job .in { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-sm); } .sent.job .x { flex: 1 1000 0; }
+.job .st { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; white-space: nowrap; } .job .st.f { color: var(--bad); }
+.jv { display: grid; place-items: center; width: 20px; height: 28px; flex: none; padding: 0; border: 0; background: none; color: var(--text-faint); } .jv svg { transition: transform var(--d-base) var(--ease-out); } .jv.up svg { transform: rotate(180deg); }
+.jobon { border-radius: var(--r-lg); background: var(--bg-soft); } .jobon .sent.job { background: none !important; } .jobt { padding: 0 var(--s-4) var(--s-3) 42px; color: var(--text); }
+.act .inws { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; border-left: 1px solid var(--line-strong); line-height: 14px; color: var(--text-faint); }
 .sent b { font-weight: 500; color: var(--text); white-space: nowrap; } .sent .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sent .mini { width: 36px; height: 24px; } .sent .mini .chip { transform: scale(0.8); }
 .yimg { width: 88px; height: 88px; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-soft); box-shadow: var(--e-0); padding: 0; transition: box-shadow var(--d-fast) var(--ease-out); }
 .yimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -764,3 +775,4 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .aintro { padding: 22vh 0 0; text-align: center; }
 .aintro h2 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: 600; }
 .aintro p { margin: var(--s-2) 0 0; color: var(--text-dim); }
+.aintro.first1 { padding-top: 15vh; } .aintro .try { width: 480px; max-width: 100%; margin: var(--s-6) auto 0; text-align: left; } .try .rrow svg { flex: none; color: var(--text-faint); }

@@ -419,10 +419,11 @@ function agentRow(t, depth) {
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
   return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
 }
-// A workspace's agents, each followed by its team, oldest first (an agent stays where you put it).
+// A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
+// Assistant, the one Pylon comes with, before them.
 function agentTree(list) {
   const ids = new Set(list.map((t) => t.id)), out = [];
-  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => (a.created || 0) - (b.created || 0));
+  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
   const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
   walk('', 0);
   return out.join('');

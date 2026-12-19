@@ -436,6 +436,15 @@ function sentHtml(s, key) {
   const first = gist(s.text).first || (s.files || []).map((p) => p.split('/').pop()).join(', ');
   return `<button class="sent" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${ICONS.go}<b>Sent to ${esc(s.to.name)}</b><span class="x">${esc(first)}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
 }
+// A job Assistant handed over: who has it, in which workspace, the job in a few words, and how it's
+// going, in the same row until it's done. Unfolded, what was sent.
+const JOB = { queued: ['off', 'Queued'], running: ['', 'Working'], needs: ['agent', 'Needs you'], done: ['', 'Done'], stopped: ['', 'Stopped'], failed: ['', 'Failed'] };
+function jobHtml(s, key, j) {
+  const open = T.msgs.has(key), took = j.state === 'running' ? Date.now() - j.since : j.state === 'done' ? j.ms : 0, st = JOB[j.state] || JOB.done;
+  const mark = j.state === 'running' ? '<span class="ui-caret"></span>' : st[0] ? `<span class="ui-dot ${st[0]}"></span>` : '';
+  const row = `<div class="sent job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${amark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${j.state === 'needs' || j.state === 'failed' ? `<button class="ui-button sm" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="jv${open ? ' up' : ''}" data-msg="${esc(key)}" tabindex="-1" aria-hidden="true">${ICONS.chev}</button></div>`;
+  return open ? `<div class="jobon">${row}<div class="jobt"><div class="rich">${md(loose(s.text))}</div>${thingsHtml(s, key, true)}</div></div>` : row;
+}
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
 // back into view, so the page doesn't jump.
 function foldMsg(key) {
@@ -491,18 +500,26 @@ function startRows(st) {
       : st.any ? line(PLUGI, 'Choose connections', 'Agents here can’t use any yet.', 'first-conns', 'Choose')
       : line(PLUGI, 'Add a connection', 'A website, an API or a server for agents here to use.', 'add', 'Add')) + '</div>';
 }
+// Assistant's first screen: what it's for, and a few things to ask.
+const SHEETI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11M6.4 6.2v7.3"/></svg>';
+function firstHtml(a) {
+  const sheet = [SHEETI, 'Put my subscriptions and what they cost in a sheet'];
+  const list = a.solo ? [[CHATI, 'Make an agent that keeps my books'], [PLUGI, 'Connect a site I use and show me what you can do there'], sheet] : [[TASKI, 'What needs me right now?'], [CHATI, 'What did my agents get done this week?'], sheet];
+  return `<div class="aintro first1"><h2>${a.solo ? 'Ask for anything' : 'Ask for anything, in any workspace'}</h2><p>${a.solo ? 'It uses your connections, files and notes, here and in any workspace you add.' : `It sits in ${esc(a.home)} but works everywhere: itself, or through the agent that knows the topic.`}</p><div class="try"><div class="pfoot">Try one</div><div class="rlist">${list.map(([i, x]) => `<button class="rrow" data-try="${esc(x)}">${i}<span class="nm">${esc(x)}</span></button>`).join('')}</div></div></div>`;
+}
 function renderPick() {
   let h = '';
   const st = !T.build && !T.improve && !T.connId ? T.start : null;
-  $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : 'What do you need done?';
+  $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : `New task${T.here ? ` in ${T.here.name}` : ''}`;
   $('pickHead').parentNode.classList.toggle('start', !!st);
   if (st) h += startRows(st);
+  else if (!T.build && !T.improve) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   else if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
   else if (T.improve) h += '<div class="pfoot say">A bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
     h += '<div class="pfoot">Recent</div>';
     h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>`;
-  } else if (!T.connId) {
+  } else if (!T.connId && !(T.here && T.here.assistant)) { // (with Assistant, they're on its first screen)
     const app = (id) => small(T.conns.find((c) => c.id === id));
     h += '<div class="pfoot">Try one</div>';
     h += `<div class="rlist">${TRY.filter(([a]) => !a || app(a)).map(([a, t]) => `<button class="rrow" data-try="${esc(t)}"><span class="ruses">${a ? chipOf(app(a)) : TASKI}</span><span class="nm">${esc(t)}</span></button>`).join('')}</div>`;
@@ -840,13 +857,14 @@ function changedHtml(s, t) {
   const names = n.length > 3 ? `<b>${n.length} parts</b>` : n.map((x) => `<b>${esc(x)}</b>`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
   return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : s.why ? `<span class="ui-count">${esc(s.why)}</span>` : ''}</div>`;
 }
-function stepHtml(s, i, t, n, one) {
+function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
-  if (s.kind === 'sent') return sentHtml(s, 'm' + i);
+  if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
+  if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
   if (s.kind === 'files' && s.saved) return `<button class="saved" data-act="saved">${ICONS.file}${s.saved} file${s.saved === 1 ? '' : 's'} saved</button>`;
   if (s.kind === 'files' && s.shown) { const list = s.names.map((n) => (t.files || []).find((f) => f.name === n)).filter(Boolean); return list.length ? outFiles(list, kbOf) : ''; }
@@ -873,7 +891,7 @@ function stepHtml(s, i, t, n, one) {
   const tip = `data-exp="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} details"`;
   const name = `<span class="sic">${iconSvg(d.icon)}</span><span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="atm">×${n}</span>` : ''}`;
   if (one) {
-    return `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" ${tip}>${useChips(t, [i])}${name}${err ? `<span class="sbad">${esc(errLine)}</span>` : ''}${CHEV}</button></div>${open ? `<div class="sbox">${detHtml(s, i, '')}</div>` : ''}${extra}</div>`;
+    return `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" ${tip}>${useChips(t, [i])}${name}${err ? `<span class="sbad">${esc(errLine)}</span>` : ''}${inws || ''}${CHEV}</button></div>${open ? `<div class="sbox">${detHtml(s, i, '')}</div>` : ''}${extra}</div>`;
   }
   return `<div class="srow${open ? ' open' : ''}"><button class="srb" ${tip}>${name}<span class="sgist${err ? ' sbad' : ''}">${esc(gist)}</span>${time}${CHEV}</button>${open ? detHtml(s, i, extra) : ''}</div>`;
 }
@@ -1260,6 +1278,12 @@ function stepsHtml(t) {
   });
   let html = '';
   T.liveAt = '';
+  // Assistant works in several workspaces: which these steps were in.
+  const inWs = (run) => {
+    if (!t.assist) return '';
+    const l = [...new Set(run.flatMap((it) => it.s.places || []))];
+    return l.length ? `<span class="inws">${l.length > 1 ? `${l.length} workspaces` : esc(t.assist.places[l[0]] || '')}</span>` : '';
+  };
   for (let j = 0; j < items.length;) {
     html += until(items[j].s.at);
     if (!items[j].cmd) {
@@ -1285,9 +1309,9 @@ function stepsHtml(t) {
     if (live || run.length > 1) {
       const n = run.filter((it) => it.s.state === 'error').length;
       const tip = `data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps"`;
-      html += `<div class="sgroup${live ? ' now' : ''}${open ? ' gopen' : ''}"><div class="ahd">${live ? liveRow(tip) : `<button class="act" ${tip} aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${CHEV}</button>`}</div>`
+      html += `<div class="sgroup${live ? ' now' : ''}${open ? ' gopen' : ''}"><div class="ahd">${live ? liveRow(tip) : `<button class="act" ${tip} aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${inWs(run)}${CHEV}</button>`}</div>`
         + (open ? `<div class="sbox">${run.map((it) => stepHtml(it.s, it.i, t, it.n)).join('')}</div>` : '') + '</div>';
-    } else html += stepHtml(run[0].s, run[0].i, t, run[0].n, true);
+    } else html += stepHtml(run[0].s, run[0].i, t, run[0].n, true, inWs(run));
   }
   return html + cards.map(changeCard).join('');
 }
@@ -1360,7 +1384,7 @@ function renderTask() {
   // An agent that has had no turn yet: a word on how it works (its header says who it is).
   const fresh = t.kind === 'agent' && !(t.steps || []).length;
   let h = t.kind === 'agent' && !t.prompt
-    ? (fresh ? '<div class="aintro"><h2>What should it do first?</h2><p>It keeps one conversation and remembers what matters, so you can come back any time.</p></div>' : '')
+    ? (fresh ? (t.assist ? firstHtml(t.assist) : '<div class="aintro"><h2>What should it do first?</h2><p>It keeps one conversation and remembers what matters, so you can come back any time.</p></div>') : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
     : youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
@@ -1587,7 +1611,7 @@ document.addEventListener('click', async (e) => {
   let b;
   // An artboard an agent speaks of: there, beside the conversation.
   if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
-  if ((b = el('[data-try]'))) { const p = $('prompt'); p.value = b.dataset.try; grow(p); sendable(); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
+  if ((b = el('[data-try]'))) { const p = $('replyText') || $('prompt'); p.value = b.dataset.try; grow(p); if (p.id === 'prompt') sendable(); else sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
@@ -1828,7 +1852,7 @@ document.addEventListener('keydown', (e) => {
 });
 let soon = null;
 // A new task's page: its recent tasks, as they go on.
-const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-here'); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
@@ -1934,7 +1958,7 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
   if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); return; }
   // Drawn at once, to type in; the model is filled in when the agents are found.
   const full = call('agents-ready').catch(() => null);
-  [T.conns, T.ready, T.recent, T.start] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start')]);
+  [T.conns, T.ready, T.recent, T.start, T.here] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start'), call('ws-here')]);
   if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
   buildNew();
   const r = await full;

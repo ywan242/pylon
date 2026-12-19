@@ -8,7 +8,8 @@ const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
 const AWS = require('./aws-sign');
-const { isEssential, APPS, inWs } = require('./connections');
+const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
+const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
@@ -74,7 +75,8 @@ in your conversation, each with the part's element, artboard and picture.
                                              the change waits on the user's answer
   pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
-  pyl designs delete <design>                asks the user; it goes to Designs' trash
+  pyl designs delete <design>                it goes to Designs' trash. One you made in this conversation,
+                                             and nobody else touched: at once; any other asks the user
   pyl designs files <design>                 to edit its files yourself (many artboards at once, a
                                              change across them): its folder, design.json and
                                              boards/<id>.html. Edit with any tool, then:
@@ -159,7 +161,8 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
   pyl notes open <note>                      show it (beside the task)
   pyl notes shot <note>                      a screenshot: read the PNG it prints
   pyl notes export <note> --as pdf|docx|md|html [--out <file>]
-  pyl notes delete <note>                    asks the user; it goes to the notes' trash
+  pyl notes delete <note>                    it goes to the notes' trash. One you made in this conversation,
+                                             and nobody else touched: at once; any other asks the user
 `,
   files: `Files (the user's files, in Pylon's Files app: real files in folders on this Mac, read and indexed;
 added files are named and sorted into folders by the agent):
@@ -628,7 +631,11 @@ any other, in any workspace.
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves. Nothing is deleted: its conversation, memory and
                                              files are kept
-  pyl agents restore <agent>                 bring an archived agent back`,
+  pyl agents restore <agent>                 bring an archived agent back
+
+Assistant, the agent Pylon comes with, works in every workspace when the user asks it: it ends a
+command with --ws "<workspace>" to say where (any pyl command; without it, its own workspace). Asked
+by another agent, it works only in that agent's workspace.`,
 
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
@@ -737,6 +744,8 @@ function makePylon(o) {
   // The workspace a command works in: its task's (the one shown in Pylon when it isn't a task's).
   const wsOf = (ctx) => (o.wsOf ? o.wsOf(ctx || {}) : 'personal');
   const wsName = (ws) => (o.wsName ? o.wsName(ws) : ws);
+  // Which connections a command may use: its workspace's (Assistant's may use every one).
+  const usable = (c, ctx) => (o.usable ? o.usable(c, ctx || {}) : inWs(c, wsOf(ctx)));
   // A task works only with the connections in its workspace: what it's told, and the log line.
   function notHere(c, ctx, cmd, who) {
     const ws = wsOf(ctx);
@@ -880,6 +889,9 @@ function makePylon(o) {
     if (ctx.onResume) ctx.onResume();
     return ok;
   }
+  // Deleting a note or a design (it goes to the trash): one this conversation made, and nobody else
+  // touched, is its own to put away, as any change of it is. The user is asked about any other.
+  const mayPutAway = (mi, conn, who, card, ctx) => allowed(conn, mi.own ? 'change' : 'danger', who, card, ctx);
   function asksFirst(mode, conn, cls) {
     const m = MODE_ASKS[mode] || MODE_ASKS[settings.get('mode')] || MODE_ASKS.risky;
     const own = MODE_ASKS[conn.askBefore] || [];
@@ -1798,7 +1810,7 @@ function makePylon(o) {
       const c = conns.find(name);
       if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
       // Each one, not only the first: pyl run here,elsewhere is checked as a whole name, which matches none.
-      if (!inWs(c, wsOf(ctx))) return notHere(c, ctx, `pyl run ${names}`, who);
+      if (!usable(c, ctx)) return notHere(c, ctx, `pyl run ${names}`, who);
       if (!cs.includes(c)) cs.push(c);
     }
     if (!cs.length) return { out: 'pyl run <conn>[,<conn>…] <script.py|script.js|command …>', code: 64 };
@@ -2234,7 +2246,8 @@ function makePylon(o) {
       }
       if (sub === 'delete' || sub === 'rm') {
         const rel = find();
-        if (!(await allowed(conn, 'danger', who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${rel} goes to the trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        const mi = o.madeInfo ? o.madeInfo('note', rel, ctx) : { says: '' };
+        if (!(await mayPutAway(mi, conn, who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${mi.says ? mi.says + ' ' : ''}It goes to Notes’ trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(rel, who, { task: ctx.task, trigger: ctx.trigger });
         return { out: `Deleted ${rel} (kept in ${path.join(store.dir, '.pylon', 'trash')}).`, code: 0 };
       }
@@ -2304,6 +2317,7 @@ function makePylon(o) {
         if (!(await change(`New design: ${pos[0]}`))) return no;
         const pre = store.autoOf(ctx && ctx.task);
         const it = pre ? store.adopt(pre.item, pos[0]) : store.create(pos[0], who, ctx);
+        if (o.madeDesign) o.madeDesign(it, ctx);
         D.open(it, ctx);
         return { out: `Added the design “${store.meta(it).title}”. Add artboards: pyl designs write "${store.meta(it).title}" "<artboard>" --file <page.html> [--width 480]`, code: 0 };
       }
@@ -2451,7 +2465,8 @@ function makePylon(o) {
       if (sub === 'delete') {
         const it = find();
         const m = store.meta(it);
-        if (!(await allowed(conn, 'danger', who, { ask: `Delete the design “${m.title}”?`, what: `${m.boards.length} artboard${m.boards.length === 1 ? '' : 's'} go to Designs' trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
+        const mi = o.madeInfo ? o.madeInfo('design', it, ctx) : { says: '' };
+        if (!(await mayPutAway(mi, conn, who, { ask: `Delete the design “${m.title}”?`, what: `${mi.says ? mi.says + ' ' : ''}Its ${m.boards.length} artboard${m.boards.length === 1 ? ' goes' : 's go'} to Designs’ trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(it, who);
         return { out: `Deleted ${m.title} (kept in ${path.join(store.dir, '.trash')}).`, code: 0 };
       }
@@ -2590,7 +2605,7 @@ function makePylon(o) {
             const c = conns.find(n);
             if (!c) return { out: `No connection “${n}”. These exist:\n${list('', ctx).out}`, code: 64 };
             if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: for a sheet use --sheet; tiles read websites, APIs and SSH hosts.`, code: 64 };
-            if (!inWs(c, wsOf(ctx))) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
+            if (!usable(c, ctx)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
             cs.push(c.id);
           }
           src = { kind: 'script', ext: path.extname(f).toLowerCase(), code, conns: cs };
@@ -2753,7 +2768,7 @@ function makePylon(o) {
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
       let got = [];
-      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
+      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
       else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent or a task can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
@@ -2785,7 +2800,8 @@ function makePylon(o) {
   async function tasksCmd(argv, who, ctx) {
     const ws = wsOf(ctx);
     // Improve Pylon's agent (and an agent that changes Pylon, in Overlord) sees every task, in every workspace.
-    const all = !!(ctx.task && conns.task(ctx.task) && (conns.task(ctx.task).improve || (o.buildsPylon && o.buildsPylon(conns.task(ctx.task)))));
+    const all = !!(ctx.task && conns.task(ctx.task) && (conns.task(ctx.task).improve || (o.buildsPylon && o.buildsPylon(conns.task(ctx.task))) || (o.seesEvery && o.seesEvery(ctx) && !ctx.ws)));
+    const inOne = (t) => (all ? ` · ${wsName(t.ws || 'personal')}` : '');
     const where = all ? '' : ' in this workspace';
     // The list leaves out the task asking; show finds it too, so an agent can read its own record.
     const seen = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws);
@@ -2806,7 +2822,7 @@ function makePylon(o) {
       const live = mine.filter((t) => !t.hidden && (t.status === 'running' || t.status === 'needs' || (t.updated || 0) > since))
         .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || 0) - (a.updated || 0)).slice(0, 15);
       if (!live.length) return { out: `Nothing running${where}, and nothing done in the last day.`, code: 0 };
-      return { out: live.map((t) => `${t.id} · ${t.name || firstLine(t.prompt).slice(0, 50)} · ${t.status === 'needs' ? 'needs the user' : t.status}${(t.updated || 0) > 0 ? ' · ' + day(t.updated) : ''}\n    ${atNow(t)}`).join('\n'), code: 0 };
+      return { out: live.map((t) => `${t.id} · ${t.name || firstLine(t.prompt).slice(0, 50)}${inOne(t)} · ${t.status === 'needs' ? 'needs the user' : t.status}${(t.updated || 0) > 0 ? ' · ' + day(t.updated) : ''}\n    ${atNow(t)}`).join('\n'), code: 0 };
     }
     if (sub === 'new' || sub === 'start') {
       const conn = valueOf(argv, '--conn');
@@ -2848,7 +2864,7 @@ function makePylon(o) {
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
       let got = [];
-      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
+      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
       else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent or a task can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
@@ -2911,7 +2927,7 @@ function makePylon(o) {
     const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
       .sort((a, b) => (b.created || 0) - (a.created || 0));
     if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
-    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
 
@@ -3251,12 +3267,22 @@ function makePylon(o) {
   // agent at once (exit 2). With --end (the agent is about to finish): edits it never applied are
   // named too, so it applies them or puts them back. It says nothing when all is well.
   const editScan = new Map(); // task → { since, stops }
+  // Assistant may have edited in any workspace: each is checked as its own.
   async function checkEdits(argv, who, ctx) {
     if (!ctx.task) return { out: '', code: 0 };
+    if (ctx.ws || !o.seesEvery || !o.seesEvery(ctx)) return checkEditsIn(argv, who, ctx, ctx.task);
+    const out = [];
+    for (const ws of o.wsIds()) {
+      const r = await checkEditsIn(argv, who, Object.assign({}, ctx, { ws }), `${ctx.task}|${ws}`);
+      if (r.code) out.push(`In the workspace ${wsName(ws)} (its commands end in --ws "${wsName(ws)}"):\n${r.out}`);
+    }
+    return { out: out.join('\n\n'), code: out.length ? 2 : 0 };
+  }
+  async function checkEditsIn(argv, who, ctx, key) {
     const end = argv.includes('--end');
     const task = conns.task(ctx.task);
-    const st = editScan.get(ctx.task) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map(), appFiles: new Map() };
-    editScan.set(ctx.task, st);
+    const st = editScan.get(key) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map(), appFiles: new Map() };
+    editScan.set(key, st);
     // Whose edits: Claude Code's hooks (--hook) say what the agent just did, so only its own edits
     // count: the file an edit tool named, or files changed while its command ran (from PreToolUse to
     // now). Other agents have no hooks: files changed since their last pyl command count, which may
@@ -3569,14 +3595,15 @@ function makePylon(o) {
   const LIST_STOP = new Set('the and for with from into that this what which who how all any my our your their its to of on in at by an or be is are it me us them get list show find use do make'.split(' '));
   function list(words, ctx) {
     const ws = wsOf(ctx);
-    const all = conns.list().filter((c) => inWs(c, ws));
+    const every = !!(o.seesEvery && o.seesEvery(ctx) && !ctx.ws); // Assistant: each says where it is
+    const all = conns.list().filter((c) => usable(c, ctx));
     const apps = all.filter((c) => c.kind === 'app'), others = all.filter((c) => c.kind !== 'app');
     const w = Math.min(32, Math.max(22, ...all.map((c) => c.id.length + 1)));
     const row = (c) => {
       const state = c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked';
       const where = c.kind === 'app' ? `pyl ${(APPS[c.app] && APPS[c.app].cmd) || c.app}` : c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : target(c);
       const about = connFor(c);
-      return `${c.id.padEnd(w)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${about ? `\n${' '.repeat(w + 1)}${about}` : ''}`;
+      return `${c.id.padEnd(w)} ${c.kind.padEnd(4)} ${state.padEnd(15)} ${c.name} · ${where}${every && c.kind !== 'app' ? ` · in ${CWS(c).map(wsName).join(', ')}` : ''}${about ? `\n${' '.repeat(w + 1)}${about}` : ''}`;
     };
     const q = String(words || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LIST_STOP.has(w));
     let shown = others, note = '';
@@ -3614,7 +3641,8 @@ function makePylon(o) {
       ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
       others.length ? (svcs.size ? 'Connections (a service with an API and a website: use the API for what it covers, the website only for the rest):' : 'Connections:') : 'No connections yet. The user adds them with + in Pylon.', ...lines];
     if (note) out.push('', note);
-    if (o.wsCount && o.wsCount() > 1) out.push('', `These are the ones in the workspace “${wsName(ws)}”; a task uses only those.`);
+    if (every) out.push('', 'These are every workspace\'s. One\'s own: pyl list --ws "<workspace>".');
+    else if (o.wsCount && o.wsCount() > 1) out.push('', `These are the ones in the workspace “${wsName(ws)}”; a task uses only those.`);
     out.push('', 'Read a connection\'s memo before you use it: pyl memo <connection>');
     return { out: out.join('\n'), code: 0 };
   }
@@ -3876,6 +3904,18 @@ function makePylon(o) {
   }
 
   async function command(argv, ctx) {
+    // A command said to be Assistant's, but not from the turn it's in.
+    if (ctx.stray) return { out: 'This command isn’t from Assistant’s own turn, so it isn’t run. An agent uses its own pyl, as it was given it.', code: 77 };
+    // --ws "<workspace>": where it works, for Assistant, which works in all of them. A script's own
+    // words (pyl run, pyl call) are left as they are.
+    if (!/^(run|call|run-start|call-start)$/.test(argv[0] || '') && o.pickWs && ctx.task) {
+      const [name, rest] = AS.takeWs(argv);
+      if (name !== undefined) {
+        const w = o.pickWs(ctx, name);
+        if (w.error) return { out: w.error, code: 64 };
+        argv = rest; ctx = Object.assign({}, ctx, { ws: w.ws });
+      }
+    }
     let r = await runCommand(argv, ctx);
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
     if (ctx.task && r && !r.run && r.code !== 77) {
@@ -3931,8 +3971,8 @@ function makePylon(o) {
     }
     // A task works only with the connections in its workspace (and Pylon's apps, in every one).
     if (CONN_VERBS.has(verb) && name) {
-      const c = conns.find(name), ws = wsOf(ctx);
-      if (c && !inWs(c, ws)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
+      const c = conns.find(name);
+      if (c && !usable(c, ctx)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
     }
     if (verb === 'show') return showCmd(argv.slice(1), ctx);
     if (verb === 'setup') return setupCmd(name, rest, ctx);

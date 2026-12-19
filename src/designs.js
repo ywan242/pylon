@@ -293,7 +293,7 @@ class Designs extends EventEmitter {
     if (any) { m.version = v; m.by = by || m.by || 'You'; m.at = Date.now(); if (ctx && ctx.task) m.task = ctx.task; }
     this.saveMeta(item, m);
     for (const c of changed) this.emit('change', { item, by, board: c.id, v: c.v, task: (ctx && ctx.task) || '', what: 'changed' });
-    this.emit('change', { item, by, what: any ? 'changed' : 'checked' });
+    this.emit('change', { item, by, what: any ? 'changed' : 'checked', task: (ctx && ctx.task) || '' });
     return { changed, added, removed, version: m.version || 0 };
   }
   // The whole design goes to Designs/.trash.

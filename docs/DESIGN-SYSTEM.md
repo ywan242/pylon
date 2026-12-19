@@ -248,6 +248,16 @@ the right.
 
 **Steps** (`.sgroup`, task page). What the agent did between its words is one 28px row, never a list: the icons of the apps and sites it used (a click shows that page beside the task), then counts by icon ("2 commands", "3 edits") and what failed in `--bad`. While it works, the same row is live: the icon of what's in use with a small agent-colored dot, what it's doing in words (a soft light passes over them), and the time. Only the words and the icon change, so nothing under or above moves; it stays in view above the reply box while you read further up. Opened, the steps are one line each in a box (icon, what it did, what came of it, how long); a step opens what it did part by part, what came back, and the command one click further. The row stays at the top while you're anywhere in the box, so one click closes it, and it stays where it is on screen. It's for what's happening, never for a question: those are action cards.
 
+**A job handed over** (`.sent.job`, Assistant's page). Who has it, its workspace in `--text-faint`, the
+job in a few words, and how it's going at the right: Queued, Working with the time (from a minute on),
+Needs you, Done, Stopped, Failed (`--bad`). The same row stays where it was said and only its state
+changes; Needs you and Failed have an Open button. The job's words are cut first, the state never. A
+click unfolds what was sent. An agent that works in more than one workspace says which at the end of
+its row of steps, after a hairline ("Acme shop", "2 workspaces"), and on the cards of what it made.
+
+**A first screen** (`.aintro`): what it's for in one title and one sentence, then up to three things to
+try, as rows that put their words in the box (nothing is sent until the person does).
+
 **Action card** `ask`: the one form for anything that asks the person to decide or do something:
 an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.
 A new kind of ask uses this card; it never gets a card, banner or box of its own.

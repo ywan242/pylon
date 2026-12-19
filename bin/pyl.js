@@ -16,8 +16,15 @@ const DATA = process.env.PYLON_DATA_DIR || (process.platform === 'darwin'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Where Pylon listens: PYL_CONNECT when Pylon gave it (its tasks run in a sandbox that can't read
 // Pylon's data folder), else Pylon's connect.json.
+// A task that names another Pylon (PYLON_DATA_DIR: its test copy) gets that one or nothing: what's
+// meant for a test must never land in the user's own.
 const conf = () => {
-  if (process.env.PYL_CONNECT) { try { return JSON.parse(process.env.PYL_CONNECT); } catch (e) { /* the file, then */ } }
+  let given = null;
+  try { given = JSON.parse(process.env.PYL_CONNECT || 'null'); } catch (e) { /* the file, then */ }
+  const other = !!given && !!process.env.PYLON_DATA_DIR && path.resolve(given.data || '/') !== path.resolve(DATA);
+  if (given && !other) return given;
+  // (Its socket is closed to this task's sandbox; its port isn't.)
+  if (other) { try { return Object.assign(JSON.parse(fs.readFileSync(path.join(DATA, 'connect.json'), 'utf8')), { sock: '' }); } catch (e) { return null; } }
   try { return JSON.parse(fs.readFileSync(path.join(DATA, 'connect.json'), 'utf8')); } catch (e) { return null; }
 };
 
@@ -57,6 +64,8 @@ function post(body) {
 }
 
 async function launch() {
+  // Another Pylon named by a task (its test copy): only said to be missing, never started from here.
+  if (process.env.PYL_CONNECT && process.env.PYLON_DATA_DIR && !conf()) return false;
   // Pylon.app when it's installed (npm run app): the same code, under its own name, so the
   // Keychain knows it. Else this checkout's Electron.
   const apps = [path.join(os.homedir(), 'Applications', 'Pylon.app'), '/Applications/Pylon.app'].filter((a) => fs.existsSync(a));
@@ -190,7 +199,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
       for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
   }
-  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', cwd: process.cwd(), quiet: quiet() };
+  const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', turn: process.env.PYL_TURN || '', cwd: process.cwd(), quiet: quiet() };
   if ((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) {
     const { rest, files, attach } = takeFiles(argv);
     if (files.length || attach.length) Object.assign(body, { argv: rest, files, attach });
