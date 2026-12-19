@@ -174,7 +174,10 @@ added files are named and sorted into folders by the agent):
   pyl files path <file>                      where it is on disk (to open the file itself)
   pyl files add <path…> [--into <folder>]    move files in (asks the user); waits until sorted
   pyl files move <file> <folder> [--name <new name>]
-  pyl files pin|unpin <folder>               a pinned folder is left as it is
+  pyl files sorting <folder> off|on          off: Files leaves that folder as it is
+  pyl files suggest "<name>"                 suggest pinning a file, note, sheet or design they'll come
+                                             back to often: a card with a Pin button under your answer.
+                                             The user decides; suggest each once
   pyl files history                          recent sorts
   pyl files folder                           to reorganise many files at once: asks the user once, then
                                              gives the folder; make folders, move and rename with any tool
@@ -3191,7 +3194,7 @@ function makePylon(o) {
     return { out: SHEET_USAGE, code: 64 };
   }
 
-  const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | pin|unpin <folder> | history';
+  const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | sorting <folder> on|off | suggest "<name>" | history';
   async function filesCmd(argv, who, ctx) {
     const api = o.files && o.files(ctx);
     if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
@@ -3210,16 +3213,16 @@ function makePylon(o) {
       // may make folders, move, rename and write files with any tool. Pylon reads and indexes them.
       if (sub === 'folder') {
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} organise your files?`, what: 'Make folders, move, rename and write files in Files directly', yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
-        return { out: `${store.dir}\n\nMake folders, move, rename and write files there with any tool (mkdir, mv, a script); Pylon reads and indexes each change. Leave .pylon/ alone, leave pinned folders as they are (pyl files tree shows them), and don't delete: move what should go into a folder named "To delete" and tell the user.`, code: 0 };
+        return { out: `${store.dir}\n\nMake folders, move, rename and write files there with any tool (mkdir, mv, a script); Pylon reads and indexes each change. Leave .pylon/ alone, leave folders marked “left as it is” alone (pyl files tree shows them), and don't delete: move what should go into a folder named "To delete" and tell the user.`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
         const d = store.list(pos[0] || '');
         if (!d) return { out: `No folder “${pos[0]}”. pyl files tree shows them.`, code: 64 };
-        const lines = d.folders.map((f) => `${f.rel}/  (${f.count} file${f.count === 1 ? '' : 's'}${f.pinned ? ', pinned' : ''})${f.about ? ' — ' + f.about : ''}`)
+        const lines = d.folders.map((f) => `${f.rel}/  (${f.count} file${f.count === 1 ? '' : 's'}${f.pinned ? ', left as it is' : ''})${f.about ? ' — ' + f.about : ''}`)
           .concat(d.files.map((f) => `${f.rel}${f.summary ? ' — ' + f.summary : ''}`));
         return { out: lines.length ? lines.join('\n') : 'Nothing here yet.', code: 0 };
       }
-      if (sub === 'tree') { const t = store.tree(); return { out: t.length ? t.map((f) => `${f.rel}/ (${f.count})${f.pinned ? ' pinned' : ''}${f.about ? ' — ' + f.about : ''}`).join('\n') : 'No folders yet.', code: 0 }; }
+      if (sub === 'tree') { const t = store.tree(); return { out: t.length ? t.map((f) => `${f.rel}/ (${f.count})${f.pinned ? ' left as it is' : ''}${f.about ? ' — ' + f.about : ''}`).join('\n') : 'No folders yet.', code: 0 }; }
       if (sub === 'search') {
         if (!pos.length) return { out: 'pyl files search "<words>"', code: 64 };
         const hits = store.search(pos.join(' '), Number(flag('--limit')) || 20);
@@ -3253,11 +3256,15 @@ function makePylon(o) {
         if (!(await allowed(conn, 'change', who, { kind: 'change', ask: 'Move a file in Files?', what: `${rel}\n→ ${pos[1]}/${flag('--name') || rel.split('/').pop()}`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         return { out: `Moved to ${store.moveTo(rel, pos[1], flag('--name'))}.`, code: 0 };
       }
-      if (sub === 'pin' || sub === 'unpin') {
-        if (!pos[0]) return { out: `pyl files ${sub} <folder>`, code: 64 };
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `${sub === 'pin' ? 'Pin' : 'Unpin'} a folder in Files?`, what: pos[0], yes: sub === 'pin' ? 'Pin' : 'Unpin', no: sub === 'pin' ? 'Don’t pin' : 'Don’t unpin' }, ctx))) return no;
-        store.pin(pos[0], sub === 'pin');
-        return { out: `${sub === 'pin' ? 'Pinned' : 'Unpinned'} ${pos[0]}.`, code: 0 };
+      // Pins are the user's: an agent can only suggest one.
+      if (sub === 'suggest' && pos[0]) return api.suggest(pos.join(' '), ctx);
+      if (sub === 'pin' || sub === 'unpin') return { out: 'Pinning is the user’s to do. pyl files suggest "<name>" suggests it, with a Pin button under your answer. To keep Files from sorting into a folder: pyl files sorting <folder> off.', code: 64 };
+      if (sub === 'sorting') {
+        const on = pos[1] === 'on';
+        if (!pos[0] || !['on', 'off'].includes(pos[1])) return { out: 'pyl files sorting <folder> on|off', code: 64 };
+        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: on ? 'Let Files sort into this folder?' : 'Stop Files sorting into this folder?', what: pos[0], yes: on ? 'Allow' : 'Stop', no: 'Don’t change' }, ctx))) return no;
+        store.pin(pos[0], !on);
+        return { out: on ? `Files sorts into ${pos[0]} again.` : `Files leaves ${pos[0]} as it is.`, code: 0 };
       }
     } catch (e) { return fail(e); }
     return { out: FILES_USAGE, code: 64 };

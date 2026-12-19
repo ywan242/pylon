@@ -794,6 +794,9 @@ async function madeCards(t) {
       try { const x = THINGS.find(`${m[1]}:${m[2] || m[3] || m[4]}`, ws); if (!found.some((y) => y.kind === x.kind && y.ws === x.ws && y.item === x.item)) found.push(x); } catch (e) { /* not there, or renamed since */ }
     }
   }
+  // One it suggests pinning has its card already.
+  const pins = conns.task(t.id).steps.filter((s) => s.kind === 'made' && s.pin && (s.at || 0) >= (t.turnAt || 0)).flatMap((s) => s.things).map(thingKey);
+  for (let i = found.length - 1; i >= 0; i--) if (pins.includes(thingKey(found[i]))) found.splice(i, 1);
   if (!found.length) return;
   // There at once, under its answer (the next turn may begin this moment); their pictures follow.
   const list = found.slice(0, 6), at = Date.now();
@@ -832,6 +835,199 @@ function madeInfo(kind, item, ctx) {
   const says = x ? `${t && t.kind === 'agent' ? t.name : by || 'An agent'} made it${when(x.at)}${t && t.kind !== 'agent' ? `, in “${taskName(t)}”` : ''}${x.sign ? '' : '; it was changed since'}.` : by ? `Last changed by ${/^you$/i.test(by) ? 'you' : by}${when(last)}.` : '';
   return { own: !!(ctx && ctx.task && !ctx.crew) && !touched && madeBy().own(key, path.join(S.dir, item), ctx.task), says };
 }
+/* ---------- Everything that's a file: the side panel's lists and the Files page (src/shelf.js) ---------- */
+const SHELF = require('./shelf');
+let shelfNow = null;
+const shelf = () => shelfNow || (shelfNow = new SHELF.Shelf({ file: path.join(app.getPath('userData'), 'pins.json'), ids: () => workspaces.list().map((w) => w.id), bundle: (id) => bundle(id), made: madeBy,
+  tasks: () => conns.tasks, task: (id) => conns.task(id), wsOf: (t) => wsOfTask(t), nameOf: (t) => taskName(t), path: (id, name) => taskFilePath(id, name), about: sheetAbout }));
+// Renamed or moved: its pin goes with it, and so do its cards in conversations.
+function shelfMoved(from, to) {
+  shelf().moved(from, to);
+  const k = SHELF.parseKey(to), name = path.basename(k.item), title = name.replace(/\.[^.]+$/, '') || name, has = (s) => (s.things || []).some((x) => thingKey(x) === from);
+  const on = (l) => l.map((s) => (has(s) ? Object.assign({}, s, { things: s.things.map((x) => (thingKey(x) === from ? Object.assign({}, x, { item: k.item, title }, x.name ? { name } : {}, x.sub && x.sub === x.name ? { sub: name } : {}) : x)) }) : s));
+  for (const t of conns.tasks) if ((t.steps || []).some(has) || (t.queue || []).some(has)) conns.updateTask(t.id, { steps: on(t.steps || []), ...(t.queue ? { queue: on(t.queue) } : {}) });
+}
+// Something there was made, changed or deleted: the lists follow in a moment (many changes, once).
+const shelfSoon = { what: new Set(), timer: null };
+function shelfStale(ws, kind) {
+  shelfSoon.what.add(`${ws}|${kind}`);
+  if (shelfSoon.timer) return;
+  shelfSoon.timer = setTimeout(() => {
+    shelfSoon.timer = null;
+    for (const k of shelfSoon.what) shelf().stale(...k.split('|'));
+    shelfSoon.what.clear();
+    pushState();
+    sendPages('files', { change: true });
+  }, 300);
+}
+// What a sheet holds, in a few words: its first tab's headings. Read once for each time it's saved,
+// one after another; the page shows them as they come.
+const sheetWords = new Map(), sheetLine = [];
+let sheetReading = false;
+function sheetAbout(file) {
+  let st;
+  try { st = fs.statSync(file); } catch (e) { return null; }
+  const was = sheetWords.get(file);
+  if (was && was.at === st.mtimeMs) return was;
+  if (st.size < 5 * 1024 * 1024 && !sheetLine.includes(file)) sheetLine.push(file);
+  readSheets();
+  return was || null;
+}
+async function readSheets() {
+  if (sheetReading || !sheetLine.length) return;
+  sheetReading = true;
+  let told = false;
+  while (sheetLine.length) {
+    const file = sheetLine[0];
+    let text = '', at = 0;
+    try {
+      at = fs.statSync(file).mtimeMs;
+      const b = new SH.Book(file);
+      await SH.load(b);
+      const sh = b.sheets[0], row = sh ? (SH.textRows(b, sh).find((r) => r.some((v) => String(v === null || v === undefined ? '' : v).trim())) || []) : [];
+      text = row.map((v) => String(v === null || v === undefined ? '' : v).trim()).filter(Boolean).slice(0, 8).join(', ').slice(0, 160);
+    } catch (e) { /* locked, or not readable: without words */ }
+    if (at) { sheetWords.set(file, { at, text }); told = told || !!text; }
+    sheetLine.shift();
+  }
+  sheetReading = false;
+  if (told) sendPages('files', { change: true });
+}
+// Files' page: a workspace's (shown first, if it isn't), or what one agent made. open: one to show there.
+function openFiles(ws, of, open) {
+  if (ws && ws !== wsNow()) switchWs(ws);
+  const c = filesConn() || conns.add({ kind: 'app', app: 'files' });
+  const url = `browser://files/?id=${encodeURIComponent(c.id)}${of ? `&of=${encodeURIComponent(of)}` : ''}${open ? `&open=${encodeURIComponent(open)}` : ''}`;
+  const t = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'files' && !param(x, 'for') && !pageWs(x));
+  if (!t) return tabs.open(url);
+  tabs.select(t.id);
+  if ((t.wc.getURL() || t.wanted) !== url) t.go(url); else if (open) t.wc.send('page:files', { open });
+  return t;
+}
+const agentFiles = (id) => { const t = conns.task(String(id || '')); if (!t) return false; openFiles(wsOfTask(t), t.id); return true; };
+const shelfUrl = (x, task) => {
+  if (x.kind === 'shown') return fileUrl(x.task, x.item.slice(x.task.length + 1));
+  return `${filesViewUrl(x.item)}${task ? `&task=${encodeURIComponent(task)}&name=${encodeURIComponent(x.name)}` : ''}${wsq(x.ws)}`;
+};
+// One opened: beside the conversation that's open, else as a page of its own (a document, beside the
+// Files page), in its workspace.
+async function shelfOpen(key) {
+  const x = shelf().get(String(key || ''));
+  if (!x) { shelfStale(SHELF.parseKey(key).ws, SHELF.parseKey(key).kind); throw new Error('That isn’t there any more.'); }
+  const a = tabs.active, task = a && isTask(a) && conns.task(param(a, 'id'));
+  const B = bundle(x.ws), p = x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : '';
+  if (task) {
+    const pk = `${x.kind}:${p || x.item}`;
+    if ((task.closedPanes || {})[pk]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[pk]; conns.saveTasks(); }
+    const o = { task: task.id, ws: x.ws };
+    if (x.kind === 'note' || x.kind === 'design' || x.kind === 'sheet') { const t = x.kind === 'note' ? openNote(x.item, o) : x.kind === 'design' ? openDesign(x.item, o) : openSheet(p, o); return { tab: t ? t.id : '' }; }
+    // One viewer per task, as for its own files.
+    const url = shelfUrl(x, task.id);
+    let f = tabs.all().find((y) => !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === task.id);
+    if (!f) f = tabs.open(url, { activate: false }); else if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
+    f.taskOf = task.id;
+    pushState();
+    setTimeout(() => beside(f, task.id), 300);
+    return { tab: f.id };
+  }
+  if (x.kind === 'doc' || x.kind === 'shown') { openFiles(x.ws, x.kind === 'shown' && x.agent ? x.maker : '', x.key); return {}; }
+  if (x.ws !== wsNow()) switchWs(x.ws);
+  const t = x.kind === 'note' ? openNote(x.item) : x.kind === 'design' ? openDesign(x.item) : openSheet(p);
+  return { tab: t ? t.id : '' };
+}
+// Beside the Files page's own list: a document, or a file an agent showed.
+async function shelfView(t, key) {
+  const x = shelf().get(String(key || ''));
+  if (!x || (x.kind !== 'doc' && x.kind !== 'shown')) throw new Error('That isn’t there any more.');
+  return { tab: await filesViewer(t, shelfUrl(x)), name: x.name, at: x.folder || (x.kind === 'shown' ? x.from : '') };
+}
+async function shelfRename(key, name) {
+  const x = shelf().get(String(key || ''));
+  name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!x) throw new Error('That isn’t there any more.');
+  if (!name) throw new Error('Give it a name.');
+  const B = bundle(x.ws);
+  if (x.kind === 'note') { // its title is its first heading
+    const text = B.notes.read(x.item), h = /^#[ \t]+\S.*$/m;
+    B.notes.write(x.item, h.test(text) ? text.replace(h, () => `# ${name}`) : `# ${name}\n\n${text}`, 'You');
+  } else if (x.kind === 'sheet') await renameSheet(B, path.join(B.sheets.dir, x.item), name);
+  else if (x.kind === 'design') B.designs.rename(x.item, name);
+  else if (x.kind === 'doc') B.files.moveTo(x.item, x.folder, name);
+  else { // an agent's own: its answers name it as it's called now
+    const from = taskFilePath(x.task, x.item.slice(x.task.length + 1)), was = x.item.slice(x.task.length + 1), ext = path.extname(was);
+    const base = name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/^[.\s]+/, '').trim();
+    if (!from || !base) throw new Error('Give it a name.');
+    const now = path.join(path.dirname(was), path.extname(base).toLowerCase() === ext.toLowerCase() ? base : base + ext), to = path.join(path.dirname(from), path.basename(now));
+    if (to === from) return true;
+    if (fs.existsSync(to) && to.toLowerCase() !== from.toLowerCase()) throw new Error(`There’s already a file “${path.basename(now)}”.`);
+    fs.renameSync(from, to);
+    const t = conns.task(x.task);
+    conns.updateTask(t.id, { steps: t.steps.map((s) => (s.kind === 'files' && (s.names || []).includes(was) ? Object.assign({}, s, { names: s.names.map((n) => (n === was ? now : n)) }) : s)) });
+    shelfMoved(x.key, SHELF.keyOf('shown', x.ws, `${x.task}/${now}`));
+    shelfStale(x.ws, 'shown');
+  }
+  return true;
+}
+function shelfReveal(key) {
+  const x = shelf().get(String(key || ''));
+  if (!x || x.kind === 'design') return false;
+  const B = bundle(x.ws), p = x.kind === 'note' ? B.notes.full(x.item) : x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : x.kind === 'doc' ? B.files.abs(x.item) : taskFilePath(x.task, x.item.slice(x.task.length + 1));
+  if (p) shell.showItemInFolder(p);
+  return !!p;
+}
+// The user's alone. told: from a page, where the side panel's list may be closed: it says so, with Undo.
+function shelfPin(a, told) {
+  const key = String(a.key || ''), k = SHELF.parseKey(key);
+  if (!workspaces.get(k.ws)) return false;
+  shelf().pin(key, !!a.on, a.before ? String(a.before) : '');
+  if (told) send('side-toast', { text: a.on ? 'Pinned' : 'Unpinned', pin: { key, on: !a.on } });
+  pushState();
+  sendPages('files', { change: true });
+  return true;
+}
+// An agent suggests one (pyl files suggest): a card with Pin under its answer, once for each.
+function suggestPin(name, ctx) {
+  const task = ctx && ctx.task && conns.task(ctx.task);
+  if (!task) return { out: 'pyl files suggest works in a task: the card goes under its answer.', code: 64 };
+  const ws = wsFor(ctx), l = shelf().find(ws, name, task.id);
+  if (!l.length) return { out: `Nothing called “${name}” here. It can be a note, a sheet, a design, a file in Files, or one you showed in an earlier answer.`, code: 64 };
+  if (l.length > 1) return { out: `Several are called “${name}”: ${l.map((x) => `${x.name} (${x.kind === 'shown' ? 'shown' : x.kind})`).join(', ')}. Use the whole file name.`, code: 64 };
+  const x = l[0];
+  if (x.pin) return { out: `“${x.title}” is pinned already.`, code: 0 };
+  if ((task.suggested || []).includes(x.key)) return { out: `You suggested “${x.title}” before. The user has seen it: leave it.`, code: 64 };
+  if ((task.pinAsk || []).length >= 3) return { out: 'At most 3 in one answer.', code: 64 };
+  conns.updateTask(task.id, { pinAsk: (task.pinAsk || []).concat(x.key), suggested: (task.suggested || []).concat(x.key).slice(-200) });
+  return { out: `“${x.title}” goes under your answer with a Pin button. Say in a sentence why they may want it at hand.`, code: 0 };
+}
+async function pinCards(t) {
+  const keys = t.pinAsk || [], at = Date.now();
+  if (!keys.length) return;
+  const list = keys.map((k) => shelf().get(k)).filter((x) => x && !x.pin).map((x) => ({ kind: x.kind, ws: x.ws, item: x.item, title: x.title, name: x.name, at, ...(x.kind === 'doc' || x.kind === 'shown' ? { sub: x.name } : {}) }));
+  conns.updateTask(t.id, { pinAsk: [], ...(list.length ? { steps: conns.task(t.id).steps.concat([{ kind: 'made', pin: true, things: list, at }]) } : {}) });
+  for (const x of list) {
+    if (x.kind === 'doc' || x.kind === 'shown') continue;
+    try {
+      const [r] = await THINGS.ready([THINGS.all(x.ws).find((y) => y.kind === x.kind && y.item === x.item)], false), now = conns.task(t.id);
+      if (now) conns.updateTask(t.id, { steps: now.steps.map((s) => (s.kind === 'made' && s.pin && s.at === at ? Object.assign({}, s, { things: s.things.map((y) => (y.kind === x.kind && y.item === x.item ? r.thing : y)) }) : s)) });
+    } catch (e) { console.error('A card’s picture:', e.message); }
+  }
+}
+// The one a page shows, for the side panel to light.
+function shelfKeyOf(t) {
+  if (!t || t.wc.isDestroyed()) return '';
+  const k = kindOf(t), ws = pageWs(t) || wsNow();
+  if (k === 'note') return SHELF.keyOf('note', ws, param(t, 'f'));
+  if (k === 'design') return SHELF.keyOf('design', ws, param(t, 'd'));
+  if (k !== 'file') return '';
+  if (param(t, 'sheet')) return SHELF.keyOf('sheet', ws, path.basename(param(t, 'sheet')));
+  if (param(t, 'f')) return SHELF.keyOf('doc', ws, param(t, 'f'));
+  const x = conns.task(param(t, 'task'));
+  return x ? SHELF.keyOf('shown', wsOfTask(x), `${x.id}/${param(t, 'name')}`) : '';
+}
+function shelfSide(act) {
+  const side = act && pane && pane.open && pane.owner === act.id ? tabs.get(pane.tab) : null;
+  return Object.assign(shelf().side(), { on: shelfKeyOf(act), beside: shelfKeyOf(side), page: act && kindOf(act) === 'files' ? { ws: pageWs(act) || wsNow(), of: param(act, 'of') } : null });
+}
 function bundle(id) {
   const w = workspaces.of(id);
   // Outside the command that first opens it: its watchers and timers aren't that command's.
@@ -865,6 +1061,8 @@ function openBundle(w) {
     const key = madeKey('note', B.id, data.rel), p = path.join(B.notes.dir, data.rel), task = data.outside ? '' : data.task;
     if (name === 'note.created' && task) madeBy().made(key, p, task, data.by); else if (name === 'note.deleted') madeBy().gone(key); else madeBy().changed(key, p, task);
   });
+  // What the side panel and the Files page list (shelf.js), and whose a file put in Files is.
+  B.notes.on('change', () => shelfStale(B.id, 'note'));
   B.notes.on('event', (name, data) => { if (name === 'note.deleted' && share) noteGone(B, data); const c = notesConn(); if (c) B.triggers.event(c.id, name, data); });
   B.triggers.on('change', (owner) => { if (here()) { sendPages('triggers', owner); sendPages('calendar', null); } });
   B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
@@ -878,6 +1076,18 @@ function openBundle(w) {
     const c = sheetsConn();
     if (c && !ev.error) { B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
   });
+  B.sheets.on('change', () => shelfStale(B.id, 'sheet'));
+  B.sheets.on('list', () => shelfStale(B.id, 'sheet'));
+  B.files.on('change', () => shelfStale(B.id, 'doc'));
+  B.files.on('event', (name, data) => {
+    if (name !== 'file.added') return;
+    const key = madeKey('doc', B.id, data.folder ? `${data.folder}/${data.name}` : data.name);
+    if (data.task) madeBy().made(key, '', data.task, data.by); else madeBy().gone(key);
+  });
+  B.files.on('moved', (from, to, all) => {
+    for (const [a, b] of all) { madeBy().move(madeKey('doc', B.id, a), madeKey('doc', B.id, b)); shelfMoved(madeKey('doc', B.id, a), madeKey('doc', B.id, b)); }
+    shelf().moved(madeKey('folder', B.id, from), madeKey('folder', B.id, to));
+  });
   B.sheets.on('list', () => { if (here()) { sendPages('sheets', { list: true }); pushState(); } });
   B.files.on('change', () => { if (here()) { sendPages('files', { change: true }); pushState(); } });
   B.files.on('progress', (b) => { if (here()) sendPages('files', { progress: b }); });
@@ -885,9 +1095,10 @@ function openBundle(w) {
   B.calendar.on('change', () => { if (here()) sendPages('calendar', null); });
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
+  B.designs.on('change', () => shelfStale(B.id, 'design'));
   B.designs.on('change', (ev) => {
     if (ev.what === 'deleted') madeBy().gone(madeKey('design', B.id, ev.item));
-    else if (!['created', 'checked'].includes(ev.what)) madeBy().changed(madeKey('design', B.id, ev.item), path.join(B.designs.dir, ev.item), ev.shared ? '' : ev.task);
+    else if (!['created', 'checked', 'renamed'].includes(ev.what)) madeBy().changed(madeKey('design', B.id, ev.item), path.join(B.designs.dir, ev.item), ev.shared ? '' : ev.task);
   });
   B.designs.on('change', (ev) => {
     if (open()) sendPages('designs', ev);
@@ -1398,6 +1609,7 @@ function pylState() {
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     improve: improveView(activeTask),
+    files: shelfSide(act),
     tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -3228,7 +3440,7 @@ const TASK_SYSTEM = [
   'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
   'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
   'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report),',
-  'then show it to them with `pyl show <file> …`: it goes under your answer. You decide what they see: only what they asked for or need to look at, a few at most, never working files or test pictures. What you don\'t show is only counted (“3 files saved”). Each connection',
+  'then show it to them with `pyl show <file> …`: it goes under your answer. You decide what they see: only what they asked for or need to look at, a few at most, never working files or test pictures. When it\'s something they\'ll come back to often (a running sheet, a checklist), you may suggest pinning it, once: `pyl files suggest "<name>"`. What you don\'t show is only counted (“3 files saved”). Each connection',
   'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
   'Clean up your working files when done.',
   'Run commands yourself when you can. When the user has to run one (it needs their own terminal: a sudo password, an interactive sign-in, a',
@@ -4190,7 +4402,8 @@ function thingsNow(task) {
   const out = {};
   for (const s of (task.steps || []).concat(task.queue || [])) for (const x of s.things || []) {
     const k = thingKey(x) + '|' + x.at;
-    if (!out[k]) { try { out[k] = Object.assign(THINGS.now(x), { away: x.ws === wsOfTask(task) && !task.assistant ? '' : workspaces.of(x.ws).name }); } catch (e) { out[k] = { title: x.title, state: 'gone', away: '' }; } }
+    if (!out[k] && (x.kind === 'doc' || x.kind === 'shown')) { const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`); out[k] = { title: (y || x).title, state: y ? '' : 'gone', away: '', pinned: !!y && y.pin }; }
+    if (!out[k]) { try { out[k] = Object.assign(THINGS.now(x), { pinned: shelf().pinned(`${x.kind}|${x.ws}|${x.item}`) }, { away: x.ws === wsOfTask(task) && !task.assistant ? '' : workspaces.of(x.ws).name }); } catch (e) { out[k] = { title: x.title, state: 'gone', away: '' }; } }
   }
   return out;
 }
@@ -4628,6 +4841,8 @@ function wireTask(id, r) {
         const made = show.length ? 0 : savedSince(now, now.turnAt - 1000);
         if (show.length || made) conns.updateTask(id, { show: [], steps: conns.task(id).steps.concat([Object.assign({ kind: 'files', at: Date.now() }, show.length ? { names: show, shown: true } : { names: [], saved: made })]) });
       }
+      shelfStale(wsOfTask(conns.task(id) || {}), 'shown');
+      if (now && (now.pinAsk || []).length) pinCards(now).catch((e) => console.error('A pin it suggests:', e.message));
       if (now && now.assistant) madeCards(now).catch((e) => console.error('What Assistant made:', e.message));
       // A job Assistant gave it, not done: its row there says so.
       if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
@@ -5155,7 +5370,7 @@ function sendAsks(ws, cmd, point) {
     if (h === cmd || h === cmd + '.draft') t.wc.send('app:asks', { list, point: point || '' });
   }
 }
-const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
+const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); if (c && c.kind === 'app' && c.app === 'files') return openFiles(); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
 
 
 
@@ -5343,6 +5558,9 @@ const filesViewUrl = (rel, loc) => `browser://file/?f=${encodeURIComponent(rel)}
 async function filesView(owner, rel, loc) {
   if (!files.abs(rel) || !fs.existsSync(files.abs(rel))) throw new Error('That file isn’t there any more.');
   const url = filesViewUrl(rel, loc);
+  return filesViewer(owner, url);
+}
+async function filesViewer(owner, url) {
   let f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && x.filesOf === owner.id);
   if (!f) { f = tabs.open(url, { activate: false }); f.filesOf = owner.id; return f.id; }
   if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
@@ -5360,7 +5578,8 @@ const sheetsConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 
 function sheetPath(p) {
   if (!sheets || typeof p !== 'string' || !path.isAbsolute(p)) return '';
   p = path.resolve(p);
-  const roots = [sheets.dir, files && files.dir, path.join(workspaces.dir(wsNow()), 'Tasks')].filter(Boolean);
+  // (One an agent of another workspace showed opens beside any conversation.)
+  const roots = [sheets.dir, files && files.dir].filter(Boolean).concat(workspaces.list().flatMap((w) => ['Tasks', 'Agents'].map((d) => path.join(workspaces.dir(w.id), d))));
   if (!(roots.some((r) => p.startsWith(r + path.sep)) || sheets.known(p))) return '';
   return fs.existsSync(p) && fs.statSync(p).isFile() ? p : '';
 }
@@ -5376,6 +5595,29 @@ function openSheet(p, o) {
   let t = sheetTab(p);
   if (!t) t = tabs.open(sheetUrl(p), { activate: !o.quiet }); else if (!o.quiet) tabs.select(t.id);
   return t;
+}
+// A sheet of a workspace's Sheets under another name. Gives its file.
+async function renameSheet(B, p, as) {
+  const S = B.sheets, name = String(as || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!name) throw new Error('Give it a name.');
+  const to = path.join(S.dir, name + path.extname(p));
+  if (to === p) return p;
+  // Only its capitals changed: that's itself (macOS finds it under either).
+  if (fs.existsSync(to) && !(to.toLowerCase() === p.toLowerCase())) throw new Error(`There’s already a sheet “${name}”.`);
+  await S.flush(p);
+  fs.renameSync(p, to);
+  const b = S.open.get(p);
+  S.open.delete(p);
+  if (b && !(b instanceof Promise)) { b.file = to; S.open.set(to, b); b.savedAt = fs.statSync(to).mtimeMs; }
+  S.meta.books[to] = S.meta.books[p] || {}; delete S.meta.books[p]; S.saveMeta();
+  share.moved('sheets', B.id, path.basename(p), path.basename(to));
+  const from = madeKey('sheet', B.id, path.basename(p)), now = madeKey('sheet', B.id, path.basename(to));
+  madeBy().move(from, now); shelfMoved(from, now);
+  // A page showing it goes on with it under its new name.
+  for (const t of tabs.all()) if (!t.wc.isDestroyed() && kindOf(t) === 'file' && param(t, 'sheet') === p) t.go(sheetUrl(to, pageWs(t)));
+  S.emit('list');
+  if (B.id === wsNow()) sendPages('sheets', { moved: [p, to] });
+  return to;
 }
 // A change from the page: one operation on the open book.
 async function sheetOp(p, a) {
@@ -7202,7 +7444,7 @@ async function pageCommand(t, cmd, arg) {
     case 'agent-open': {
       const x = conns.task(String((a && a.id) || ''));
       if (!x || (x.kind !== 'agent' && (a.what !== 'files' || !x.folder))) return false;
-      if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else openOwn(pylon.taskDir(x.id));
+      if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else if (a.what === 'made') agentFiles(x.id); else openOwn(pylon.taskDir(x.id));
       return true;
     }
     case 'float-exit': if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: 'expand-off' }); return true;
@@ -7287,6 +7529,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.task(String(a.id || ''));
       const x = task && (task.steps || []).concat(task.queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
       if (!x) throw new Error('That isn’t there any more.');
+      if (x.kind === 'doc' || x.kind === 'shown') return shelfOpen(a.key);
       if (a.restore) THINGS.restore(x);
       if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error('That isn’t there any more.');
       const S = THINGS.store(x.kind, x.ws), p = x.kind === 'sheet' ? path.join(S.dir, path.basename(x.item)) : '', key = `${x.kind}:${p || x.item}`;
@@ -7346,7 +7589,7 @@ async function pageCommand(t, cmd, arg) {
     // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
     case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
     case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
-    case 'sheets-new': { const b = await sheets.create(String((a && a.name) || 'Untitled sheet'), { by: 'You' }); return { file: b.file }; }
+    case 'sheets-new': { const ws = wsNow(), b = await sheets.create(String((a && a.name) || 'Untitled sheet'), { by: 'You' }); madeBy().gone(madeKey('sheet', ws, path.basename(b.file))); return { file: b.file }; }
     case 'sheets-import': {
       const r = await dialog.showOpenDialog(win, { title: 'Open spreadsheets in Sheets', buttonLabel: 'Open', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Spreadsheets', extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'numbers'] }] });
       if (r.canceled || !r.filePaths.length) return { files: [] };
@@ -7367,23 +7610,10 @@ async function pageCommand(t, cmd, arg) {
     case 'sheets-rename': {
       const p = sheetPath(a && a.file);
       if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be renamed here.');
-      const name = String(a.name || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
-      if (!name) throw new Error('Give it a name.');
-      const to = path.join(sheets.dir, name + path.extname(p));
-      if (to === p) return { file: p };
-      // Only its capitals changed: that's itself (macOS finds it under either).
-      if (fs.existsSync(to) && !(to.toLowerCase() === p.toLowerCase())) throw new Error(`There’s already a sheet “${name}”.`);
-      await sheets.flush(p);
-      fs.renameSync(p, to);
-      const b = sheets.open.get(p);
-      sheets.open.delete(p);
-      if (b && !(b instanceof Promise)) { b.file = to; sheets.open.set(to, b); b.savedAt = fs.statSync(to).mtimeMs; }
-      sheets.meta.books[to] = sheets.meta.books[p] || {}; delete sheets.meta.books[p]; sheets.saveMeta();
-      share.moved('sheets', wsNow(), path.basename(p), path.basename(to));
-      return { file: to };
+      return { file: await renameSheet(bundle(pageWs(t) || wsNow()), p, a.name) };
     }
     case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
-    case 'sheets-trash': { const p = sheetPath(String(a || '')); if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be moved to the Trash here.'); await shell.trashItem(p); sheets.open.delete(p); share.removed('sheets', wsNow(), path.basename(p)); sendPages('sheets', { list: true }); return true; }
+    case 'sheets-trash': { const p = sheetPath(String(a || '')); if (!p || path.dirname(p) !== sheets.dir) throw new Error('Only a sheet in Sheets can be moved to the Trash here.'); await shell.trashItem(p); sheets.open.delete(p); share.removed('sheets', wsNow(), path.basename(p)); madeBy().gone(madeKey('sheet', wsNow(), path.basename(p))); shelfStale(wsNow(), 'sheet'); sendPages('sheets', { list: true }); return true; }
     case 'sheet-open': {
       const p = sheetPath(a && a.file);
       if (!p) throw new Error('That spreadsheet isn’t there any more.');
@@ -7426,6 +7656,22 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'sheet-reveal': { const p = sheetPath(a && a.file); if (p) shell.showItemInFolder(p); return true; }
     case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
+    // The Files page: a workspace's, or one agent's (of) in every workspace; what's searched for.
+    case 'shelf-list': {
+      const of = a.of && conns.task(String(a.of)), ws = pageWs(t) || wsNow(), B = bundle(ws);
+      B.files.scan().catch(() => {});
+      return { list: shelf().list(ws, of ? of.id : ''), folders: of ? [] : B.files.list('').folders.map((f) => ({ key: madeKey('folder', ws, f.rel), kind: 'folder', look: 'folder', item: f.rel, title: f.name, name: f.name, about: f.about, count: f.count, at: f.updated, kept: f.pinned, pin: shelf().pinned(madeKey('folder', ws, f.rel)) })),
+        pins: shelf().pins[ws] || [], active: B.files.active(), of: of ? { id: of.id, name: taskName(of), all: !!of.assistant, folder: of.kind === 'agent' } : null, ws, wss: workspaces.list().map((w) => ({ id: w.id, name: w.name })) };
+    }
+    case 'shelf-search': return shelf().search(pageWs(t) || wsNow(), String(a.of || ''), String(a.q || ''));
+    case 'shelf-open': return shelfOpen(a.key);
+    case 'shelf-view': return shelfView(t, a.key);
+    case 'shelf-pin': return shelfPin(a, true);
+    case 'shelf-rename': return shelfRename(a.key, a.name);
+    case 'shelf-reveal': return shelfReveal(a.key);
+    case 'shelf-files': openFiles(String(a.ws || ''), String(a.of || '')); return true;
+    // A folder or a file of the Files app pinned? (a page that names it by its path)
+    case 'shelf-key': { const key = madeKey(String(a.kind), pageWs(t) || wsNow(), String(a.item)); return { key, pin: shelf().pinned(key) }; }
     case 'files-history': return files.batches().slice(0, 50);
     // A folder of Files in Finder (a file is shown in its folder, never opened).
     case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) openOwn(p); else shell.showItemInFolder(p); return true; }
@@ -8055,7 +8301,14 @@ async function command(cmd, arg) {
     case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
     case 'row-task-stop': { const r = taskRunners.get(String(arg)); if (r && r.busy) r.stop(); else conns.updateTask(String(arg), { status: 'stopped' }); return true; }
     case 'row-task-again': runAgain(String(arg)); return true;
-    case 'row-task-files': { if (!conns.task(String(arg))) return false; openOwn(pylon.taskDir(String(arg))); return true; }
+    case 'row-task-files': return agentFiles(arg);
+    // An agent's files in the side panel, and each workspace's Files row.
+    case 'shelf-files': openFiles(String((arg || {}).ws || ''), ''); return true;
+    case 'shelf-open': return shelfOpen((arg || {}).key);
+    case 'shelf-pin': return shelfPin(arg || {});
+    case 'shelf-rename': return shelfRename((arg || {}).id, (arg || {}).name);
+    case 'shelf-reveal': return shelfReveal((arg || {}).key);
+    case 'shelf-drop': { const w = workspaces.get(String((arg || {}).ws || '')), l = ((arg || {}).paths || []).map(String).filter(Boolean); if (!w || !l.length) return 0; return bundle(w.id).files.add(l, { by: 'You' }).items.length; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
     case 'side-keys': if (arg === false) { if (tabs.active) giveKeys(tabs.active); } else { keysTo = ''; ui.webContents.focus(); } return true;
@@ -8673,8 +8926,8 @@ async function start() {
       open: (p, c) => openSheet(p, { task: c.task || '', ws: B.id }),
       // Changed or made in a task: shown beside it (its panel finds it from the command).
       shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
-      made: (p) => B.sheets.remember(p, { opened: Date.now() }), seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
-    files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
+      made: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c && c.task && path.dirname(p) === B.sheets.dir) { madeBy().made(madeKey('sheet', B.id, path.basename(p)), '', c.task, c.who); shelfStale(B.id, 'sheet'); } }, seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
+    files: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), suggest: suggestPin, open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
     designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go }), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),

@@ -1,9 +1,13 @@
 'use strict';
-// Files' page: just your folders. Add files (the Mac's picker) or drag them in; they're read,
+// Files' page: everything in a workspace that's a file. Documents, notes, sheets, designs and what
+// agents showed, with what's pinned first; or only what one agent made (?of=<agent>). A document or
+// a picture opens beside the list; a note, a sheet or a design on its own page.
+// The folders are yours. Add files (the Mac's picker) or drag them in; they're read,
 // named and put in folders by your coding agent, which shows only in a small card in the corner,
 // then a line with Show and Undo. Ask your files: an answer with the files it used, each opening
 // beside it at the page it came from.
-const F = { rel: new URLSearchParams(location.search).get('at') || '', data: null, view: 'list', ask: null, hits: null, open: null, batches: {}, min: false, hist: null, drag: null };
+const Q = new URLSearchParams(location.search);
+const F = { rel: Q.get('at') || '', of: Q.get('of') || '', shelf: null, show: 'all', q: '', found: null, data: null, view: 'list', ask: null, hits: null, open: null, batches: {}, min: false, hist: null, drag: null };
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function when(t) {
@@ -22,6 +26,9 @@ const FOLDER = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="current
 const FILE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>';
 const PICTURE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/></svg>';
 const TABLE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/></svg>';
+const NOTE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>';
+const DESIGN = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.3" r="1"/><path d="M2.5 11.5l3.2-3 2.6 2.3 2-1.8 3.2 2.8"/></svg>';
+const LOOKS = { note: NOTE, sheet: TABLE, picture: PICTURE, design: DESIGN, doc: FILE, folder: FOLDER };
 const SPIN = '<span class="ui-spinner sm"></span>';
 const PIN = '<svg class="pinned" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Pinned"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const CHECK = '<svg class="okk" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>';
@@ -38,8 +45,11 @@ async function load() {
   if (loading) { again = true; return; }
   loading = true;
   try {
-    const d = await call('files-list', F.rel);
-    if (!d) return;
+    const [d, sh] = await Promise.all([call('files-list', F.rel), call('shelf-list', { of: F.of })]);
+    if (!d || !sh) return;
+    if (F.of && !sh.of) F.of = ''; // that agent is gone
+    F.shelf = sh;
+    if (F.q) F.found = await call('shelf-search', { q: F.q, of: F.of });
     if (d.rel !== F.rel) F.rel = d.rel; // the folder went away: back to the top
     F.data = d;
     for (const b of d.active || []) F.batches[b.id] = b;
@@ -53,7 +63,9 @@ async function load() {
 function header() {
   const d = F.data;
   const parts = F.rel ? F.rel.split('/') : [];
-  let h = F.view === 'list' && !parts.length ? 'Files' : `<span class="crumb" data-go="">Files</span>`;
+  const sh = F.shelf || { list: [], folders: [], wss: [] }, who = F.of && sh.of, top = F.view === 'list' && !parts.length;
+  let h = top && !who ? 'Files' : `<span class="crumb" data-go="">Files</span>`;
+  if (who) h += `<span class="sl">/</span><span class="who"><span class="ui-mark">${esc(([...who.name][0] || '?').toUpperCase())}</span>${esc(who.name)}</span>`;
   parts.forEach((p, i) => {
     const r = parts.slice(0, i + 1).join('/');
     h += `<span class="sl">/</span>${i === parts.length - 1 && F.view === 'list' ? `<span>${esc(p)}</span>` : `<span class="crumb" data-go="${esc(r)}">${esc(p)}</span>`}`;
@@ -64,28 +76,29 @@ function header() {
   if (F.view === 'ask') h = `<span class="crumb" data-go="">Files</span><span class="sl">/</span><span>Ask</span>`;
   $('crumbs').innerHTML = h;
   $('back').hidden = F.view === 'list' && !F.rel;
-  $('count').textContent = F.view === 'list' && !F.rel && d && d.total ? `${plural(d.total, 'file')} · ${plural(d.folderCount, 'folder')}` : '';
-  const pin = $('pin');
-  pin.hidden = !(F.view === 'list' && F.rel && F.rel !== 'Inbox');
-  if (!pin.hidden) {
-    pin.classList.toggle('on', !!d.pinned);
-    pin.textContent = d.pinned ? 'Pinned' : 'Pin';
-    pin.dataset.tip = d.pinned ? 'Pinned. Click to unpin.' : 'Pin so Files won’t sort into it';
-  }
+  $('count').textContent = !top || !d ? '' : F.q ? `${(F.found || []).length + (who ? 0 : foundFolders().length)} found` : sh.list.length || '';
+  // Which workspace: another one's files are a click away. An agent's are its own, wherever they are.
+  const ws = $('ws'), cur = sh.wss.find((w) => w.id === sh.ws);
+  ws.hidden = !top || sh.wss.length < 2 || (!!who && !who.all);
+  ws.firstChild.textContent = who ? 'All workspaces' : cur ? cur.name : '';
+  $('ask').placeholder = who ? `Search ${who.name}’s files` : 'Search or ask';
+  $('ask').setAttribute('aria-label', $('ask').placeholder);
   $('hist').classList.toggle('on', F.view === 'history');
-  // While a folder is empty, the empty state carries Add files.
-  $('add').hidden = F.view === 'list' && !!d && !d.folders.length && !d.files.length;
-  document.title = F.rel && F.view === 'list' ? F.rel.split('/').pop() : 'Files';
+  // While there's nothing, the empty state carries Add files. An agent's files aren't added by you.
+  $('hist').hidden = !!who;
+  $('add').hidden = !!who || (F.view === 'list' && !!d && (F.rel ? !d.folders.length && !d.files.length : !sh.list.length && !sh.folders.length));
+  document.title = F.rel && F.view === 'list' ? F.rel.split('/').pop() : who ? `${who.name}’s files` : 'Files';
   // Beside a task the same, in the panel's bar (docs/PANEL.md); asking stays in the page, a row
   // that shows when Search is pressed (or an answer is up).
   const crumbs = [{ id: 'go:', text: 'Files' }];
   parts.forEach((p, i) => crumbs.push({ id: 'go:' + parts.slice(0, i + 1).join('/'), text: p }));
+  if (who) crumbs.push({ id: 'who', text: who.name });
   if (F.view === 'history') crumbs.push({ id: 'history', text: 'History' });
   if (F.view === 'ask') crumbs.splice(1, crumbs.length, { id: 'ask', text: 'Ask' });
-  const actions = [{ id: 'search', icon: 'search', title: 'Search or ask', on: F.searching || F.view === 'ask' }];
-  if (!pin.hidden) actions.push({ id: 'pin', label: d.pinned ? 'Pinned' : 'Pin', title: pin.dataset.tip, on: !!d.pinned });
-  actions.push({ id: 'history', icon: 'history', title: 'History', on: F.view === 'history' });
-  actions.push({ id: 'add', label: 'Add files', primary: true });
+  const actions = [{ id: 'search', icon: 'search', title: $('ask').placeholder, on: F.searching || F.view === 'ask' }];
+  if (!who) actions.push({ id: 'history', icon: 'history', title: 'History', on: F.view === 'history' });
+  actions.push({ id: 'more', icon: 'more', title: 'More', menu: moreItems().map((x) => (x === 'sep' ? { sep: true } : { id: 'm:' + x.id, label: x.label + (x.detail ? ' ' + x.detail : '') })) });
+  if (!who) actions.push({ id: 'add', label: 'Add files', primary: true });
   Frame.set({ back: !$('back').hidden, crumbs, meta: $('count').textContent, actions });
   document.body.classList.toggle('searching', !!F.searching || F.view === 'ask');
 }
@@ -94,10 +107,11 @@ Frame.on(async (id) => {
   else if (id.startsWith('go:')) go(id.slice(3));
   else if (id === 'history') openHistory();
   else if (id === 'add') pick();
-  else if (id === 'pin') { await call('files-pin', { rel: F.rel, on: !F.data.pinned }); load(); }
+  else if (id.startsWith('m:')) { const x = moreItems().find((y) => y.id === id.slice(2)); if (x) x.run(); }
   else if (id === 'search') {
     F.searching = !(F.searching || F.view === 'ask');
     if (!F.searching && F.view === 'ask') back();
+    if (!F.searching && F.q) clearSearch();
     header();
     if (F.searching) { $('ask').focus(); $('ask').select(); }
   }
@@ -105,15 +119,17 @@ Frame.on(async (id) => {
 
 /* ---------- The list ---------- */
 function render() {
+  if (document.querySelector('.rn')) return; // a name being typed: drawn once it's done
   header();
   const body = $('body');
   if (F.view === 'history') { body.innerHTML = historyHtml(); return; }
   if (F.view === 'ask') { body.innerHTML = askHtml(); return; }
   const d = F.data;
-  if (!d) return;
+  if (!d || !F.shelf) return;
+  const was = document.activeElement && document.activeElement.classList.contains('row') ? keyAt(document.activeElement) : '';
+  if (!F.rel) { body.innerHTML = shelfHtml(); focusRow(was); return; }
   if (!d.folders.length && !d.files.length) {
-    body.innerHTML = F.rel ? emptyHtml('No files here yet', 'Drop files here, or add them.', 'Add files')
-      : emptyHtml('No files yet', 'Drop files here, or add them. Each is named and put in a folder.', 'Add files');
+    body.innerHTML = emptyHtml('No files here yet', 'Drop files here, or add them.', 'Add files');
     return;
   }
   let h = d.about ? `<p class="about">${esc(d.about)}</p>` : '';
@@ -121,21 +137,95 @@ function render() {
   if (d.folders.length) {
     h += `<div class="rhead"><span>Name</span><span>What’s in it</span><span class="num col-n">Files</span><span class="up col-up">Updated</span></div>`;
     for (const f of d.folders) {
-      h += `<div class="row" tabindex="0" role="button" data-folder="${esc(f.rel)}" data-pinned="${f.pinned ? 1 : ''}"><span class="nm">${FOLDER}<span>${esc(f.name)}</span>${f.pinned ? PIN : ''}</span>`
+      h += `<div class="row" tabindex="0" role="button" data-folder="${esc(f.rel)}" data-kept="${f.pinned ? 1 : ''}"><span class="nm">${FOLDER}<span>${esc(f.name)}</span>${pinned('folder', f.rel) ? PIN : ''}</span>`
         + `<span class="what" data-about="${esc(f.about || '')}">${esc(f.about || '')}</span><span class="num col-n">${f.count}</span><span class="up col-up">${esc(when(f.updated))}</span></div>`;
     }
   }
   if (d.files.length) {
     h += d.folders.length ? `<div class="sect">${plural(d.files.length, 'file')}</div>` : `<div class="rhead"><span>Name</span><span>What it is</span><span class="num col-n">Size</span><span class="up col-up">Added</span></div>`;
     for (const f of d.files) {
-      h += `<div class="row${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}"><span class="nm">${extTag(f.name)}<span title="${esc(f.name)}">${esc(f.name)}</span></span>`
+      h += `<div class="row${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}"><span class="nm">${extTag(f.name)}<span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</span>`
         + `<span class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</span><span class="num col-n">${esc(size(f.size))}</span><span class="up col-up">${esc(when(f.mtime))}</span></div>`;
     }
   }
-  // Drawn again, the row the keyboard is on stays it.
-  const on = document.activeElement && document.activeElement.classList.contains('row') ? document.activeElement.dataset.file || document.activeElement.dataset.folder : '';
   body.innerHTML = h + '</div>';
-  if (on) { const r = [...body.querySelectorAll('.row')].find((x) => (x.dataset.file || x.dataset.folder) === on); if (r) r.focus({ preventScroll: true }); }
+  focusRow(was);
+}
+// Drawn again, the row the keyboard is on stays it.
+const keyAt = (r) => r.dataset.key || r.dataset.file || r.dataset.folder || '';
+function focusRow(on) { const r = on && [...document.querySelectorAll('#body .row')].find((x) => keyAt(x) === on); if (r) r.focus({ preventScroll: true }); }
+const pinned = (kind, rel) => !!F.shelf && F.shelf.pins.includes(`${kind}|${F.shelf.ws}|${rel}`);
+
+/* ---------- Everything, by kind ---------- */
+const SHOWS = [['all', 'All', () => true], ['pinned', 'Pinned', (x) => x.pin], ['docs', 'Documents', (x) => x.kind === 'doc' || x.kind === 'shown'], ['notes', 'Notes', (x) => x.kind === 'note'], ['sheets', 'Sheets', (x) => x.kind === 'sheet'], ['designs', 'Designs', (x) => x.kind === 'design']];
+// The words searched for, marked.
+function marked(text) {
+  const words = F.q ? F.q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : [];
+  if (!words.length) return esc(text);
+  return String(text).split(new RegExp(`(${words.join('|')})`, 'gi')).map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
+}
+function itemRow(x, last) {
+  const what = x.hit ? `“…${x.hit.trim()}…”` : x.about || '';
+  const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : x.kind === 'folder' ? plural(x.count, 'file') : last === 'where' ? esc(x.folder ? crumb(x.folder) : 'Not in a folder')
+    : x.agent ? `<button class="fromw" data-of="${esc(x.maker)}" title="${esc(x.from)}’s files">${esc(x.from)}</button>` : esc(x.from);
+  return `<div class="row${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" ${x.kind === 'folder' ? `data-folder="${esc(x.item)}" data-kept="${x.kept ? 1 : ''}"` : `data-key="${esc(x.key)}"`}><span class="nm">${LOOKS[x.look] || FILE}<span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</span>`
+    + `<span class="what" data-about="${esc(what)}">${marked(what)}</span><span class="from col-f">${from}</span><span class="up col-up">${esc(when(x.at))}</span></div>`;
+}
+function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }
+function shelfHtml() {
+  const sh = F.shelf, of = !!F.of, q = !!F.q;
+  if (!sh.list.length && !sh.folders.length) {
+    return of ? emptyHtml('No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyHtml('No files yet', 'Drop files here, or add them. Each is named and put in a folder. What your agents make shows here too.', 'Add files');
+  }
+  const folders = q ? foundFolders() : sh.folders;
+  const all = q ? F.found || [] : sh.list, n = (fn) => all.filter(fn).length + folders.filter((f) => fn === SHOWS[1][2] && f.pin).length;
+  // An agent's: only the kinds it has. The one chosen stays while a search finds none of it.
+  const shows = SHOWS.filter(([id, , fn]) => id === 'all' || !of || id === F.show || n(fn));
+  const show = shows.find(([id]) => id === F.show) || shows[0];
+  let h = `<div class="kinds"><div class="ui-seg" role="group" aria-label="Show">${shows.map(([id, label, fn]) => { const c = id === 'all' ? all.length + (q ? folders.length : 0) : n(fn); return `<button aria-pressed="${id === show[0]}" data-kind="${id}">${label}${c ? ` <span class="ui-count">${c}</span>` : ''}</button>`; }).join('')}</div></div>`;
+  const last = of ? (sh.of.all || new Set(sh.list.map((x) => x.ws)).size > 1 ? 'ws' : 'where') : q ? 'where' : 'from';
+  const sect = (t) => `<div class="sect">${t}</div>`, rows = (l) => l.map((x) => itemRow(x, last)).join('');
+  const head = `<div class="rhead"><span>Name</span><span>What it is</span><span class="col-f">${{ ws: 'Workspace', where: 'Where', from: 'From' }[last]}</span><span class="up col-up">Updated</span></div>`;
+  const list = all.filter(show[2]);
+  let body = '';
+  if (q) body = rows(list.concat(show[0] === 'all' || show[0] === 'pinned' ? folders.filter(show[2]) : []));
+  else if (show[0] === 'pinned') body = rows(inOrder(list.concat(folders.filter((f) => f.pin))));
+  else {
+    const top = list.filter((x) => x.pin), rest = list.filter((x) => !x.pin), isAll = show[0] === 'all' && !of;
+    const pins = isAll ? inOrder(top.concat(folders.filter((f) => f.pin))) : top, fs = isAll ? folders.filter((f) => !f.pin) : [];
+    // In All, what's in a folder is in it; the rest is listed here.
+    const loose = isAll ? rest.filter((x) => x.kind !== 'doc' || !x.folder) : rest;
+    body = rows(pins) + (fs.length ? (pins.length ? sect('Folders') : '') + rows(fs) : '') + (loose.length ? (pins.length || fs.length ? sect(isAll ? 'Not in a folder' : 'Newest first') : '') + rows(loose) : '');
+  }
+  if (!body) body = `<div class="none">${q ? `Nothing ${show[0] === 'all' ? '' : 'here '}matches “${esc(F.q)}”.` : 'Nothing here yet.'}</div>`;
+  h += `<div class="rows shelf">${head}${body}</div>`;
+  if (q && !of) h += `<div class="askq"><button class="ui-button quiet sm" data-act="ask">Ask your files “${esc(F.q)}”<span class="ui-kbd">↩</span></button></div>`;
+  return h;
+}
+const inOrder = (l) => l.sort((a, b) => F.shelf.pins.indexOf(a.key) - F.shelf.pins.indexOf(b.key));
+// Searching as you type: names and what's inside. Return asks (an answer from the documents).
+let searchT = 0;
+function clearSearch() { F.q = ''; F.found = null; $('ask').value = ''; render(); }
+$('ask').addEventListener('input', () => {
+  clearTimeout(searchT);
+  searchT = setTimeout(async () => {
+    const q = $('ask').value.trim();
+    if (F.view === 'ask') return;
+    if (!q) { if (F.q) { F.q = ''; F.found = null; render(); } return; }
+    const found = await call('shelf-search', { q, of: F.of });
+    if ($('ask').value.trim() !== q) return;
+    if (F.view !== 'list' || F.rel) { F.view = 'list'; F.rel = ''; }
+    F.q = q; F.found = found || [];
+    render();
+  }, 160);
+});
+// One of them opened: a document beside the list, the rest on their own pages (beside a task, in its panel).
+async function openItem(key) {
+  const kind = key.split('|')[0];
+  if (F.open && F.open.key === key) { closeSide(); return; }
+  if (Frame.framed || (kind !== 'doc' && kind !== 'shown')) { await call('shelf-open', { key }); return; }
+  const r = await call('shelf-view', { key });
+  if (r) showSide({ key, rel: kind === 'doc' ? key.split('|').slice(2).join('|') : '', loc: '', n: 0, tab: r.tab }, r.at || r.name);
 }
 
 // The empty state: what's missing, what to do, and one button.
@@ -201,9 +291,12 @@ async function ask(q) {
 /* ---------- A file beside the list ---------- */
 async function openSide(rel, loc, n) {
   const r = await call('files-open', { rel, loc: loc || '' });
-  if (r && r.beside) return; // beside a task: it opened in the task's panel
-  F.open = { rel, loc: loc || '', n: n || 0, tab: r.tab };
-  $('sname').textContent = [crumb(rel.split('/').slice(0, -1).join('/')), loc].filter(Boolean).join(' · ');
+  if (!r || r.beside) return; // beside a task: it opened in the task's panel
+  showSide({ rel, key: `doc|${F.shelf ? F.shelf.ws : ''}|${rel}`, loc: loc || '', n: n || 0, tab: r.tab }, [crumb(rel.split('/').slice(0, -1).join('/')), loc].filter(Boolean).join(' · '));
+}
+function showSide(open, name) {
+  F.open = open;
+  $('sname').textContent = name;
   $('split').classList.add('open');
   render();
   sent = '';
@@ -308,7 +401,7 @@ async function undo(id) {
 }
 
 /* ---------- Moving around ---------- */
-function go(rel) { F.view = 'list'; F.rel = rel || ''; F.data = null; $('body').scrollTop = 0; load(); }
+function go(rel) { if (F.of) { call('shelf-files', {}); return; } F.q = ''; F.found = null; $('ask').value = ''; F.view = 'list'; F.rel = rel || ''; F.data = null; $('body').scrollTop = 0; load(); }
 async function openHistory() {
   if (F.view === 'history') { F.view = 'list'; render(); return; }
   F.view = 'history';
@@ -317,7 +410,9 @@ async function openHistory() {
 }
 function back() {
   if (F.view !== 'list') { F.view = 'list'; render(); return; }
+  if (F.q) { clearSearch(); return; }
   if (F.rel) go(F.rel.split('/').slice(0, -1).join('/'));
+  else if (F.of) go('');
 }
 
 /* ---------- Dragging files in ---------- */
@@ -334,13 +429,13 @@ function dragShow(e) {
   if (row && !row.classList.contains('target')) {
     row.classList.add('target');
     const name = target.split('/').pop();
-    row.querySelector('.what').textContent = row.dataset.pinned || (F.data && F.data.pinned) ? `Put ${many} in ${name} as they are` : `Put ${many} in ${name}`;
+    row.querySelector('.what').textContent = row.dataset.kept || (F.data && F.data.pinned) ? `Put ${many} in ${name} as they are` : `Put ${many} in ${name}`;
   }
   const d = $('drop');
   d.classList.toggle('faint', !!row);
   if (!row) {
     $('dropt').textContent = F.rel && F.view === 'list' ? `Drop to add ${many} to ${F.rel.split('/').pop()}` : `Drop to add ${many}`;
-    $('drops').textContent = F.rel && F.view === 'list' ? (F.data && F.data.pinned ? 'This folder is pinned. They go in as they are.' : 'Each is named and put in a subfolder.') : 'Each is named and put in a folder.';
+    $('drops').textContent = F.rel && F.view === 'list' ? (F.data && F.data.pinned ? 'Files doesn’t sort into this folder: they go in as they are.' : 'Each is named and put in a subfolder.') : 'Each is named and put in a folder.';
     $('droph').textContent = 'Moved, not copied. Or drop on a folder.';
   }
   d.hidden = false;
@@ -354,6 +449,7 @@ function dragHide() {
 document.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
+  if (F.of) { e.dataTransfer.dropEffect = 'none'; return; } // an agent's files: nothing is added here
   e.dataTransfer.dropEffect = 'move';
   dragShow(e);
   clearTimeout(dragOff);
@@ -363,6 +459,7 @@ document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { clearTim
 document.addEventListener('drop', async (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
+  if (F.of) return;
   clearTimeout(dragOff);
   const into = F.drag ? F.drag.target : '';
   dragHide();
@@ -380,6 +477,10 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-show]'))) { showBatch(b.dataset.show); return; }
   if ((b = el('[data-cite]'))) { const s = F.ask && F.ask.res && F.ask.res.sources.find((x) => x.n === +b.dataset.cite); if (s) openSide(s.rel, s.loc, s.n); return; }
   if ((b = el('[data-go]'))) { go(b.dataset.go); return; }
+  if ((b = el('[data-of]'))) { call('shelf-files', { of: b.dataset.of }); return; }
+  if ((b = el('[data-kind]'))) { F.show = b.dataset.kind; render(); const on = document.querySelector('[data-kind][aria-pressed="true"]'); if (on) on.focus(); return; }
+  if ((b = el('[data-key]'))) { openItem(b.dataset.key); return; }
+  if ((b = el('#ws'))) { wsMenu(b); return; }
   if ((b = el('[data-folder]'))) { go(b.dataset.folder); return; }
   if ((b = el('[data-file]'))) { if (F.open && F.open.rel === b.dataset.file && !b.dataset.loc) closeSide(); else openSide(b.dataset.file, b.dataset.loc || '', 0); return; }
   if ((b = el('[data-act]'))) {
@@ -387,6 +488,7 @@ document.addEventListener('click', async (e) => {
     if (act === 'add') pick();
     else if (act === 'min') { F.min = !F.min; renderCard(); }
     else if (act === 'history') { hideDone(); openHistory(); }
+    else if (act === 'ask') ask(F.q);
     else if (act === 'task') call('files-task', F.ask.q);
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }
     return;
@@ -395,14 +497,48 @@ document.addEventListener('click', async (e) => {
   if (el('#hist')) { openHistory(); return; }
   if ((b = el('#more'))) { moreMenu(b); return; }
   if (el('#back')) { back(); return; }
-  if (el('#sclose')) { closeSide(); return; }
-  if (el('#pin')) { await call('files-pin', { rel: F.rel, on: !F.data.pinned }); load(); }
+  if (el('#sclose')) closeSide();
 });
-// The ⋯ menu: the folder you're in, in Finder.
-function moreMenu(at) {
-  window.ui.menu(at, [{ label: 'Show in Finder', run: () => revealFolder(F.view === 'list' ? F.rel : '') }]);
+// The ⋯ menu: the folder you're in (or an agent's, with its working files), in Finder.
+function moreItems() {
+  const who = F.of && F.shelf && F.shelf.of, inFolder = F.view === 'list' && F.rel;
+  if (who) return [{ id: 'reveal', label: 'Show its folder in Finder', run: () => call('agent-open', { id: F.of, what: 'files' }) }];
+  return [{ id: 'reveal', label: 'Show in Finder', run: () => revealFolder(inFolder ? F.rel : '') }, ...(inFolder ? ['sep', ...folderItems(F.rel, !!(F.data && F.data.pinned))] : [])];
 }
-async function pinFolder(rel, on) { await call('files-pin', { rel, on }); load(); }
+// What a folder can be told: first in the list, and whether Files sorts into it.
+function folderItems(rel, kept) {
+  if (rel === 'Inbox') return [];
+  const on = pinned('folder', rel);
+  return [{ id: 'pin', label: on ? 'Unpin' : 'Pin', run: () => pin('folder|' + F.shelf.ws + '|' + rel, !on) },
+    { id: 'sorting', label: 'Let Files sort into it', detail: kept ? '' : '✓', run: async () => { await call('files-pin', { rel, on: !kept }); load(); } }];
+}
+async function pin(key, on) { await call('shelf-pin', { key, on }); }
+function moreMenu(at) { window.ui.menu(at, moreItems()); }
+function wsMenu(at) {
+  const sh = F.shelf;
+  window.ui.menu(at, sh.wss.map((w) => ({ label: w.name, detail: !F.of && w.id === sh.ws ? '✓' : '', run: () => call('shelf-files', { ws: w.id }) })));
+}
+// Its name, typed in its row. Return keeps it, Escape doesn't.
+function renameItem(x) {
+  const row = [...document.querySelectorAll('#body .row')].find((r) => keyAt(r) === x.key || `doc|${F.shelf.ws}|${r.dataset.file}` === x.key), at = row && row.querySelector('.nm > span');
+  if (!at) return;
+  const f = document.createElement('input');
+  f.className = 'ui-field rn'; f.value = x.title; f.spellcheck = false; f.setAttribute('aria-label', 'Name');
+  let over = false;
+  const end = async (keep) => {
+    if (over) return;
+    over = true;
+    const name = f.value.trim();
+    f.remove();
+    if (keep && name && name !== x.title) await call('shelf-rename', { key: x.key, name });
+    load();
+  };
+  f.onclick = (e) => e.stopPropagation();
+  f.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(true); } if (e.key === 'Escape') end(false); };
+  f.onblur = () => end(true);
+  at.replaceWith(f);
+  f.focus(); f.select();
+}
 // A folder in Finder (files-reveal); until Pylon has it, the folder opened at its first file.
 async function revealFolder(rel) {
   const r = await api.invoke('files-reveal', { rel }).catch(() => null);
@@ -414,24 +550,26 @@ async function revealFolder(rel) {
 }
 // Right-click a row: open it, show it in Finder, or pin a folder.
 document.addEventListener('contextmenu', (e) => {
-  const row = e.target.closest('.row[data-file], .row[data-folder]');
+  const row = e.target.closest('.row[data-key], .row[data-file], .row[data-folder]');
   if (!row) return;
   e.preventDefault();
   const at = { x: e.clientX, y: e.clientY };
-  if (row.dataset.file) {
-    const rel = row.dataset.file;
-    window.ui.menu(at, [{ label: 'Open', run: () => openSide(rel, '', 0) }, { label: 'Show in Finder', run: () => call('task-file', { f: rel, act: 'reveal' }) }]);
+  if (!row.dataset.folder) {
+    const key = row.dataset.key || `doc|${F.shelf.ws}|${row.dataset.file}`, x = (F.found || []).concat(F.shelf.list).find((y) => y.key === key);
+    if (!x) return;
+    window.ui.menu(at, [{ label: 'Open', run: () => (row.dataset.key ? openItem(key) : openSide(row.dataset.file, '', 0)) }, { label: pinned(x.kind, x.item) || x.pin ? 'Unpin' : 'Pin', run: () => pin(key, !x.pin) }, { label: 'Rename', run: () => renameItem(x) },
+      ...(x.kind === 'design' ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }])]);
   } else {
-    const rel = row.dataset.folder, pinned = !!row.dataset.pinned;
+    const rel = row.dataset.folder, more = folderItems(rel, !!row.dataset.kept);
     window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, { label: 'Show in Finder', run: () => revealFolder(rel) },
-      ...(rel !== 'Inbox' ? ['sep', { label: pinned ? 'Unpin folder' : 'Pin folder', run: () => pinFolder(rel, !pinned) }] : [])]);
+      ...(more.length ? ['sep', ...more] : [])]);
   }
 });
 async function pick() {
   const b = await call('files-pick', { into: F.view === 'list' ? F.rel : '' });
   if (b) onProgress(b);
 }
-$('askform').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask').value); $('ask').blur(); });
+$('askform').addEventListener('submit', (e) => { e.preventDefault(); if (F.of) return; clearTimeout(searchT); ask($('ask').value); $('ask').blur(); });
 document.addEventListener('keydown', (e) => {
   // The list by keyboard: up and down its rows, Enter opens one.
   const at = document.activeElement, row = at && at.classList && at.classList.contains('row') ? at : null;
@@ -442,7 +580,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (document.activeElement === $('ask')) { $('ask').blur(); return; }
+    if (document.activeElement === $('ask')) { if (F.q) clearSearch(); else $('ask').blur(); return; }
     if (F.open) closeSide();
     else back();
   }
@@ -452,9 +590,10 @@ document.addEventListener('keydown', (e) => {
 let changeT = 0;
 api.on('files', (d) => {
   if (!d) return;
+  if (d.open) openItem(d.open);
   if (d.progress) onProgress(d.progress);
   if (d.change) { clearTimeout(changeT); changeT = setTimeout(load, 120); }
 });
 // Back on show (another tab was in front): put the file beside it again.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sent = ''; sendPane(); } });
-load();
+load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });

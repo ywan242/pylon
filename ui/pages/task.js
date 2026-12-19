@@ -323,7 +323,7 @@ document.addEventListener('keydown', (e) => {
 function drawSoon() { clearTimeout(T.drawT); T.drawT = setTimeout(renderTask, 60); }
 const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // What an agent shows (pyl show), under its answer: pictures as pictures (click: large), other files as links
-// (click: open). Right-click either: Show in Finder.
+// (click: open). Right-click either: Show in Finder, and Pin for an agent's.
 const baseOf = (n) => String(n).split('/').pop();
 function outFiles(files, kb) {
   const pics = files.filter((f) => IS_IMG.test(f.name));
@@ -386,14 +386,14 @@ function cardGet(k, cmd, arg) {
 }
 // The cards of a message: the things it's about, then its files. { name, sub, pic, icon, attrs, cls }
 function cardsOf(m) {
-  const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet' }, t = T.task || {};
+  const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' }, t = T.task || {};
   const things = (m.things || []).map((x) => {
     const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
     const src = x.pic ? cardGet('pic:' + x.pic, 'thing-pic', x.pic) : '';
-    const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : '';
+    const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : x.kind === 'doc' || x.kind === 'shown' ? `<span class="pvfile">${esc(((/\.([a-z0-9]{1,5})$/i.exec(x.name || x.item) || [])[1] || 'File').toUpperCase())}</span>` : '';
     const sub = [KINDS[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.away || (now.state === 'changed' ? 'changed since' : x.sub)].filter(Boolean).join(' · ');
     const icon = (t.thingIcons || {})[x.kind];
-    return { name: now.title, sub, pic, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
+    return { name: now.title, sub, pic, pin: m.pin && now.state !== 'gone' ? { key, on: !!now.pinned } : null, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
   });
   const files = (m.files || []).map((p) => {
     const name = p.split('/').pop(), img = IS_IMG.test(p), c = cardGet('file:' + p, 'attach-card', p), gone = c === null;
@@ -404,7 +404,10 @@ function cardsOf(m) {
   });
   return things.concat(files);
 }
-const cardHtml = (c) => `<button class="thing${c.cls}" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
+const PINI = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
+// One the agent suggests pinning: the card opens it, its button pins it (and takes the pin back).
+const pinCard = (c) => `<div class="thing withpin${c.cls}"><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
+const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
 function thingsHtml(m, key, all) {
   const l = cardsOf(m);
   if (!l.length) return '';
@@ -1712,6 +1715,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
+  if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
@@ -1722,7 +1726,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
   else if (act === 'amenu') {
     const open = (what) => call('agent-open', { id: T.id, what });
-    window.ui.menu(b, [{ label: 'Memory', run: () => open('memory') }, { label: 'Show files', run: () => open('files') }]);
+    window.ui.menu(b, [{ label: 'Memory', run: () => open('memory') }, { label: 'Show files', run: () => open('made') }]);
   }
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
@@ -1970,5 +1974,8 @@ document.addEventListener('contextmenu', (e) => {
   const b = e.target.closest && e.target.closest('.outfiles [data-file]');
   if (!b || !T.id) return;
   e.preventDefault();
-  call('task-file', { id: T.id, name: b.dataset.file, act: 'reveal' }).catch(() => {});
+  // An agent's file, under its answer: pinned from here too.
+  const at = { x: e.clientX, y: e.clientY }, name = b.dataset.file, id = T.id, reveal = { label: 'Show in Finder', run: () => call('task-file', { id, name, act: 'reveal' }).catch(() => {}) };
+  if ((T.task || {}).kind !== 'agent') { reveal.run(); return; }
+  pinChoice('shown', `${id}/${name}`).then((p) => window.ui.menu(at, [p, reveal]));
 });

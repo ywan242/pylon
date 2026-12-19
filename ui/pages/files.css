@@ -7,6 +7,7 @@
 .fside { flex: none; width: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid transparent; transition: width var(--d-slow) var(--ease-move); }
 .fsplit.open .fleft { --page-pad: 16px; flex: none; width: clamp(380px, 42vw, 600px); }
 .fsplit.open .fside { flex: 1; width: auto; border-left-color: var(--line); }
+.fhd .askbox { flex: 0 1 240px; min-width: 120px; }
 .fsplit.open .fhd .askbox { width: auto; flex: 1 1 auto; min-width: 120px; }
 .fsplit.open .col-up, .fsplit.open .col-n { display: none; }
 .sbar { flex: none; height: 40px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
@@ -26,8 +27,9 @@
 .fhd .count { white-space: nowrap; }
 .fhd .back { margin-left: -6px; }
 .fhd #hist.on { background: var(--pressed); color: var(--text); }
-.pin.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
-.pin.on:hover:not(:disabled) { background: var(--accent-soft); }
+.fhd h1 .who { display: inline-flex; align-items: baseline; gap: 8px; } .fhd h1 .who .ui-mark { align-self: center; }
+.wspick { display: inline-flex; align-items: center; gap: 4px; height: var(--h-sm); padding: 0 6px; border-radius: var(--r-md); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-fast) var(--ease-out); }
+.wspick[hidden] { display: none; } .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
 /* The list: a table of rows (ui-table's look, kept as a grid so a folder can be a drop target) */
 .fbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 calc(var(--page-pad) - var(--page-bar)) 120px; scrollbar-gutter: stable both-edges; }
@@ -36,6 +38,16 @@
 .row, .rhead { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 70px 90px; column-gap: var(--s-4); align-items: center; padding: 0 var(--s-3); }
 .fsplit.open .row, .fsplit.open .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 @media (max-width: 700px) { .row, .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-up, .col-n { display: none; } }
+/* Everything: by kind, with whose each is */
+.kinds { padding: 0 0 var(--s-2); }
+.shelf .row, .shelf .rhead { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.8fr) 90px; }
+.fsplit.open .shelf .row, .fsplit.open .shelf .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .fsplit.open .col-f { display: none; }
+@media (max-width: 700px) { .shelf .row, .shelf .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-f { display: none; } }
+.row .from { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .rn { flex: 1; min-width: 0; height: 26px; margin: 0 0 0 -6px; padding: 0 5px; }
+.fromw { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: inherit; } .fromw:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.shelf mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+.shelf .none { padding: var(--s-6) var(--s-3); color: var(--text-dim); } .askq { padding: var(--s-3) var(--s-1); } .askq .ui-kbd { margin-left: 6px; }
 .rhead { height: 32px; font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-faint); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: var(--z-raised); background: var(--bg); }
 .row { height: 36px; border-bottom: 1px solid var(--line); cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
 .row:hover { background: var(--hover); }

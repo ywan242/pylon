@@ -117,6 +117,10 @@ function menuItems() {
       + sep + mi('ws-pylon', 'code', 'Can change Pylon', w.pylon ? '✓' : '')
       + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
+  if (RM.kind === 'file') {
+    const x = fileOf(RM.id);
+    return x ? mi('file-pin', 'pin', x.pin ? 'Unpin' : 'Pin') + mi('rename', 'pen', 'Rename') + (x.kind === 'design' ? '' : mi('file-reveal', 'folder', 'Show in Finder')) : '';
+  }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
   if (RM.kind === 'agent') {
@@ -305,6 +309,14 @@ function sideToast(text, actions) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 9000);
 }
+const plainErr = (e) => String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+document.addEventListener('contextmenu', (e) => {
+  const r = e.target.closest && e.target.closest('#tasks [data-file]');
+  if (!r) return;
+  e.preventDefault();
+  Object.assign(RM, { kind: 'file', id: r.dataset.file, confirm: false, step: '', sub: '' });
+  renderSide();
+});
 document.addEventListener('contextmenu', (e) => {
   const u = unitOf(e.target);
   if (!u) return;
@@ -316,10 +328,10 @@ document.addEventListener('contextmenu', (e) => {
   renderSide();
 });
 function startRename(kind, id) {
-  const x = kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'file' ? fileOf(id) : kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
-  Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' ? x.title : x.name, err: '', fresh: true });
+  Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' || kind === 'file' ? x.title : x.name, err: '', fresh: true });
   renderSide();
   sideKeys(true).then(() => { const i = $('rnInput'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
 }
@@ -327,10 +339,10 @@ async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'file' ? (fileOf(id) || {}).title : kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
+    try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
     catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
@@ -360,7 +372,9 @@ async function rowAct(act) {
   else if (act === 'remove-yes') api.invoke(c && c.kind === 'app' ? 'app-remove' : 'row-conn-remove', id);
   else if (act === 'stop') api.invoke('row-task-stop', id);
   else if (act === 'again') api.invoke('row-task-again', id);
-  else if (act === 'files') api.invoke('row-task-files', id);
+  else if (act === 'files') api.invoke('row-task-files', id).catch(err);
+  else if (act === 'file-pin') api.invoke('shelf-pin', { key: id, on: !(fileOf(id) || {}).pin }).catch(err);
+  else if (act === 'file-reveal') api.invoke('shelf-reveal', { key: id }).catch(err);
   else if (act === 'delete-yes') api.invoke('row-task-delete', id);
   else if (act === 'agent-memory') api.invoke('agent-memory', id);
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
@@ -410,21 +424,58 @@ const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke
 let FOLD = new Set();
 try { FOLD = new Set(JSON.parse(localStorage.getItem('pylon.fold') || '[]')); } catch (e) { /* none folded */ }
 const fold = (id, on) => { if (on) FOLD.add(id); else FOLD.delete(id); localStorage.setItem('pylon.fold', JSON.stringify([...FOLD])); };
+// The agents opened to the files they made (the arrow in the letter's place); Pylon remembers which.
+let OPENED = new Set();
+try { OPENED = new Set(JSON.parse(localStorage.getItem('pylon.files') || '[]')); } catch (e) { /* none */ }
+function openAgent(id, on) { if (on) OPENED.add(id); else OPENED.delete(id); localStorage.setItem('pylon.files', JSON.stringify([...OPENED])); renderSide(); }
+const ic16 = (d, size) => `<svg width="${size || 14}" height="${size || 14}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const FICON = {
+  note: '<path d="M4 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5.5 6h5M5.5 8.5h5M5.5 11h3"/>',
+  sheet: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>',
+  picture: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>',
+  design: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.3" r="1"/><path d="M2.5 11.5l3.2-3 2.6 2.3 2-1.8 3.2 2.8"/>',
+  doc: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  folder: '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>',
+  pin: '<path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/>',
+};
+const madeOf = (id) => ((S.files || {}).agents || {})[id] || null;
+const fileOf = (key) => { for (const a of Object.values((S.files || {}).agents || {})) { const x = a.list.find((y) => y.key === key); if (x) return x; } return null; };
+// What an agent made, under it: pinned, the newest, then all of them on the Files page.
+function filesUnder(t, depth) {
+  const m = madeOf(t.id), f = S.files;
+  if (!m || !OPENED.has(t.id)) return '';
+  const rows = m.list.map((x) => {
+    const ico = `<span class="ico">${ic16(FICON[x.look] || FICON.doc)}</span>`;
+    if (RN.kind === 'file' && RN.id === x.key) return renameRow('trow fit', ico);
+    return `<button class="trow fit${f.on === x.key ? ' on' : f.beside === x.key ? ' shown' : ''}${menuOn('file', x.key) ? ' menu' : ''}" data-file="${esc(x.key)}"${x.pin ? ' draggable="true" data-pinned' : ''} title="${esc(x.name)}">${ico}<span class="name">${esc(x.title)}</span>${x.pin ? `<span class="pm">${ic16(FICON.pin, 12)}</span>` : ''}${dots('file', x.key)}</button>`;
+  }).join('');
+  const all = f.page && f.page.of === t.id;
+  return `<div class="afiles" style="--d:${depth}">${rows}${m.n > m.list.length ? `<button class="trow fall${all ? ' on' : ''}" data-allof="${esc(t.id)}">All ${m.n}</button>` : ''}</div>`;
+}
+// Last in each workspace: everything in it that's a file, on the Files page.
+function filesRow(w) {
+  const n = ((S.files || {}).ws || {})[w.id] || 0, p = (S.files || {}).page;
+  if (!n) return '';
+  return `<button class="trow frow${p && p.ws === w.id && !p.of ? ' on' : ''}" data-filesof="${esc(w.id)}"><span class="ico">${ic16(FICON.folder, 16)}</span><span class="name">Files</span><span class="count">${n}</span></button>`;
+}
 function agentRow(t, depth) {
-  const on = S.activeTask === t.id;
+  // Its files open, with no row for all of them: the agent's own row is lit for that page.
+  const m = madeOf(t.id), page = S.files && S.files.page && S.files.page.of === t.id;
+  const on = S.activeTask === t.id || (page && !(m && OPENED.has(t.id) && m.n > m.list.length));
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
-  const av = mark(t.title);
+  const open = !!m && OPENED.has(t.id);
+  const av = !m ? mark(t.title) : `<span class="mk">${mark(t.title)}<span class="tw" role="button" data-twist="${esc(t.id)}" aria-label="${open ? 'Hide' : 'Show'} its files here" title="${open ? 'Hide' : 'Show'} its files here">${CHEV}</span></span>`;
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${m ? 'can' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}"${m ? ` aria-expanded="${open}"` : ''} ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
 function agentTree(list) {
   const ids = new Set(list.map((t) => t.id)), out = [];
   const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
-  const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
+  const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d) + filesUnder(t, d)); walk(t.id, d + 1); } };
   walk('', 0);
   return out.join('');
 }
@@ -438,7 +489,7 @@ function wsGroups() {
       : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button><span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
     const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}${filesRow(w)}</div></div>`;
   }).join('');
   return h;
 }
@@ -602,6 +653,62 @@ $('wsFind').addEventListener('keydown', (e) => {
 $('wsCancel').addEventListener('click', closeWs);
 // A click beside it puts it away, but never with something typed or checked.
 $('wsModal').addEventListener('mousedown', (e) => { if (e.target === $('wsModal') && !WD.ws && !$('wsName').value.trim() && !WD.on.size) closeWs(); });
+// An agent's files. Before the row's own click (which opens the conversation): the arrow opens the list.
+$('tasks').addEventListener('click', (e) => {
+  if (e.target.closest('[data-rmenu]')) return;
+  const tw = e.target.closest('[data-twist]'), f = e.target.closest('[data-file]'), all = e.target.closest('[data-allof]'), w = e.target.closest('[data-filesof]');
+  if (!tw && !f && !all && !w) return;
+  e.stopPropagation();
+  if (tw) openAgent(tw.dataset.twist, !OPENED.has(tw.dataset.twist));
+  else if (f) api.invoke('shelf-open', { key: f.dataset.file }).catch((err) => sideToast(plainErr(err)));
+  else if (all) api.invoke('row-task-files', all.dataset.allof);
+  else api.invoke('shelf-files', { ws: w.dataset.filesof });
+});
+$('tasks').addEventListener('keydown', (e) => {
+  const r = e.target.closest('.arow.can');
+  if (!r || e.target !== r || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  e.preventDefault();
+  openAgent(r.dataset.agent, e.key === 'ArrowRight');
+});
+api.on('side-toast', (p) => sideToast(p.text, p.pin ? [['Undo', () => api.invoke('shelf-pin', p.pin)]] : []));
+// Files from the Mac dropped on a workspace's Files row go into Files; its pins, among themselves, change order.
+let dragPin = '';
+const macFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+const offFiles = () => document.querySelectorAll('.trow.dropf').forEach((x) => { x.classList.remove('dropf'); const n = x.querySelector('.name'); if (x.dataset.filesof) n.textContent = 'Files'; });
+const pinAt = (e) => { const r = dragPin && e.target.closest && e.target.closest('[data-file][data-pinned]'), from = dragPin && document.querySelector(`[data-file="${CSS.escape(dragPin)}"]`); return r && from && r !== from && r.parentNode === from.parentNode ? r : null; };
+document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-file][data-pinned]'); if (!r) return; dragPin = r.dataset.file; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.title); });
+document.addEventListener('dragend', () => { dragPin = ''; offFiles(); });
+document.addEventListener('dragover', (e) => {
+  const mac = !dragPin && macFiles(e), t = mac ? e.target.closest && e.target.closest('[data-filesof]') : pinAt(e);
+  document.querySelectorAll('.trow.dropf').forEach((x) => { if (x !== t) offFiles(); });
+  if (mac) e.preventDefault(); // dropped anywhere else here, nothing happens
+  if (mac && !t) e.dataTransfer.dropEffect = 'none';
+  if (!t) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (mac) t.querySelector('.name').textContent = 'Add to Files';
+  t.classList.add('dropf');
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) offFiles(); });
+document.addEventListener('drop', (e) => {
+  if (dragPin) {
+    const t = pinAt(e);
+    if (t) { // dragged down past it: after it, so before the next pin
+      const l = [...t.parentNode.querySelectorAll('[data-pinned]')], i = l.indexOf(t), down = l.findIndex((x) => x.dataset.file === dragPin) < i, to = down ? l[i + 1] : t;
+      e.preventDefault();
+      api.invoke('shelf-pin', { key: dragPin, on: true, before: to ? to.dataset.file : '' });
+    }
+    dragPin = ''; offFiles();
+    return;
+  }
+  if (!macFiles(e)) return;
+  e.preventDefault();
+  const t = e.target.closest && e.target.closest('[data-filesof]');
+  offFiles();
+  if (!t) return;
+  const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
+  api.invoke('shelf-drop', { ws: t.dataset.filesof, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
+});
 // Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
 let dragId = '';
 document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
@@ -638,7 +745,9 @@ function renderSide() {
     return `<button class="row setup${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span>${words ? `<span class="slab">${esc(words)}</span>` : ''}<span class="cue ${cue}"></span></button>`;
   };
   const srcConn = S.conns.find((x) => x.id === S.src);
-  const onApps = S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app');
+  // A file's own row here, or its workspace's Files, is lit instead of Apps.
+  const groups = wsGroups(), onFile = /class="trow (?:fit|fall|frow)[^"]* on\b/.test(groups) || !!(S.files && S.files.page && S.files.page.of);
+  const onApps = !onFile && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // Set up: only while something Pylon needs is missing (or its page is open), with a dot.
@@ -647,7 +756,7 @@ function renderSide() {
     + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
-  put($('tasks'), wsGroups());
+  put($('tasks'), groups);
   // A newer Pylon, downloaded and waiting: one click restarts into it.
   put($('setNav'), (S.update ? `<button class="row upd" id="updNow" title="Restart into Pylon ${esc(S.update)}. Running tasks carry on."><span class="ico">${ICON.up}</span><span class="name">Update Pylon</span></button>` : '')
     + micRow());

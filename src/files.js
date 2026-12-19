@@ -218,6 +218,7 @@ class Files extends EventEmitter {
     const tot = this.db.prepare('select count(*) n from files').get().n;
     return { rel, folders, files, pinned: !!this.pinnedIn(rel), about: rel ? this.folderRow(rel).about : '', total: tot, folderCount: this.countFolders() };
   }
+  all() { return this.db.prepare('select rel, name, size, mtime, summary from files').all(); }
   count() { return this.db.prepare('select count(*) n from files').get().n; }
   countFolders() {
     let n = 0;
@@ -635,6 +636,7 @@ class Files extends EventEmitter {
       this.db.prepare('update files set rel = ?, name = ? where rel = ?').run(n, path.basename(n), r.rel);
       this.db.prepare('update parts set rel = ? where rel = ?').run(n, r.rel);
     }
+    this.emit('moved', rel, nrel, rows.map((r) => [r.rel, nrel + r.rel.slice(rel.length)]));
     this.changed();
     return nrel;
   }

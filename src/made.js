@@ -1,5 +1,6 @@
 'use strict';
-// Which conversation made a note or a design, and whether anyone else has changed it since: an agent
+// Which conversation made a note, a sheet, a design or a file in Files (src/shelf.js lists them by
+// it), and for notes and designs whether anyone else has changed it since: an agent
 // puts away what it made itself without asking (it goes to the trash); for anything else the user is
 // asked, and told whose it is. Kept in Pylon's data folder, where no agent writes: what a design's
 // own file says of who made it, an agent could have written there.
@@ -48,6 +49,8 @@ class Made {
     x.sign = task && task === x.task ? signOf(p) : '';
     this.save();
   }
+  // Renamed or moved: the same thing under another key.
+  move(from, to) { if (from !== to && this.all[from]) { this.all[to] = this.all[from]; delete this.all[from]; this.save(); } }
   gone(key) { if (this.all[key]) { delete this.all[key]; this.save(); } }
   // Only this conversation's: it made it, and it's as it left it.
   own(key, p, task) { const x = this.all[key]; return !!x && !!task && x.task === task && !!x.sign && x.sign === signOf(p); }

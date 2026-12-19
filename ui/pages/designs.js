@@ -81,11 +81,12 @@ document.addEventListener('click', (e) => {
   const m = e.target.closest('[data-more]');
   if (m) {
     const item = m.dataset.more, d = D.list.find((x) => x.item === item);
-    popMenu(m, [{ id: 'open', label: 'Open' }, { id: 'share', label: 'Share…' }, { sep: true }, { id: 'delete', label: 'Delete…', danger: true }], async (id) => {
+    pinChoice('design', item).then((pin) => popMenu(m, [{ id: 'open', label: 'Open' }, pin, { id: 'share', label: 'Share…' }, { sep: true }, { id: 'delete', label: 'Delete…', danger: true }], async (id) => {
       if (id === 'open') call('design-open', item);
+      else if (id === 'pin') pin.run();
       else if (id === 'share') sharePop(m, 'designs', item, d ? d.title : item);
       else if (id === 'delete' && await ui.confirm(`Delete “${d ? d.title : item}”?`, 'It goes to the Trash.', 'Delete', { danger: true })) call('design-delete', item);
-    });
+    }));
     return;
   }
   const c = e.target.closest('.dcard[data-item]');

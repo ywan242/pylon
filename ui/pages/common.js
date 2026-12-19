@@ -123,6 +123,12 @@ document.addEventListener('click', async (e) => {
   else if (b.dataset.trigRm) { if (await ui.confirm('Remove this trigger?', 'Its agent won’t run on it again.', 'Remove')) call('trigger-remove', b.dataset.trigRm); }
 });
 
+// Pin or Unpin in the ⋯ of a note, a sheet or a design: first wherever files are listed.
+async function pinChoice(kind, item) {
+  const x = await call('shelf-key', { kind, item });
+  return { id: 'pin', label: x.pin ? 'Unpin' : 'Pin', run: () => call('shelf-pin', { key: x.key, on: !x.pin }) };
+}
+
 // The panel's frame (docs/PANEL.md). Beside a task, a page has no header of its own: the panel draws
 // one bar for it, from what the page says here, and passes back what was pressed. body.framed is set
 // while it's in the panel, so its CSS can leave its own header out. As its own tab nothing changes.

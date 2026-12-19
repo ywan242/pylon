@@ -7,6 +7,7 @@ const XL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-wi
 const MORE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
 const TRASH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const PINIT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const FINDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>';
 const when = (t) => { const d = new Date(t), now = new Date(); const same = d.toDateString() === now.toDateString(); return same ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.getFullYear() === now.getFullYear() ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }); };
 function whereOf(f, dir) {
@@ -95,20 +96,21 @@ document.addEventListener('click', async (e) => {
   if ((b = t('#share'))) { sharePop(b, 'sheets', P.file, $('bname').value); return; }
   if ((b = t('[data-filter]'))) { P.filter = b.dataset.filter; loadList(); return; }
   if ((b = t('#export'))) { popMenu(b, SHEET_EXPORT, (as) => exportSheet(P.file, P.editor && P.editor.sheet, as)); return; }
-  if ((b = t('#bmore'))) { b.dataset.align = 'end'; ui.menu(b, [{ label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file: P.file }) }]); return; }
+  if ((b = t('#bmore'))) { b.dataset.align = 'end'; const x = P.list.find((y) => y.file === P.file), file = P.file; Promise.resolve(x && x.here ? pinChoice('sheet', file.split('/').pop()) : null).then((p) => ui.menu(b, [p && Object.assign(p, { icon: PINIT }), { label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file }) }])); return; }
   if ((b = t('[data-more]'))) {
     e.stopPropagation();
     const f = b.dataset.more, x = P.list.find((y) => y.file === f);
     if (!x) return;
     b.dataset.align = 'end';
-    ui.menu(b, [
+    Promise.resolve(x.here ? pinChoice('sheet', f.split('/').pop()) : null).then((p) => ui.menu(b, [
+      p && Object.assign(p, { icon: PINIT }),
       { label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file: f }) },
       'sep',
       { label: 'Move to Trash', icon: TRASH, danger: true, run: async () => {
         if (!(await ui.confirm(`Move “${x.name}” to the Trash?`, 'You can get it back from the Trash in Finder.', 'Move to Trash', { danger: true }))) return;
         await call('sheets-trash', f); loadList(); toast(`Moved “${x.name}” to the Trash`);
       } },
-    ]);
+    ]));
     return;
   }
   if ((b = t('.srow'))) openBook(b.dataset.file);
@@ -126,6 +128,7 @@ $('bname').addEventListener('blur', async () => {
   } catch (err) { $('bname').value = x.name; }
 });
 api.on('sheets', (d) => {
+  if (d && d.moved && P.file === d.moved[0]) { loadList().then(() => openBook(d.moved[1])); return; }
   if (d && d.open) { loadList().then(() => openBook(d.open)); return; }
   if (!P.file) loadList();
 });

@@ -143,7 +143,7 @@ function chrome() {
   // Beside a task its name, this and the menus are the panel's bar (docs/PANEL.md); formatting stays here.
   Frame.set({ title: document.title, meta: $('meta').textContent, actions: [
     { id: 'export', label: 'Export', menu: [{ id: 'x:pdf', label: 'PDF' }, { id: 'x:docx', label: 'Word' }, { id: 'x:md', label: 'Markdown' }, { id: 'x:html', label: 'Web page' }, { sep: true }, { id: 'x:copy', label: 'Copy as Markdown' }] },
-    { id: 'more', icon: 'more', title: 'More', menu: [{ id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…' }] },
+    { id: 'more', icon: 'more', title: 'More', menu: [{ id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…' }] },
     { id: 'share', label: 'Share' },
   ] });
 }
@@ -152,6 +152,7 @@ Frame.on(async (id) => {
   if (id.startsWith('x:')) {
     exportAs(id.slice(2));
   } else if (id === 'reveal') call('note-reveal', REL);
+  else if (id === 'pin') pinChoice('note', REL).then((p) => p.run());
   else if (id === 'delete') askDelete();
 });
 // Export and delete, from the toolbar's menus or the panel's bar.
@@ -161,6 +162,9 @@ async function exportAs(as) {
   if (r && r.copied) toast('Copied as Markdown');
   else if (r && r.saved) toast('Exported');
 }
+const seePin = () => call('shelf-key', { kind: 'note', item: REL }).then((x) => { if (x && x.pin !== S.pin) { S.pin = x.pin; if (S.note) chrome(); } }).catch(() => {});
+api.on('files', seePin);
+seePin();
 async function askDelete() {
   if (await window.ui.confirm(`Delete “${document.title}”?`, 'It moves to the Trash.', 'Delete', { danger: true })) { clearTimeout(saveTimer); S.dirty = false; if (S.saving) await S.saving; await call('note-delete', REL); }
 }
@@ -324,7 +328,7 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'export') {
     popMenu(b, [{ id: 'pdf', label: 'PDF', hint: '.pdf' }, { id: 'docx', label: 'Word', hint: '.docx' }, { id: 'md', label: 'Markdown', hint: '.md' }, { id: 'html', label: 'Web page', hint: '.html' }, { sep: true }, { id: 'copy', label: 'Copy as Markdown' }], exportAs);
   } else if (b.dataset.act === 'more') {
-    popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }], (id) => { if (id === 'reveal') call('note-reveal', REL); else askDelete(); });
+    pinChoice('note', REL).then((p) => popMenu(b, [p, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }], (id) => { if (id === 'pin') p.run(); else if (id === 'reveal') call('note-reveal', REL); else askDelete(); }));
   }
 });
 

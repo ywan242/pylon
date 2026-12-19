@@ -102,6 +102,14 @@ class Designs extends EventEmitter {
     this.emit('change', { item, by, what: 'created' });
     return item;
   }
+  // Its title, as the user gives it. Titles are how agents name designs: no two the same.
+  rename(item, title) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!t) throw new Error('Give it a name.');
+    if (this.list().some((d) => d.item !== item && d.title.toLowerCase() === t.toLowerCase())) throw new Error(`There’s already a design “${t}”.`);
+    this.saveMeta(item, Object.assign(this.meta(item), { title: t }));
+    this.emit('change', { item, by: 'You', what: 'renamed' });
+  }
   // An artboard by its id or title.
   boardOf(item, name) {
     const m = this.meta(item), q = String(name || '').trim().toLowerCase();
