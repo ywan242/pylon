@@ -77,6 +77,7 @@ const DX = require('./design-export');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
+const { linkBare } = require('./link');
 const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
@@ -2170,9 +2171,10 @@ const linkOpened = (url) => { if (!offerConnect(url)) offerShare(url); };
 app.on('open-url', (e, url) => { e.preventDefault(); if (share && devices && devices.began) linkOpened(url); else linksEarly.push(url); });
 // A link that connects this Mac to another one's Pylon (src/devices.js): the window asks once. Only
 // Connect there uses the link up, never a page that opens or a preview. → true: it was one
-function offerConnect(link) {
-  const x = devices && devices.linkOpened(link);
-  if (!x) return false;
+// page: from a page shown here, so Pylon isn't brought to the front for it.
+function offerConnect(link, page) {
+  const r = devices && devices.linkOpened(link);
+  if (!r) return false;
   if (Date.now() - (linksOffered.get(link) || 0) < 5000) return true;
   linksOffered.set(link, Date.now());
   (async () => {
@@ -2180,14 +2182,30 @@ function offerConnect(link) {
     const T = devices.there, wc = T && T.state === 'on' ? T.shell('index.html') : null;
     const there = wc && await wc.executeJavaScript("typeof dvLinkOpened === 'function'").catch(() => false);
     if (T && !there) await devices.showHere();
-    if (there) { T.win.show(); T.win.focus(); wc.send('device-dialog', Object.assign({ step: 'open' }, x)); return; }
-    if (usedThere()) return; // (this Mac is covered: it's used from another one)
-    bringUp(); send('device-dialog', Object.assign({ step: 'open' }, x));
+    const x = { step: 'open', id: devices.linkAsk(r.L), name: r.name, until: r.until, fault: r.fault };
+    if (there) { if (!page) { T.win.show(); T.win.focus(); } wc.send('device-dialog', x); return; }
+    if (usedThere()) {
+      // Opened on this Mac, covered meanwhile; or in this Pylon's own pages, from the Mac that uses it.
+      if (page) toast('Open that link outside this Pylon: it connects the Mac it’s opened on.');
+      else if (win && !win.isDestroyed()) { win.show(); win.focus(); require('./home').real.box.call(require('electron').dialog, win, { type: 'info', message: `Pylon is in use on ${usedThere().name}`, detail: 'Choose “Use it here” first, then open the link again.', buttons: ['OK'] }).catch(() => {}); }
+      return;
+    }
+    if (!page) bringUp();
+    send('device-dialog', x);
   })().catch((e) => console.error('Devices:', e.message));
   return true;
 }
-async function linkJoin() {
-  const at = devices.asked && `/c/${devices.asked.room}`, r = await devices.linkJoin();
+// A page here that is such a link, or its “Open in Pylon” (clicked): only what's in front of the user may ask,
+// never a page behind, or beside a conversation they're typing in. By its address alone, only on a relay Pylon uses.
+function connectPage(t, url, clicked) {
+  const r = t && tabs && devices && devices.linkOpened(url);
+  if (!r || devices.there || !(tabs.active === t || (clicked && paneNow() === t && t.wc.isFocused()))) return;
+  const own = process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY;
+  if (!clicked && ![RELAY, own].some((x) => x.replace(/\/+$/, '') === r.L.relay)) return;
+  offerConnect(url, true);
+}
+async function linkJoin(id) {
+  const r = await devices.linkJoin(String(id || '')), at = r.room && `/c/${r.room}`;
   // The link's own page, if it was opened here, has done its job.
   if (r.name && at) for (const t of tabs.all().slice()) if (t.wc.getURL().includes(at)) tabs.close(t.id);
   return r;
@@ -3048,6 +3066,8 @@ function setUpSiteAsks() {
     const media = (d && d.mediaTypes) || [];
     const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? ''
       : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
+    // “Open in Pylon” on a connect link's page opened here: not by way of macOS, which would let any page ask.
+    if (permission === 'openExternal' && /^pylon:\/\/connect/i.test((d && d.externalURL) || '')) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
     if (!site || !what) { callback(true); return; }
     const key = site + '\n' + what;
     if (said.has(key)) { callback(said.get(key)); return; }
@@ -8377,7 +8397,7 @@ async function command(cmd, arg) {
     case 'device-link': return devices.link().then((r) => { if (r.made) clipboard.writeText(r.url); return r; }).catch((e) => ({ error: e.message }));
     case 'device-link-copy': return devices.link().then((r) => { clipboard.writeText(r.url); return true; });
     case 'device-link-cancel': return devices.linkCancel();
-    case 'device-link-join': return linkJoin();
+    case 'device-link-join': return linkJoin(arg);
     case 'devices-open': openSettings('devices'); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
@@ -8854,9 +8874,9 @@ function saveSession() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     // An App Builder window's pages (its header, design, app) are its own: not the main window's tabs.
-    const list = tabs.all().filter((t) => !t.build).map((t) => ({ url: t.wc.getURL(), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
+    const list = tabs.all().filter((t) => !t.build).map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
       .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file)\//.test(x.url));
-    const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === tabs.active.wc.getURL()));
+    const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);
 }
@@ -8873,7 +8893,7 @@ function asked(ch, e, cmd, arg) {
     if (ch === 'ui' && cmd === 'devices-menu') return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => T.ask(e.sender, 'ui', 'devices-open').catch(() => {}));
     if (ch === 'ui' && cmd === 'device-join') return devices.join(String(arg || ''), () => e.sender.send('devices', { wait: true }));
     if (ch === 'ui' && cmd === 'device-join-end') return devices.joinEnd();
-    if (ch === 'ui' && cmd === 'device-link-join') return linkJoin();
+    if (ch === 'ui' && cmd === 'device-link-join') return linkJoin(arg);
     return T.ask(e.sender, ch, cmd, arg);
   }
   if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
@@ -9038,7 +9058,7 @@ async function start() {
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
     onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
-    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && (parseLink(t.wc.getURL()) || /\/c\/[^#]+#/.test(t.wc.getURL()))) linkOpened(t.wc.getURL()); },
+    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && parseLink(t.wc.getURL())) offerShare(t.wc.getURL()); else if (devices && devices.began) connectPage(t, t.wc.getURL()); },
     onVisit: (url, title) => {
       settings.visit(url, title);
       if (title === undefined && /^https?:/.test(url)) for (const t of tabs.all()) if (t.wc.getURL() === url && t.wc.getZoomLevel() === 0) t.wc.setZoomFactor(settings.get('pageZoom') / 100);

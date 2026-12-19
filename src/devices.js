@@ -18,7 +18,7 @@ class Devices extends EventEmitter {
     this.there = null;
     this.offer = null; this.joining = null;
     this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
-    this.asked = null; // a link opened here: read, not used yet
+    this.asked = new Map(); // links asked about here, not used yet: id → link
     this.home = new Home(Object.assign({ notice: () => this.notice() }, o.home));
     this.home.on('change', () => { const d = this.home.user && this.device(this.home.user.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
@@ -151,23 +151,28 @@ class Devices extends EventEmitter {
     setImmediate(() => this.show(h.id, said).catch((e) => console.error('Devices:', e)));
     return h;
   }
-  // A link opened here: only read (nothing is used up by that). → { name, until, fault } or null: not one.
+  // A link opened here: only read (nothing is used up by that). → { L, name, until, fault } or null: not one.
   linkOpened(text) {
     const L = parseConnect(text);
     if (!L || (!/^https:/.test(L.relay) && L.relay !== String(this.o.relay()).replace(/\/+$/, ''))) return null;
-    this.asked = L;
-    const mine = this.data.link && this.data.link.room === L.room;
-    return { name: L.name, until: L.until, fault: mine ? 'mine' : Date.now() >= L.until ? 'old' : '' };
+    return { L, name: L.name, until: L.until, fault: this.data.link && this.data.link.room === L.room ? 'mine' : '' };
   }
-  async linkJoin() {
+  // The window's question names one link, by this id: Connect there uses that one, whatever was opened since.
+  linkAsk(L) {
+    const id = crypto.randomBytes(6).toString('hex');
+    this.asked.set(id, L);
+    if (this.asked.size > 10) this.asked.delete(this.asked.keys().next().value);
+    return id;
+  }
+  async linkJoin(id) {
     this.joinEnd();
-    const L = this.asked, stop = this.joining = new AbortController();
+    const L = this.asked.get(id), stop = this.joining = new AbortController();
     if (!L) return { fault: 'used' };
     try {
       const r = await joinLink(L, { name: this.name(), kind: 'mac', signal: stop.signal });
       if (stop.signal.aborted) return { ended: true };
-      this.asked = null;
-      return { name: this.joined(r, true).name };
+      this.asked.delete(id);
+      return { name: this.joined(r, true).name, room: L.room };
     } catch (e) {
       if (stop.signal.aborted) return { ended: true };
       return { fault: ['old', 'used', 'offline'].includes(e.code) ? e.code : 'net' };

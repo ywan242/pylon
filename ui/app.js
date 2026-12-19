@@ -704,16 +704,18 @@ async function dvGetLink() {
   dvDraw();
 }
 // A link opened on this Mac (main.js, offerConnect): x is { name, until, fault }, never the link itself.
+// One that comes while another is asked about waits for nothing: the question on show keeps its name and its link.
 function dvLinkOpened(x) {
+  if (!$('dvModal').hidden && DV.step === 'open' && !DV.fault) return;
   deviceDialog('open');
-  Object.assign(DV, { name: x.name, until: x.until, fault: x.fault || '' });
+  Object.assign(DV, { id: x.id, name: x.name, until: x.until, fault: x.fault || '', at: Date.now() });
   dvDraw();
 }
 async function dvLinkJoin() {
   const run = ++DV.run;
   DV.busy = true; DV.fault = '';
   dvDraw();
-  const r = await api.invoke('device-link-join').catch(() => ({ fault: 'net' }));
+  const r = await api.invoke('device-link-join', DV.id).catch(() => ({ fault: 'net' }));
   if (run !== DV.run || $('dvModal').hidden) return;
   DV.busy = false;
   if (r && (r.name || r.ended)) { closeDevice(); return; } // its window takes this one's place
@@ -747,7 +749,9 @@ function dvDraw() {
   };
   $('dvForm').innerHTML = H[DV.step]();
   if (DV.step === 'type') { $('dvCode').value = DV.typed; dvBoxes(); }
-  const f = { choose: '.chc.on', ask: '[data-dv="yes"]', type: '#dvCode', link: '[data-dv="copy"]', open: '.primary:not(:disabled)' }[DV.step] || '[data-dv="close"]';
+  const f = { choose: '.chc.on', ask: '[data-dv="yes"]', type: '#dvCode', link: '[data-dv="copy"]' }[DV.step] || '[data-dv="close"]';
+  // The question a link brings up comes by itself: no button has the keys, so an Enter meant for something else does nothing.
+  if (DV.step === 'open') { $('dvForm').tabIndex = -1; $('dvForm').focus({ focusVisible: false }); return; }
   setTimeout(() => { const x = $('dvForm').querySelector(f); if (x && !$('dvModal').hidden) x.focus(); }, 30);
 }
 const dvClean = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -789,7 +793,7 @@ $('dvForm').addEventListener('click', async (e) => {
   else if (a === 'link' || a === 'getlink') dvGetLink();
   else if (a === 'copy') { await api.invoke('device-link-copy').catch((err) => sideToast(plainErr(err))); if (DV.step !== 'link') return; DV.copied = true; dvDraw(); }
   else if (a === 'unlink') { b.disabled = true; const from = DV.linkFrom; await api.invoke('device-link-cancel'); if (S.devices) S.devices.link = null; if (DV.step === 'link') dvGo(from === 'choose' ? 'choose' : 'code'); }
-  else if (a === 'join') dvLinkJoin();
+  else if (a === 'join') { if (Date.now() - DV.at > 600) dvLinkJoin(); } // (not a click meant for what was there before)
   else if (a === 'no') { api.invoke('device-answer', false); DV.step = ''; closeDevice(); }
   else if (a === 'yes') { b.disabled = true; if ($('dvAwake') && $('dvAwake').checked) await api.invoke('keep-awake', true); api.invoke('device-answer', true); }
 });

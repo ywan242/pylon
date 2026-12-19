@@ -101,15 +101,21 @@ class There extends EventEmitter {
   // “Connected to …”, for a moment, over what it shows: only as big as its words need.
   hello() {
     this.over.setBackgroundColor('#00000000');
-    this.over.webContents.loadURL(`browser://away/?state=connected&name=${encodeURIComponent(this.home.name)}`).then(() => {
+    const wc = this.over.webContents;
+    // (Not loadURL's promise: the page before this one, cut short, fails it.)
+    const loaded = () => {
+      if (!/[?&]state=connected\b/.test(wc.getURL())) return;
+      wc.off('did-finish-load', loaded);
       if (this.state !== 'on' || this.ended) return;
       this.small = true; this.over.setVisible(true); this.fitOver();
       this.helloT = setTimeout(() => { if (!this.small || this.ended) return; this.small = false; this.over.setVisible(false); this.fitOver(); }, 4000);
-    }, () => {});
+    };
+    wc.on('did-finish-load', loaded);
+    wc.loadURL(`browser://away/?state=connected&name=${encodeURIComponent(this.home.name)}`).catch(() => {});
   }
   fitOver() {
     const [w, h] = this.win.getContentSize(), cv = this.win.contentView;
-    this.over.setBounds(this.small ? { x: Math.round(w / 2 + 112 - 220), y: 44, width: 440, height: 64 } : { x: 0, y: 0, width: w, height: h });
+    this.over.setBounds(this.small ? { x: Math.round(w / 2 + 112 - 220), y: 44, width: 440, height: 110 } : { x: 0, y: 0, width: w, height: h });
     if (this.over.getVisible() && cv.children[cv.children.length - 1] !== this.over) cv.addChildView(this.over);
   }
 

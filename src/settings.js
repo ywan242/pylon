@@ -4,6 +4,7 @@
 const EventEmitter = require('events');
 const fs = require('fs');
 const KEEP = require('./keep');
+const { linkBare } = require('./link');
 const path = require('path');
 
 const DEFAULTS = {
@@ -119,6 +120,7 @@ class Settings extends EventEmitter {
 
   // A visit to a site: one row per host, with the last page seen there.
   visit(url, title) {
+    url = linkBare(url); // (a link that connects a Mac: its secret isn't kept)
     let u;
     try { u = new URL(url); } catch (e) { return; }
     if (!/^https?:$/.test(u.protocol)) return;

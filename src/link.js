@@ -127,7 +127,7 @@ const linkRoom = (key) => b64u(derive(key, 'pylon', 'room'));
 // The Mac's own name, as in System Settings ("Yu's MacBook Air").
 let named = '';
 const deviceName = () => {
-  if (!named) try { named = require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 }).trim().slice(0, 60); } catch (e) { /* not a Mac */ }
+  if (!named) try { named = plain(require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 })); } catch (e) { /* not a Mac */ }
   return named || (named = os.hostname().replace(/\.(local|lan|home)$/i, '').replace(/-/g, ' '));
 };
 
@@ -184,7 +184,7 @@ class Offer extends EventEmitter {
       if (!who) return this.bad();
       P.asking = true;
       const d = JSON.parse(who.toString());
-      const device = { name: String(d.name || 'Another Mac').slice(0, 60), kind: d.kind === 'phone' ? 'phone' : 'mac' };
+      const device = { name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac' };
       this.emit('asking', device);
       const yes = await this.o.ask(device);
       if (this.now !== P) return;
@@ -247,7 +247,7 @@ async function join(o) {
     const x = a && JSON.parse(a.toString());
     if (!x) throw fail('wrong', WRONG);
     if (!x.ok) throw fail('no', 'The other Mac said not now.');
-    return { key: b64u(key), room: linkRoom(key), relay: o.relay, name: String(x.name || 'Another Mac').slice(0, 60) };
+    return { key: b64u(key), room: linkRoom(key), relay: o.relay, name: plain(x.name) || 'Another Mac' };
   } finally { room.end(); }
 }
 
@@ -257,7 +257,8 @@ async function join(o) {
 // try takes nothing: only who holds it can use it up, once.
 const LINK_MS = 24 * 3600000;
 const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
-const plain = (s) => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').trim().slice(0, 60);
+// A name as it's shown: no control or direction marks, and not cut inside a character.
+const plain = (s) => [...String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').toWellFormed().trim()].slice(0, 60).join('').trim();
 const makeLink = (o) => `${String(o.relay).replace(/\/+$/, '')}/c/${o.room}#${o.secret}.${Math.floor(o.until / 1000).toString(36)}.${encodeURIComponent(plain(o.name))}`;
 // The link, or pylon://connect?u=<link> (the relay's page hands it over so). → { relay, room, secret, until, name } or null
 function parseConnect(link) {
@@ -336,8 +337,8 @@ class LinkOffer extends EventEmitter {
 
 // The other side. → as join, or throws with code: old, used, offline (the home doesn't answer), net (no connection here), stopped.
 async function joinLink(L, o) {
-  const fail = (c) => Object.assign(new Error(c), { code: c }), off = () => o.signal && o.signal.aborted;
-  if (Date.now() >= L.until) throw fail('old');
+  // The home's clock decides whether its day is over; this Mac's (which may be wrong) only says why it didn't work.
+  const fail = (c) => { const x = ['used', 'offline'].includes(c) && Date.now() >= L.until ? 'old' : c; return Object.assign(new Error(x), { code: x }); }, off = () => o.signal && o.signal.aborted;
   const room = new Room(L.relay, L.room), me = keyPair(), got = [];
   let wake = () => {}, gone = false;
   room.on('gone', () => { gone = true; wake(); });
@@ -548,4 +549,7 @@ function unpack(v) {
   return o;
 }
 
-module.exports = { pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };
+// A link's address without what's after its #, for what's written down (tabs, history).
+const linkBare = (url) => String(url).replace(/(\/c\/[^/?#]+\/?(?:\?[^#]*)?)#.*$/, '$1');
+
+module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };
