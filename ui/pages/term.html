@@ -17,6 +17,9 @@
   /* The terminal: its own ground and colors, light or dark as Pylon is (term.js). */
   #term { flex: 1; min-height: 0; background: var(--term); padding: 12px 6px 6px 16px; }
   .xterm .xterm-viewport { background: var(--term) !important; }
+  /* Reversed text (less's last line, a menu's chosen row): the ground's own color. xterm's contrast
+     rule would leave it a gray that looks switched off. */
+  @media (prefers-color-scheme: light) { .xterm .xterm-rows .xterm-bg-257 { color: var(--term) !important; } }
   .idle { flex: 1; display: grid; place-items: center; background: var(--term); color: var(--text-dim); text-align: center; }
   .idle p { margin: 0 0 var(--s-4); max-width: 460px; line-height: 1.6; }
   .idle code { color: var(--text); }
