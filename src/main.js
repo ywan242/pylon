@@ -4377,7 +4377,7 @@ function wireTask(id, r) {
       }
       // A connection set up with no problem: its conversation is archived (asking for more on the
       // connection's page brings it back). Its tab stays: the user may be reading it.
-      else if (after && settingUp.ended(id)) conns.updateTask(id, { archived: Date.now() });
+      else if (after && (settingUp.ended(id) || (after.setup && !conns.get(after.connId)))) conns.updateTask(id, { archived: Date.now() });
       seenTask();
       dropAutoDesign(id);
       pushState();
@@ -6512,7 +6512,7 @@ async function connGo(id) {
 
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its token
 // or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
-function removeConn(id, keep) {
+function removeConn(id, keep, by) {
   const c = conns.get(id);
   if (!c || isEssential(c)) return false;
   if (c.kind === 'ssh') { endSsh(c); terms.delete(id); }
@@ -6524,10 +6524,11 @@ function removeConn(id, keep) {
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
-  // The task that was setting it up has nothing left to do: it stops, and goes to the archive.
+  // The task that was setting it up has nothing left to do: it stops, and goes to the archive (when
+  // it removed the connection itself, once it has said so: the end of its turn).
   const t = c.setup && conns.task(c.setup.task);
   conns.remove(id);
-  if (t && t.setup && t.connId === id && !t.archived) deleteTask(t.id);
+  if (t && t.setup && t.connId === id && !t.archived && t.id !== by) deleteTask(t.id);
   dropSecret(c.secretId);
   pushState();
   return true;
@@ -8432,7 +8433,7 @@ async function start() {
     sshConnect,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
-    removeConn: (id) => removeConn(id),
+    removeConn: (id, by) => removeConn(id, undefined, by),
     keyWait: (o) => keyCard(o),
     pay: (o) => payOnPage(o),
     cardsList: () => cards.forUser(),

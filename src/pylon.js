@@ -3797,7 +3797,7 @@ function makePylon(o) {
     const r = await approveWhy({ kind: 'remove', who, host: '', conn: c.id, ask: `Remove ${c.name}?`, what: `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${where}`, yes: 'Remove', no: 'Keep it', ms: waitMs(), task: ctx.task });
     if (ctx.onResume) ctx.onResume();
     if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${c.id} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${c.id} stays.`, code: 2 };
-    if (!removeConn || !removeConn(c.id)) return { out: `Couldn't remove ${c.id}.`, code: 1 };
+    if (!removeConn || !removeConn(c.id, ctx.task || '')) return { out: `Couldn't remove ${c.id}.`, code: 1 };
     return { out: `Removed ${c.id} (${c.name}). Its memo was set aside.`, code: 0 };
   }
 

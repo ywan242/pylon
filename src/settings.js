@@ -59,7 +59,6 @@ const SEARCH = {
 const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
-  
   mode: ['auto', 'risky', 'changes'],
   signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };
