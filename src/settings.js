@@ -35,8 +35,6 @@ const DEFAULTS = {
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
   yourName: '',           // what people you share with see; empty: your Mac's user name
-  sideSort: 'added',       // the sidebar's connections: added (as they were added) | name | newest | used
-  sideGroup: 'none',       // none | provider | kind
   sideClosed: {},          // the sidebar's sections closed: { apps: true, conns: true }
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
   unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
@@ -61,7 +59,7 @@ const SEARCH = {
 const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
-  sideSort: ['added', 'name', 'newest', 'used'], sideGroup: ['none', 'provider', 'kind'],
+  
   mode: ['auto', 'risky', 'changes'],
   signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };

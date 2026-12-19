@@ -65,7 +65,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .sectog .cue { margin-left: 4px; }
 .sechead.tog .heads { opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
 .sechead.tog:hover .heads, .sechead.tog .heads:focus-within, .sechead.tog .heads:has(.open) { opacity: 1; }
-#sortConns.open { background: var(--side-hover); color: var(--side-text); }
 .sidegrp { padding: 8px 18px 3px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .rowmenu .mh { padding: 5px 8px 2px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .plus { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--text-dim); flex: none; }

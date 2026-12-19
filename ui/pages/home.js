@@ -112,6 +112,7 @@ function stateOf(c) {
     return { mark: dot('agent'), words, btn: b('talk', label) };
   }
   if (s && s.state === 'stopped' && s.unseen) return { mark: dot('agent'), words: 'Not finished', btn: b('page', 'Open') };
+  if (s && s.state === 'ready' && !c.state) return { mark: dot('ok'), words: 'Ready', btn: '' }; // it works as it is, signed in or not
   const word = STATE_WORD(c), m = SHORT.find(([re]) => re.test(word));
   return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'), words: m ? m[1] : word,
     btn: c.state !== 'needs' ? '' : c.kind === 'web' ? b('open', /driving/.test(word) ? 'Open' : 'Sign in') : b('page', 'Open') };
@@ -133,12 +134,13 @@ function kindsOf(m) {
   const bit = (k, one, many) => n[k] && (n[k] === 1 ? one : `${n[k]} ${many}`);
   return [bit('web', 'Website', 'websites'), bit('api', 'API', 'APIs'), bit('ssh', 'SSH', 'servers')].filter(Boolean).join(' and ');
 }
+const fine = (x) => x.state === 'ok' || (!x.state && !!x.setup && x.setup.state === 'ready');
 function unitHtml(u) {
   if (!u.members) return connRowHtml(u);
   const m = u.members, open = !!((S.prefs || {}).svcOpen || {})[u.svc], ids = m.map((x) => x.id);
   const lead = m.find((x) => x.kind === 'web') || m[0];
   const busy = m.find((x) => x.need) || m.find((x) => x.setup && x.setup.state === 'running');
-  const st = busy ? stateOf(busy) : m.every((x) => x.state === 'ok') ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => x.state !== 'ok'));
+  const st = busy ? stateOf(busy) : m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => !fine(x)));
   return rowHtml(` svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}`, `data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" aria-expanded="${open}"`, pickBox(ids, u.name), iconOf(lead, 18), esc(u.name),
     kindHtml(kindsOf(m)) + CHEV + inUse(m), open ? '' : whereOf(lead), lastOf(m), st, wsNames(m))
     + (open ? m.map((x) => connRowHtml(x, true)).join('') : '');
@@ -271,9 +273,9 @@ let painted = '';
 function paint(h) {
   if (painted === h) return;
   painted = h;
-  const had = ['aq', 'cq'].find((id) => document.activeElement && document.activeElement.id === id);
+  const had = ['aq', 'cq'].find((id) => document.activeElement && document.activeElement.id === id), at = had && [$(had).selectionStart, $(had).selectionEnd];
   $('main').innerHTML = h;
-  if (had && $(had)) { const i = $(had); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  if (had && $(had)) { const i = $(had); i.focus(); i.setSelectionRange(...at); }
 }
 document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .appc[data-conn]')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'aq' || e.target.id === 'cq') { H.q = e.target.value; render(); } });

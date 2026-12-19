@@ -154,7 +154,17 @@ function tasksGroup() {
   return group('Tasks', body || '<div class="setrow item none">No tasks yet.</div>', bits.join(' · '));
 }
 
+// While the mouse is down the page stays as it is: a button drawn again between press and release
+// would lose its click (leaving a box saves it, just as another button is pressed).
+let DOWN = false, LATER = false;
+const up = () => { if (!DOWN) return; DOWN = false; if (LATER) setTimeout(() => { if (LATER && !DOWN) render(); }, 0); };
+window.addEventListener('mousedown', (e) => { DOWN = !(e.target.closest && e.target.closest('select')); }, true); // a list keeps the release to itself
+window.addEventListener('mouseup', up, true);
+window.addEventListener('dragend', up, true);
+window.addEventListener('blur', (e) => { if (e.target === window) up(); });
 function render() {
+  if (DOWN) { LATER = true; return; }
+  LATER = false;
   if (!V.d) { V.html = ''; $('main').innerHTML = '<div class="ui-empty"><h2>Connection removed</h2><p>Its memo was set aside.</p></div>'; return; }
   const c = V.d.conn;
   document.title = c.name;

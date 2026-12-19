@@ -95,12 +95,6 @@ function renameRow(cls, lead) {
 function menuItems() {
   const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
-  if (RM.kind === 'sort') {
-    const p = S.prefs || {}, sort = p.sideSort || 'added', group = p.sideGroup || 'none';
-    const pick = (act, label, on, extra) => `<button class="wsi" role="menuitemradio" aria-checked="${on}" data-ract="${act}"><span class="name">${esc(label)}${extra ? `<span style="color:var(--side-faint)"> · ${esc(extra)}</span>` : ''}</span>${on ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.tick}</svg>` : ''}</button>`;
-    return '<div class="mh">Sort by</div>' + [['added', 'Date added'], ['name', 'Name'], ['newest', 'Newest first'], ['used', 'Recently used']].map(([k, l]) => pick('sort:' + k, l, sort === k)).join('')
-      + sep + '<div class="mh">Group</div>' + pick('group:none', 'None', group === 'none') + pick('group:provider', 'By provider', group === 'provider') + pick('group:kind', 'By kind', group === 'kind');
-  }
   if (RM.kind === 'multi') return multiItems(mi, sep);
   if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
@@ -344,7 +338,6 @@ async function rowAct(act) {
   if (RM.kind === 'multi') return multiAct(act);
   const { kind, id } = RM;
   const [ok, v] = act.split(':');
-  if (kind === 'sort' && v) { S.prefs = await api.invoke('side-order', { [ok]: v }); renderSide(); return; } // the menu stays open: sort and group both
   const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
   if (act === 'rename') { startRename(kind, id); return; }
   if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
@@ -536,36 +529,6 @@ document.addEventListener('drop', (e) => {
   else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
   else api.invoke('agent-under', { id, parent: '' });
 });
-// The sidebar's connections in the order the user picked (the sort button), and with grouping,
-// each one's group: its provider (AWS, Google…, from its address) or its kind.
-const PROVIDERS = [[/(^|\.)(aws\.amazon\.com|amazonaws\.com)$/, 'AWS'], [/(^|\.)(google\.com|googleapis\.com|gmail\.com)$/, 'Google'], [/(^|\.)(github\.com|githubusercontent\.com)$/, 'GitHub'], [/(^|\.)(microsoft\.com|live\.com|office\.com|azure\.com)$/, 'Microsoft']];
-function providerOf(x) {
-  if (x.kind === 'ssh') return 'Servers';
-  const h = x.site || '';
-  for (const [re, name] of PROVIDERS) if (re.test(h)) return name;
-  if (/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/.test(h) || /\.localhost$/.test(h)) return 'On this Mac';
-  if (/^\d+(\.\d+){3}$/.test(h)) return h;
-  const parts = h.split('.');
-  const base = parts.length > 2 && /^(co|com|org|net|gov|ac)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2] || h;
-  return base ? base[0].toUpperCase() + base.slice(1) : 'Other';
-}
-const KIND_GROUP = { web: 'Websites', api: 'APIs', ssh: 'Servers' };
-function ordered(list, p) {
-  const by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }), newest: (a, b) => (b.created || 0) - (a.created || 0), used: (a, b) => (b.usedAt || 0) - (a.usedAt || 0) || (b.created || 0) - (a.created || 0) }[p.sideSort];
-  let out = list.map((x, i) => Object.assign({}, x, { i }));
-  if (by) out.sort((a, b) => by(a, b) || a.i - b.i);
-  if (!p.sideGroup || p.sideGroup === 'none') return out;
-  for (const x of out) x.grp = p.sideGroup === 'kind' ? KIND_GROUP[x.kind] || 'Other' : providerOf(x);
-  // A provider with only one connection goes under Other; groups in the order of their first member.
-  if (p.sideGroup === 'provider') {
-    const n = {};
-    for (const x of out) n[x.grp] = (n[x.grp] || 0) + 1;
-    for (const x of out) if (n[x.grp] === 1 && x.kind !== 'ssh') x.grp = 'Other';
-  }
-  const rank = {};
-  out.forEach((x, i) => { x.j = i; if (!(x.grp in rank)) rank[x.grp] = x.grp === 'Other' ? 1e5 : i; });
-  return out.sort((a, b) => rank[a.grp] - rank[b.grp] || a.j - b.j);
-}
 function renderSide() {
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
   // own is shown. Beside Connections, how many wait for you; under it, each one being set up, until

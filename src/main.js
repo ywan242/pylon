@@ -1490,6 +1490,8 @@ function showTab(t, taskId) {
 const USE_KEYS = { notes: 'note:', sheets: 'sheet:', designs: 'design:', dashboards: 'dashboard:', calendar: 'cal', files: 'files' };
 async function showUse(task, use) {
   const c = conns.get(use);
+  const term = termFor(c, task.id);
+  if (term) return { tab: term.id };
   if (!c) return null;
   const key = c.kind === 'app' ? USE_KEYS[c.app] || 'app:' + c.app : 'conn:' + c.id;
   const its = (k) => k === key || (key.endsWith(':') && k.startsWith(key));
@@ -1606,7 +1608,7 @@ function appPin(a) {
   if (id && !(a && a.on)) off.push(id);
   settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
 }
-function prefs() { return { sideSort: settings.get('sideSort'), sideGroup: settings.get('sideGroup'), sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
+function prefs() { return { sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -2893,9 +2895,12 @@ async function sshConnect(c) {
   }
   return 'needs';
 }
-function openTermTab(conn, quiet) {
+function termTab(conn) {
   const url = `browser://term/?id=${encodeURIComponent(conn.id)}`;
-  const t = tabs.all().find((x) => (x.wc.getURL() || x.wanted) === url) || tabs.open(url, { activate: !quiet });
+  return tabs.all().find((x) => (x.wc.getURL() || x.wanted) === url) || tabs.open(url, { activate: false });
+}
+function openTermTab(conn, quiet) {
+  const t = termTab(conn);
   if (quiet) showTab(t); else tabs.select(t.id);
 }
 
@@ -6519,7 +6524,10 @@ function removeConn(id, keep) {
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
+  // The task that was setting it up has nothing left to do: it stops, and goes to the archive.
+  const t = c.setup && conns.task(c.setup.task);
   conns.remove(id);
+  if (t && t.setup && t.connId === id && !t.archived) deleteTask(t.id);
   dropSecret(c.secretId);
   pushState();
   return true;
@@ -6566,7 +6574,17 @@ function setUpOpen(c) {
   const w = wsOfTask(t);
   if (w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
   openTask(t.id);
+  termFor(c, t.id);
   return true;
+}
+// A server's sign-in that a task waits for is typed in its terminal: beside the task, opened again if
+// it was closed (showing another workspace closes it; the session goes on).
+function termFor(c, taskId) {
+  const t = conns.task(taskId);
+  if (!c || c.kind !== 'ssh' || !t || t.status !== 'needs' || t.waiting !== 'sign-in') return null;
+  const x = termTab(c);
+  showTab(x, taskId);
+  return x;
 }
 // What a setup waits for from the user, in words: its question, or what kind of step.
 function setUpAsks(t) {
@@ -7748,7 +7766,6 @@ async function command(cmd, arg) {
     }
     case 'app-pin': return appPin(arg);
     case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all().slice()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
-    case 'side-order': { const o = arg || {}; if (o.sort) settings.set('sideSort', o.sort); if (o.group) settings.set('sideGroup', o.group); pushState(); return prefs(); }
     case 'row-conn-remove': {
       const id = String(arg);
       const on = srcOf(tabs.active) === id;

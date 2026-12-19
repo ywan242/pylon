@@ -31,7 +31,8 @@ module.exports = ({ conns, who, asks }) => {
   }
   return {
     view, stateOf,
-    begin(c, task) { conns.update(c.id, { setup: { task, at: Date.now(), now: '', works: [], untested: [], problem: '', doneAt: 0, over: false, unseen: false } }); return conns.get(c.id); },
+    // What it could do before stays until this one reports.
+    begin(c, task) { const had = c.setup || {}; conns.update(c.id, { setup: { task, at: Date.now(), now: '', works: had.works || [], untested: had.untested || [], problem: '', doneAt: 0, over: false, unseen: false } }); return conns.get(c.id); },
     // pyl setup <conn> now | done | problem. From another conversation than the one that has it: that
     // one takes over, unless the first is still at it.
     say(c, task, what, words) {
