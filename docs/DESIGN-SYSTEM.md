@@ -318,8 +318,9 @@ in the header; "Show in Finder" lives in the ⋯ menu. Views (All, Mine, By agen
 `.two` puts a pair side by side; `ui-note` is a line under a field, `ui-error` what's wrong with it
 (the field takes `.error`). In a dialog it's 480px wide (`ui-dialog form`), ends in `ui-actions`
 (Cancel, then the one primary, off until it can be done), Return does it and Escape closes it. A
-click beside it closes it only while nothing is written. New agent is the model. New workspace adds a list to check (`.clist`: 32px rows
-in a field's border, a search on top over 8 of them); it scrolls, so the buttons always show.
+click beside it closes it only while nothing is written. New agent is the model. New workspace adds
+a list to check (`.clist`: 32px rows in a field's border, a search on top over 8 of them); it
+scrolls, so the buttons always show.
 
 **An agent's header** (`.thead.on`, task page): 44px with a line under it, so it runs on into the
 panel's tabs beside it: its letter (24px), its name (`--t-md`, 600), what it's for in

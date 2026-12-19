@@ -3939,11 +3939,11 @@ const stuck = new Map(); // task id → { key: what it waits on, at: since when,
 // What it waits on, for another task to read: in another workspace, only what kind of thing it is.
 function waitWords(t, away) {
   const q = asks.get(t.id), k = keyWaits.get(t.id), p = payWaits.get(t.id), g = signWaits.get(t.id);
-  const line = (...l) => l.filter(Boolean).join(': ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const line = (...l) => l.filter(Boolean).join(': ').replace(/\?: /g, '? ').replace(/\s+/g, ' ').trim().slice(0, 300);
   const kind = g ? 'a sign-in' : q ? (q.type === 'question' ? 'an answer to a question' : 'an approval') : k ? 'a key' : p ? 'a payment'
     : { 'sign-in': 'a sign-in', approval: 'an approval', question: 'an answer to a question', key: 'a key', manual: 'the page they are driving, handed back', guide: 'the steps marked for them on a page' }[t.waiting] || 'an answer';
   const what = away ? '' : g ? line((g.card || {}).title) : q ? line(q.ask || q.title, q.type === 'question' ? '' : q.detail) : k ? line(k.title) : p ? line(p.title) : '';
-  return { kind, what, key: (g || q || k || p || {}).id || t.waiting || 'needs' };
+  return { kind, what, key: `${t.id} ${(g || q || k || p || {}).id || t.waiting || 'needs'}` };
 }
 function tellStuck() {
   const needs = new Map(conns.tasks.filter((t) => t.status === 'needs' && !t.archived).map((t) => [t.id, t]));

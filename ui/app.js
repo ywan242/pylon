@@ -506,8 +506,8 @@ function connUnits() {
     return { name: u.name, ids: u.m.map((c) => c.id), lead: u.m.find((c) => c.kind === 'web') || u.m[0],
       kind: KINDS.filter(([k]) => n(k)).map(([k, one, many]) => (n(k) === 1 ? one : `${n(k)} ${many}`)).join(' and '),
       words: [u.name].concat(u.m.flatMap((c) => [c.name, c.site || ''])).join(' ').toLowerCase(),
-      // Only in this workspace: it can't leave it.
-      stuck: !!WD.ws && u.m.some((c) => (c.ws || []).length === 1 && c.ws[0] === WD.ws) };
+      // Only in this workspace: these can't leave it (a site's other ones still can, or come in).
+      stuck: WD.ws ? u.m.filter((c) => (c.ws || []).length === 1 && c.ws[0] === WD.ws).map((c) => c.id) : [] };
   });
 }
 const wsErr = (t) => { $('wsErr').textContent = t || ''; $('wsErr').hidden = !t; $('wsNote').hidden = !!t; $('wsName').classList.toggle('error', !!t); };
@@ -516,13 +516,21 @@ const wsCount = () => { const n = WD.units.filter((u) => u.ids.some((id) => WD.o
 function wsRows() {
   const q = $('wsFind').value.trim().toLowerCase().split(/\s+/);
   const hit = WD.units.map((u, i) => [u, i]).filter(([u]) => q.every((w) => u.words.includes(w)));
-  $('wsList').innerHTML = hit.map(([u, i]) => `<label class="ci${u.stuck ? ' stuck' : ''}"${u.stuck ? ' title="Only in this workspace"' : ''}><input type="checkbox" class="ui-check" data-unit="${i}"${u.stuck ? ' disabled' : ''}>${chip(u.lead)}<span class="nm" title="${esc(u.name)}">${esc(u.name)}</span><span class="k">${esc(u.kind)}</span></label>`).join('')
+  const fixed = (u) => u.stuck.length === u.ids.length;
+  $('wsList').innerHTML = hit.map(([u, i]) => `<label class="ci${fixed(u) ? ' stuck' : ''}"${fixed(u) ? ' title="Only in this workspace"' : ''}><input type="checkbox" class="ui-check" data-unit="${i}"${fixed(u) ? ' disabled' : ''}>${chip(u.lead)}<span class="nm" title="${esc(u.name)}">${esc(u.name)}</span><span class="k">${esc(u.kind)}</span></label>`).join('')
     || `<div class="none">No connection matches “${esc($('wsFind').value.trim())}”.</div>`;
-  for (const b of $('wsList').querySelectorAll('[data-unit]')) {
-    const ids = WD.units[b.dataset.unit].ids, n = ids.filter((id) => WD.on.has(id)).length;
-    b.checked = n === ids.length; b.indeterminate = n > 0 && n < ids.length; // only its website, or only its API
-  }
+  $('wsList').querySelectorAll('[data-unit]').forEach(wsTick);
   wsCount();
+}
+function wsTick(b) {
+  const ids = WD.units[b.dataset.unit].ids, n = ids.filter((id) => WD.on.has(id)).length;
+  b.checked = n === ids.length; b.indeterminate = n > 0 && n < ids.length; // only its website, or only its API
+}
+// The line under the list; with what stops working when these leave, Save has to be pressed again.
+function wsNote(warn) {
+  WD.warned = !!warn;
+  $('wsListNote').textContent = warn || (WD.units.some((u) => u.stuck.length) ? 'A connection is in at least one workspace.' : 'They stay in your other workspaces too.');
+  $('wsOk').textContent = !WD.ws ? 'Create workspace' : warn ? 'Save anyway' : 'Save';
 }
 function wsDialog(ws, ids) {
   closeAgent(); if (!$('modal').hidden) closeAdd();
@@ -530,14 +538,12 @@ function wsDialog(ws, ids) {
   WD.units = connUnits();
   WD.on = new Set(ids);
   $('wsTitle').textContent = ws ? 'Connections to use' : 'New workspace';
-  $('wsOk').textContent = ws ? 'Save' : 'Create workspace';
   $('wsNameBox').hidden = !!ws; $('wsConnsLabel').hidden = !!ws;
   $('wsName').value = ''; $('wsFind').value = ''; wsErr('');
   $('wsConns').hidden = !WD.units.length;
   $('wsFindBox').hidden = WD.units.length <= 8;
   $('wsFind').placeholder = `Search ${WD.units.length} connections`;
-  $('wsListNote').textContent = WD.units.some((u) => u.stuck) ? 'A connection is in at least one workspace.' : 'They stay in your other workspaces too.';
-  wsRows(); wsCan();
+  wsNote(''); wsRows(); wsCan();
   $('wsModal').hidden = false;
   $('wsList').scrollTop = 0;
   document.body.classList.add('over');
@@ -560,6 +566,9 @@ $('wsForm').addEventListener('submit', async (e) => {
     if (WD.ws) {
       const was = new Set(S.conns.filter((c) => (c.ws || []).includes(WD.ws)).map((c) => c.id)), all = WD.units.flatMap((u) => u.ids);
       const add = all.filter((id) => WD.on.has(id) && !was.has(id)), gone = all.filter((id) => !WD.on.has(id) && was.has(id));
+      // As Move to does: first what stops working here without the ones taken out.
+      const { breaks } = gone.length && !WD.warned ? await api.invoke('conns-ws-check', { ids: gone, from: WD.ws }) : { breaks: [] };
+      if (breaks.length) { wsNote(`These stop working in ${wsNameOf(WD.ws)} until you add ${gone.length === 1 ? 'it' : 'them'} back: ${breaks.map((b) => `${b.name} (${b.what})`).join('; ')}.`); WD.busy = false; wsCan(); return; }
       if (add.length) await api.invoke('conns-ws', { ids: add, add: [WD.ws] });
       if (gone.length) await api.invoke('conns-ws', { ids: gone, remove: [WD.ws] });
     } else await api.invoke('ws-new', { name: $('wsName').value, conns: [...WD.on] });
@@ -576,7 +585,10 @@ $('wsForm').addEventListener('input', (e) => {
 });
 $('wsForm').addEventListener('change', (e) => {
   if (e.target.dataset.unit === undefined) return;
-  for (const id of WD.units[e.target.dataset.unit].ids) if (e.target.checked) WD.on.add(id); else WD.on.delete(id);
+  const u = WD.units[e.target.dataset.unit];
+  for (const id of u.ids) if (e.target.checked) WD.on.add(id); else if (!u.stuck.includes(id)) WD.on.delete(id);
+  wsTick(e.target);
+  if (WD.warned) wsNote('');
   wsCount();
 });
 // Return in the search checks the first one found; it never creates the workspace.
