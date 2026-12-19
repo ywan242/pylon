@@ -69,25 +69,25 @@ const RM = { kind: '', id: '', confirm: false };
 const RN = { kind: '', id: '', value: '', err: '', fresh: false };
 const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const MI = {
-  pen: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
+  pen: '<path d="M10.5 2.5l3 3-8 8h-3v-3z"/>',
   plus: '<path d="M8 2.5v11M2.5 8h11"/>',
-  tick: '<path d="M3.5 8.5l3 3 6-7"/>',
-  check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/>',
-  go: '<path d="M6 3.5h6.5V10M12.5 3.5L4 12"/>',
-  term: '<path d="M3.5 5l3 3-3 3M8.5 11.5h4"/>',
-  copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5"/>',
-  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  tick: '<path d="M3 8.5 6.5 12 13 4.5"/>',
+  check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89L13.5 5.5M13.5 2.5v3h-3"/>',
+  go: '<path d="M3.5 12.5l9-9M5.5 3.5h7v7"/>',
+  term: '<path d="M3 4l4 4-4 4M8.5 12H13"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 5.5v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1"/>',
+  trash: '<path d="M3 4.5h10M6 4.5V4a2 2 0 0 1 4 0v.5M4 4.5l.55 7.65A2 2 0 0 0 6.55 14h2.9a2 2 0 0 0 2-1.85L12 4.5"/>',
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
-  memo: '<path d="M4 2.5h6l2.5 2.5v8.5H4zM6 7h4.5M6 9.5h4.5"/>',
+  memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
-  agent: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/>',
-  archive: '<rect x="2.5" y="3" width="11" height="3" rx="0.8"/><path d="M3.5 6v6.2c0 .5.4.8.8.8h7.4c.5 0 .8-.3.8-.8V6M6.5 8.5h3"/>',
-  stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
-  again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.5M2.5 13.5v-3h3"/>',
-  pin: '<path d="M6 2.5h4l-.6 4 2.1 2.1v1.2h-7V8.6L6.6 6.5zM8 9.8v3.7"/>',
+  agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
+  archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6M6.5 9h3"/>',
+  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="2"/>',
+  again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.39-3.89L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.39 3.89L2.5 10.5M2.5 13.5v-3h3"/>',
+  pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
   folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
   mac: '<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>',
-  code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/>',
+  code: '<path d="M6 4 2 8l4 4M10 4l4 4-4 4"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
 const dots = (kind, id) => `<span class="rdots ${menuOn(kind, id) ? 'open' : ''}" role="button" data-rmenu="${kind}" data-rid="${esc(id)}" aria-label="More" title="More"><span>${DOTS}</span></span>`;
@@ -434,13 +434,13 @@ try { OPENED = new Set(JSON.parse(localStorage.getItem('pylon.files') || '[]'));
 function openAgent(id, on) { if (on) OPENED.add(id); else OPENED.delete(id); localStorage.setItem('pylon.files', JSON.stringify([...OPENED])); renderSide(); }
 const ic16 = (d, size) => `<svg width="${size || 14}" height="${size || 14}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const FICON = {
-  note: '<path d="M4 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5.5 6h5M5.5 8.5h5M5.5 11h3"/>',
-  sheet: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>',
-  picture: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>',
-  design: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.3" r="1"/><path d="M2.5 11.5l3.2-3 2.6 2.3 2-1.8 3.2 2.8"/>',
-  doc: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  note: '<rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3"/>',
+  sheet: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6.5h12M6.5 6.5V13"/>',
+  picture: '<rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.5" r="1"/><path d="M2.5 12 6 9l2 1.75L10.5 8 14 11"/>',
+  design: '<path d="M4.5 2v9.5H14M2 4.5h9.5V14"/>',
+  doc: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM9.5 2v3.5H13"/>',
   folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
-  pin: '<path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/>',
+  pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
 };
 const madeOf = (id) => ((S.files || {}).agents || {})[id] || null;
 const fileOf = (key) => { for (const a of Object.values((S.files || {}).agents || {})) { const x = a.list.find((y) => y.key === key); if (x) return x; } return null; };
@@ -449,7 +449,7 @@ function filesUnder(t, depth) {
   const m = madeOf(t.id), f = S.files;
   if (!m || !OPENED.has(t.id)) return '';
   const rows = m.list.map((x) => {
-    const ico = `<span class="ico">${ic16(FICON[x.look] || FICON.doc)}</span>`;
+    const ico = `<span class="ico">${ic16(FICON[x.look] || FICON.doc, 16)}</span>`;
     if (RN.kind === 'file' && RN.id === x.key) return renameRow('trow fit', ico);
     return `<button class="trow fit${f.on === x.key ? ' on' : f.beside === x.key ? ' shown' : ''}${menuOn('file', x.key) ? ' menu' : ''}" data-file="${esc(x.key)}"${x.pin ? ' draggable="true" data-pinned' : ''} title="${esc(x.name)}">${ico}<span class="name">${esc(x.title)}</span>${x.pin ? `<span class="pm">${ic16(FICON.pin, 12)}</span>` : ''}${dots('file', x.key)}</button>`;
   }).join('');
