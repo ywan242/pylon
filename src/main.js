@@ -3499,7 +3499,7 @@ const TASK_SYSTEM = [
   'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
   '(~/Library/Application Support/Pylon: the vault, sign-ins), its SSH sessions, other workspaces\' folders, and writing in ~/.ssh or the Keychain.',
   'That is not the user\'s setting, so never ask them to change it.',
-  'Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was.',
+  'Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was. One refused with only “Permission to use Bash … has been denied” was refused by a rule, not by the user: often words in it were taken for a command. Long text (a brief, a handover, a page) goes in a file with your Write tool, never with cat << in the shell.',
   'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
   'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
   'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',

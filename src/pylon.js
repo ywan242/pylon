@@ -637,8 +637,10 @@ any other, in any workspace.
                                              it's about, then: what the user asked for, in their own
                                              words; what you found (connections and what each can do,
                                              files, limits); what's decided; what's still open. Only
-                                             what you know, no secrets. A long one:
-                                             --handover "$(cat handover.md)"
+                                             what you know, no secrets. A long one: write
+                                             it to a file with your Write tool, not in the
+                                             shell (a command with it in can be refused), and
+                                             give --handover-file <path> instead
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves. Nothing is deleted: its conversation, memory and
                                              files are kept
@@ -2797,7 +2799,7 @@ function makePylon(o) {
       if (under && !up) return { out: `No agent “${under}” to put it under. pyl agents lists them.`, code: 64 };
       // Made by an agent, it gets what that one knows: it would begin cold otherwise, and so would the user.
       if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
-        return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: --handover "$(cat handover.md)". --attach sends a design, note, sheet or file with it.`, code: 64 };
+        return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', handover }, who, ctx);
     }

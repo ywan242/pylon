@@ -171,6 +171,20 @@ function takeFiles(argv) {
   return { rest, files, attach };
 }
 
+// pyl agents new … --handover-file <path>: its words, read here. In a file made with the agent's own
+// Write tool they never pass through the shell, where Claude Code's rules can take them for commands.
+function takeHandover(argv) {
+  const i = argv.findIndex((a) => /^--handover-file(=|$)/.test(a));
+  if (i < 0) return argv;
+  const eq = argv[i].includes('='), given = eq ? argv[i].slice(16) : argv[i + 1];
+  const stop = (why) => { process.stderr.write(`pyl: ${why} No agent was made.\n`); process.exit(64); };
+  if (!given || (!eq && /^--/.test(given))) stop('--handover-file needs a path: --handover-file handover.md.');
+  let text = '';
+  try { text = fs.readFileSync(path.resolve(given.replace(/^~(?=$|\/)/, os.homedir())), 'utf8').trim(); } catch (e) { stop(`Can’t read ${given}: ${e.code === 'ENOENT' ? 'there’s no such file' : e.code === 'EPERM' || e.code === 'EACCES' ? 'it’s closed to you' : e.message}.`); }
+  if (!text) stop(`${given} is empty.`);
+  return argv.slice(0, i).concat(['--handover', text], argv.slice(i + (eq ? 1 : 2)));
+}
+
 // Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
 function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null'); return a.isCharacterDevice() && a.rdev === b.rdev; } catch (e) { return false; } }
 
@@ -201,7 +215,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
   }
   const body = { argv, agent: agent(), task: process.env.PYL_TASK || '', trigger: process.env.PYL_TRIGGER || '', crew: process.env.PYL_CREW || '', turn: process.env.PYL_TURN || '', cwd: process.cwd(), quiet: quiet() };
   if (((argv[0] === 'agents' || argv[0] === 'tasks') && /^(message|msg|say|reply)$/.test(argv[1] || '')) || (argv[0] === 'agents' && /^(new|add|create)$/.test(argv[1] || ''))) {
-    const { rest, files, attach } = takeFiles(argv);
+    const { rest, files, attach } = takeFiles(argv[0] === 'agents' && /^(new|add|create)$/.test(argv[1]) ? takeHandover(argv) : argv);
     if (files.length || attach.length) Object.assign(body, { argv: rest, files, attach });
   }
   if (argv[0] === 'run' || argv[0] === 'call') {
