@@ -113,7 +113,7 @@ class Room extends EventEmitter {
 }
 
 /* ---------- Pairing ---------- */
-const CODE_MS = 10 * 60000, WRONG_MAX = 5, ROUNDS = 4;
+const CODE_MS = 10 * 60000, ROUNDS = 4;
 const makeCode = () => Array.from({ length: 8 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const isCode = (s) => s.length === 8 && [...s].every((c) => LETTERS.includes(c));
@@ -129,16 +129,16 @@ const deviceName = () => {
 };
 
 // The home's side: shows `code`, and waits. o: { relay, name, ask(device) → true | false }
-// 'code' (a new one, after too many wrong tries), 'asking' (device), 'done' ({ key, room, owner, name }), 'end' (why)
+// 'code' (a new one, after a wrong try), 'asking' (device), 'done' ({ key, room, owner, name }), 'end' (why)
 class Offer extends EventEmitter {
-  constructor(o) { super(); this.o = o; this.code = ''; this.wrong = 0; this.on_ = true; }
+  constructor(o) { super(); this.o = o; this.code = ''; this.on_ = true; }
   async start() {
     for (let n = 0; n < 5; n++) {
       const code = makeCode(), room = new Room(this.o.relay, roomOf(code)), owner = b64u(rand(18));
       if (!await room.make(owner)) continue; // someone's code starts the same
       if (!this.on_) { room.remove(owner); return ''; }
       this.drop();
-      this.code = code; this.room = room; this.owner = owner; this.wrong = 0; this.now = null;
+      this.code = code; this.room = room; this.owner = owner; this.now = null;
       this.timer = setTimeout(() => this.end('old'), CODE_MS);
       room.on('note', (m) => this.got(m).catch(() => this.bad()));
       room.listen();
@@ -152,7 +152,8 @@ class Offer extends EventEmitter {
     if (!this.now) return;
     const to = this.now.from; this.now = null;
     this.say({ t: 'bad', to }).catch(() => {});
-    if (++this.wrong >= WRONG_MAX) this.start().catch((e) => this.end(e.message));
+    // Each try shows how far it was right: one try per code, then a new one.
+    this.start().catch((e) => this.end(e.message));
   }
   async got(m) {
     const P = this.now;
@@ -210,7 +211,7 @@ async function join(o) {
   const next = async (t, ms) => {
     for (const end = Date.now() + ms; Date.now() < end && !(o.signal && o.signal.aborted);) {
       const m = got.shift();
-      if (m && m.t === 'bad') throw fail('wrong', WRONG);
+      if (m && m.t === 'bad') throw fail('wrong', 'That code didn’t match. The other Mac shows a new one now.');
       if (m && m.t === 'busy') throw fail('busy', 'Another device is using that code. Try again in a moment.');
       if (m && m.t === t) return m;
       if (m) continue;
@@ -262,6 +263,9 @@ class Link extends EventEmitter {
     // Said soon when this end lost the relay; the other end going quiet shows by LOST_MS.
     this.room.on('down', () => { clearTimeout(this.downT); this.downT = setTimeout(() => { if (!this.room.up) this.lose(); }, DOWN_MS); });
     this.room.on('gone', () => { if (!this.home) this.emit('gone'); });
+    // Events are numbered over all connections: each says, on a new one, the last it had of the other's,
+    // and the rest come again. So none said as a connection dropped is lost, and none comes twice.
+    this.inst = b64u(rand(9)); this.peer = ''; this.evn = 0; this.evin = 0; this.evs = []; this.synced = false; this.mark = 0;
     this.tick = setInterval(() => this.beat(), 2000);
   }
   start() { this.room.listen(); return this; }
@@ -293,7 +297,6 @@ class Link extends EventEmitter {
       if (!T || m.s !== T.s || !same(un(m.m), hmac(this.key, 'welcome', T.s, T.me.pub, String(m.e)))) return;
       this.trying = null;
       this.use(this.session(T.s, T.me.priv, m.e, T.me.pub, String(m.e)));
-      this.send({ hi: 1 });
       return;
     }
     if (m.t !== 'x' && m.t !== 'a') return;
@@ -319,6 +322,8 @@ class Link extends EventEmitter {
     // Whatever a call was waiting for was asked on the last one: it can't come any more.
     this.S = S; this.heard = Date.now(); this.isOpen = true;
     this.failCalls('The connection was lost.');
+    this.synced = false; this.mark = this.evn;
+    this.had();
     this.emit('open', was);
   }
   ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.room.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, 40); }
@@ -330,7 +335,15 @@ class Link extends EventEmitter {
     for (const o of JSON.parse((b[0] & 2 ? zlib.inflateRawSync(whole, { maxOutputLength: 512 << 20 }) : whole).toString('utf8'))) this.on1(o);
   }
   on1(o) {
-    if (o.ev) { this.emit('event', o.ev, o.d); return; }
+    if (o.had) {
+      const h = o.had;
+      if (h.me !== this.peer) { this.peer = h.me; this.evin = 0; }
+      // The other side started anew: what was said to the one before it isn't for it.
+      if (h.of === this.inst) this.evs = this.evs.filter((e) => e.n > h.n); else if (!this.synced) this.evs = this.evs.filter((e) => e.n > this.mark);
+      if (!this.synced) { this.synced = true; for (const e of this.evs) this.send(e); }
+      return;
+    }
+    if (o.ev) { if (o.n <= this.evin) return; this.evin = o.n; this.emit('event', o.ev, o.d); return; }
     if (o.call) {
       const fn = this.fns.get(o.fn), S = this.S;
       Promise.resolve().then(() => { if (!fn) throw new Error(`Unknown: ${o.fn}`); return fn(o.d); })
@@ -344,7 +357,8 @@ class Link extends EventEmitter {
     if (!this.isOpen) return Promise.reject(new Error('The connection was lost.'));
     return new Promise((yes, no) => { const call = this.nextCall++; this.calls.set(call, { yes, no }); this.send({ call, fn, d }); });
   }
-  event(ev, d) { if (this.isOpen) this.send({ ev, d }); }
+  event(ev, d) { if (!this.isOpen) return; const e = { ev, d, n: ++this.evn }; this.evs.push(e); if (this.synced) this.send(e); }
+  had() { this.send({ had: { me: this.inst, of: this.peer, n: this.evin } }); }
   send(o) {
     const S = this.S;
     if (!S) return;
@@ -374,7 +388,7 @@ class Link extends EventEmitter {
   beat() {
     if (this.S && this.isOpen) {
       this.again(RESEND_MS);
-      if (Date.now() - (this.pinged || 0) > PING_MS) { this.pinged = Date.now(); this.send({ hi: 1 }); }
+      if (Date.now() - (this.pinged || 0) > PING_MS) { this.pinged = Date.now(); this.had(); }
       if (Date.now() - this.heard > LOST_MS) this.lose();
     }
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();

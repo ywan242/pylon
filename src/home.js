@@ -35,8 +35,10 @@ class Home extends EventEmitter {
     this.hold = []; // said while the connection was lost, for when it's back
     this.saves = new Map(); // a folder here → where on the other Mac its files go
     this.cover = null;
+    this.sentOver = new Set(); // addresses of messages being written here when it was taken
+    this.left = new Set(); // devices it was taken back from
     this.waits = [];
-    this.held = new Map(); // webContents id → a message being written in it
+    this.held = new Map(); // a page's address → a message being written in it
     this.slept = new Set(); // pages used there since it was taken
     app.on('web-contents-created', (e, wc) => this.watch(wc));
     this.patch();
@@ -81,6 +83,7 @@ class Home extends EventEmitter {
     l.handle('leave', (a) => { if (this.user && this.user.id === d.id) { this.drafts(a && a.drafts); this.drop(false); } return true; });
     l.handle('invoke', using((a) => this.invoke(a)));
     l.handle('get', using((a) => this.get(a)));
+    l.handle('drafts', using((a) => { this.drafts(a.drafts); return true; }));
     l.handle('css', using(() => this.o.css()));
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => {
@@ -119,12 +122,12 @@ class Home extends EventEmitter {
   /* ---------- There, and back ---------- */
   async take(d, link, a) {
     // Its connection came back by itself: not when Pylon was taken here, or by another, meanwhile.
-    const taken = a.auto && (this.user && this.user.id !== d.id ? this.user.name : !this.user && (this.left === d.id || this.o.busyHere()) ? this.o.name() : '');
+    const taken = a.auto && (this.user && this.user.id !== d.id ? this.user.name : !this.user && (this.left.has(d.id) || this.o.busyHere()) ? this.o.name() : '');
     if (taken) return { taken };
-    this.left = '';
-    if (this.user && this.user.id !== d.id) { const was = this.user; await this.saved(was); if (was.link.isOpen) was.link.event('taken', { by: d.name }); }
+    this.left.delete(d.id);
+    if (this.user && this.user.id !== d.id) { const was = this.user; await this.saved(was); was.link.event('taken', { by: d.name }); this.left.add(was.id); }
     // What's typed here and not saved yet is saved first.
-    if (!this.user) await this.o.settle();
+    if (!this.user) { await this.o.settle(); this.sentOver = new Set(this.held.keys()); }
     const again = this.user && this.user.id === d.id && a.boot === BOOT;
     this.user = { id: d.id, name: d.name, link, size: [Math.max(400, a.w | 0), Math.max(300, a.h | 0)], focused: !!a.focused };
     if (!again) this.hold = [];
@@ -137,8 +140,10 @@ class Home extends EventEmitter {
     return { boot: BOOT, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
   }
   // Messages being written there, for their pages here (or on the next Mac).
-  drafts(l) { for (const x of Array.isArray(l) ? l : []) this.held.set(Number(x.v), String(x.text)); }
-  draft(wc) { const t = this.held.get(wc.id) || ''; this.held.delete(wc.id); return t; }
+  // By the page's address: after a new start its number is another's.
+  urlOf(wc) { return (this.nav.get(wc.id) || { url: '' }).url; }
+  drafts(l) { for (const x of Array.isArray(l) ? l : []) { this.sentOver.delete(String(x.url)); if (x.text) this.held.set(String(x.url), String(x.text)); else this.held.delete(String(x.url)); } }
+  draft(wc) { const u = this.urlOf(wc), t = this.held.get(u) || ''; this.held.delete(u); return t; }
   async saved(on) { if (on.link.isOpen) this.drafts(await Promise.race([on.link.call('settle').catch(() => []), new Promise((r) => setTimeout(r, 4000))])); }
   // save: what's typed there is saved first (“Use it here”).
   async drop(save) {
@@ -147,7 +152,8 @@ class Home extends EventEmitter {
     if (save) {
       await this.saved(on);
       if (this.user !== on) return;
-      if (on.link.isOpen) on.link.event('taken', { by: this.o.name() }); else this.left = on.id;
+      on.link.event('taken', { by: this.o.name() });
+      this.left.add(on.id); // it may not have heard: it only comes back by being asked to
     }
     this.user = null;
     this.waits = [];
@@ -155,6 +161,11 @@ class Home extends EventEmitter {
     clearInterval(this.timer);
     if (this.cover) { try { this.o.win().contentView.removeChildView(this.cover); this.cover.webContents.close(); } catch (e) { /* went already */ } this.cover = null; }
     const slept = [...this.slept, ...this.o.views().filter((v) => v.kind === 'shell').map((v) => v.wc)];
+    // What went over from here and was never opened there: its page here still has it, and may have
+    // changed when it's next needed.
+    const went = new Set([...this.slept].filter((wc) => !wc.isDestroyed()).map((wc) => this.urlOf(wc)));
+    for (const u of this.sentOver) if (!went.has(u)) this.held.delete(u);
+    this.sentOver.clear();
     this.slept.clear();
     this.o.back(slept);
     this.emit('change');
@@ -197,7 +208,9 @@ class Home extends EventEmitter {
       }
     };
     walk(win.contentView, 0, 0);
-    const s = JSON.stringify({ list, all: [...mine.keys()].map((wc) => wc.id) });
+    // The layer's own views, on screen or not: cards ask for their place from there.
+    const shells = [...mine.values()].filter((m) => m.kind === 'shell').map((m) => { const b = m.view.getBounds(); return { v: m.wc.id, k: 'shell', f: m.file, b: [b.x, b.y, b.width || 480, b.height || 400], r: 0 }; });
+    const s = JSON.stringify({ list, shells, all: [...mine.keys()].map((wc) => wc.id) });
     if (s === this.last) return;
     this.last = s;
     this.user.link.event('scene', JSON.parse(s));

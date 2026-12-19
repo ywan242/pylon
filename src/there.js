@@ -50,14 +50,29 @@ class There extends EventEmitter {
 
   async take() {
     const [w, h] = this.win.getContentSize();
+    // Only what the home had not saved: it took Pylon back while the connection was down.
+    const loose = this.loose && this.views.size > 0;
     const r = await this.link.call('take', { w, h, boot: this.boot || '', focused: this.win.isFocused(), auto: !!this.was });
     if (r.taken) { this.by = r.taken; this.say('taken'); return; }
     this.was = true;
     this.gone = false;
-    if (this.boot !== r.boot) { for (const id of [...this.views.keys()]) this.forget(id); this.kept.clear(); }
-    // Another start of it, or taken back there meanwhile: its pages begin again.
-    else if (!r.again) for (const id of [...this.views.keys()]) this.forget(id);
-    this.boot = r.boot;
+    if (!r.again) {
+      // Another start of it, or taken back there meanwhile: its pages begin again, once what was typed
+      // in them is saved (a start has other pages: only messages being written go over).
+      const same = this.boot === r.boot;
+      this.boot = r.boot;
+      if (loose) {
+        this.later = {}; this.state = 'on';
+        try { await this.link.call('drafts', { drafts: await this.settle(!same) }); } catch (e) { console.error('There:', e.message); }
+      }
+      for (const id of [...this.views.keys()]) this.forget(id);
+      this.kept.clear(); this.early.clear();
+      const s = this.later && this.later.s;
+      this.later = null;
+      if (!this.link.isOpen) { this.say('lost'); return; }
+      if (s) this.scene(s);
+    }
+    this.loose = true;
     this.home.last = Date.now();
     this.emit('reached', r.name);
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
@@ -116,16 +131,19 @@ class There extends EventEmitter {
     });
   }
   // While the connection is down for a moment, what a page asks waits for it.
-  async call(fn, d) {
+  async call(fn, d) { await this.ready(fn); return this.link.call(fn, d); }
+  async ready(fn) {
     for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) await new Promise((r) => setTimeout(r, 100));
-    return this.link.call(fn, d);
   }
   of(wc) { for (const [v, x] of this.views) if (x.view.webContents === wc) return { v, x }; return null; }
   owns(wc) { return wc === this.over.webContents || [...this.views.values()].some((x) => x.view.webContents === wc); }
   async ask(wc, ch, cmd, arg) {
     const f = this.of(wc);
     if (!f) return null;
-    return unpack(await this.call('invoke', { v: f.v, ch, cmd, arg: pack(await this.carry(f.x, arg)) }));
+    const boot = this.boot, a = pack(await this.carry(f.x, arg));
+    await this.ready('invoke');
+    if (boot !== this.boot) throw new Error('Pylon started again there.'); // its pages have other numbers now
+    return unpack(await this.link.call('invoke', { v: f.v, ch, cmd, arg: a }));
   }
   // A file dropped on a page is named by where it is on this Mac: it goes over, and the page's
   // request names where it is there.
@@ -182,7 +200,10 @@ class There extends EventEmitter {
     else if (name === 'badge') { if (app.dock) app.dock.setBadge(d.n ? String(d.n) : ''); }
   }
   scene(s) {
+    if (this.later) { this.later.s = s; return; }
     const want = [];
+    // Pylon's own layer, always there: cards and the voice bar say themselves when they're to show.
+    for (const it of s.shells || []) if (!this.views.has(it.v)) this.show(this.make(it), it);
     for (const it of s.list) {
       let x = this.views.get(it.v);
       if (!x) x = this.make(it);
@@ -193,6 +214,7 @@ class There extends EventEmitter {
     for (const [v, x] of [...this.views]) {
       if (on.has(v)) continue;
       if (!all.has(v)) { this.forget(v); continue; }
+      if (x.kind === 'shell') { if (this.win.contentView.children.includes(x.view)) this.win.contentView.removeChildView(x.view); continue; }
       if (x.view.getVisible()) { x.view.setVisible(false); x.at = Date.now(); }
     }
     const idle = [...this.views].filter(([v, x]) => !on.has(v) && x.kind === 'page').sort((a, b) => b[1].at - a[1].at);
@@ -261,7 +283,7 @@ class There extends EventEmitter {
     const page = (v) => { const x = this.views.get(v); if (!x || x.view.webContents.isDestroyed()) throw new Error('Not shown'); return x.view.webContents; };
     l.handle('exec', (a) => (a.w ? page(a.v).executeJavaScriptInIsolatedWorld(a.w, [{ code: a.code }]) : page(a.v).executeJavaScript(a.code, a.g)));
     l.handle('shot', async (a) => (await page(a.v).capturePage(a.r || undefined)).toPNG().toString('base64'));
-    l.handle('settle', () => this.settle());
+    l.handle('settle', async () => { const d = await this.settle(); this.loose = false; return d; });
     l.handle('popup', (a) => new Promise((done) => {
       let got = null;
       const tpl = (items) => items.map((i) => (i.t === 'separator' ? { type: 'separator' } : i.r && i.r !== 'undefined' ? { role: i.r, label: i.l || undefined } : { label: i.l, type: i.s ? 'submenu' : i.t, enabled: i.e, checked: i.c, accelerator: i.a || undefined, registerAccelerator: false, submenu: i.s ? tpl(i.s) : undefined, click: () => { got = i.p; } }));
@@ -282,6 +304,7 @@ class There extends EventEmitter {
       const dir = path.dirname(a.to), to = path.join(dir, path.normalize(String(a.rel)));
       if (!to.startsWith(dir + path.sep)) throw new Error('Not allowed');
       const got = this.saving.get(a.to);
+      if (!a.first && !got.includes(to)) throw new Error('Not asked for');
       if (a.first) {
         // Another of that name (the one asked about aside) stays.
         if (to !== a.to && fs.existsSync(to)) throw new Error(`There’s already a file “${path.basename(to)}” there.`);
@@ -304,11 +327,11 @@ class There extends EventEmitter {
     }));
   }
   // What's typed and not saved yet, saved before it's shown somewhere else; messages not sent yet, given.
-  async settle() {
-    await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
+  async settle(draftsOnly) {
+    if (!draftsOnly) await Promise.all([...this.views.values()].filter((x) => x.kind === 'page' && !x.view.webContents.isDestroyed())
       .map((x) => Promise.race([x.view.webContents.executeJavaScript('window.pylonLeave && window.pylonLeave().then(() => 1)').catch(() => {}), new Promise((r) => setTimeout(r, 3000))])));
     const out = [];
-    for (const [v, x] of this.views) if (x.kind === 'page' && !x.view.webContents.isDestroyed()) { const text = await x.view.webContents.executeJavaScript('window.pylonDraft ? window.pylonDraft() : ""').catch(() => ''); if (text) out.push({ v, text: String(text) }); }
+    for (const x of this.views.values()) if (x.kind === 'page' && !x.view.webContents.isDestroyed()) { const text = await x.view.webContents.executeJavaScript('window.pylonDraft ? window.pylonDraft() : null').catch(() => null); if (text !== null && text !== undefined) out.push({ url: x.url, text: String(text) }); }
     return out;
   }
   // The other Pylon goes on alone.

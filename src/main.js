@@ -139,6 +139,9 @@ const winSize = () => (usedThere() ? usedThere().size : win && !win.isDestroyed(
 // In front of the user, here or there.
 const inFront = () => (usedThere() ? usedThere().focused && usedThere().link.isOpen : !!win && !win.isDestroyed() && win.isFocused());
 
+// This Pylon to the front: in place of another Mac's shown here; used from another Mac, it's there already.
+function bringUp() { if (usedThere()) return; if (devices && devices.there) { devices.showHere().catch((e) => console.error('Devices:', e.message)); return; } win.show(); win.focus(); }
+
 const file = (name) => path.join(app.getPath('userData'), name);
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
 function writeJson(name, value) {
@@ -2264,7 +2267,7 @@ function notifyAway(title, body, taskId) {
     const n = devices.home.note({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) });
     n.on('click', () => {
       if (!win) return;
-      win.show(); win.focus();
+      bringUp();
       const t = taskId && conns.task(taskId);
       if (t) { if (t.ws && t.ws !== wsNow() && workspaces.get(t.ws)) switchWs(t.ws); openTask(t.id); }
     });
@@ -2838,7 +2841,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       const { Notification } = require('electron');
       if (Notification.isSupported()) {
         notice = devices.home.note({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
-        notice.on('click', () => { win.show(); win.focus(); if (tab && tabs.get(tab.id)) showTab(tab, taskId); });
+        notice.on('click', () => { bringUp(); if (tab && tabs.get(tab.id)) showTab(tab, taskId); });
         notice.show();
       }
     } catch (e) { /* no notifications */ }
@@ -3919,7 +3922,7 @@ async function runTrigger(t, events, why, ws) {
     const { Notification } = require('electron');
     if (Notification.isSupported()) {
       const n = devices.home.note({ title: c.name, body });
-      n.on('click', () => { if (!win) return; win.show(); win.focus(); if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
+      n.on('click', () => { if (!win) return; bringUp(); if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
       n.show();
     }
     return { ok: true, result: 'Told you' };
@@ -4564,7 +4567,7 @@ function voiceShow(what) {
   else if (conns.task(w)) openTask(w);
   else if (conns.get(w)) showSource(w);
   else return `Nothing called “${w}”: use a connection's id (connections), a task's id, or apps, connections, settings, setup.`;
-  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+  if (win && !win.isDestroyed()) bringUp();
   return `Showing ${conns.task(w) ? 'the task ' + taskName(conns.task(w)) : conns.get(w) ? conns.get(w).name : k}.`;
 }
 // What voice does, to the window (the mic) and the bar: a tool's task by its name.
@@ -8832,7 +8835,7 @@ async function pageAsked(e, cmd, arg) {
 const shellFile = (wc) => (wc === ui.webContents ? 'index.html' : wc === note.webContents ? 'note.html' : 'voicebar.html');
 function mineViews() {
   if (!ui) return [];
-  const out = [ui, note, vbar].filter((v) => v && !v.webContents.isDestroyed()).map((v) => ({ wc: v.webContents, kind: 'shell', file: shellFile(v.webContents) }));
+  const out = [ui, note, vbar].filter((v) => v && !v.webContents.isDestroyed()).map((v) => ({ wc: v.webContents, view: v, kind: 'shell', file: shellFile(v.webContents) }));
   if (tabs) for (const t of [...tabs.all(), ...tabs.leaving]) if (!t.away && !t.build && !t.wc.isDestroyed() && kindOf(t) !== 'web') out.push({ wc: t.wc, view: t.view, kind: 'page' });
   if (floatView && !floatView.webContents.isDestroyed()) out.push({ wc: floatView.webContents, view: floatView, kind: 'page' });
   for (const O of commentOver.values()) if (!O.wc.isDestroyed()) out.push({ wc: O.wc, view: O.view, kind: 'page' });
@@ -8857,7 +8860,7 @@ function makeDevices() {
       get: (scheme, req) => (scheme === 'app' ? (apps ? apps.serve(req) : new Response('', { status: 404 })) : internal(req)),
       layout: () => { layout(); stack(); },
       settle: async () => { if (voice) voice.stop(); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t)));
-        for (const t of tabs.all()) if (kindOf(t) === 'task' && !t.wc.isDestroyed()) { const text = await Promise.race([t.wc.executeJavaScript('window.pylonDraft ? window.pylonDraft() : ""').catch(() => ''), new Promise((r) => setTimeout(r, 1000))]); if (text) devices.home.held.set(t.wc.id, String(text)); }
+        for (const t of tabs.all()) if (kindOf(t) === 'task' && !t.wc.isDestroyed()) { const text = await Promise.race([t.wc.executeJavaScript('window.pylonDraft ? window.pylonDraft() : null').catch(() => null), new Promise((r) => setTimeout(r, 1000))]); if (typeof text === 'string') devices.home.drafts([{ url: devices.home.urlOf(t.wc), text }]); }
         own(); },
       back: (slept) => { if (voice) voice.stop(); own(); for (const wc of slept) if (!wc.isDestroyed()) wc.reload(); note.webContents.once('did-finish-load', notesAgain); layout(); stack(); pushState(); applyAppearance(); },
       fresh: (wc) => { if (wc === note.webContents) notesAgain(); else pushState(); },
