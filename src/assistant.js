@@ -35,23 +35,23 @@ function giveTo(id, reach, gave) {
   return Object.assign({}, gave, { [id]: { reach } });
 }
 
-// Whether a word of Assistant's to x answers what x last wrote: nothing was sent to x since, and the
-// user has said nothing since (in a turn that isn't the user's, what they said is about other things).
-// It's no job then, and gives x no more than its own workspace.
+// Whether what Assistant writes to x goes to one that wrote to it: no job then, and x gets only what
+// its own workspace has. In a turn that reaches everything: whatever it sends x since x wrote, until
+// the user says something. In one for an agent: the answer to what x last wrote.
 function isReply(steps, x, reach) {
   for (const s of (steps || []).slice().reverse()) {
-    if (s.kind === 'sent' && s.to && s.to.id === x) return false;
+    if (s.kind === 'sent' && s.to && s.to.id === x && reach !== ALL) return false;
     if (s.kind !== 'you' || s.wait || s.by === 'pylon') continue;
     if (!s.from) { if (reach === ALL) return false; continue; }
     if (s.from.id === x) return true;
   }
   return false;
 }
-// Answered: what x writes from then on is its own.
-function answered(id, gave) {
-  if (!(gave || {})[id]) return gave;
-  const left = Object.assign({}, gave); delete left[id];
-  return left;
+// A word back to x, on a job that's still going on (x asked something, say): the job stays open, so
+// x's next answer is worked on with the same reach. One of x's own asking opens nothing.
+function goesOn(id, reach, gave) {
+  const g = (gave || {})[id];
+  return g && g.turn && g.reach === reach ? Object.assign({}, gave, { [id]: { reach } }) : gave;
 }
 
 // Queued messages that can go together: one turn has one reach. upTo: the one Send now was pressed
@@ -102,4 +102,4 @@ function jobNow(s, x, me) {
   return x.status === 'failed' || x.status === 'stopped' ? { state: x.status, ms: 0 } : { state: 'quiet' };
 }
 
-module.exports = { ALL, reachOf, fromTask, giveTo, isReply, answered, together, takeWs, placesOf, jobNow };
+module.exports = { ALL, reachOf, fromTask, giveTo, isReply, goesOn, together, takeWs, placesOf, jobNow };

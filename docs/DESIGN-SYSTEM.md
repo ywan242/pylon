@@ -250,10 +250,11 @@ the right.
 
 **A job handed over** (`.sent.job`, Assistant's page). Who has it, its workspace in `--text-faint`, the
 job in a few words, and how it's going at the right: Queued, Working with the time (from a minute on),
-Needs you, No answer yet (its turn is over, it has not written back), Done, Stopped, Failed (`--bad`). The same row stays where it was said and only its state
-changes; Needs you, No answer yet and Failed have an Open button. The job's words are cut first, the state never. A
-click unfolds what was sent. An agent that works in more than one workspace says which at the end of
-its row of steps, after a hairline ("Acme shop", "2 workspaces"), and on the cards of what it made.
+Needs you, No answer yet (its turn is over, it has not written back), Done, Stopped, Failed (`--bad`).
+The same row stays where it was said and only its state changes; Needs you, No answer yet and Failed
+have an Open button. The job's words are cut first, the state never. A click unfolds what was sent.
+An agent that works in more than one workspace says which at the end of its row of steps, after a
+hairline ("Acme shop", "2 workspaces"), and on the cards of what it made.
 
 **A first screen** (`.aintro`): what it's for in one title and one sentence, then up to three things to
 try, as rows that put their words in the box (nothing is sent until the person does).
