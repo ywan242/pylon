@@ -191,7 +191,7 @@ function kindOf(t) {
   return m ? m[1] : 'web';
 }
 function param(t, k) { try { return new URL(t.wc.getURL() || t.wanted).searchParams.get(k) || ''; } catch (e) { return ''; } }
-// A task's page (?id=), or the page that starts one (?conn=, the connection it was opened from).
+// A task's page (a start page, of a workspace with no agent yet, has no id).
 const isTask = (t) => !!t && kindOf(t) === 'task' && !!param(t, 'id');
 function connOfTab(t) {
   const k = kindOf(t);
@@ -7035,7 +7035,11 @@ async function shotNote(rel, store) {
   return f;
 }
 const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
-const openTask = (id) => openPage(`browser://task/?id=${encodeURIComponent(id)}`);
+const openTask = (id) => {
+  const t = openPage(`browser://task/?id=${encodeURIComponent(id)}`);
+  for (const x of tabs.all().slice()) if (x !== t && kindOf(x) === 'task' && !param(x, 'id')) setImmediate(() => { if (tabs.get(x.id) && tabs.active !== x) tabs.close(x.id); }); // a start page is done with
+  return t;
+};
 const startPage = () => openPage('browser://task/'); // a workspace with no agent yet: how to start
 
 async function connCheck(c) {
@@ -7523,8 +7527,7 @@ async function pageCommand(t, cmd, arg) {
     case 'choose-conns': send('choose-conns', { ws: wsNow() }); return true;
     case 'new-agent': send('agent-window', { ws: wsNow() }); return true;
     // What a workspace with no agent yet shows: null once it has one.
-    // (The start page it came from is done with.)
-    case 'ws-home': openHome(); if (t && isTask(t) && !param(t, 'id') && tabs.active !== t) setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true;
+    case 'ws-home': openHome(); return true;
     case 'ws-start': {
       const id = wsNow();
       if (!wsEmpty(id)) return null;
