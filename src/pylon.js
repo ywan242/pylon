@@ -409,8 +409,14 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
                                              (--out: into a file, however long; --all: also what's
                                              around the main part, like menus and sidebars)
   pyl web <conn> find "<words>"              elements matching, with refs
+  pyl web <conn> do '<step>' '<step>' …      several steps at once, each written as its own command:
+                                             do 'type "Email" "ann@x.com"' 'click "Next"' 'wait "Inbox"'.
+                                             Much faster than one command each. It stops where one
+                                             fails, and says what changed on the page at the end
   pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
-  pyl web <conn> type <ref> "<text>" [--clear] [--submit]
+                                             (click, type, select and key also say what changed on the
+                                             page, so there's no need to read it after; --quiet: not)
+  pyl web <conn> type <ref|"field"> "<text>" [--clear] [--submit]
                                              --clear replaces what the field holds (code editors too);
                                              --submit presses Enter after
   pyl web <conn> type <ref> --file <path> [--clear]   long text (a policy, a script) from a file
@@ -746,6 +752,8 @@ function classifyApi(method, p) {
   return 'change';
 }
 
+// A step in do, as its words: click "Sign in" → click, Sign in.
+const stepWords = (s) => [...String(s).matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(["\\])/g, '$1') : m[2] !== undefined ? m[2] : m[3]));
 function makePylon(o) {
   const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
@@ -1171,7 +1179,8 @@ function makePylon(o) {
   // A control by its ref, or by its words: of the matches, the one a person would click: enabled
   // before disabled (a breadcrumb that says "Create policy" is not the button that does), the
   // exact words, then a control.
-  async function refFor(conn, tab, target, who, ctx) {
+  // field: it's to be filled in, so only something that can be.
+  async function refFor(conn, tab, target, who, ctx, field) {
     if (/^ref_\d+$/.test(target)) return target;
     const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }));
     const want = target.trim().toLowerCase();
@@ -1180,8 +1189,8 @@ function makePylon(o) {
       return (/\[disabled/.test(l) ? 0 : 8) + ((m[2] || '').trim().toLowerCase() === want ? 4 : 0)
         + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' ? 1 : 0);
     };
-    const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l)).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
-    if (!best) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
+    const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l) && (!field || /^-\s+(textbox|searchbox|combobox|spinbutton|listbox|checkbox|radio|switch|slider|textarea|input|select|date|time|color)/i.test(l.trim()))).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
+    if (!best) throw new Error(`Nothing on the page matches “${target}”${field ? ' that can be filled in' : ''}. Try pyl web ${conn.id} find "<words>".`);
     return best.l.match(/\[(ref_\d+)\]/)[1];
   }
 
@@ -1368,8 +1377,59 @@ function makePylon(o) {
       return said && r && typeof r.out === 'string' ? Object.assign({}, r, { out: r.out + said }) : said && r && Array.isArray(r.content) ? Object.assign({}, r, { content: r.content.concat([{ type: 'text', text: said.trim() }]) }) : r;
     } finally { tab.onAsk = before; tab.agents--; tab.agentAt = Date.now(); tab.holdPrint(false); }
   }
+  /* Several steps in one command, and what came of them: an agent's every turn costs seconds, the page's work hardly any. */
+  // The page as read shows it, without its first lines ('' when it can't be read now).
+  const outlineOf = async (tab, who, ctx) => {
+    const r = await Promise.race([tools.call('read_page', { tab_id: tab.id }, { who, task: ctx.taskTitle }).catch(() => null), sleep(2500)]);
+    return r && !r.isError ? out_body(textOf(r)) : '';
+  };
+  const docOf = (tab) => `${tab.id} ${tab.domReady}`; // another page's refs aren't this one's
+  function whatChanged(was, now, sameDoc, id) {
+    const cut = (s, n) => (s.length > n ? `${s.slice(0, s.lastIndexOf('\n', n) > 0 ? s.lastIndexOf('\n', n) : n)}\n… (${s.length - n} more characters: pyl web ${id} read)` : s);
+    if (!now) return '';
+    if (!sameDoc || !was) return `\nThe page now:\n${cut(now, 6000)}`;
+    const left = new Map(), lines = (s) => s.split('\n').filter((l) => l.trim());
+    for (const l of lines(was)) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
+    const added = [], all = lines(now);
+    for (const l of all) { const n = left.get(l.trim()) || 0; if (n) left.set(l.trim(), n - 1); else added.push(l); }
+    const gone = [...left].flatMap(([l, n]) => Array(n).fill(l));
+    if (!added.length && !gone.length) return '\nNothing on the page changed, so far.';
+    if (added.length > 20 && added.length > all.length * 0.6) return `\nThe page now:\n${cut(now, 6000)}`;
+    return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
+  }
+  const maySee = (conn, ctx) => { const t = ctx.task && conns.task(ctx.task); return !asksFirst(t && t.mode, conn, 'read'); };
+  const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
+  async function doSteps(conn, steps, who, ctx) {
+    const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
+    if (!list.length) return { out: `pyl web ${conn.id} do 'type "Email" "ann@example.com"' 'click "Next"' 'wait "Welcome"': each step in quotes, as the command after pyl web ${conn.id}.`, code: 64 };
+    if (bad >= 0) return { out: `Nothing was done: step ${bad + 1} (“${steps[bad]}”) can't be in do. Steps: ${[...STEPS].join(', ')}.`, code: 64 };
+    const tab0 = await ensureWebTab(conn), doc = docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
+    const said = [];
+    let code = 0, tab = tab0;
+    for (let i = 0; i < list.length && !code; i++) {
+      const a = list[i], at = `${i + 1}. `;
+      tab = await ensureWebTab(conn);
+      // Refs were read on the page before: on this one the same number is something else.
+      if (docOf(tab) !== doc && a.slice(1, a[0] === 'upload' || a[0] === 'click' || a[0] === 'type' || a[0] === 'select' || a[0] === 'scroll' ? 2 : 0).some((x) => /^ref_\d+$/.test(x))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
+      let r = null;
+      // What a step needs may still be on its way: looked for again, for up to 5 s.
+      for (const until = Date.now() + 5000; ;) {
+        try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: 1, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
+        if (!r.none || Date.now() > until) break;
+        await sleep(200);
+      }
+      said.push(at + String(r.out || '').trim());
+      code = r.code || 0;
+      if (code && i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`);
+    }
+    tab = await ensureWebTab(conn);
+    const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
+    const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), docOf(tab) === doc, conn.id) : '';
+    return { out: said.join('\n') + more, code };
+  }
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
+    if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
     if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
@@ -1431,9 +1491,10 @@ function makePylon(o) {
       // --file <path>: long text (a policy, a script) from a file, not through the shell's quoting.
       args.ref = rest[0]; args.text = fromFile ? bodyArg('@' + fromFile, ctx) : rest.slice(1).join(' '); if (flags.includes('--submit')) args.submit = true;
       if (flags.includes('--clear')) args.clear = true; // replace what's in the field, not add to it
-      if (!/^ref_\d+$/.test(args.ref || '')) throw new Error('pyl web <conn> type <ref> "<text>" (or --file <path>): get refs with read or find.');
+      if (!args.ref || (rest.length < 2 && !fromFile)) throw new Error('pyl web <conn> type <ref|"field"> "<text>" (or --file <path>): get refs with read or find.');
+      args.ref = await refFor(conn, tab, args.ref, who, ctx, true);
       detail = `Type “${args.text.slice(0, 60)}”`;
-    } else if (action === 'select') { args.ref = rest[0]; args.value = rest.slice(1).join(' '); }
+    } else if (action === 'select') { args.ref = await refFor(conn, tab, rest[0] || '', who, ctx, true); args.value = rest.slice(1).join(' '); }
     else if (action === 'click') {
       const target = rest.join(' ');
       if (!target) throw new Error('pyl web <conn> click <ref|"text">');
@@ -1468,18 +1529,20 @@ function makePylon(o) {
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
     }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
+    const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
+    const doc = docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
     const since = Date.now();
     let r = await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
     if (r.asking) return { out: r.out, code: 4 };
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
-      await sleep(400);
-      opened = followTab(conn, tab, since);
+      for (let i = 0; i < 4 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
       tab.actAt = opened ? 0 : since;
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});
-        return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now (read it next); when it closes, they go back to ${tab.id}.`, code: r.isError ? 1 : 0 };
+        return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now; when it closes, they go back to ${tab.id}.${tell ? whatChanged('', await outlineOf(opened, who, ctx), false, conn.id) : ' Read it next.'}`, code: r.isError ? 1 : 0 };
       }
     }
     // The click closed its own tab (a popup's Close, a sign-in window that finished).
@@ -1501,6 +1564,7 @@ function makePylon(o) {
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
     if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
+    if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), docOf(tab) === doc, conn.id);
     const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
     if (waited) out = `${conn.name} asked for a sign-in; the user signed in, and Pylon keeps the session.\n` + out;
@@ -4214,14 +4278,6 @@ function makePylon(o) {
     }
     return { out: VAULT_USAGE, code: 64 };
   }
-  // The ref of an element by ref or by its text, as click takes it.
-  async function refFor(conn, tab, target, who, ctx) {
-    if (/^ref_\d+$/.test(target)) return target;
-    const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 1 }, { who, task: ctx.taskTitle }));
-    const m = found.match(/\[(ref_\d+)\]/);
-    if (!m) throw new Error(`Nothing on the page matches “${target}”. Try pyl web ${conn.id} find "<words>".`);
-    return m[1];
-  }
   // Click what starts a download; Pylon catches the file. A key or an AWS access key file
   // goes into the vault (the user is asked); anything else is saved, and its path printed.
   async function download(conn, argv, who, ctx) {
@@ -4311,4 +4367,4 @@ function commandList() {
 
 // App Builder's help is pyl apps'.
 APP_HELP.builder = AREA_HELP.apps;
-module.exports = { makePylon, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };
+module.exports = { makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

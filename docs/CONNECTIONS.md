@@ -11,3 +11,13 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on. An agent that only saved
   a connection, and never reported, isn't setting it up any more.
+
+## Speed: an agent's turns cost more than the page
+
+An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl web` saves turns:
+- `pyl web <conn> do '<step>' '<step>' …` runs several steps in one command. Each goes the same way as a command of its own (approvals too); it stops at the first that fails.
+- click, type, select and key say what changed on the page, so it needn't be read after.
+- An act is over when the page is: no load, no request it started, no change for a moment (`settle` in src/tools.js), never a fixed sleep.
+- A ref belongs to the page it was read on; `do` refuses one from the page before.
+
+The same for trying Pylon itself: `pyl pylon test do`, `test wait`, `test text` (src/improve.js).

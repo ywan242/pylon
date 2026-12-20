@@ -97,8 +97,8 @@ function makeImprove(o) {
     const p = T.proc;
     if (p.pid) noted(p.pid);
     p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); T.proc = null; });
-    for (let i = 0; i < 60; i++) {
-      await sleep(500);
+    for (const until = Date.now() + 30000; Date.now() < until;) {
+      await sleep(100);
       if (!T.proc) return `The test copy closed while starting. What it printed:\n${T.logs.slice(-60).join('\n')}`;
       try { const ts = await targets(); if (ts.length) return `The test copy is running, with its own data (${testData.replace(require('os').homedir(), '~')}${fresh ? ', fresh' : ''}).\n${await pagesText()}`; } catch (e) { /* not yet */ }
     }
@@ -118,7 +118,7 @@ function makeImprove(o) {
     const left = pids().filter((x) => !(T.proc && T.proc.pid === x.pid) && ours(x));
     const tell = (sig) => { for (const x of left.filter(ours)) { try { process.kill(x.pid, sig); } catch (e) { /* gone */ } } };
     tell('SIGTERM');
-    for (let i = 0; i < 20 && left.some(ours); i++) await sleep(250);
+    for (let i = 0; i < 50 && left.some(ours); i++) await sleep(100);
     if (left.some(ours)) { tell('SIGKILL'); await sleep(500); }
     keepPids(pids().filter(ours));
     return left.map((x) => x.pid);
@@ -171,6 +171,8 @@ function makeImprove(o) {
       return v === undefined ? '(nothing)' : typeof v === 'string' ? v : JSON.stringify(v, null, 1);
     });
   }
+  // A picture needs the screen on: asleep or locked, macOS draws nothing, and waiting longer doesn't help.
+  const drawn = (p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('No picture in 10 s: the Mac\'s screen may be asleep or locked. What the page says still works: pyl pylon test text <page>.')), 10000); })]).finally(() => clearTimeout(t)); };
   const shotPath = (dir) => {
     // A folder of their own: the conversation shows the user each file at the top of the task's.
     const to = dir ? path.join(dir, 'Test pictures') : shots;
@@ -203,7 +205,7 @@ function makeImprove(o) {
         for (const p of d.parts) { const im = new Image(); im.src = p.img; await im.decode(); g.drawImage(im, p.x, p.y, p.width, p.height); }
         return cv.toDataURL('image/png');
       })()`;
-      const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+      const r = await drawn(send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }));
       if (r.result && r.result.exceptionDetails) throw new Error('Error: ' + ((r.result.exceptionDetails.exception || {}).description || r.result.exceptionDetails.text));
       return r.result && r.result.result ? r.result.result.value : '';
     });
@@ -241,6 +243,29 @@ function makeImprove(o) {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), what: el.tagName.toLowerCase() + (el.innerText ? ' “' + el.innerText.trim().slice(0, 40) + '”' : '') };
   })()`;
+  // Until the page has been still for a moment (ms at most).
+  async function settled(t, ms) {
+    await sleep(120);
+    await Promise.race([sleep(ms - 120), evaluate(t.id, `new Promise((r) => { let w = setTimeout(r, 120); new MutationObserver(() => { clearTimeout(w); w = setTimeout(r, 120); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); })`).catch(() => {})]);
+  }
+  // What a page says, as the user reads it.
+  async function text(q) {
+    const v = await evaluate((await find(q)).id, '(document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").trim()');
+    return v.length > 8000 ? v.slice(0, 8000) + `\n… (${v.length - 8000} more characters)` : v || '(no words on it)';
+  }
+  // Until a page shows these words (or js is true on it): instead of a sleep, which is too long or too short.
+  async function waitFor(q, want, o) {
+    if (!want) throw new Error('Say what for: words on the page, or --js "<javascript that becomes true>".');
+    const max = Math.min(Math.max(Number(o.secs) || 10, 1), 25) * 1000, from = Date.now();
+    const js = o.js ? `(async () => !!(await (${want}\n)))()` : `!!document.body && document.body.innerText.toLowerCase().includes(${JSON.stringify(want.toLowerCase())})`;
+    let why = '';
+    for (;;) {
+      try { const r = await Promise.race([evaluate((await find(q)).id, js), sleep(Math.max(from + max - Date.now(), 200)).then(() => 'no answer')]); if (r === 'true') return `There after ${((Date.now() - from) / 1000).toFixed(1)} s: ${want.slice(0, 120)}`; why = /^Error|no answer/.test(r) ? r.split('\n')[0] : ''; } catch (e) { why = e.message.split('\n')[0]; }
+      if (Date.now() - from >= max) break;
+      await sleep(80);
+    }
+    throw new Error(`Not there after ${max / 1000} s: ${want.slice(0, 120)}${why ? ` (${why})` : ''}\n${why ? '' : 'The page says:\n' + (await text(q).catch((e) => e.message)).slice(0, 1200)}`.trim());
+  }
   async function click(q, args, o) {
     let t, x, y, what = '';
     const nums = args.length >= 2 && args.slice(0, 2).every((a) => /^-?\d+(\.\d+)?$/.test(a));
@@ -249,8 +274,15 @@ function makeImprove(o) {
       const sel = args.join(' ').trim();
       if (!sel) throw new Error('Say where: <x> <y>, or a selector or words on it.');
       if (q === 'window') throw new Error('On the window, click a point (<x> <y>); to click words, name the page (pyl pylon test pages).');
-      t = await find(q);
-      const r = JSON.parse(await evaluate(t.id, LOCATE(sel)) || 'null');
+      // It may still be on its way: looked for again, for up to 3 s.
+      let r = null;
+      for (const until = Date.now() + 3000; ;) {
+        t = await find(q);
+        const got = await evaluate(t.id, LOCATE(sel));
+        r = /^(Error: |\(nothing\)$)/.test(got) ? null : JSON.parse(got || 'null');
+        if (r || Date.now() > until) break;
+        await sleep(150);
+      }
       if (!r) throw new Error(`Nothing on the page matches “${sel}”.`);
       ({ x, y, what } = r);
     }
@@ -263,7 +295,7 @@ function makeImprove(o) {
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: n });
       }
     });
-    await sleep(o.hover ? 300 : 800); // a page it opens has a moment to load
+    await settled(t, o.hover ? 300 : 800); // what it opens has a moment to load
     return `${o.hover ? 'Moved to' : o.double ? 'Double-clicked' : o.right ? 'Right-clicked' : 'Clicked'} ${what ? what + ' at ' : ''}${x}, ${y} on ${t.url.slice(0, 80)}. pyl pylon test shot window to see what happened.`;
   }
   const KEYS = {
@@ -291,7 +323,7 @@ function makeImprove(o) {
       await send('Input.dispatchKeyEvent', Object.assign({ type: ev.text ? 'keyDown' : 'rawKeyDown', modifiers }, ev));
       await send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp', modifiers }, ev, { text: undefined }));
     });
-    await sleep(300);
+    await settled(t, 300);
     return `Pressed ${combo} on ${t.url.slice(0, 80)}. pyl pylon test shot window to see what happened.`;
   }
   async function type(q, text) {
@@ -315,8 +347,8 @@ function makeImprove(o) {
       let v = '';
       if (js) { const r = await send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true, userGesture: true }); v = r.result && r.result.exceptionDetails ? 'Error: ' + ((r.result.exceptionDetails.exception || {}).description || '') : JSON.stringify(r.result && r.result.result ? r.result.result.value : '') || ''; await sleep(700); }
       await send('Emulation.setDeviceMetricsOverride', { width: w || 1200, height: h || 820, deviceScaleFactor: 1, mobile: false });
-      const s = await send('Page.captureScreenshot', { format: 'png' });
-      await send('Emulation.clearDeviceMetricsOverride');
+      const s = await drawn(send('Page.captureScreenshot', { format: 'png' }));
+      await drawn(send('Emulation.clearDeviceMetricsOverride')).catch(() => {});
       if (!s.result || !s.result.data) throw new Error('No picture came back.');
       fs.writeFileSync(out, Buffer.from(s.result.data, 'base64'));
       return v;
@@ -418,7 +450,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, evaluate, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, versions, sync, afterStart, started };
 }
 

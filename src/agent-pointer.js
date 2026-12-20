@@ -10,7 +10,7 @@ const SCRIPT = String.raw`(() => {
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = '<style>'
     + ':host{all:initial}'
-    + '.p{position:fixed;left:0;top:0;transform:translate(-100px,-100px);transition:transform .32s cubic-bezier(.3,.7,.2,1),opacity .3s;opacity:0;will-change:transform}'
+    + '.p{position:fixed;left:0;top:0;transform:translate(-100px,-100px);transition:transform .18s cubic-bezier(.3,.7,.2,1),opacity .3s;opacity:0;will-change:transform}'
     + '.p svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}'
     + '.tag{position:absolute;left:16px;top:18px;white-space:nowrap;font:600 11px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#E8572B;padding:4px 7px;border-radius:9px;box-shadow:0 1px 3px rgba(0,0,0,.25)}'
     + '.tag kbd{font:600 10.5px ui-monospace,Menlo,monospace;background:rgba(255,255,255,.22);border-radius:4px;padding:1px 5px;margin-left:5px}'
@@ -49,7 +49,7 @@ const SCRIPT = String.raw`(() => {
       const far = Math.hypot(nx - x, ny - y) > 2 || first;
       x = nx; y = ny;
       later();
-      return new Promise((r) => setTimeout(r, far ? 340 : 0));
+      return new Promise((r) => setTimeout(r, far ? 200 : 0));
     },
     click(cx, cy) {
       mount();

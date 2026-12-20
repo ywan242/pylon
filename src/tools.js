@@ -222,9 +222,19 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     return Object.assign({}, p, { covered: p.covered || top });
   }
 
+  // Until what was done has had its effect: no page loading, no call of the page's own still out (those it
+  // made since), and nothing on it changing for a moment. As short as the page lets it be, 1.5 s at most.
+  const QUIET = `new Promise((y) => { let t = 0; const end = () => { m.disconnect(); clearTimeout(t); clearTimeout(top); y(1); }; const m = new MutationObserver(() => { clearTimeout(t); t = setTimeout(end, 80); }); m.observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); t = setTimeout(end, 80); const top = setTimeout(end, 300); })`;
   async function settle(t, before) {
-    await sleep(350);
-    if (t.wc.isLoading()) await t.waitLoad(12000);
+    const since = Date.now() - 60, until = since + 1500;
+    await sleep(60);
+    while (!t.wc.isDestroyed()) {
+      if (t.wc.isLoading()) { await t.waitLoad(12000); if (!t.wc.isDestroyed() && Date.now() < until) await Promise.race([t.evalIsolated(QUIET, 'pylon-tools').catch(() => 0), sleep(400)]); break; }
+      const out = () => [...t.reqs.values()].some((r) => !r.done && r.time >= since && /^(fetch|xhr)$/i.test(r.type));
+      if (!out()) { await Promise.race([t.evalIsolated(QUIET, 'pylon-tools').catch(() => 0), sleep(400)]); if (t.wc.isDestroyed() || (!t.wc.isLoading() && !out())) break; }
+      if (Date.now() > until) break;
+      await sleep(40);
+    }
     return t.url !== before ? `\nThe page is now ${t.url}` : '';
   }
 
@@ -468,8 +478,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     t.stayed = false;
     const was = a.ref ? await page(t, `__cb.state(${JSON.stringify(a.ref)})`) : {};
     if (was.off) throw new ToolError(`${p.desc} is disabled, so clicking it does nothing. Something else on the page has to be done first (a field to fill in, a box to tick).`);
-    await POINTER.move(t, p.x, p.y, c.who);
-    p = await aim(t, a, p);
+    const glide = POINTER.move(t, p.x, p.y, c.who);
+    p = await aim(t, a, p); await glide;
     POINTER.click(t, p.x, p.y);
     // A file picker it opens is the user's Mac's, which an agent can't use: caught, and said.
     const chooser = await t.catchChooser(a.ref && await sessionOf(t, a.ref)).catch(() => null), began = Date.now();
@@ -505,8 +515,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       // A date, a time, a colour: the whole value at once, as its picker would put it.
       if (kind.set) return txt(await page(t, `__cb.setValue(${JSON.stringify(a.ref)}, ${JSON.stringify(text.trim())})`) + '.');
       let p = await target(t, a);
-      await POINTER.move(t, p.x, p.y, c.who);
-      p = await aim(t, a, p);
+      const glide = POINTER.move(t, p.x, p.y, c.who);
+      p = await aim(t, a, p); await glide;
       POINTER.click(t, p.x, p.y);
       await clickAt(t, p.x, p.y, {});
       desc = p.desc;
@@ -515,13 +525,13 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       if (a.clear) { await page(t, `__cb.select(${JSON.stringify(a.ref)})`); await page(t, `__cb.ready(${JSON.stringify(a.ref)})`); await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
       held = (await page(t, `__cb.ready(${JSON.stringify(a.ref)})`)).held;
     } else if (a.clear) { await pressKey(t, 'cmd+a'); await pressKey(t, 'Backspace'); }
-    // Typed a few letters at a time, so it can be watched (about a second, however long).
+    // Typed a few letters at a time, so it can be watched (a third of a second, however long).
     await POINTER.field(t);
     await POINTER.typing(t, true);
-    const step = Math.max(1, Math.ceil(text.length / 40));
+    const step = Math.max(1, Math.ceil(text.length / 16));
     for (let i = 0; i < text.length; i += step) {
       await soon(t.cdp('Input.insertText', { text: text.slice(i, i + step) }), 5000);
-      if (i + step < text.length) await sleep(22);
+      if (i + step < text.length) await sleep(20);
     }
     POINTER.typing(t, false);
     const before = t.url;

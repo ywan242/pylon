@@ -86,7 +86,7 @@ const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
-const { makePylon, signInUrl, commandList, AREA_HELP } = require('./pylon');
+const { makePylon, stepWords, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const VOICE = require('./voice');
 const { serveFile, mediaType } = require('./serve-file');
 const SSHCONF = require('./ssh-config');
@@ -3644,6 +3644,7 @@ const TASK_SYSTEM = [
   'Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was. One refused with only “Permission to use Bash … has been denied” was refused by a rule, not by the user: often words in it were taken for a command. Long text (a brief, a handover, a page) goes in a file with your Write tool, never with cat << in the shell.',
   'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
   'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
+  'On a website, every command is a turn of yours, and turns are what takes time: do in one command what you already know (`pyl web <conn> do \'type "Email" "…"\' \'click "Next"\' \'wait "Inbox"\'`). Click, type, select, key and do say what changed on the page, so don\'t read it again or take a picture to see. Wait for what you expect (wait "Saved"), never a fixed time.',
   'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
   'then `pyl web <conn> requests` shows the calls it made and `pyl web <conn> request <id>` one in detail with its response. Then write code:',
   '`pyl run <conn> script.py` runs your script with PYL_URL set, and {PYL_URL}/<path> is the site (or API) at that path, called signed in',
@@ -4147,7 +4148,7 @@ function improvePrompt(im) {
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
-4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test logs. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test text <page> for what it says; pyl pylon test wait <page> "<words>" (or --js "<javascript>") until it's there, never a sleep; pyl pylon test logs. Do the steps you already know in one command, pyl pylon test do '<step>' '<step>' …: each turn of yours takes longer than all of them, and text is quicker than a picture when the look isn't the question. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
    Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
@@ -4206,7 +4207,12 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
                                              a picture of a page, or of the whole window as it's seen
+  pyl pylon test text <page>                 what the page says (quicker than a picture)
   pyl pylon test eval <page> "<js>"
+  pyl pylon test wait <page> "<words>" | --js "<js>" [--for 10]
+                                             until it shows them, or the js is true: never a sleep
+  pyl pylon test do '<step>' '<step>' …      several steps at once, each as its own command:
+                                             do 'click settings "Agents"' 'wait settings "Claude"' 'shot settings'
   pyl pylon test click <page> | window (<x> <y> | "<selector or words on it>") [--double] [--right]
   pyl pylon test hover <page> | window (<x> <y> | "<selector or words>")
   pyl pylon test key <page> | window "<keys>"  like Enter, Escape, Cmd+W, Shift+Tab (the menu's first, as on a Mac)
@@ -4239,6 +4245,40 @@ function pylonState(im) {
   if (im || improve) out.push(`Test copy: ${(im || improve).running() ? 'running' : 'not running'}`);
   return out.join('\n');
 }
+// pyl pylon test …: one step, or several (do '<step>' '<step>' …), as each turn of an agent costs seconds and a step hardly any.
+const TEST_STEPS = new Set(['shot', 'eval', 'click', 'hover', 'key', 'type', 'wait', 'text', 'pages', 'logs', 'restart']);
+async function testCmd(im, rest, t) {
+  const [what, page, ...more] = rest;
+  if (what === 'do') {
+    const list = rest.slice(1).map(stepWords), bad = list.findIndex((a) => !TEST_STEPS.has(a[0]));
+    if (!list.length) return { out: `pyl pylon test do 'click settings "Agents"' 'wait settings "Claude"' 'shot settings': each step in quotes, as the command after pyl pylon test.`, code: 64 };
+    if (bad >= 0) return { out: `Nothing was done: step ${bad + 1} (“${rest[bad + 1]}”) can't be in do. Steps: ${[...TEST_STEPS].join(', ')}.`, code: 64 };
+    const said = [];
+    for (let i = 0; i < list.length; i++) {
+      let r;
+      try { r = await testCmd(im, list[i], t); } catch (e) { r = { out: e.message, code: 1 }; }
+      said.push(`${i + 1}. ${String(r.out || '').trim().replace(/ pyl pylon test shot window to see what happened\.$/, '')}`);
+      if (r.code) { if (i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`); return { out: said.join('\n'), code: r.code }; }
+    }
+    return { out: said.join('\n'), code: 0 };
+  }
+  const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
+  const plain = more.filter((a, i) => !a.startsWith('--') && !['--width', '--height', '--for'].includes(more[i - 1]));
+  const ok = (out) => ({ out, code: 0 });
+  if (what === 'start') return ok(await im.start(rest.includes('--fresh')));
+  if (what === 'restart') { im.stop(); return ok(await im.start(rest.includes('--fresh'))); }
+  if (what === 'stop') return ok(await im.stopAll());
+  if (what === 'pages') return ok(await im.pagesText());
+  if (what === 'logs') { const i = rest.indexOf('--n'); return ok(im.logs(Number(i >= 0 && rest[i + 1]) || 80)); }
+  if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return ok(await im.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d)); }
+  if (what === 'eval') { const out = await im.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')); return { out, code: /^Error: /.test(out) ? 1 : 0 }; }
+  if (what === 'text') return ok(await im.text(page || 'home'));
+  if (what === 'wait') return ok(await im.waitFor(page || 'home', more.includes('--js') ? mflag('js') : plain.join(' '), { js: more.includes('--js'), secs: mflag('for') }));
+  if (what === 'click' || what === 'hover') return ok(await im.click(page || 'window', plain, { hover: what === 'hover', right: more.includes('--right'), double: more.includes('--double') }));
+  if (what === 'key') return ok(await im.key(page || 'window', plain.join(' ')));
+  if (what === 'type') return ok(await im.type(page || 'window', plain.join(' ')));
+  return { out: IMPROVE_USAGE, code: 64 };
+}
 async function pylonCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
@@ -4257,22 +4297,7 @@ async function pylonCmd(argv, who, ctx) {
     if (sub === 'versions') return { out: await im.versions(), code: 0 };
     if (sub === 'update') return await im.update(words([]), ctx, who);
     if (sub === 'undo') return await im.undo(rest[0] || '', ctx, who);
-    if (sub === 'test') {
-      const [what, page, ...more] = rest;
-      const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
-      if (what === 'start') return { out: await im.start(more.includes('--fresh') || page === '--fresh'), code: 0 };
-      if (what === 'restart') { im.stop(); return { out: await im.start(more.includes('--fresh') || page === '--fresh'), code: 0 }; }
-      if (what === 'stop') return { out: await im.stopAll(), code: 0 };
-      if (what === 'pages') return { out: await im.pagesText(), code: 0 };
-      if (what === 'logs') return { out: im.logs(Number(flag('n')) || 80), code: 0 };
-      if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return { out: await im.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d), code: 0 }; }
-      if (what === 'eval') return { out: await im.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')), code: 0 };
-      const plain = more.filter((a, i) => !a.startsWith('--') && !['--width', '--height'].includes(more[i - 1]));
-      if (what === 'click' || what === 'hover') return { out: await im.click(page || 'window', plain, { hover: what === 'hover', right: more.includes('--right'), double: more.includes('--double') }), code: 0 };
-      if (what === 'key') return { out: await im.key(page || 'window', plain.join(' ')), code: 0 };
-      if (what === 'type') return { out: await im.type(page || 'window', plain.join(' ')), code: 0 };
-      return { out: IMPROVE_USAGE, code: 64 };
-    }
+    if (sub === 'test') return await testCmd(im, rest, t);
   } catch (e) { return { out: e.message, code: 1 }; }
   return { out: IMPROVE_USAGE, code: 64 };
 }
