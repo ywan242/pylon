@@ -31,7 +31,6 @@ kbd { font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); box-
 .btn.primary { background: var(--solid); color: var(--on-solid); box-shadow: none; }
 .btn .kbd { font-size: var(--t-xs); opacity: 0.6; font-weight: 400; }
 .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--solid) 86%, var(--bg)); }
-.btn.ember { background: var(--solid); color: var(--on-solid); box-shadow: none; }
 .btn.danger { color: var(--bad); }
 .btn.quiet { background: none; box-shadow: none; color: var(--text-dim); padding: 0 8px; }
 .btn.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
@@ -78,12 +77,6 @@ select.field { padding-right: 6px; }
 .trigs .bad { color: var(--bad); }
 
 /* A small menu under a button (popMenu in common.js) */
-.pmenu { position: fixed; z-index: var(--z-menu); min-width: 180px; max-width: 280px; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); padding: 4px; animation: ui-rise var(--d-base) var(--ease-out); }
-.pmenu button { width: 100%; height: var(--h-md); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 8px; border-radius: var(--r-md); text-align: left; font: inherit; font-size: var(--t-base); color: var(--text); background: none; border: 0; }
-.pmenu button:hover { background: var(--hover); }
-.pmenu button span { color: var(--text-faint); font-size: var(--t-sm); }
-.pmenu hr { border: 0; height: 1px; background: var(--line); margin: 4px 0; }
-.pmenu button.danger { color: var(--bad); }
 /* Share: the card under a Share button, and the marks on shared things in a list. */
 .spop { position: fixed; z-index: var(--z-popover); width: 340px; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font-size: var(--t-base); color: var(--text); animation: ui-rise var(--d-base) var(--ease-out); }
 .sp-h { padding: 12px 14px 8px; font-weight: var(--w-title); }

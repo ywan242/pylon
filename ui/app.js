@@ -414,7 +414,6 @@ document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && 
 document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('#rowSub') && !e.target.closest('[data-rmenu]')) closeMenu(); });
 window.addEventListener('blur', () => { if (RM.kind) closeMenu(); });
 $('side').addEventListener('scroll', () => { if (RM.kind) closeMenu(); }, true);
-const rowCls = (src) => 'row' + (S.src === src ? ' on' : '');
 // Workspaces: each a label in the left panel you can fold, with its agents (a tree: an agent's team
 // under it) and then its tasks. Its + makes an agent there; its ⋯ has the rest. The one shown (its
 // apps and connections above) is the one you last opened something in, or clicked the name of.
@@ -1266,8 +1265,6 @@ document.addEventListener('click', async (e) => {
     if (q('.chev') || id === S.ws.cur) { fold(id, !FOLD.has(id)); renderSide(); return; }
     fold(id, false); api.invoke('ws-switch', id); return;
   }
-  if ((el = q('.sectog'))) { const sec = el.dataset.sec; S.prefs = await api.invoke('side-closed', { sec, closed: !((S.prefs || {}).sideClosed || {})[sec] }); renderSide(); return; }
-  if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#micRow')) { talk(); return; }

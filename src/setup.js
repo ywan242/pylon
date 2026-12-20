@@ -10,7 +10,6 @@ const KEEP = require('./keep');
 const os = require('os');
 const path = require('path');
 
-const LOCAL = path.join(os.homedir(), '.local');
 const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
 const brew = () => BREW.find((b) => fs.existsSync(b)) || '';
 // Node from nodejs.org (its newest LTS) into ~/.local, when there's no Homebrew.

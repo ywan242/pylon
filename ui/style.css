@@ -86,19 +86,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #dvForm .cd { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: var(--s-4); padding: 10px 14px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); }
 #dvForm .cd b { font: 400 16px/22px var(--mono); letter-spacing: .05em; color: var(--text); user-select: text; }
 #dvForm .warn { margin-top: var(--s-4); color: var(--text); }
-.sechead { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 10px 0 18px; color: var(--side-faint); font-size: var(--t-sm); font-weight: var(--w-label); }
-.sechead.gap { margin-top: 14px; }
-.sechead .heads { display: flex; gap: 2px; }
-/* Apps and Connections close by their heading: a chevron, and when closed, how many and a dot if one needs you. */
-.sectog { display: flex; align-items: center; gap: 5px; height: 22px; margin-left: -1px; padding: 0 6px 0 0; border-radius: 5px; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.sectog:hover { color: var(--side-text); }
-.sectog .chev { transition: transform var(--d-base) var(--ease-move); }
-.sectog[aria-expanded="false"] .chev { transform: rotate(-90deg); }
-.sectog .secn { letter-spacing: 0; font-weight: 400; margin-left: 2px; }
-.sectog .cue { margin-left: 4px; }
-.sechead.tog .heads { opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
-.sechead.tog:hover .heads, .sechead.tog .heads:focus-within, .sechead.tog .heads:has(.open) { opacity: 1; }
-.sidegrp { padding: 8px 18px 3px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .rowmenu .mh { padding: 5px 8px 2px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .plus { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
 .plus:hover { background: var(--hover); color: var(--text); }
@@ -127,8 +114,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .row.svc .chev { color: var(--side-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
 .row.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 .row.sub { padding-left: 34px; }
-.row .kglyph { display: grid; place-items: center; width: 14px; height: 14px; color: var(--side-dim); flex: none; }
-.row .kglyph svg { width: 13px; height: 13px; }
 .row.on .count { color: var(--side-on-ico); }
 /* A connection being set up, under Connections: who is at it, then the mark. */
 .row.setup .ico { display: grid; place-items: center; } .row.setup .slab { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); }
@@ -233,7 +218,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #sideToast button:hover { background: var(--float-soft); }
 .trow .mark, .tmark { width: 16px; display: grid; place-items: center; flex: none; }
 .tlist .row { width: 100%; margin: 0; }
-.tlist .empty-side { margin: 2px 12px 0; }
 .mark i, .tmark i { display: block; width: 3px; height: 11px; border-radius: 1px; background: var(--ember); animation: ui-blink 1s steps(1) infinite; }
 .mark b, .tmark b { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--ember-hi); }
 .mark s, .tmark s { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--side-mute); }
@@ -242,8 +226,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 @keyframes blink { 50% { opacity: 0; } }
 .foot { padding: 8px 0 12px; flex: none; position: relative; }
 .foot::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; border-top: 1px solid var(--side-line); }
-.empty-side { margin: 2px 20px 0; color: var(--side-faint); font-size: calc(var(--fs) - 1px); line-height: 1.5; }
-.empty-side button { color: var(--side-dim); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------- The card the page sits in ---------- */
 /* While the dialog is over the page, the page shows through. */

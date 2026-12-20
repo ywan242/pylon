@@ -1220,11 +1220,19 @@ function setExpand(on) {
   T.pane.sent = '';
   renderTask();
 }
-let loading = false, again = false;
-async function loadTask() {
-  if (loading) { again = true; return; }
+let loading = false, again = '';
+// told: something changed somewhere, maybe not here: drawn only if it did. Only the steps it doesn't have come.
+async function loadTask(told) {
+  if (loading) { again = again === 'draw' || told !== 'told' ? 'draw' : 'told'; return; }
   loading = true;
-  try { T.task = await call('task-get', T.id); renderTask(); } finally { loading = false; if (again) { again = false; loadTask(); } }
+  try {
+    const r = await call('task-get', { id: T.id, have: T.have }), same = r && T.task && r.keep === T.task.steps.length && !r.steps.length;
+    if (r) { T.have = r.have; r.steps = same ? T.task.steps : (T.task ? T.task.steps.slice(0, r.keep) : []).concat(r.steps); delete r.have; delete r.keep; }
+    const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0 })) : '';
+    const draw = told !== 'told' || !same || rest !== T.rest;
+    T.task = r; T.rest = rest;
+    if (draw) renderTask();
+  } finally { loading = false; if (again) { const x = again; again = ''; loadTask(x); } }
 }
 function markQ() {
   if (!T.q) return;
@@ -1400,7 +1408,6 @@ document.addEventListener('click', async (e) => {
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }
   else if (act === 'fmin') { T.fopen = false; renderTask(); }
-  else if (act === 'fexit') call('float-exit');
   else if (act === 'pback') { if (T.awayTab) call('pane-back', T.awayTab); }
   else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
   else if (act === 'show') { T.pane.open = true; renderTask(); }
@@ -1514,8 +1521,11 @@ document.addEventListener('keydown', (e) => {
 let soon = null;
 // A workspace with no agent yet: its recent conversations, as they go on, until it has one.
 const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, st] = await Promise.all([call('tasks-recent'), call('ws-start')]); if (!st) { call('ws-home'); return; } T.recent = r; T.start = st; renderPick(); }, 300); };
-const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
-api.on('tasks', reload);
+// reload: something on this page changed too, so it's drawn. told: something changed somewhere; drawn if it did here.
+let mustDraw = false;
+const reload = (how) => { if (!T.id) { if ($('pick')) recent(); return; } if (how !== 'told') mustDraw = true; clearTimeout(soon); soon = setTimeout(() => { const x = mustDraw; mustDraw = false; loadTask(x ? 'draw' : 'told'); }, 80); };
+const told = () => reload('told');
+api.on('tasks', told);
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
   let c = x && x.task === T.id && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
@@ -1532,14 +1542,6 @@ api.on('answered', (x) => {
   c.append(d);
   T.heldCard = x.q; T.opts = null; T.q = null;
   setTimeout(() => { T.heldCard = ''; const k = $('dcard'); if (k) k._html = k._was = null; if (T.task) renderTask(); }, 2000);
-});
-// Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
-api.on('focus', async (f) => {
-  if (!f || !f.attach) return;
-  try { T.att.push(await call('attach-add', { path: f.attach.path })); } catch (e) { /* call() said why */ }
-  drawAtt();
-  const b = attBox();
-  if (b) { if (f.attach.text && !b.value.trim()) b.value = f.attach.text; b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
 });
 api.on('designs', reload);
 api.on('asks', reload);
@@ -1616,7 +1618,7 @@ function tickLive() {
   tx.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
   if (Math.abs(row.offsetWidth - from) > 2) row.animate([{ width: from + 'px' }, { width: row.offsetWidth + 'px' }], { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
 }
-api.on('pyl', reload);
+api.on('pyl', told);
 // The agent moved on to another of its pages: show that one.
 api.on('pane', (p) => {
   if (FLOAT) return;

@@ -110,7 +110,6 @@ function body(t) {
   const legend = d.series.length > 1 ? `<div class="legend">${d.series.map((s, i) => `<span><i style="background:${PAL[i % PAL.length]}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
   return legend + `<div class="chartbox" data-chart="${esc(t.id)}"></div>`;
 }
-function rangeOf(t) { return t.range && t.range !== 'follow' ? t.range : S.d.range; }
 function srcLine(t) {
   let who = '';
   if (t.src && t.src.kind === 'sheet') who = `<span class="w">Sheets › ${esc(t.src.sheet)}${t.src.range ? ' ' + esc(t.src.range) : ''}</span>`;
@@ -513,7 +512,6 @@ document.addEventListener('click', async (e) => {
     case 'discard': if (!t || t.state !== 'making' || await window.ui.confirm('Discard this tile?', 'The agent stops making it.', 'Discard', { danger: true })) go('dash-discard'); break;
     case 'stop': go('dash-stop'); break;
     case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
-    case 'clearchange': go('dash-change-clear'); break;
     case 'comment': if (t) C.begin(tileHit(tileEl(id)), ''); break;
     case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;
     case 'fix': if (t) C.begin(tileHit(tileEl(id)), `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;

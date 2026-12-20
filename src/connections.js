@@ -130,11 +130,11 @@ class Connections extends EventEmitter {
     // An agent (a task that never ends: kind 'agent') keeps its steps in a file of its own,
     // agents/<id>.json here, as its history only grows; tasks.json holds the rest of it.
     this.stepsDir = path.join(dir, 'agents');
-    this.stepsSaid = new Map(); // agent id → the steps as last written
+    this.stepsSaid = new Map(); // agent id → its list of steps as last written (a step added or changed makes a new list)
     for (const t of this.tasks) {
       if (t.kind !== 'agent' || Array.isArray(t.steps)) continue;
       t.steps = KEEP.readJson(this.stepsFile(t.id), [], KEEP.isList);
-      this.stepsSaid.set(t.id, JSON.stringify(t.steps));
+      this.stepsSaid.set(t.id, t.steps);
     }
     // Once, before agents first change it: the tasks as they were.
     if (this.tasks.length && !fs.existsSync(this.tasksFile + '.before-agents')) { try { fs.copyFileSync(this.tasksFile, this.tasksFile + '.before-agents'); } catch (e) { /* none yet */ } }
@@ -150,6 +150,7 @@ class Connections extends EventEmitter {
       t.interrupted = true;
       delete t.waiting;
       for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
+      this.stepsSaid.delete(t.id); // altered in place
       cut = true;
     }
     if (cut) { this.tasksT = 1; this.flushTasks(); }
@@ -189,10 +190,10 @@ class Connections extends EventEmitter {
     this.trimTasks();
     for (const t of this.tasks) {
       if (t.kind !== 'agent') continue;
-      const said = JSON.stringify(t.steps || []);
+      const said = t.steps || [];
       if (this.stepsSaid.get(t.id) === said) continue;
       fs.mkdirSync(this.stepsDir, { recursive: true });
-      KEEP.write(this.stepsFile(t.id), said, { mode: 0o600 });
+      KEEP.write(this.stepsFile(t.id), JSON.stringify(said), { mode: 0o600 });
       this.stepsSaid.set(t.id, said);
     }
     KEEP.writeJson(this.tasksFile, this.tasks.map((t) => (t.kind === 'agent' ? Object.assign({}, t, { steps: undefined }) : t)), { mode: 0o600 });
@@ -457,7 +458,6 @@ class Connections extends EventEmitter {
     return t;
   }
   task(id) { return this.tasks.find((t) => t.id === id) || null; }
-  removeTask(id) { const n = this.tasks.length; this.tasks = this.tasks.filter((t) => t.id !== id); if (this.tasks.length !== n) this.saveTasks(); }
   updateTask(id, patch) {
     const t = this.task(id);
     if (!t) return null;

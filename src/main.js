@@ -161,12 +161,24 @@ function sendPages(channel, data) {
   SCR.each(() => pagesHere(channel, data));
   if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
 }
+// The pages that read what the left panel shows; the others are only told that something changed.
+const PYL_PAGES = new Set(['home', 'connection', 'settings', 'term']);
+// A conversation that isn't on screen isn't drawn again at every step of every agent: only when its own agent did
+// something, at most every few seconds. Shown, it's told at once (onShown).
+function tellLater(t) {
+  const x = conns.task(param(t, 'id'));
+  if (t.tellT || (x && x.updated === t.told)) return;
+  t.tellT = setTimeout(() => { t.tellT = null; if (tabs.get(t.id) !== t || t.wc.isDestroyed()) return; const y = conns.task(param(t, 'id')); t.told = y && y.updated; t.wc.send('page:tasks', null); }, 4000);
+}
 // Only to this screen's.
 function pagesHere(channel, data) {
   if (!tabs) return;
   const seat = usedThere();
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
-  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) t.wc.send('page:' + channel, data);
+  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
+    if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
+    else t.wc.send('page:' + channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
+  }
   if (!seat && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
 
@@ -559,6 +571,7 @@ function onShown() {
   t.shownAt = Date.now();
   const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
   if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) { ag.openedAt = t.shownAt; conns.saveTasks(); } // (a look isn't a change: "updated" stays)
+  if (isTask(t) && !t.wc.isDestroyed()) t.wc.send('page:tasks', null); // what it wasn't told while it was away
   giveKeys(t);
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
@@ -1241,6 +1254,19 @@ const pylCmds = (cmd) => [...ran(cmd).matchAll(new RegExp(PYL_CMD, 'g'))]; // al
 const bothEnds = (s) => { s = s.trim(); if (s.length <= 1700) return s; const mid = s.slice(1000, -700); return `${s.slice(0, 1000)}\n… ${mid.split('\n').length} lines more …\n${s.slice(-700)}`; };
 // The apps and connections of each command (stepUses: step → ids), for the rows of steps on the
 // task's page, and what each is (used). A step that's done never changes, so it's read once.
+// A conversation's steps, for its page: only those it doesn't have yet. have: what it was given last (its number);
+// keep: how many of those still hold, steps: the ones after. A step that changes is a new object, never the old one altered.
+const stepsGiven = new Map(); // number → the list as it was
+let stepsNo = 0;
+function stepsSince(steps, have) {
+  const was = stepsGiven.get(have) || [];
+  let keep = 0;
+  while (keep < was.length && keep < steps.length && was[keep] === steps[keep]) keep++;
+  const no = was === steps ? have : ++stepsNo;
+  stepsGiven.delete(have); stepsGiven.set(no, steps);
+  if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets all of it)
+  return { keep, steps: steps.slice(keep), have: no };
+}
 const usesOfStep = new WeakMap();
 function stepUses(task) {
   const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
@@ -1986,20 +2012,14 @@ function stack() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-// The sidebar's Apps and Connections sections, closed or open; an app off the sidebar (it stays in All apps).
-function sideClosed(a) {
-  const o = Object.assign({}, settings.get('sideClosed') || {});
-  if (!['apps', 'conns'].includes(a && a.sec)) return prefs();
-  if (a.closed) o[a.sec] = true; else delete o[a.sec];
-  settings.set('sideClosed', o); pushState(); return prefs();
-}
+// An app off the sidebar (it stays in All apps).
 function appPin(a) {
   const id = String((a && a.id) || '');
   const off = (settings.get('unpinnedApps') || []).filter((x) => x !== id);
   if (id && !(a && a.on)) off.push(id);
   settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
 }
-function prefs() { return { sideClosed: settings.get('sideClosed') || {}, svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
+function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -5576,7 +5596,6 @@ async function agentAsk(wc, sp, cmd, a) {
 // Sonnet, not Haiku: in tests Haiku stopped early and judged results poorly, and Sonnet, taking
 // fewer steps, finished sooner (16–30 s a search).
 const FAST_MODEL = { claude: { model: 'sonnet', effort: 'low' } };
-const M_ME = () => settings.get('yourName') || 'The person';
 function askPrompt(B, x, first) {
   if (x.kind === 'dash') {
     const last = [...x.msgs].reverse().find((m) => !m.agent && !m.note) || x.msgs[0];
@@ -7660,7 +7679,7 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     case 'task-get': {
-      const task = conns.task(String(a));
+      const task = conns.task(String(a.id));
       if (!task) return null;
       const r = taskRunners.get(task.id);
       const { pages, focus, usedAt } = taskPages(task);
@@ -7668,7 +7687,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
@@ -7721,7 +7740,6 @@ async function pageCommand(t, cmd, arg) {
       if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else if (a.what === 'made') agentFiles(x.id); else openOwn(pylon.taskDir(x.id));
       return true;
     }
-    case 'float-exit': if (!t.wc.isDestroyed()) t.wc.send('page:pane', { act: 'expand-off' }); return true;
     // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
     // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
     case 'frame': {
@@ -7991,9 +8009,7 @@ async function pageCommand(t, cmd, arg) {
       openTask(to.id);
       return to.id;
     }
-    case 'app-add': if (/^cat:/.test(String(a)) && catalog) { catalog.offerInstall(String(a).slice(4)); return true; }
-    // falls through: one of Pylon's own
-    case 'app-add-own': { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
+    case 'app-add': if (/^cat:/.test(String(a)) && catalog) { catalog.offerInstall(String(a).slice(4)); return true; } else { const c = conns.add({ kind: 'app', app: String(a) }); pushState(); openConn(c.id); return c.id; }
     case 'notes-search': return notes.search(String(a || '')).map((n) => ({ rel: n.rel, hit: n.hit }));
     case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
     case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { ws: wsNow(), locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
@@ -8030,9 +8046,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'design-change-reply': if (String(a.item).startsWith('app:')) return askReply(String(a.id), a.text); return replyChange(String(a.item), String(a.id), a.text);
     case 'design-change-stop': if (String(a.item).startsWith('app:')) { askStop(String(a.id)); return true; } stopChange(String(a.item), String(a.id)); return true;
-    case 'design-change-resolve': return designs.editChange(String(a.item), String(a.id), (x) => { if (x.state === 'working' || x.state === 'queued') return false; x.state = a.open ? 'done' : 'resolved'; }, me());
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
-    case 'design-change-delete': { stopChange(String(a.item), String(a.id)); designs.removeChange(String(a.item), String(a.id), me()); return true; }
     // Comments: from the page they're on; a message's own from its conversation.
     case 'comments': return commentCommand(t, a);
     case 'comment-undo': return commentUndo(String(a.id), !!a.force);
@@ -8054,7 +8068,6 @@ async function pageCommand(t, cmd, arg) {
     case 'dash-get': return dashView(String(a || ''));
     case 'dash-open': openDashboard(String(a)); return true;
     case 'dash-new': { const it = dashboards.create(String((a && a.title) || 'Dashboard').trim() || 'Dashboard', me()); openDashboard(it); return it; }
-    case 'dash-rename': dashboards.rename(String(a.item), String(a.title || ''), me()); return true;
     case 'dash-delete': { const item = String(a); const t = dashTab(item); dashboards.remove(item, me()); if (t) closeTab(t.id); return true; }
     case 'dash-ask': return dashAsk(String(a.item), a.text);
     case 'dash-keep': {
@@ -8092,7 +8105,6 @@ async function pageCommand(t, cmd, arg) {
       if (tid) { const r = taskRunners.get(tid); if (r && r.busy) r.stop(); else conns.updateTask(tid, { status: 'stopped' }); }
       return !!tid;
     }
-    case 'dash-change-clear': dashboards.setTile(String(a.item), String(a.id), { change: null }, me()); return true;
     case 'design-task': { const t = conns.task(String(a)); if (t) openTask(t.id); return !!t; }
     case 'designs-folder': openOwn(designs.dir); return true;
     // A design out as pictures, a PDF, SVG or HTML. One file (a PDF, or one artboard) to save; several
@@ -8140,7 +8152,6 @@ async function pageCommand(t, cmd, arg) {
     case 'look-discard': design.dropProposal(designDir()); designChanged(); return true;
     case 'look-undo': return design.undo(designDir(), String(a));
     case 'look-reset': return design.reset(designDir());
-    case 'look-check': return design.check(a || {});
     case 'look-set': return design.apply(designDir(), a.changes, String(a.title || 'A change'));
     case 'look-task-open': openPage(`browser://task/?id=${encodeURIComponent(String(a))}`); return true;
     case 'look-ask': {
@@ -8202,7 +8213,6 @@ async function pageCommand(t, cmd, arg) {
       sendPages('tasks', null);
       return true;
     }
-    case 'task-file-close': { const f = tabs.get(String(a)); if (f && kindOf(f) === 'file') tabs.close(f.id); return true; }
     // The file viewer's own facts: what the file is, and where to load it from.
     case 'file-info': {
       if (param(t, 'sheet')) {
@@ -8568,7 +8578,6 @@ async function command(cmd, arg) {
     }
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
-    case 'side-closed': return sideClosed(arg);
     case 'side-hidden': return setSideHidden(arg && arg.hidden);
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((arg || {}).svc || ''); if (arg && arg.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     case 'svc-rename': {
@@ -8625,7 +8634,6 @@ async function command(cmd, arg) {
       connsWs({ ids: (arg || {}).conns, add: [w.id] });
       switchWs(w.id); sendPages('ws', null); return wsView();
     }
-    case 'ws-manage': openSettings('workspaces'); return true;
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
       overlay = on; stack();

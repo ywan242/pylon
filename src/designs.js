@@ -18,7 +18,6 @@ const { EventEmitter } = require('events');
 const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 const folderName = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled design';
 const MAX_HTML = 2 * 1024 * 1024;
-const MAX_NOTE = 4000;
 // A picture an artboard names: pictures/<name> after a quote, a bracket, a space, = or a comma.
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(png|jpe?g|webp|gif|svg|avif)$/i;
 const PIC_REF = /(^|["'(\s=,])(?:\.\/)?pictures\/([A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(?:png|jpe?g|webp|gif|svg|avif))(?=$|["')\s,?#])/gi;
@@ -335,23 +334,6 @@ class Designs extends EventEmitter {
   // state: queued (waits its turn on its artboard), working, needs (the agent asked something),
   // done (the agent finished; reply for more), stopped, failed, resolved (closed by a person).
   // host: the Pylon that runs it (whoever asked last), task: its task there.
-  addChange(item, c, by, host) {
-    const m = this.meta(item);
-    if (!m.boards.some((b) => b.id === c.board)) throw new Error('That artboard isn’t there any more.');
-    const text = String(c.text || '').trim().slice(0, MAX_NOTE);
-    if (!text) throw new Error('Say what to change.');
-    const list = this.changes(item);
-    const num = list.reduce((a, x) => Math.max(a, x.n || 0), 0) + 1;
-    const a = c.anchor || {};
-    const anchor = a.kind === 'el' ? { kind: 'el', path: String(a.path || '').slice(0, 600), tag: String(a.tag || '').slice(0, 20), label: String(a.label || '').slice(0, 120), x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) }
-      : a.kind === 'area' ? { kind: 'area', x: num0(a.x), y: num0(a.y), w: num0(a.w), h: num0(a.h) } : { kind: 'board' };
-    const ch = { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n: num, board: c.board, anchor, by: by || 'You', at: Date.now(), v: m.version || 0,
-      state: 'queued', host: host || '', task: '', msgs: [{ by: by || 'You', text, at: Date.now() }] };
-    list.push(ch);
-    this.saveChanges(item, list);
-    this.emit('change', { item, by, what: 'change', change: ch.id });
-    return ch;
-  }
   // A change by its id or number (#3 or 3).
   changeOf(item, id) {
     const q = String(id || '').replace(/^#/, '');
@@ -367,14 +349,6 @@ class Designs extends EventEmitter {
     this.saveChanges(item, list);
     this.emit('change', { item, by, what: 'change', change: c.id });
     return c;
-  }
-  removeChange(item, id, by) {
-    const list = this.changes(item);
-    const c = list.find((x) => x.id === id);
-    if (!c) return;
-    list.splice(list.indexOf(c), 1);
-    this.saveChanges(item, list);
-    this.emit('change', { item, by, what: 'change', change: id });
   }
 
   // For sharing: the design as named values, each one changed on its own. meta: the title and
@@ -428,6 +402,5 @@ class Designs extends EventEmitter {
     this.emit('change', { item, by, what: 'shared', shared: true });
   }
 }
-function num0(x) { const n = Math.round(Number(x)); return Number.isFinite(n) ? Math.max(-10000, Math.min(20000, n)) : 0; }
 
 module.exports = { Designs, slug };

@@ -15,18 +15,10 @@ body { min-height: 100vh; }
 .hhead > .ui-spacer { margin-left: auto; }
 .hhead h1 .hws { margin-left: 8px; font-weight: 400; color: var(--text-faint); }
 .hbody { padding: var(--s-2) var(--page-pad) var(--s-12); display: flex; flex-direction: column; }
-.showall { align-self: flex-start; }
 .ui-seg .n, .ptab .n { color: var(--text-faint); font-weight: 400; }
 
 /* The apps: a launcher of 40px icons. */
 .launch { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.lapp { width: 96px; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-1); border: 0; border-radius: var(--r-lg); background: none; color: var(--text); min-width: 0; transition: background-color var(--d-fast) var(--ease-out); }
-.lapp:hover { background: var(--hover); }
-.lapp:active { background: var(--pressed); }
-.lic { position: relative; display: block; }
-.ldot { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--bg); }
-.lnm { font-size: var(--t-sm); line-height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lfrom { margin-top: -6px; font-size: var(--t-xs); color: var(--text-faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Connections: cards of 44px rows, in columns that line up from one card to the next. */
 .chh h1 + .ui-count { margin-right: var(--s-1); }
@@ -262,8 +254,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .under .it .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); }
 .under .sp { flex: 1; }
 .under .how { color: var(--text-faint); }
-.agentsel select { field-sizing: content; appearance: none; border: 0; background: transparent; color: var(--text); padding: 0; outline: none; font-size: var(--t-sm); }
-.agentsel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* The mode: what the agent asks you before. A menu above it, as the @ menu. */
 .modewrap { position: relative; display: inline-flex; }
 .howwrap { position: relative; display: inline-flex; gap: var(--s-5); min-width: 0; }
@@ -441,14 +431,16 @@ button.act:hover { color: var(--text); background: color-mix(in srgb, var(--bg-s
 .sic { display: grid; flex: none; }
 .act.live { background: var(--bg); box-shadow: var(--e-0), 0 1px 2px rgba(16,17,20,0.05); padding-right: 10px; }
 button.act.live:hover { background: var(--hover); }
-.act .alv { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(90deg, var(--text-dim) 0 38%, var(--text-faint) 45%, color-mix(in srgb, var(--text-faint) 45%, var(--bg)) 50%, var(--text-faint) 55%, var(--text-dim) 62% 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: act-light 2.6s linear infinite; }
+.act .alv { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+/* A light passing over the words: a band in the row's own color, moved along. (Painting the words themselves anew for each frame took a sixth of a processor.) */
+.act .alv::after { --band: var(--bg); content: ""; position: absolute; inset: 0 auto 0 0; width: 60%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--band) 30%, transparent) 29%, color-mix(in srgb, var(--band) 68%, transparent) 50%, color-mix(in srgb, var(--band) 30%, transparent) 71%, transparent); animation: act-light 2.6s linear infinite; will-change: transform; pointer-events: none; }
 .act .atm:empty { display: none; }
 .amk { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
 .amk i { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 .amk i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--agent); opacity: 0; animation: act-ring 1.8s ease-out infinite; }
-@keyframes act-light { from { background-position: 125% 0; } to { background-position: -25% 0; } }
+@keyframes act-light { from { transform: translateX(-154%); } to { transform: translateX(221%); } }
 @keyframes act-ring { 0% { transform: scale(0.5); opacity: 0.7; } 100% { transform: scale(1.25); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .act .alv { animation: none; background: none; color: var(--text-dim); } .amk i::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .act .alv::after { display: none; } .amk i::after { animation: none; } }
 .stx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stx.mono { font: var(--t-sm) var(--mono); }
 .schev { flex: none; display: grid; place-items: center; color: var(--text-faint); transition: transform var(--d-base) var(--ease-move); }
@@ -541,13 +533,10 @@ button.phead:hover { background: var(--hover); }
 .olink .sz { flex: none; color: var(--text-faint); }
 .files { box-shadow: var(--e-0); border-radius: var(--r-lg); }
 .files .fh { padding: var(--s-2) var(--s-3); font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-dim); border-bottom: 1px solid var(--line); }
-.frow { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 var(--s-3); }
-.frow + .frow { border-top: 1px solid var(--line); }
 .fic { color: var(--text-faint); display: grid; place-items: center; }
 .fname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .fname:hover { text-decoration: underline; text-underline-offset: 2px; }
 .fname.on { color: var(--accent-text); }
-.frow .fsz { color: var(--text-faint); font-size: var(--t-sm); }
 
 /* A task's top row (no tab row above it): its title. It moves the window, like the tab row. */
 .thead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
