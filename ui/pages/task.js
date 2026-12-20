@@ -458,7 +458,7 @@ const CHATI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" strok
 function startRows(st) {
   const line = (ico, title, sub, act, label, main) => `<div><span class="g">${ico}</span><span class="w"><b>${esc(title)}</b><span title="${esc(sub)}">${esc(sub)}</span></span><button class="ui-button${main ? ' primary' : ''}" data-act="${act}">${label}</button></div>`;
   const n = st.conns.length;
-  return '<p class="say">Create its first agent, or describe a one-off task below.</p><div class="ui-rows first">'
+  return '<p class="say">Create its first agent.</p><div class="ui-rows first">'
     + line(CHATI, 'Create an agent', 'It keeps one topic, like orders or ads, in one long conversation.', 'first-agent', 'New agent', true)
     + (n ? line(PLUGI, `${n} connection${n === 1 ? '' : 's'}`, st.conns.join(', '), 'first-conns', 'Change')
       : st.any ? line(PLUGI, 'Choose connections', 'Agents here can’t use any yet.', 'first-conns', 'Choose')
@@ -476,6 +476,8 @@ function renderPick() {
   const st = !T.build && !T.improve && !T.connId ? T.start : null;
   $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : `New task${T.here ? ` in ${T.here.name}` : ''}`;
   $('pickHead').parentNode.classList.toggle('start', !!st);
+  document.querySelector('.nt .dock').hidden = !!st; // (with no agent there's nobody to write to)
+  if (st) document.title = st.name;
   if (!st && !T.build && !T.improve) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   if (st) h += startRows(st);
   else if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
@@ -1664,7 +1666,7 @@ document.addEventListener('keydown', (e) => {
 });
 let soon = null;
 // A new task's page: its recent tasks, as they go on.
-const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-shown'); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-shown'); if (!T.id && $('pick')) { if (T.start && !st && !T.connId) { call('ws-home'); return; } T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.

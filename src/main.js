@@ -558,6 +558,8 @@ function onShown() {
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
+  const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
+  if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) conns.updateTask(ag.id, { openedAt: t.shownAt });
   giveKeys(t);
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
@@ -586,7 +588,7 @@ function showSource(src) {
   if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
-  else if (src === 'home') { const a = assistant(); if (!agentOk || (setupNeeds && !(a && wsOfTask(a) === wsNow()))) openPage(HOME); else openHome(); }
+  else if (src === 'home') { if (!agentOk || (setupNeeds && !wsAgents(wsNow()).length)) openPage(HOME); else openHome(); }
   else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'allconns') openPage(HOME + '?view=conns');
   else if (src === 'settings') openSettings('');
@@ -838,8 +840,10 @@ function ensureAssistant() {
   conns.updateTask(t.id, { assistant: true });
   settings.set('assistantMade', true);
 }
-// With nothing else open: Assistant, in the workspace it's in; a new task's page in the others.
-function openHome() { const a = assistant(); if (a && wsOfTask(a) === wsNow()) openTask(a.id); else newTask(''); }
+// With nothing else open: Assistant, in the workspace it's in; in the others the agent looked at last there (else the
+// first in the list); with no agent yet, the page that says how to start.
+const wsAgents = (id) => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived && wsOfTask(t) === id).sort((x, y) => (y.openedAt || 0) - (x.openedAt || 0) || !!x.parent - !!y.parent || (x.created || 0) - (y.created || 0));
+function openHome() { const a = assistant(), t = a && wsOfTask(a) === wsNow() ? a : wsAgents(wsNow())[0]; if (t) openTask(t.id); else newTask(''); }
 const inNow = (c) => inWs(c, wsNow());
 let madeList = null;
 const madeBy = () => madeList || (madeList = new (require('./made').Made)(path.join(app.getPath('userData'), 'made.json')));
@@ -1203,13 +1207,12 @@ function switchWs(id) {
   if (SCR.now() === SCR.here) for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close();
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
-  // One with nothing in it yet says how to start, on a new task's page, even while Set up has something open.
+  // One with no agent yet says how to start, even while Set up has something open.
   if (wsEmpty(id) && agentOk) newTask(''); else showSource('home');
   pushState();
   return true;
 }
-// A workspace the user made, with no agent or task yet (the first one starts on "Try one" instead).
-const wsEmpty = (id) => id !== FIRST && !conns.tasks.some((t) => !t.hidden && wsOfTask(t) === id);
+const wsEmpty = (id) => !wsAgents(id).length;
 // Removing a workspace: its folder (its notes, sheets, files, tasks' files) goes to the Trash, its
 // tasks leave the list, and a connection only in it moves to the workspace shown (or the first).
 // Not while one of its tasks works.
@@ -7803,8 +7806,9 @@ async function pageCommand(t, cmd, arg) {
     case 'new-ws': send('new-ws', { conns: ((a || {}).conns || []).map(String) }); return true;
     case 'choose-conns': send('choose-conns', { ws: wsNow() }); return true;
     case 'new-agent': send('agent-window', { ws: wsNow() }); return true;
-    // What a workspace with nothing in it yet shows on its new task's page: null once it has an agent or a task.
+    // What a workspace with no agent yet shows: null once it has one.
     case 'ws-shown': return { name: workspaces.of(wsNow()).name, assistant: !!assistant() };
+    case 'ws-home': openHome(); return true;
     case 'ws-start': {
       const id = wsNow();
       if (!wsEmpty(id)) return null;

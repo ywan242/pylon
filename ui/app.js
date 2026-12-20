@@ -456,11 +456,10 @@ function filesUnder(t, depth) {
   const all = f.page && f.page.of === t.id;
   return `<div class="afiles" style="--d:${depth}">${rows}${m.n > m.list.length ? `<button class="trow fall${all ? ' on' : ''}" data-allof="${esc(t.id)}">All ${m.n}</button>` : ''}</div>`;
 }
-// Last in each workspace: everything in it that's a file, on the Files page.
-function filesRow(w) {
-  const n = ((S.files || {}).ws || {})[w.id] || 0, p = (S.files || {}).page;
-  if (!n) return '';
-  return `<button class="trow frow${p && p.ws === w.id && !p.of ? ' on' : ''}" data-filesof="${esc(w.id)}"><span class="ico">${ic16(FICON.folder, 16)}</span><span class="name">Files</span><span class="count">${n}</span></button>`;
+// Beside a workspace's name, as its + and ⋯: everything in it that's a file, on the Files page. Lit while that's open.
+function filesBtn(w) {
+  const p = (S.files || {}).page;
+  return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(FICON.folder, 14)}</span>`;
 }
 function agentRow(t, depth) {
   // Its files open, with no row for all of them: the agent's own row is lit for that page.
@@ -490,10 +489,10 @@ function wsGroups() {
     const mine = all.filter((t) => t.ws === w.id && t.agent), folded = FOLD.has(w.id), cur = w.id === S.ws.cur;
     const n = mine.filter((t) => t.status === 'needs').length;
     const label = RN.kind === 'ws' && RN.id === w.id ? renameRow('wsl', '')
-      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button><span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
+      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
     const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}${filesRow(w)}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
   }).join('');
   return h;
 }
@@ -841,22 +840,21 @@ $('tasks').addEventListener('keydown', (e) => {
   openAgent(r.dataset.agent, e.key === 'ArrowRight');
 });
 api.on('side-toast', (p) => sideToast(p.text, p.pin ? [['Undo', () => api.invoke('shelf-pin', p.pin)]] : []));
-// Files from the Mac dropped on a workspace's Files row go into Files; its pins, among themselves, change order.
+// Files from the Mac dropped on a workspace's name go into its Files; its pins, among themselves, change order.
 let dragPin = '';
 const macFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
-const offFiles = () => document.querySelectorAll('.trow.dropf').forEach((x) => { x.classList.remove('dropf'); const n = x.querySelector('.name'); if (x.dataset.filesof) n.textContent = 'Files'; });
+const offFiles = () => document.querySelectorAll('.dropf').forEach((x) => x.classList.remove('dropf'));
 const pinAt = (e) => { const r = dragPin && e.target.closest && e.target.closest('[data-file][data-pinned]'), from = dragPin && document.querySelector(`[data-file="${CSS.escape(dragPin)}"]`); return r && from && r !== from && r.parentNode === from.parentNode ? r : null; };
 document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-file][data-pinned]'); if (!r) return; dragPin = r.dataset.file; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.title); });
 document.addEventListener('dragend', () => { dragPin = ''; offFiles(); });
 document.addEventListener('dragover', (e) => {
-  const mac = !dragPin && macFiles(e), t = mac ? e.target.closest && e.target.closest('[data-filesof]') : pinAt(e);
-  document.querySelectorAll('.trow.dropf').forEach((x) => { if (x !== t) offFiles(); });
+  const mac = !dragPin && macFiles(e), t = mac ? e.target.closest && e.target.closest('[data-wsl]') : pinAt(e);
+  document.querySelectorAll('.dropf').forEach((x) => { if (x !== t) offFiles(); });
   if (mac) e.preventDefault(); // dropped anywhere else here, nothing happens
   if (mac && !t) e.dataTransfer.dropEffect = 'none';
   if (!t) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  if (mac) t.querySelector('.name').textContent = 'Add to Files';
   t.classList.add('dropf');
 });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) offFiles(); });
@@ -873,11 +871,11 @@ document.addEventListener('drop', (e) => {
   }
   if (!macFiles(e)) return;
   e.preventDefault();
-  const t = e.target.closest && e.target.closest('[data-filesof]');
+  const t = e.target.closest && e.target.closest('[data-wsl]');
   offFiles();
   if (!t) return;
   const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
-  api.invoke('shelf-drop', { ws: t.dataset.filesof, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
+  api.invoke('shelf-drop', { ws: t.dataset.wsl, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
 });
 // Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
 let dragId = '';
@@ -916,7 +914,7 @@ function renderSide() {
   };
   const srcConn = S.conns.find((x) => x.id === S.src);
   // A file's own row here, or its workspace's Files, is lit instead of Apps.
-  const groups = wsGroups(), onFile = /class="trow (?:fit|fall|frow)[^"]* on\b/.test(groups) || !!(S.files && S.files.page && S.files.page.of);
+  const groups = wsGroups(), onFile = /class="trow (?:fit|fall)[^"]* on\b/.test(groups) || !!(S.files && S.files.page);
   const onApps = !onFile && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
