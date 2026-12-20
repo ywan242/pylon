@@ -1,0 +1,67 @@
+'use strict';
+// Talking to Pylon from a phone: its microphone and speaker, as ui/voice.js on the Mac. The phone makes the
+// call's offer, the Mac starts it (src/voice.js) and hands back the answer; the sound itself goes straight
+// between the phone and ChatGPT. o: { call(does, d) → the Mac's answer, changed() }
+function talker(o) {
+  const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false };
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0;
+  const set = (x) => { Object.assign(V, x); o.changed(V); };
+  function quiet() {
+    turn++;
+    clearInterval(timer); timer = null;
+    if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
+    if (mic) { for (const t of mic.getTracks()) t.stop(); mic = null; }
+    if (audio) { audio.srcObject = null; audio.remove(); audio = null; }
+    if (ctx) { ctx.close().catch(() => {}); ctx = null; }
+    V.me = V.it = 0; V.speaking = false;
+  }
+  const ear = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
+  const loud = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
+  // Called in the tap itself: an iPhone lets sound begin only then.
+  async function start() {
+    if (V.state === 'starting' || V.state === 'live') return;
+    quiet();
+    const mine = turn, still = () => mine === turn;
+    set({ state: 'starting', why: '', said: null, about: null });
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume().catch(() => {});
+    audio = document.createElement('audio'); audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.hidden = true; document.body.append(audio);
+    try {
+      let got;
+      try { got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); } catch (e) { throw Object.assign(new Error('mic'), { mic: true }); }
+      if (!still()) { for (const t of got.getTracks()) t.stop(); return; }
+      mic = got;
+      const c = pc = new RTCPeerConnection(), A = { me: ear(mic), it: null };
+      c.addTrack(mic.getAudioTracks()[0], mic);
+      c.createDataChannel('oai-events');
+      c.ontrack = (e) => { if (!still()) return; audio.srcObject = e.streams[0]; audio.play().catch(() => {}); A.it = ear(e.streams[0]); };
+      c.onconnectionstatechange = () => { if (still() && c.connectionState === 'failed') stop('lost'); };
+      await c.setLocalDescription(await c.createOffer());
+      const sdp = await o.call('start', { sdp: c.localDescription.sdp });
+      if (!still()) return;
+      if (!sdp) throw new Error('It was stopped.');
+      await c.setRemoteDescription({ type: 'answer', sdp });
+      if (!still()) return;
+      let quietAt = 0;
+      timer = setInterval(() => {
+        V.me = loud(A.me); V.it = loud(A.it);
+        // The Mac turns a call off when nobody speaks for two minutes: told that someone does.
+        if ((V.me > 0.04 || V.it > 0.04) && Date.now() - heard > 10000) { heard = Date.now(); o.call('heard', {}).catch(() => {}); }
+        if (V.it > 0.04) quietAt = Date.now() + 600;
+        V.speaking = Date.now() < quietAt;
+        o.changed(V, true);
+      }, 150);
+      set({ state: 'live' });
+    } catch (e) { if (!still()) return; quiet(); set({ state: 'off', why: e.mic ? 'mic' : e.message }); if (!e.mic) o.call('stop', {}).catch(() => {}); }
+  }
+  function stop(why) { const was = V.state; quiet(); set({ state: 'off', why: why || '' }); if (was !== 'off') o.call('stop', {}).catch(() => {}); }
+  // What the Mac says of the call.
+  function event(e) {
+    if (V.state === 'off') return;
+    if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && V.state === 'live') { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken' }[e.reason] || '' }); }
+    else if (e.type === 'said' && e.text) set({ said: { me: e.role === 'user', text: e.text } });
+    else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
+  }
+  return { V, start, stop, event };
+}
+module.exports = { talker };

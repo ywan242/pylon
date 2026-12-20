@@ -6,6 +6,7 @@
 const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
 const { gist, isLong, loose } = require('../ui/pages/steps.js');
+const { talker } = require('./voice.js');
 
 const app = document.getElementById('app');
 const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
@@ -136,8 +137,10 @@ function look() {
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
 }
+const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: () => {} });
 function got(ev, d) {
   if (ev === 'bye') return off();
+  if (ev === 'voice') { if (d.type === 'go') { if (d.task.id !== at()) go(d.task.id); } else voice.event(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (!at()) draw(); return undefined; }
   if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
@@ -742,7 +745,7 @@ const DO = {
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
-  decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
+  voice: () => (voice.V.state === 'off' ? voice.start() : voice.stop()), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
 app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
@@ -792,7 +795,7 @@ let hid = 0;
 function wake(hard) { if (!S.link) return; if (hard && !S.link.room.up && S.link.room.stop) S.link.room.stop.abort(); S.link.now(); }
 document.addEventListener('visibilitychange', () => {
   if (!S.link) return;
-  if (document.hidden) { hid = Date.now(); call('away', {}).catch(() => {}); return; }
+  if (document.hidden) { voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
   if (Date.now() - hid > 8000 && S.link.room.stop) S.link.room.stop.abort();
   S.link.now();
   if (S.up) { look(); pump(); }

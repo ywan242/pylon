@@ -76,6 +76,7 @@ const SHS = require('./sheet-share');
 const DX = require('./design-export');
 const PV = require('./phone-view');
 const PP = require('./phone-page');
+const PH = require('./phone');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
@@ -4774,18 +4775,20 @@ const forPhones = () => ({
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes,
+  voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(),
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
 function voiceTasks() {
   if (!voice || voice.state() !== 'live') return;
+  const ph = voicePhone;
   for (const t of conns.tasks) {
     const was = voiceSeen.get(t.id);
     voiceSeen.set(t.id, t.status);
-    if (t.hidden || was === t.status || wsOfTask(t) !== voiceAt.run(wsNow)) continue;
+    if (t.hidden || was === t.status || (ph ? !phoneMay(t.id) : wsOfTask(t) !== voiceAt.run(wsNow))) continue;
     const name = taskName(t);
-    if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') voiceAt.run(() => sendVbar('voice', { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }));
+    if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') { const e = { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }; if (ph) ph.send(e); else voiceAt.run(() => sendVbar('voice', e)); }
     if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
     else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
@@ -4870,6 +4873,67 @@ const VOICE_ACTS = {
   },
   close_tab: () => { const t = tabs.active; if (!t) return 'Nothing open.'; const v = tabView(t); closeTab(t.id); return `Closed ${v.title}.`; },
 };
+// Talking from a phone (src/phone.js): who it is, or null when it's one of the Macs' screens. What's
+// asked there reaches the conversations a phone may see, in every workspace, and nothing of the Mac's screen.
+let voicePhone = null; // { id, talk() the conversation open on it, send(event) }
+const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${t.status === 'needs' ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
+const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
+const phoneOne = (a) => phoneMay(String(a.id || '')) || (!a.id && phoneMay(voicePhone.talk())) || null;
+const NOT_HERE = 'That can only be done on the Mac. From the phone: the conversations, what they say, and telling an agent something.';
+const PHONE_ACTS = {
+  tasks_status: () => phoneOnes().filter((t) => t.kind === 'agent' || t.status === 'running' || t.status === 'needs' || (t.updated || 0) > Date.now() - 86400000)
+    .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || 0) - (a.updated || 0)).slice(0, 25).map(phoneLine).join('\n') || 'No agents yet.',
+  find_tasks: (a) => {
+    const w = String(a.words || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const l = phoneOnes().filter((t) => { const s = [taskName(t), t.prompt, t.answer, t.about].join(' ').toLowerCase(); return w.every((x) => s.includes(x)); }).sort((x, y) => (y.updated || 0) - (x.updated || 0)).slice(0, 12);
+    return l.map(phoneLine).join('\n') || 'Nothing found with those words.';
+  },
+  task_show: (a) => {
+    const t = phoneOne(a);
+    if (!t) return 'No such conversation.';
+    const words = PH.itemsOf(phoneTask(t.id), 60).items.filter((x) => x.text && (a.steps || x.t !== 'did')).slice(a.steps ? -40 : -8).map((x) => `${x.t === 'you' ? 'The user: ' : x.t === 'msg' ? `${x.to ? 'To' : 'From'} ${x.who}: ` : ''}${x.text}${x.list && x.list.length ? '\n  ' + x.list.join('\n  ') : ''}`.slice(0, 3000));
+    return `${phoneLine(t)}\n\n${words.join('\n\n')}`.slice(0, 12000);
+  },
+  // Something new goes to Assistant, which does it or hands it to the right agent.
+  new_task: (a) => {
+    const t = assistant(), text = String(a.prompt || '').trim();
+    if (!text) return 'Say what it should do.';
+    if (!t || !phoneMay(t.id)) return 'There is no Assistant to give it to. Ask the user which agent should do it, then use reply_task.';
+    replyTask(t, text);
+    voicePhone.send({ type: 'about', task: { id: t.id, name: taskName(t) }, sent: true });
+    return `Given to ${taskName(t)} (${t.id}).`;
+  },
+  reply_task: (a) => {
+    const t = phoneOne(a), text = String(a.text || '').trim();
+    if (!t || !text) return t ? 'Say what to tell it.' : 'No such conversation.';
+    replyTask(t, text);
+    voicePhone.send({ type: 'about', task: { id: t.id, name: taskName(t) }, sent: true });
+    return `Told ${taskName(t)}.`;
+  },
+  on_screen: () => { const t = phoneMay(voicePhone.talk()); return t ? `On the user's phone, the conversation ${PHONE_ACTS.task_show({ id: t.id })}` : `On the user's phone, the list of agents:\n${PHONE_ACTS.tasks_status()}`; },
+  show: (a) => {
+    const t = phoneMay(String(a.what || ''));
+    if (!t) return `Only a conversation opens on the phone (its id, from tasks_status). ${NOT_HERE}`;
+    voicePhone.send({ type: 'go', task: { id: t.id, name: taskName(t) } });
+    return `Showing ${taskName(t)}.`;
+  },
+  stop_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (!['running', 'needs'].includes(t.status)) return `${taskName(t)} isn't working.`; stopTask(t.id); return `Stopped ${taskName(t)}.`; },
+  continue_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (t.status === 'running') return `${taskName(t)} is already working.`; replyTask(t, String(a.text || '').trim() || 'Continue where you left off.'); return `${taskName(t)} is going again.`; },
+  beside: () => NOT_HERE, panel: () => NOT_HERE, workspace: () => 'The phone shows every workspace already.', close_tab: () => NOT_HERE, connections: () => NOT_HERE,
+};
+const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k, (a) => (voicePhone ? PHONE_ACTS[k](a) : VOICE_ACTS[k] ? voiceAt.run(() => VOICE_ACTS[k](a)) : undefined)]));
+// The phone's side of a call: its offer in and the answer out, as the window's (voice-start); one call at a time, the newest.
+async function phoneVoice(who, a) {
+  const mine = voicePhone && voicePhone.id === who.id;
+  if (a.does === 'heard') { if (mine) voiceLast = Date.now(); return !!mine; }
+  if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
+  if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
+  voicePhone = who;
+  voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
+  voiceView = phoneView1();
+  return voice.start(a.sdp, `The user talks from their phone, away from the Mac. They can't see the Mac. Give work to an agent with reply_task when one fits what's asked; anything else is new_task.\nTheir agents now:\n${PHONE_ACTS.tasks_status()}\n\n${voiceView}`);
+}
+const phoneView1 = () => { const t = phoneMay(voicePhone.talk()); return t ? `Open on the phone: the conversation with ${taskName(t)} (id ${t.id}).` : 'Open on the phone: the list of agents.'; };
 // Voice's show: a connection, a task or one of Pylon's pages to the front, the window too.
 function voiceShow(what) {
   const w = String(what || '').trim(), k = w.toLowerCase();
@@ -4898,6 +4962,7 @@ function voiceEvent(e) {
     voiceIdle = setInterval(() => { if (voice.state() === 'live' && Date.now() - voiceLast > 120000) voice.stop('idle'); }, 10000);
   }
   if (e.type === 'state' && e.state !== 'live' && e.state !== 'starting' && voiceIdle) { clearInterval(voiceIdle); voiceIdle = null; }
+  if (voicePhone) { if (e.type !== 'desk') voicePhone.send({ type: e.type, state: e.state, reason: e.reason, message: e.message, role: e.role, text: e.text, tool: e.tool, task: e.task }); return; }
   voiceAt.run(() => { send('voice', e); sendVbar('voice', e); });
 }
 // While voice is on, a change of page is a note for it, so “this” means what's in front.
@@ -4906,7 +4971,7 @@ function voiceScreen() {
   if (!voice || voice.state() !== 'live' || voiceViewTimer) return;
   voiceViewTimer = setTimeout(async () => {
     voiceViewTimer = null;
-    const s = await voiceAt.run(() => onScreen(false));
+    const s = voicePhone ? phoneView1() : await voiceAt.run(() => onScreen(false));
     if (s !== voiceView) { voiceView = s; voice.note('The user is now looking at:\n' + s); }
   }, 800);
 }
@@ -8629,11 +8694,12 @@ async function command(cmd, arg) {
     case 'devices-open': openSettings('devices'); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
-    case 'voice-level': if (voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
+    case 'voice-level': if (voicePhone || voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
       if (usedThere() && !usedThere().on) throw new Error('This device isn’t connected any more.');
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       // On one Mac at a time: started here, it ends there.
+      if (voicePhone) { await voice.stop('taken'); voicePhone = null; }
       if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
       voiceAt = SCR.now();
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
@@ -8641,7 +8707,7 @@ async function command(cmd, arg) {
       voiceView = await onScreen(false);
       return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nWhat they are looking at in Pylon:\n${voiceView}`);
     }
-    case 'voice-stop': return voiceAt === SCR.now() ? voice.stop() : true;
+    case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
@@ -9195,7 +9261,7 @@ function makeDevices() {
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
-    leave: async () => { if (voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); } await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
+    leave: async () => { if (!voicePhone && voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); } await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
     there: { partition: PARTITION, bg: pageBg },
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
@@ -9345,7 +9411,7 @@ function openScreen(S) {
 }
 // Disconnected: its pages close.
 function closeScreen(S) {
-  if (voice && voiceAt === S) { voice.stop(); voiceAt = SCR.here; }
+  if (voice && voiceAt === S) { if (!voicePhone) voice.stop(); voiceAt = SCR.here; }
   for (const [id, e] of [...prompts]) if (e.of === S) S.run(() => answer(id, null));
   S.run(() => {
     const own = [ui, note, vbar, floatView].filter(Boolean), l = tabs.all().slice();
@@ -9559,7 +9625,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: Object.fromEntries(Object.entries(VOICE_ACTS).map(([k, f]) => [k, (...a) => voiceAt.run(() => f(...a))])),
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
@@ -9710,7 +9776,7 @@ async function start() {
   devices.on('link', (x) => SCR.each(() => send('devices', { link: x })));
   devices.on('notice', connectedNotice);
   // It stopped using Pylon: what it said aloud ends with it.
-  devices.home.on('change', (seat) => { if (seat && !seat.on && voice && voiceAt === seat.screen) voice.stop(); });
+  devices.home.on('change', (seat) => { if (seat && !seat.on && voice && !voicePhone && voiceAt === seat.screen) voice.stop(); });
   devices.start();
   devices.began = true;
   connectedNotice();

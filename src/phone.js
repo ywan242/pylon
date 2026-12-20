@@ -163,10 +163,15 @@ class Phones extends EventEmitter {
       p.talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '';
       p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {};
       if (p.talk) this.o.seen(p.talk);
+      this.o.looked();
       setImmediate(() => this.send(p));
       return { v: V, mac: this.o.name(), talk: p.talk, push: !!d.push, key: this.o.pushKeys().pub };
     }));
-    l.handle('away', () => { if (p.on) { p.on = false; this.emit('change', p); } return true; });
+    // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
+    const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
+    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000) })));
+    p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
+    l.handle('away', () => { p.hush(); if (p.on) { p.on = false; this.emit('change', p); } return true; });
     l.handle('say', did((a) => this.say(p, may(a.id), a)));
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
@@ -197,6 +202,7 @@ class Phones extends EventEmitter {
     const p = this.all.get(d.id);
     if (!p) return;
     this.all.delete(d.id);
+    p.hush();
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }
@@ -275,4 +281,4 @@ class Phones extends EventEmitter {
     return true;
   }
 }
-module.exports = { Phones, homeOf, talkOf, itemsOf, cardOf };
+module.exports = { Phones, homeOf, talkOf, itemsOf, cardOf, lineOf };

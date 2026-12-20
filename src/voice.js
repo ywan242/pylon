@@ -58,9 +58,12 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     const p = m.params || {};
     const argv = argvOf(p.tool, p.arguments || {});
     let out = '', ok = true;
-    if (acts && acts[p.tool]) {
+    let did;
+    // What a screen (or a phone) does itself; undefined: it's the pyl command's.
+    if (acts && acts[p.tool]) { try { did = await acts[p.tool](p.arguments || {}); } catch (e) { did = e.message; ok = false; } }
+    if (did !== undefined) {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
-      try { out = String(await acts[p.tool](p.arguments || {})); } catch (e) { out = e.message; ok = false; }
+      out = String(did);
     } else if (!argv) { out = `No tool “${p.tool}”.`; ok = false; }
     else {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
