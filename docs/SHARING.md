@@ -45,9 +45,12 @@ To set one up on a fresh Ubuntu 24.04 server (with pyl, over an SSH connection):
 ```
 pyl ssh <server> put relay/server.js /tmp/pylon-relay-server.js
 pyl ssh <server> put relay/setup.sh /tmp/pylon-setup.sh
+COPYFILE_DISABLE=1 tar --no-xattrs -czf phone.tgz -C relay/phone .
+pyl ssh <server> put phone.tgz /tmp/pylon-relay-phone.tgz
 pyl ssh <server> -- 'sudo bash /tmp/pylon-setup.sh <host name>'
 ```
 
 It installs Node 22 and Caddy (HTTPS from Let's Encrypt, streaming without buffering), runs the
 relay as the `pylon-relay` service with its data in `/var/lib/pylon/relay`, and turns on automatic
-security updates. To update the relay later, run the first and third lines again.
+security updates. To update the relay later, run them all again. `relay/phone` is
+Pylon on the phone, at `/phone/`.
