@@ -1592,6 +1592,8 @@ api.on('changefocus', (m) => {
 // doesn't look stuck. The line ticks every second.
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (!m.live) T.liveIdle = Date.now(); tickLive(); } });
 setInterval(tickLive, 1000);
+// "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.
+setInterval(() => { if (T.task) renderTask(); }, 30000);
 function tickLive() {
   if (!T.task || T.task.status !== 'running') return;
   const row = document.querySelector('.act.live');

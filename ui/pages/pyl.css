@@ -429,11 +429,11 @@ button.act:hover { color: var(--text); background: color-mix(in srgb, var(--bg-s
 .act .akind { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .act .akind svg, .sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
 .sic { display: grid; flex: none; }
-.act.live { background: var(--bg); box-shadow: var(--e-0), 0 1px 2px rgba(16,17,20,0.05); padding-right: 10px; }
-button.act.live:hover { background: var(--hover); }
+.act.live { --row: var(--bg); background: var(--row); box-shadow: var(--e-0), 0 1px 2px rgba(16,17,20,0.05); padding-right: 10px; }
+button.act.live:hover { --row: color-mix(in srgb, var(--text) 5%, var(--bg)); background: var(--row); } /* --hover, but solid: the light passing over is this color too */
 .act .alv { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
 /* A light passing over the words: a band in the row's own color, moved along. (Painting the words themselves anew for each frame took a sixth of a processor.) */
-.act .alv::after { --band: var(--bg); content: ""; position: absolute; inset: 0 auto 0 0; width: 60%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--band) 30%, transparent) 29%, color-mix(in srgb, var(--band) 68%, transparent) 50%, color-mix(in srgb, var(--band) 30%, transparent) 71%, transparent); animation: act-light 2.6s linear infinite; will-change: transform; pointer-events: none; }
+.act .alv::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 60%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--row, var(--bg)) 30%, transparent) 29%, color-mix(in srgb, var(--row, var(--bg)) 68%, transparent) 50%, color-mix(in srgb, var(--row, var(--bg)) 30%, transparent) 71%, transparent); animation: act-light 2.6s linear infinite; will-change: transform; pointer-events: none; }
 .act .atm:empty { display: none; }
 .amk { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
 .amk i { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
