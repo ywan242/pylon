@@ -126,7 +126,7 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .box textarea { flex: 1; min-width: 0; height: 44px; max-height: 160px; padding: 11px 0 10px; margin: 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 16px/23px var(--font); border-radius: 0; }
 .box textarea::placeholder { color: var(--text-faint); opacity: 1; }
 /* Talking has a button of its own, over the box on the right; the conversation ends above it. */
-.dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); }
+.dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); max-width: 75%; } .mc svg { flex: none; } .mc span { overflow: hidden; text-overflow: ellipsis; }
 .mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc) .cv { padding-bottom: 76px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }
