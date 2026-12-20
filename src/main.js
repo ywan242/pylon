@@ -4810,10 +4810,15 @@ function voiceLeft() {
 // What the user said for an agent, given to it as if typed at its page, but never past a card that only they may answer:
 // words would turn it down. A question is answered with them. instead: they clearly turn it down, or want something else.
 function voiceSay(a) {
-  const left = voiceLeft(), id = String(a.id || '') || voiceTo, text = String(a.text || '').trim(), t = voiceMay(id), was = conns.task(id);
+  const left = voiceLeft(), id = String(a.id || '') || voiceTo, t = voiceMay(id), was = conns.task(id);
+  let text = String(a.text || '').trim();
   if (left && (!a.id || !t)) return `${left} Nothing was sent: tell the user so, and don't give it to another.`;
   if (!t) return was ? `${taskName(was)} was archived. Nothing was sent: tell the user so, and don't give it to another.` : id ? 'No such conversation. Nothing was sent.' : 'Nothing was sent: say which one (its id).';
   a.id = t.id;
+  // "Let it go on" is no answer to a question (unless that's one of its answers): it's read out instead.
+  const on = /^\W*(please\s+|just\s+|ok(ay)?\W+|you can\s+)*(continue|carry on|go on|keep (going|working)|proceed|resume|pick up)\b.{0,60}$/i.test(text);
+  if ((a.go || on) && voiceAsks(t) && !asks.get(t.id).options.some((o) => o.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase())) return `NOT SENT. It waits for the user's answer. ${voiceAsks(t)}`;
+  if (!text && a.go) text = 'Continue where you left off.';
   if (!text) return 'Say what to tell it.';
   // The same words twice, said once: the second time they'd answer what it asked since, unheard.
   const now = Date.now(), twice = voiceSent.id === t.id && voiceSent.text === text && voiceHeard < voiceSent.at + 1500;
@@ -4949,7 +4954,7 @@ const VOICE_ACTS = {
     const task = a.id || voiceTo ? voiceMay(String(a.id || voiceTo)) : frontTask();
     if (!task) return 'No such task, or it was archived. Nothing was done.';
     if (task.status === 'running') return `${taskName(task)} is already running.`;
-    return voiceSay({ id: task.id, text: String(a.text || '').trim() || 'Continue where you left off.' });
+    return voiceSay({ id: task.id, text: String(a.text || '').trim(), go: true });
   },
   // One of a task's pages, in the panel beside it (the task comes to the front first).
   beside: (a) => {
@@ -5024,7 +5029,7 @@ const PHONE_ACTS = {
     return `Showing ${taskName(t)}.`;
   },
   stop_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (!['running', 'needs'].includes(t.status)) return `${taskName(t)} isn't working.`; stopTask(t.id); return `Stopped ${taskName(t)}.`; },
-  continue_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (t.status === 'running') return `${taskName(t)} is already working.`; return voiceSay({ id: t.id, text: String(a.text || '').trim() || 'Continue where you left off.' }); },
+  continue_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (t.status === 'running') return `${taskName(t)} is already working.`; return voiceSay({ id: t.id, text: String(a.text || '').trim(), go: true }); },
   beside: () => NOT_HERE, panel: () => NOT_HERE, workspace: () => 'The phone shows every workspace already.', close_tab: () => NOT_HERE, connections: () => NOT_HERE,
 };
 const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k, (a) => (voicePhone ? PHONE_ACTS[k](a) : VOICE_ACTS[k] ? voiceAt.run(() => VOICE_ACTS[k](a)) : undefined)]));
