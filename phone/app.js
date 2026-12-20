@@ -337,12 +337,31 @@ function drawCard() {
     h += '</div>';
     if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
     else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
+    else if (c.k === 'code') h += `<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div><div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="code" ${wait}>${S.busy === c.q ? 'Signing in…' : 'Send'}</button></div>`;
     else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
     else if (c.k === 'page') h += `<div class="bs"><button class="bt soft" data-do="pagenot" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="site">Open the page</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
+    const had = c.k === 'code' && $('#otp'), v = had ? had.value : '', here = had && document.activeElement === had;
     box.innerHTML = h + '</div>';
+    if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
   }
   drawSend();
+}
+// A one-time code, typed or offered by the phone: in as many boxes as the page takes, and sent once they're full.
+function otp() { const i = $('#otp'), c = S.talk.card, v = i.value.replace(/[\s-]/g, '').slice(0, c.n || 12); i.value = v; const b = $('.otp .boxes'); if (b) b.innerHTML = Array.from({ length: c.n }, (_, k) => `<b class="${k === Math.min(v.length, c.n - 1) ? 'on' : ''}">${esc(v[k] || '')}</b>`).join(''); return v; }
+async function sendOtp() {
+  const c = S.talk && S.talk.card, i = $('#otp');
+  if (!c || c.k !== 'code' || !i || S.busy === c.q) return;
+  const text = otp(), id = S.talk.id;
+  if (!text) { i.focus(); return; }
+  if (!S.up) { drop(`Not connected to ${mac()}. The code wasn’t sent.`); return; }
+  i.blur(); S.busy = c.q; drawCard();
+  let r = null;
+  try { r = await call('page', { id, does: 'code', q: c.q, text }); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether the code went.'); }
+  if (S.busy === c.q) S.busy = '';
+  if (r && r.why) drop(r.why);
+  if ($('#otp')) $('#otp').value = '';
+  drawCard();
 }
 async function answer(fn, a) {
   const c = S.talk.card, id = S.talk.id;
@@ -390,7 +409,11 @@ async function attach(list) {
   for (const f0 of list) {
     const f = await shrink(f0);
     if (f.size > 50 * 1024 * 1024) { drop(`${f.name} is over 50 MB.`); continue; }
-    (S.files[id] = S.files[id] || []).push({ name: f.name || 'Photo.jpg', type: f.type, data: await f.arrayBuffer(), url: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' });
+    // (More may have been picked while this one got smaller.)
+    if ((S.files[id] || []).length >= FILES) { drop(`Up to ${FILES} files in one message.`); break; }
+    const data = await f.arrayBuffer();
+    if ((S.files[id] || []).length >= FILES) { drop(`Up to ${FILES} files in one message.`); break; }
+    (S.files[id] = S.files[id] || []).push({ name: f.name || 'Photo.jpg', type: f.type, data, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' });
   }
   if (S.page === 'talk' && S.talk && S.talk.id === id) drawPics();
 }
@@ -627,7 +650,10 @@ async function siteLoop(V) {
     const z = $('.see .zm'), first = !V.is, sp = $('.see .lk > .spin');
     if (sp) sp.remove();
     const why = $('.see .why'); if (why) why.remove();
-    if (r.why) { V.is = ''; z.replaceChildren(); $('.see .lk').append(el(`<div class="one why"><p>${esc(r.why)}</p></div>`)); }
+    if (r.say) drop(r.say);
+    if (!r.box && V.box) { V.box = ''; closeSheet(); }
+    if (r.box) siteBox(V, r.box);
+    else if (r.why) { V.is = ''; z.replaceChildren(); $('.see .lk').append(el(`<div class="one why"><p>${esc(r.why)}</p></div>`)); }
     else if (r.src) {
       const i = new Image(); i.alt = ''; i.src = r.src;
       await Promise.race([i.decode().catch(() => {}), new Promise((ok) => setTimeout(ok, 400))]); // (no blink between two)
@@ -635,7 +661,7 @@ async function siteLoop(V) {
       V.is = r.is; z.replaceChildren(i);
     }
     // Close up at what to tap; then along with the agent.
-    if (r.at && !r.why) { const k = r.at.map((n) => n.toFixed(2)).join(); if (k !== V.at) { V.at = k; V.zoom.show(r.at[0], r.at[1], first && mineNow() ? 2.4 : 0); } }
+    if (r.at && !r.why && !r.box) { const k = r.at.map((n) => n.toFixed(2)).join(); if (k !== V.at) { V.at = k; V.zoom.show(r.at[0], r.at[1], first && mineNow() ? 2.4 : 0); } }
     siteWords();
   }
   soonSite(V, V.again ? 60 : 500); V.again = false;
@@ -658,6 +684,13 @@ function siteWords() {
     const i = $('#field'); i.value = f.value; i.focus();
   } else if (mine) bot.innerHTML = `<p>${t.card.detail && !/^On /.test(t.card.detail) ? esc(t.card.detail) : esc(t.card.title)}</p><button class="bt p big" data-do="siteback1">Hand back to ${esc(t.name)}</button>`;
   else bot.innerHTML = `<div class="who">${mark(t.name)}<span class="c"><b>${esc(t.name)}</b><small>${t.now ? '<i class="car"></i>' : ''}${esc(V.over ? (t.now ? t.now.text : 'It has gone on from this page') : doing())}</small></span>${t.status === 'running' && t.working ? `<button class="bt" data-do="stop">${I.stop}Stop</button>` : ''}</div>`;
+}
+// The page stopped to say or ask something: it goes on once that's answered.
+function siteBox(V, b) {
+  if (!mineNow()) return;
+  if (V.box === b.message && $('.sh')) return;
+  V.box = b.message; V.field = null; closeSheet();
+  app.append(el('<div class="scr"></div>'), el(`<div class="sh" role="alertdialog" aria-label="The page asks"><div class="grab"></div><h3>${esc(V.name || 'The page')} says</h3><p>${esc(b.message || ' ')}</p><div class="bs">${b.type === 'alert' ? '' : '<button class="bt soft" data-box="0">Cancel</button>'}<button class="bt p" data-box="1">OK</button></div></div>`));
 }
 async function siteTap(V, x, y) {
   V.used = true; V.field = null; siteWords();
@@ -707,7 +740,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
@@ -731,15 +764,17 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
   if ((b = q('[data-see]'))) { see(b.dataset.see, (b.querySelector('b') || b.querySelector('span')).textContent); return; }
   if ((b = q('[data-choose]'))) { const V = S.see; closeSheet(); if (V && V.pick) pageCall('choose', { x: V.pick[0], y: V.pick[1], n: Number(b.dataset.choose) }).then((ok) => { if (!ok) drop('That list isn’t there any more. Tap it again.'); soonSite(V, 60); }).catch((err) => drop(err.message)); return; }
+  if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }
   if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }
   if ((b = q('[data-tab]'))) { seePart(Number(b.dataset.tab)); return; }
   if ((b = q('[data-pic]'))) showBig(b.dataset.pic);
 });
 app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
+  if (e.target.id === 'otp') { const c = S.talk.card, v = otp(); if (c.n && v.length === c.n) sendOtp(); }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
-app.addEventListener('keydown', (e) => { if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
+app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
 app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; attach(l); } });
 
 /* ---------- The phone itself ---------- */

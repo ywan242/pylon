@@ -385,7 +385,7 @@ class Link extends EventEmitter {
     super();
     this.key = un(o.key); this.home = !!o.home; this.fns = new Map(); this.calls = new Map(); this.nextCall = 1;
     this.room = new Room(o.relay, o.room);
-    this.S = null; this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
+    this.S = null; this.next = new Map(); this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
     this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });
     this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); });
     // Said soon when this end lost the relay; the other end going quiet shows by LOST_MS.
@@ -416,7 +416,10 @@ class Link extends EventEmitter {
       if (!same(un(m.m), hmac(this.key, 'hello', String(m.s), String(m.e)))) return;
       const me = keyPair();
       // Not the one in use until it has shown it holds the keys: an old hello sent again is nothing.
-      this.next = this.session(String(m.s), me.priv, m.e, String(m.e), me.pub);
+      // Two said close together may come the other way round, so the last few are kept: the other end
+      // says which by using it.
+      this.next.delete(String(m.s)); this.next.set(String(m.s), this.session(String(m.s), me.priv, m.e, String(m.e), me.pub));
+      if (this.next.size > 4) this.next.delete(this.next.keys().next().value);
       this.room.post({ t: 'welcome', s: m.s, e: me.pub, m: b64u(hmac(this.key, 'welcome', String(m.s), String(m.e), me.pub)) }).catch(() => {});
       return;
     }
@@ -428,9 +431,10 @@ class Link extends EventEmitter {
       return;
     }
     if (m.t !== 'x' && m.t !== 'a') return;
-    if (this.home && this.next && m.s === this.next.s && m.t === 'x') {
-      if (!open(this.next.rx, m.q, m.d)) return;
-      const n = this.next; this.next = null;
+    if (this.home && m.t === 'x' && this.next.has(m.s)) {
+      const n = this.next.get(m.s);
+      if (!open(n.rx, m.q, m.d)) return;
+      for (const s of [...this.next.keys()]) { this.next.delete(s); if (s === m.s) break; } // those before it are over
       this.use(n);
     }
     const S = this.S;

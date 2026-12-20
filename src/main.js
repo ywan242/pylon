@@ -3047,7 +3047,14 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (found) return;
     }
   };
-  const mine = {}; // this card, however often it's shown afresh
+  const mine = { tab, name: conn.name, code: null, went: 0 }; // this card, however often it's shown afresh; code: what the page's box for a one-time code takes (phone-page.js), went: when one from a phone went in
+  const codeLook = setInterval(async () => {
+    if (!open) { clearInterval(codeLook); return; }
+    if (terminal || !taskId || !tab || tab.wc.isDestroyed() || chrome || mine.looking || !devices || !devices.phones.all.size) return;
+    if (mine.went && Date.now() - mine.went > 10000) { mine.went = 0; sendPages('tasks', null); } // not in after all
+    mine.looking = true;
+    try { const c = await PAGES_SEEN.asksCode(tab); if (open && JSON.stringify(c) !== JSON.stringify(mine.code)) { mine.code = c; sendPages('tasks', null); } } catch (e) { /* looked again soon */ } finally { mine.looking = false; }
+  }, 1500);
   const show = () => {
     const item = saved();
     let card;
@@ -4677,16 +4684,16 @@ const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
-    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title }, thingNow: thingsNow(t), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
+    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
   if (!['running', 'needs'].includes(t.status) || !pylon) return null;
-  const g = pylon.guideOf(t.id), l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.agentNote && x.agentNote.task === t.id && x.agentNote.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.agentNote.at - a.agentNote.at);
+  const g = pylon.guideOf(t.id), l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.usedBy && x.usedBy.task === t.id && x.usedBy.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.usedBy.at - a.usedBy.at);
   const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
   return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name } : null;
 }
-const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), marks: (t) => t.evalIsolated(require('./page-guide').at(), 'pylon-tools'), said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
+const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, marks: (t) => t.evalIsolated(require('./page-guide').at(), 'pylon-tools'), said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
 const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
 // A file of it: { file, root: the folder it must really be in, below which nothing is a link }.
@@ -7081,6 +7088,7 @@ async function suggestChange() {
   let attach = null;
   try {
     if (a && !a.wc.isDestroyed()) {
+      if (a.vaultFilled) throw new Error('filled from the vault');
       const img = await a.wc.capturePage();
       const f = path.join(os.tmpdir(), `pylon-page-${Date.now().toString(36)}.png`);
       fs.writeFileSync(f, img.toPNG());
@@ -7224,11 +7232,13 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   if (!now.some((f) => f.g === 'cc-number')) return { out: 'The card boxes went from the page before Pylon could fill them in. Read the page, open the card step again, then pay again.', code: 4 };
   showTab(tab, c.task || '');
   const addr = cards.billingOf(item.id);
+  // Before the first box is filled: from here no picture of the page is taken, for an agent or a phone, until it moves on.
+  tab.vaultFilled = true;
   const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }), addr);
   vault.touch(item.id);
   const filled = r.done.map((g) => CARD_WORDS[g]).join(', ');
   if (!r.done.includes('cc-number') || r.failed.length) {
-    return { out: `Pylon filled ${cards.short(item)} into the page${filled ? ` (${filled})` : ''}, but ${r.failed.map((g) => CARD_WORDS[g]).join(', ') || 'the number'} wouldn't take it. Nothing was paid. Screenshot the page, and if a box is still empty, ask the user to finish it there (pyl web ${conn.id} guide).`, code: 1 };
+    return { out: `Pylon filled ${cards.short(item)} into the page${filled ? ` (${filled})` : ''}, but ${r.failed.map((g) => CARD_WORDS[g]).join(', ') || 'the number'} wouldn't take it. Nothing was paid. Read the page, and if a box is still empty, ask the user to finish it there (pyl web ${conn.id} guide).`, code: 1 };
   }
   // A billing address the page asks for and Pylon couldn't give: don't press Pay on a form that will refuse.
   if (r.noAddr.length) {

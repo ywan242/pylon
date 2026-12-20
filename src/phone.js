@@ -104,6 +104,8 @@ function cardOf(t, mac) {
   const NEVER = 'Keys, passwords and cards are never typed on a phone.';
   if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.signin && t.signin.went) return { q: t.signin.id, k: 'mac', title: `Signing in to ${t.signin.name}…`, detail: 'The code went in. The agent carries on by itself.' };
+  if (t.signin && t.signin.code) return { q: t.signin.id, k: 'code', title: `What’s the code from ${t.signin.name}?`, detail: 'It goes straight into the page. The agent doesn’t see it.', n: t.signin.code.n, letters: t.signin.code.letters, no: 'Not now' };
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
   // A step on a page, for the user: done there, or from here.
   if (t.guide) { const g = t.guide, l = g.steps.map((x, i) => (g.done[i] ? '' : g.steps.length > 1 ? `${i + 1}. ${x}` : x)).filter(Boolean); return { q: g.id, k: 'page', title: g.title || (g.steps.length > 1 ? `Your turn on ${g.name}` : g.steps[0]), detail: cut(g.steps.length > 1 || g.title ? l.join('\n') : `On ${g.name}.`, 1200), no: 'Not now' }; }
@@ -179,8 +181,8 @@ class Phones extends EventEmitter {
     // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
     l.handle('page', did((a) => {
       may(a.id);
-      const does = ['look', 'tap', 'scroll', 'type', 'choose', 'back'].includes(a.does) ? a.does : 'look';
-      return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not });
+      const does = ['look', 'tap', 'scroll', 'type', 'choose', 'back', 'code', 'box'].includes(a.does) ? a.does : 'look';
+      return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
     }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
@@ -260,6 +262,7 @@ class Phones extends EventEmitter {
     const list = (Array.isArray(a.files) ? a.files : []).map((f) => (p.files.get(String(f)) || {}).path);
     if (list.some((x) => !x)) return { files: true }; // Pylon started anew since they came: they come again
     if (!text && !list.length) return false;
+    if (list.length > 20) throw new Error('Up to 20 files in one message.');
     d.said = (d.said || []).concat(mid).slice(-KEPT);
     try {
       const card = t.ask;

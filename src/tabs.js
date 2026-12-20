@@ -163,6 +163,8 @@ class Tab {
         .then((r) => { d.box = null; d.answer(r.response === 0); }, () => {});
     };
     this.dialog = d;
+    // Brought up from a phone: answered there (phone-page.js), or after a minute here.
+    if (Date.now() - (this.phoneAt || 0) < 4000) { d.timer = setTimeout(d.show, 60000); return; }
     if (!this.byAgent()) { d.show(); return; }
     if (d.type === 'alert') { this.said.push(d.message.slice(0, 500)); if (this.said.length > 20) this.said.shift(); d.answer(true); return; }
     d.timer = setTimeout(d.show, 60000);

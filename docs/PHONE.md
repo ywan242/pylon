@@ -39,6 +39,10 @@ guide waits for the user (`pyl web <conn> guide`): taps, scrolling, words in a f
 Passwords, keys, cards, and fields in another site's frame are refused, checked again before anything is typed;
 so are files, which the Mac's own window would ask for. Hand back ends the guide as its Done does, Not now as its ×.
 
+While a sign-in waits and its page asks for a one-time code, the card on the phone asks for it (`code`): the iPhone
+offers the one that just came in Messages. It goes straight into the page's box; the agent never gets it, and it's
+kept nowhere. Passwords are still typed on the Mac only.
+
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
 8291) and signed with this Pylon's own key (kept with the devices). `relay/phone/sw.js` shows them. They say

@@ -138,6 +138,8 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .ask .d { color: var(--ask-dim); font-size: 15px; line-height: 21px; margin-top: 2px; white-space: pre-line; } .ask .d.mono { font: 13px/19px var(--mono); margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--ask-soft); color: var(--ask-text); white-space: pre-wrap; }
 .ask .q i { font-style: normal; font-weight: 500; color: var(--bad); } .ask .bs { margin-top: 14px; } .bt.p.risk { background: var(--bad); color: var(--bg); }
 .ask .done { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 14px; color: var(--ask-dim); } .ask .done svg { color: var(--ok); flex: none; }
+.codein.otp { margin-top: 14px; } .codein.otp .boxes { justify-content: stretch; } .codein.otp .boxes b { flex: 1; width: auto; min-width: 0; }
+.codein.otp input:only-child { position: static; opacity: 1; height: 50px; padding: 0 14px; border-radius: 10px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-size: 20px; letter-spacing: .12em; }
 .ops { margin-top: 8px; }
 .op { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -8px; width: calc(100% + 16px); padding: 8px 10px; }
 .op + .op { box-shadow: 0 -1px 0 var(--line); }

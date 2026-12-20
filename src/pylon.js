@@ -2,6 +2,7 @@
 // Pylon behind the `pyl` command. Agents name a connection and an action; Pylon signs
 // in for them (cookies, tokens, SSH sessions it keeps), asks the user where the approval rules say
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
+const { watchSecrets } = require('./phone-page');
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
@@ -1224,6 +1225,7 @@ function makePylon(o) {
     // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
     if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
+    watchSecrets(tab);
     const steps = [];
     for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
     showTab(tab, (ctx && ctx.task) || '');
@@ -1370,6 +1372,7 @@ function makePylon(o) {
     if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
+    if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
     if (mt.manual) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
       if (!['open', 'read', 'text', 'screenshot', 'wait'].includes(action)) return { out: `The user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then repeat “${action}”.`, code: 4 };

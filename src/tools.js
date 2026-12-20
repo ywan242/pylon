@@ -765,7 +765,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const ok = await approve({ kind: 'vault', who: ctx.who, host: '', ask: `Fill in your ${KINDS[item.kind].name.toLowerCase()} “${item.title}”?`, what: `On ${host || 'this page'}`, yes: 'Fill in', no: 'Don’t fill' });
       if (!ok) throw new ToolError('The user said no to filling that. Ask them how they would like to go on.');
     }
-    const done = [];
+    const done = [], shut = t.vaultFilled;
+    // No picture of the page from before the first box is filled (one taken between two would show it).
+    if (item.kind !== 'login' || plan.some((p) => p.key === 'password')) t.vaultFilled = true;
     for (const p of plan) {
       const ok = await page(t, `__cb.fill(${JSON.stringify(p.inp.ref)}, ${JSON.stringify(p.value)})`);
       if (ok) {
@@ -776,7 +778,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
         if (!Array.isArray(p.value) && String(p.value).length >= (secret ? 3 : 6)) secrets.add(String(p.value));
       }
     }
-    if (item.kind !== 'login' || done.some((d) => d.startsWith('password'))) t.vaultFilled = true;
+    if (!done.length && !shut) t.vaultFilled = false;
     vault.touch(item.id);
     return txt(done.length ? `Filled ${done.length} field${done.length === 1 ? '' : 's'} from “${item.title}”:\n${done.join('\n')}\nThe values aren’t shown to you. Submit the form when you’re ready.` : 'Nothing could be filled: none of the fields took a value.');
   });
