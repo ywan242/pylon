@@ -135,7 +135,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
-//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, keep(device), off(device), pushKeys() }
+//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -168,6 +168,10 @@ class Phones extends EventEmitter {
     l.handle('stop', did((a) => { may(a.id); return this.o.stop(String(a.id)); }));
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, a.what === 'thing' ? 'thing' : 'file', !!a.big); }));
+    // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
+    l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
+    l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });

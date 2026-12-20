@@ -74,6 +74,7 @@ const { makeRunner } = require('./dash-run');
 const { loadHtml } = require('./draw-page');
 const SHS = require('./sheet-share');
 const DX = require('./design-export');
+const PV = require('./phone-view');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
@@ -4653,6 +4654,14 @@ function answerTask(a, phone) {
     answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
     return true;
 }
+// A design, or an artboard of it, as a link in an agent's words says it: [words](design:<design>/<artboard>).
+function linkedDesign(task, to) {
+  const [name, board] = String(to || '').split('/').map((y) => { try { return decodeURIComponent(y); } catch (e) { return y; } });
+  const ws = wsOfTask(task), D = bundle(ws).designs;
+  const d = D.list().find((y) => y.item.toLowerCase() === name.trim().toLowerCase() || String(y.title).toLowerCase() === name.trim().toLowerCase());
+  if (!d) throw new Error(`The design “${name.trim()}” isn’t there any more.`);
+  return { ws, D, d, board, b: board ? D.boardOf(d.item, board.trim()) : null };
+}
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
@@ -4660,15 +4669,54 @@ function phoneTask(id) {
   return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
     signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title }, thingNow: thingsNow(t) });
 }
-// A picture in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
+// What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
+const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
+function phoneFile(t, s, n) {
+  if (s.kind === 'files') return shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(t.id, s.names[n]) : '';
+  const p = inAtt((s.files || [])[n]);
+  // (Not a link to somewhere else.)
+  return p && KEEP.real(p) === path.join(KEEP.real(path.dirname(p)), path.basename(p)) ? p : '';
+}
 function phonePic(id, at, n, what, big) {
-  const t = phoneMay(id);
-  if (!t) return '';
-  const s = at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)];
+  const t = phoneMay(id), s = t && phoneAt(t, at);
   if (!s) return '';
   if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
-  const shown = s.kind === 'files' ? (shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(id, s.names[n]) : '') : inAtt((s.files || [])[n]);
+  const shown = phoneFile(t, s, n);
   return shown && IMG_EXT.test(shown) ? attachThumb(shown, big ? 2000 : 640) : '';
+}
+// One of them, looked at (phone-view.js). what: a thing, a file, or a link to a design in the words there (to).
+const lent = new Map(); // PDFs being drawn: their address → the file
+const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000), lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
+function phoneSeen(id, a) {
+  const t = phoneMay(id), s = t && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
+  if (!s) gone();
+  if (a.what === 'link') {
+    if (!String(s.text || '').includes(`](design:${a.to})`)) gone();
+    const { D, d, b } = linkedDesign(t, a.to);
+    return { kind: 'design', store: D, item: d.item, board: b && !a.turned ? b.id : '' };
+  }
+  if (a.what !== 'thing') { const p = phoneFile(t, s, a.n); return p ? { kind: 'file', file: p, name: path.basename(p) } : gone(); }
+  const x = (s.things || [])[a.n];
+  if (!x || !workspaces.get(x.ws)) gone();
+  if (x.kind === 'doc' || x.kind === 'shown') {
+    const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? bundle(x.ws).files.abs(x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
+    return p && fs.existsSync(p) ? { kind: 'file', file: p, name: path.basename(p) } : gone();
+  }
+  if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error(THINGS.now(x).state === 'arch' ? `It’s in the archive. Bring it back on ${devices.name()}.` : 'That isn’t there any more.');
+  return { kind: x.kind, store: THINGS.store(x.kind, x.ws), item: x.item, name: x.title };
+}
+const phoneView = (id, a) => PV.view(phoneSeen(id, a), a.part, a.want, VIEW);
+// A file that opens on the phone itself: a piece of it at a time.
+function phoneBytes(id, a) {
+  const x = phoneSeen(id, a);
+  if (x.kind !== 'file') throw new Error('That isn’t there any more.');
+  const fd = fs.openSync(x.file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size, b = Buffer.alloc(Math.max(0, Math.min(600 * 1024, size - a.from)));
+    if (size > 50 * 1024 * 1024) throw new Error(`It’s over 50 MB. Open it on ${devices.name()}.`);
+    fs.readSync(fd, b, 0, b.length, a.from);
+    return { size, d: b.toString('base64') };
+  } finally { fs.closeSync(fd); }
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
@@ -4678,7 +4726,7 @@ const forPhones = () => ({
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
-  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic,
+  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes,
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
@@ -8041,12 +8089,9 @@ async function pageCommand(t, cmd, arg) {
     case 'design-open': openDesign(String(a)); return true;
     // A link to an artboard in an agent's words, [name](design:<design>/<artboard>): in its workspace.
     case 'design-link': {
-      const x = conns.task(String((a && a.task) || '')), [name, board] = String((a && a.to) || '').split('/').map((y) => { try { return decodeURIComponent(y); } catch (e) { return y; } });
+      const x = conns.task(String((a && a.task) || ''));
       if (!x) return false;
-      const ws = wsOfTask(x), D = bundle(ws).designs;
-      const d = D.list().find((y) => y.item.toLowerCase() === name.trim().toLowerCase() || String(y.title).toLowerCase() === name.trim().toLowerCase());
-      if (!d) throw new Error(`The design “${name.trim()}” isn’t there any more.`);
-      const b = board && D.boardOf(d.item, board.trim());
+      const { ws, d, b, board } = linkedDesign(x, a.to);
       openDesign(d.item, { task: x.id, ws, go: b ? b.id : '' });
       if (board && !b) throw new Error('That artboard isn’t in the design any more.');
       return true;
@@ -8978,6 +9023,11 @@ function internal(req) {
       const f = path.join(ROOT, 'ui', path.normalize(u.pathname));
       if (!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
       return net.fetch(pathToFileURL(f).toString());
+    }
+    // A PDF being drawn for a phone, by its own address (phoneView).
+    if (u.hostname === 'file' && u.pathname.startsWith('/lent/')) {
+      const p = lent.get(u.pathname.slice(6));
+      return p ? net.fetch(pathToFileURL(p).toString()) : new Response('Not found', { status: 404 });
     }
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;

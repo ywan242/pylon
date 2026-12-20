@@ -355,6 +355,8 @@ class Book {
     if (sh.spillOf.has(k)) return sh.spill.get(sh.spillOf.get(k)).data[r - rOf(sh.spillOf.get(k))][c - cOf(sh.spillOf.get(k))];
     return null;
   }
+  // What it shows: in its format, a number with none at full precision.
+  shows(sh, r, c) { const v = this.value(sh, r, c), st = this.styleAt(sh, r, c); return typeof v === 'number' && !(st && st.z) ? String(Number(v.toPrecision(15))) : display(v, st && st.z); }
   styleAt(sh, r, c) { const cell = sh.cells.get(K(r, c)); return (cell && cell.s) || null; }
 
   /* Formulas: worked out again, all of them (about 10 µs each). */
@@ -617,10 +619,7 @@ function textRows(book, sh) {
   const ex = book.extent(sh), rows = [];
   for (let r = 0; r <= ex.r2; r++) {
     const row = [];
-    for (let c = 0; c <= ex.c2; c++) {
-      const v = book.value(sh, r, c), st = book.styleAt(sh, r, c);
-      row.push(typeof v === 'number' && !(st && st.z) ? String(Number(v.toPrecision(15))) : display(v, st && st.z));
-    }
+    for (let c = 0; c <= ex.c2; c++) row.push(book.shows(sh, r, c));
     rows.push(row);
   }
   return rows;

@@ -14,7 +14,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `push`, `off`:
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page, command or path
 it can reach. A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -25,6 +25,12 @@ After `look`, an event `home` or `talk` whenever that changed. Of a conversation
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
 
 A message has a number of its own (`mid`). One cut off half way is sent again with it, and taken once.
+
+## Looking at what an agent shows
+`src/phone-view.js`, view only. Asked for by where it is in the conversation (its step and number), never by a
+path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac; a note as
+HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
+in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC

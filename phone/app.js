@@ -133,14 +133,14 @@ function look() {
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
     S.vapid = r.key || ''; S.push = !!r.push;
     subAgain(); if (S.page === 'home') drawHome();
-    if (at() && !r.talk) { drop('That conversation isn’t there any more.'); history.back(); }
+    if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
 }
 function got(ev, d) {
   if (ev === 'bye') return off();
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (!at()) draw(); return undefined; }
-  if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); history.back(); } return undefined; }
+  if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
   if (ev === 'answered' && d.id === at() && S.talk && S.talk.card && S.talk.card.q === d.q) { S.done = { card: S.talk.card, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); return undefined; }
   if (ev === 'talk' && d.id === at()) {
     const was = S.talk && S.talk.id === d.id ? S.talk.items : [];
@@ -200,7 +200,11 @@ if (canPush) navigator.serviceWorker.addEventListener('message', (e) => { if (e.
 /* ---------- Where it is: the list, or a conversation (the phone's own way back works) ---------- */
 const at = () => (history.state && history.state.talk) || '';
 function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href); moved(); }
-function moved() { S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); draw(); look(); }
+function moved() {
+  if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
+  S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); look();
+}
+const leave = () => history.go(history.state && history.state.see ? -2 : -1);
 let homeTop = 0;
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
@@ -237,8 +241,8 @@ function drawHome() {
 /* ---------- A conversation ---------- */
 const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
 const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
-const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`);
-const thingHtml = (x, k, n) => `<div class="thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span></div>`;
+const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<button class="fl" data-see="${esc(k)}:${n}:file">${I.file}<span>${esc(f.name)}</span></button>`);
+const thingHtml = (x, k, n) => `<button class="thing" data-see="${esc(k)}:${n}:thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>${I.right}</button>`;
 const things = (x) => ((x.things || []).length || (x.files || []).length ? `<div class="things">${(x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('')}${(x.files || []).map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : '');
 function itemHtml(x) {
   const open = S.open.has(x.k);
@@ -445,6 +449,103 @@ function showBig(key) {
   pic(key, true).then((src) => { const z = $('.view .z'); if (z && src) { const i = new Image(); i.src = src; i.alt = ''; z.replaceChildren(i); } }).catch((e) => { closeBig(); drop(e.message); });
 }
 
+/* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
+function see(key, name, to) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '' } }, '', location.href); moved(); }
+function closeSee() { const b = $('.see'); if (b) b.remove(); S.see = null; }
+function drawSee() {
+  const x = history.state && history.state.see;
+  if (!x) { closeSee(); return; }
+  if (S.see && S.see.x.key === x.key && S.see.x.to === x.to) return;
+  closeSee();
+  S.see = { x, part: 0, want: 0, n: 0 };
+  app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
+  seePart(0);
+}
+const one = (x) => { const [a, n, what] = x.key.split(':'); return { id: at(), at: a, n: Number(n), what, to: x.to }; };
+// One part of it: an artboard, a page, a tab. The one it was stays until the next has come.
+async function seePart(part, want) {
+  const V = S.see, n = ++V.n, live = () => S.see === V && V.n === n;
+  V.part = part; V.want = want || 0;
+  const slow = setTimeout(() => { if (live() && V.got) $('.see .lk').classList.add('wait'); }, 250);
+  let r;
+  try { r = await call('view', Object.assign(one(V.x), { part, want: V.want, turned: !!V.got })); } catch (e) { r = { v: 'bad', why: S.up || !/connection was lost/.test(e.message) ? e.message : `Not connected to ${mac()}. Try again when it’s back.` }; }
+  clearTimeout(slow);
+  if (!live()) return;
+  const box = $('.see'), lk = el(`<div class="lk v-${r.v}"></div>`), old = box.querySelector('.lk'), same = r.v === 'sheet' && V.got && V.got.tab === r.tab && V.want;
+  if (r.name) { $('.see b').textContent = r.name; $('.see small').textContent = `${r.type} · View only`; }
+  V.got = r;
+  if (r.part !== undefined) V.part = r.part; // (a link to one of them: the Mac says which it is)
+  for (const x of box.querySelectorAll('.pill, .tabs')) x.remove();
+  if (r.v === 'pic') { const i = new Image(); i.alt = r.label || ''; i.src = r.src; lk.append(el('<div class="zm"></div>')); lk.firstChild.append(i); zoomer(lk, lk.firstChild); }
+  else if (r.v === 'text') lk.innerHTML = r.html !== undefined ? `<div class="nt">${r.html || '<p>There’s nothing in it yet.</p>'}</div>` : `<pre class="pt">${esc(r.plain)}${r.cut ? `\n…\n\nThe rest is on ${esc(mac())}.` : ''}</pre>`;
+  else if (r.v === 'sheet') lk.append(sheetOf(r));
+  else if (r.v === 'file') fileOf(lk, r, live);
+  else lk.innerHTML = `<div class="one"><p>${esc(r.why)}</p></div>`;
+  const keep = same ? [old.scrollLeft, old.scrollTop] : null;
+  old.replaceWith(lk);
+  if (keep) [lk.scrollLeft, lk.scrollTop] = keep;
+  if (r.parts > 1) box.append(el(`<div class="pill"><button class="ib" data-part="-1" aria-label="Earlier" ${r.part ? '' : 'disabled'}>${I.back}</button><span>${r.label ? `${esc(r.label)}, ` : ''}${r.part + 1} of ${r.parts}</span><button class="ib fl2" data-part="1" aria-label="Next" ${r.part < r.parts - 1 ? '' : 'disabled'}>${I.back}</button></div>`));
+  if (r.tabs && r.tabs.length > 1) { box.append(el(`<div class="tabs">${r.tabs.map((t, i) => `<button data-tab="${i}" class="${i === r.tab ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`)); const on = $('.tabs .on'); on.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+}
+function sheetOf(r) {
+  if (!r.rows.length) return el('<div class="one"><p>There’s nothing in this sheet yet.</p></div>');
+  const right = new Set(r.right), bold = new Set(r.bold), tr = (row, i, t) => `<tr${bold.has(i) ? ' class="tot"' : ''}>${row.map((c, n) => `<${t}${right.has(n) ? ' class="r1"' : ''}><span>${esc(c)}</span></${t}>`).join('')}</tr>`;
+  const more = r.of > r.rows.length ? `<button class="bt q more" data-do="rows">Show more of ${r.of.toLocaleString()} rows</button>` : '', cut = r.wide > r.rows[0].length ? `<p class="cut">Its first ${r.rows[0].length} of ${r.wide} columns. All of them are on ${esc(mac())}.</p>` : '';
+  return el(`<div><table class="sht">${r.head ? `<thead>${tr(r.rows[0], 0, 'th')}</thead>` : ''}<tbody>${r.rows.slice(r.head ? 1 : 0).map((x, i) => tr(x, i + (r.head ? 1 : 0), 'td')).join('')}</tbody></table>${more}${cut}</div>`);
+}
+// Anything else the phone opens itself: brought here first, then a tap hands it over.
+const sizeOf = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+async function fileOf(lk, r, live) {
+  lk.innerHTML = `<div class="one">${I.file}<h1>${esc(r.name)}</h1><p>${esc(r.type)} · ${sizeOf(r.size)}</p><button class="bt p" data-do="open" disabled>Open</button></div>`;
+  const b = lk.querySelector('button'), x = one(S.see.x), parts = [];
+  try {
+    for (let from = 0, size = 1; from < size;) {
+      const p = await call('bytes', Object.assign({ from }, x));
+      if (!live()) return;
+      const d = Uint8Array.from(atob(p.d), (c) => c.charCodeAt(0));
+      size = p.size; from += d.length; parts.push(d);
+      if (!d.length) break;
+      b.textContent = from < size ? `${Math.round(from / size * 100)}%` : 'Open';
+    }
+    S.see.file = new File(parts, r.name, { type: KINDS[(/\.(\w+)$/.exec(r.name) || [])[1]] || 'application/octet-stream' });
+    b.disabled = false; b.textContent = 'Open';
+  } catch (e) { if (live()) lk.innerHTML = `<div class="one"><p>${esc(e.message)}</p></div>`; }
+}
+const KINDS = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', html: 'text/html', csv: 'text/csv' };
+async function openFile() {
+  const f = S.see.file;
+  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') drop('The phone couldn’t open it.'); } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Two fingers, or two taps: closer, where they are. What's in it is as wide as that says, and slides by itself.
+function zoomer(box, inner) {
+  let z = 1, was = null, tapAt = 0, tap = null;
+  const to = (n, x, y) => { // x, y: the point of the box that stays under the fingers
+    const r = box.getBoundingClientRect(), k = Math.min(8, Math.max(1, n)), px = (box.scrollLeft + x - r.left - inner.offsetLeft) / inner.offsetWidth, py = (box.scrollTop + y - r.top - inner.offsetTop) / inner.offsetHeight;
+    z = k; inner.style.width = z === 1 ? '' : `calc((100% - 32px) * ${z})`;
+    box.scrollLeft = px * inner.offsetWidth + inner.offsetLeft - (x - r.left); box.scrollTop = py * inner.offsetHeight + inner.offsetTop - (y - r.top);
+  };
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2], far = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', (e) => { tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; if (e.touches.length === 2) was = { d: far(e.touches), z, m: mid(e.touches) }; }, { passive: true });
+  box.addEventListener('touchmove', (e) => {
+    if (tap && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 10) tap = null;
+    if (e.touches.length !== 2 || !was) return;
+    e.preventDefault();
+    const m = mid(e.touches);
+    to(was.z * far(e.touches) / was.d, ...was.m);
+    box.scrollLeft -= m[0] - was.m[0]; box.scrollTop -= m[1] - was.m[1];
+    was = { d: far(e.touches), z, m };
+  }, { passive: false });
+  box.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) was = null;
+    if (!tap || e.touches.length) return;
+    const p = e.changedTouches[0], now2 = Date.now();
+    if (now2 - tapAt < 320) { e.preventDefault(); to(z > 1.05 ? 1 : 2.5, p.clientX, p.clientY); tapAt = 0; } else tapAt = now2;
+  });
+  box.addEventListener('dblclick', (e) => to(z > 1.05 ? 1 : 2.5, e.clientX, e.clientY)); // (a mouse: an iPad's)
+  box.addEventListener('gesturestart', (e) => e.preventDefault());
+}
+
 /* ---------- The Mac's name, tapped ---------- */
 function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
 function sheet(sure) {
@@ -467,7 +568,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig,
+  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
@@ -475,7 +576,7 @@ app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
-  if ((b = q('a[data-dlink]'))) { e.preventDefault(); drop(`That opens on ${mac()}.`); return; }
+  if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
   if ((b = q('[data-go]'))) { go(b.dataset.go); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
@@ -489,6 +590,9 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
+  if ((b = q('[data-see]'))) { see(b.dataset.see, (b.querySelector('b') || b.querySelector('span')).textContent); return; }
+  if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }
+  if ((b = q('[data-tab]'))) { seePart(Number(b.dataset.tab)); return; }
   if ((b = q('[data-pic]'))) showBig(b.dataset.pic);
 });
 app.addEventListener('input', (e) => {
@@ -525,6 +629,7 @@ window.addEventListener('popstate', () => { if (S.dev) moved(); });
   S.drafts = kept('pylon-drafts') || {};
   S.dev = kept(KEY);
   if (history.state && history.state.talk && !S.dev) history.replaceState(null, '', location.href);
+  else if (history.state && history.state.see) history.replaceState({ talk: history.state.talk }, '', location.href);
   const L = scanned(), to = /^#go=([\w-]+)$/.exec(location.hash);
   if (to) { history.replaceState(null, '', '/phone/'); if (S.dev) history.pushState({ talk: to[1] }, '', location.href); } // a notification, tapped
   if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); start(); }
