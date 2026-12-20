@@ -61,6 +61,11 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   back beside it", in one call.
 - Nobody speaking and nothing said for two minutes: it turns off and the bar says so.
 - The window asks macOS for the microphone the first time.
+- The sound goes between the phone (or the window) and ChatGPT, past Pylon, so a call can outlive the Pylon behind it: the
+  voice then only says "one moment". So an update waits for a call to end (`othersBusy`), quitting ends the call first
+  (reason `quit`), and a phone asks the Mac whether the call is still its own (`heard`) as someone speaks and whenever it's
+  connected again; cut off for 10 seconds, the call ends too.
+- `pyl pylon log --grep voice` has what each call did: tools and how long they took, how the desk's turns ended. Never what was said.
 
 ## What it needs
 

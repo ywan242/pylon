@@ -111,8 +111,8 @@ function start() {
   Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
   l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
-  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); newest(); });
-  l.on('lost', () => { S.up = false; lost(); });
+  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); newest(); voice.link(true); });
+  l.on('lost', () => { S.up = false; lost(); voice.link(false); });
   l.on('gone', () => { S.gone = true; });
   l.on('event', got);
   l.start();
@@ -129,7 +129,7 @@ function lost() {
     drawTail();
   }, S.met ? 1200 : 0);
 }
-const shown = () => ['home', 'talk'].includes(S.page);
+const shown = () => ['home', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
 const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')));
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
@@ -237,7 +237,10 @@ function draw() {
 function opening() {
   if (at()) {
     const r = S.home && S.home.groups.flatMap((g) => g.rows).find((x) => x.id === at());
-    return page('opening', `${bar(r ? r.name : '')}<div class="one"><span class="spin"></span></div>`);
+    // (A call goes on meanwhile: its End stays.)
+    page('opening', `${bar(r ? r.name : '')}<div class="one"><span class="spin"></span></div><div class="dock"><div id="vb"></div></div>`);
+    if (!S.up && S.met) lost();
+    return undefined;
   }
   return page('opening', '<div class="one"><span class="spin"></span></div>');
 }
@@ -744,6 +747,7 @@ const canCall = (V) => ({
   mic: ['Pylon can’t hear you', `Allow the microphone for Pylon in ${apple ? 'the iPhone’s' : 'this phone’s'} Settings.`, 'Try again'],
   left: ['Voice is off', 'It ended when you left Pylon.', 'Talk again'], idle: ['Voice is off', 'Nobody spoke for two minutes.', 'Talk again'],
   taken: ['Voice is off', 'You’re talking somewhere else now.', 'Talk here'], lost: ['Voice is off', 'The connection was lost.', 'Talk again'],
+  quit: ['Voice is off', `Pylon closed or reopened on ${mac()}.`, 'Talk again'],
 }[V.why] || (/Plus/.test(V.why) ? ['Talking needs ChatGPT Plus', `Sign in to Codex with a Plus account on ${mac()}.`] : /Codex, signed|with ChatGPT/.test(V.why) ? ['Talking needs Codex', `Sign in to Codex with ChatGPT on ${mac()}.`] : ['Couldn’t start talking', V.why, 'Try again']));
 function voiceWho(V) {
   const to = V.to ? V.to.name : '';

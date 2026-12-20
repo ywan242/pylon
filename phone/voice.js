@@ -5,7 +5,7 @@
 const LISTENING = require('./listening.js');
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0, awake = null, made = false;
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false;
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -20,7 +20,7 @@ function talker(o) {
   function quiet() {
     turn++; made = false;
     if (awake) { const w = awake; awake = null; w.release().catch(() => {}); }
-    clearInterval(timer); timer = null;
+    clearInterval(timer); timer = null; clearTimeout(cut); cut = null;
     if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
     if (mic) { for (const t of mic.getTracks()) t.stop(); mic = null; }
     if (audio) { audio.srcObject = null; audio.remove(); audio = null; }
@@ -78,7 +78,7 @@ function talker(o) {
       timer = setInterval(() => {
         V.me = loud(A.me); V.it = loud(A.it);
         // The Mac turns a call off when nobody speaks for two minutes: told that someone does.
-        if ((V.me > 0.04 || V.it > 0.04) && Date.now() - heard > 10000) { heard = Date.now(); o.call('heard', {}).catch(() => {}); }
+        if ((V.me > 0.04 || V.it > 0.04) && Date.now() - heard > 10000) { ask(); }
         if (V.it > 0.04) quietAt = Date.now() + 1100;
         if (V.me > 0.06) mumAt = Date.now() + 600;
         V.speaking = Date.now() < quietAt; V.talking = !V.speaking && Date.now() < mumAt;
@@ -88,15 +88,24 @@ function talker(o) {
     } catch (e) { if (!still()) return; quiet(); set({ state: 'off', why: e.mic ? 'mic' : e.message }); if (!e.mic) o.call('stop', {}).catch(() => {}); }
   }
   function stop(why) { if (V.state === 'off') return; quiet(); set({ state: 'off', why: why || '' }); o.call('stop', {}).catch(() => {}); }
+  // Told that someone speaks, the Mac says whether the call is still its own. After Pylon reopened there it isn't: the
+  // voice would go on, with nobody behind it.
+  function ask() { const mine = turn; heard = Date.now(); o.call('heard', {}).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
+  // The connection to the Mac: lost for a while, the call ends too; there again, asked at once.
+  function link(up) {
+    clearTimeout(cut); cut = null;
+    if (V.state !== 'live') return;
+    if (up) ask(); else cut = setTimeout(() => stop('lost'), 10000);
+  }
   // What the Mac says of the call (made: it has answered this one; an end before that was the last one's).
   function event(e) {
     if (V.state === 'off') return;
-    if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken' }[e.reason] || '' }); }
+    if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken', quit: 'quit' }[e.reason] || '' }); }
     else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text } }, e.role === 'user' ? { about: null } : {}));
     else if (e.type === 'tell' && e.text) set({ said: { me: false, text: e.text } });
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }
-  return { V, start, stop, event, close: () => set({ why: '' }) };
+  return { V, start, stop, event, link, close: () => set({ why: '' }) };
 }
 module.exports = { talker };

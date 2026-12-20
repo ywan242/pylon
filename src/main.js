@@ -2531,8 +2531,10 @@ function leftAlone() {
   if (allAway()) return true;
   try { return require('electron').powerMonitor.getSystemIdleTime() > 300; } catch (e) { return false; }
 }
-// Other tasks at work, a crew member answering the user on a task's page too.
+// Other tasks at work, a crew member answering the user on a task's page too. And a call: its voice would go on
+// without Pylon behind it.
 function othersBusy(task) {
+  if (voice && voice.state() !== 'off') return 'your call';
   const l = conns.tasks.filter((t) => (t.id !== task && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
@@ -5022,7 +5024,8 @@ const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k
 // The phone's side of a call: its offer in and the answer out, as the window's (voice-start); one call at a time, the newest.
 async function phoneVoice(who, a) {
   const mine = voicePhone && voicePhone.id === who.id;
-  if (a.does === 'heard') { if (mine) voiceLast = Date.now(); return !!mine; }
+  // Someone speaks there. The answer says whether that call is still Pylon's: not after Pylon reopened.
+  if (a.does === 'heard') { const on = !!mine && voice.state() !== 'off'; if (on) voiceLast = Date.now(); return on; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
   voicePhone = who; voiceGave.clear(); voiceSent = {};
@@ -5051,6 +5054,7 @@ let voiceLast = 0, voiceIdle = null;
 let voiceAt = SCR.here; // the screen it was started on: what it shows and does is there
 function voiceEvent(e) {
   voiceLast = Date.now();
+  if (e.type === 'state') trace('voice', e.state, e.reason || '', e.message || '', voicePhone ? 'on a phone' : '');
   if (e.type === 'said' && e.role === 'user') voiceHeard = voiceLast;
   if (e.type === 'tool') {
     const a = e.args || {};
@@ -9468,7 +9472,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: voiceActs(),
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
@@ -9649,10 +9653,13 @@ app.on('before-quit', (e) => {
   const used = !!devices && !leftSaved && devices.home.on().length > 0;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
-  if (un.length || books.length || T || used) {
+  const talks = !!voice && !leftSaved && voice.state() !== 'off';
+  if (un.length || books.length || T || used || talks) {
     e.preventDefault();
     leftSaved = true;
-    Promise.race([Promise.all(un.map((t) => tabs.leave(t)).concat(books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
+    const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhone ? 700 : 0)))] : [];
+    Promise.race([Promise.all(hung.concat(un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
     return;
   }
   if (voice) voice.quit();

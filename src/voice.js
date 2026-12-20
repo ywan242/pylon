@@ -28,8 +28,9 @@ const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. K
 const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fromEntries(['shell_tool', 'unified_exec', 'unified_exec_tty', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use',
   'image_generation', 'view_image', 'multi_agent', 'hooks', 'code_mode_host', 'goals', 'tool_suggest', 'worktrees'].map((k) => [k, false])) };
 
-function setUp({ findCodex, run, acts, onEvent, log }) {
-  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0;
+function setUp({ findCodex, run, acts, onEvent, log, trace }) {
+  const did = trace || (() => {}); // for pyl pylon log: what was used and how long it took, never what was said
+  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -68,18 +69,20 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     // Asked by a call that has ended: nothing is done for it any more.
     if (!threadId || p.threadId !== threadId) { send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'The call has ended. Stop here.' }], success: false } }); return; }
     let out = '', ok = true;
-    let did;
+    const t0 = Date.now();
+    let own;
     // What a screen (or a phone) does itself; undefined: it's the pyl command's.
-    if (acts && acts[p.tool]) { try { did = await acts[p.tool](p.arguments || {}); } catch (e) { did = e.message; ok = false; } }
+    if (acts && acts[p.tool]) { try { own = await acts[p.tool](p.arguments || {}); } catch (e) { own = e.message; ok = false; } }
     const argv = argvOf(p.tool, p.arguments || {}); // (an act may have filled in whose it is)
-    if (did !== undefined) {
+    if (own !== undefined) {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
-      out = String(did);
+      out = String(own);
     } else if (!argv) { out = `No tool “${p.tool}”.`; ok = false; }
     else {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
       try { const r = await run(argv); out = String(r.out || ''); ok = !r.code; } catch (e) { out = e.message; ok = false; }
     }
+    did(`${p.tool}${ok ? '' : ' failed'}: ${out.length} letters in ${Date.now() - t0} ms`);
     send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: out.slice(0, 12000) }], success: ok } });
   }
 
@@ -92,8 +95,15 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     const p = m.params || {};
     if (p.threadId && p.threadId !== threadId) return;
     switch (m.method) {
-      case 'turn/started': turnId = (p.turn && p.turn.id) || ''; break;
-      case 'turn/completed': turnId = ''; break;
+      case 'turn/started': turnId = (p.turn && p.turn.id) || ''; began = Date.now(); break;
+      case 'turn/completed': {
+        const T = p.turn || {}, why = (T.error && T.error.message) || '';
+        turnId = '';
+        did(`the desk ${T.status || 'ended'} after ${Date.now() - began} ms`, why);
+        // It has nothing to say then: said, or the voice only repeats that it's on it.
+        if (T.status === 'failed') { log('Voice: the desk failed:', why); tell('I couldn’t get that just now. Please ask me again.'); }
+        break;
+      }
       case 'thread/realtime/sdp': if (answerFor) answerFor.res(p.sdp); break;
       case 'thread/realtime/started': setState('live'); break;
       case 'thread/realtime/transcript/done': say({ type: 'said', role: p.role, text: String(p.text || '').trim() }); break;
@@ -149,7 +159,7 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
         const a = answerFor = { res: done(res), rej: done(rej) };
       });
       answer.catch(() => {}); // said below
-      await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE,
+      await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE, includeStartupContext: false, // (Codex's own: other conversations on this Mac, nothing of Pylon's)
         initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null });
       const sdp = await answer;
       still();
