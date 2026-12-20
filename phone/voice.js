@@ -2,7 +2,6 @@
 // Talking to Pylon from a phone: its microphone and speaker, as ui/voice.js on the Mac. The phone makes the
 // call's offer, the Mac starts it (src/voice.js) and hands back the answer; the sound itself goes straight
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
-const LISTENING = require('./listening.js');
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
   let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
@@ -36,12 +35,19 @@ function talker(o) {
     await Promise.race([say(ctx).catch(() => {}), new Promise((y) => setTimeout(y, 2500))]); // (it won't play: then without it)
     t.enabled = true;
   }
+  // A sound, no words: two soft rising notes, made here.
   async function say(c) {
     if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
-    const b = await c.decodeAudioData(Uint8Array.from(atob(LISTENING), (x) => x.charCodeAt(0)).buffer), s = c.createBufferSource();
-    s.buffer = b; s.connect(c.destination);
-    await new Promise((y) => { s.onended = y; s.start(); setTimeout(y, b.duration * 1000 + 400); });
+    const t = c.currentTime + 0.05;
+    [[660, 0], [990, 0.13]].forEach(([hz, at]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = hz;
+      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.25, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.32);
+      o.connect(g).connect(c.destination); o.start(t + at); o.stop(t + at + 0.35);
+    });
+    await new Promise((y) => setTimeout(y, 600));
   }
+
   // Called in the tap itself: an iPhone lets sound begin only then.
   async function start(to) {
     if (V.state === 'starting' || V.state === 'live') return;

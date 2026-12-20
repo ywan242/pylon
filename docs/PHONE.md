@@ -51,7 +51,7 @@ the Mac makes the call and does what's asked (`phoneVoice`, `PHONE_ACTS` in src/
 from a conversation, that agent. One call at a time, the newest; it ends when Pylon leaves the phone's screen or nobody
 speaks for two minutes. Started in the tap itself: an iPhone lets sound begin only then. The screen is kept on
 meanwhile (wake lock: iOS 18.4 or later from the home screen). Once the sound is through, the phone
-plays "I am listening" (`phone/listening.js`). The voice never approves or signs in.
+plays a short sound (two rising notes, made in `phone/voice.js`) when it listens. The voice never approves or signs in.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
