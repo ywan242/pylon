@@ -125,6 +125,7 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .box .ln { display: flex; align-items: flex-end; }
 .box textarea { flex: 1; min-width: 0; height: 44px; max-height: 160px; padding: 11px 0 10px; margin: 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 16px/23px var(--font); border-radius: 0; }
 .box textarea::placeholder { color: var(--text-faint); opacity: 1; }
+.mc { width: 48px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }
 .snd.o > span { background: var(--pressed); color: var(--text-faint); }
