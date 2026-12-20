@@ -68,6 +68,12 @@ from the icon connects. If that got lost, the code under the QR code does it, wi
 What's after the # never reaches the relay, and what's said is sealed between the two. But the app itself
 comes from the relay: whoever could change its files there could change what the phone runs.
 
+## Its own updates
+An iPhone keeps a web app open for days. The relay says which app it has (`/phone/version`, made from the files there,
+and written into `index.html`). When the person comes back to Pylon and it's another one, the page loads itself again,
+into the same conversation, once for each new one. Not while something would be lost or cut off (`inUse` in
+`phone/app.js`): writing, talking, sending, a file added, a card half answered, something open over the conversation.
+
 ## Changing it
 Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put
 `relay/phone` on the relay (docs/SHARING.md). A phone may run a newer or older app than the Mac's Pylon: add

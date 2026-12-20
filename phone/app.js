@@ -109,7 +109,7 @@ function start() {
   Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
   l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
-  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); });
+  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); newest(); });
   l.on('lost', () => { S.up = false; lost(); });
   l.on('gone', () => { S.gone = true; });
   l.on('event', got);
@@ -215,7 +215,7 @@ function visit(id) {
   if (!id) leave(); else if (at()) { const see = history.state.see; history.replaceState({ talk: id }, '', location.href); if (see) closeSee(); moved(); } else go(id);
 }
 const leave = () => history.go(history.state && history.state.see ? -2 : -1);
-let homeTop = 0;
+let homeTop = Number(sessionStorage.getItem('pylon-top')) || 0; sessionStorage.removeItem('pylon-top');
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
   if (!S.dev) return;
@@ -795,7 +795,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => { picking = true; $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   voice: () => {
     if (voice.V.state !== 'off') { voice.stop(); return; }
@@ -837,7 +837,7 @@ app.addEventListener('input', (e) => {
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
 app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
-app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; attach(l); } });
+app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = false; attach(l).finally(() => { adding--; }); } });
 
 /* ---------- The phone itself ---------- */
 // The keyboard covers the page instead of making it smaller: the page gets as high as what's left.
@@ -891,6 +891,33 @@ app.addEventListener('touchend', (e) => {
 }, { passive: true });
 fit();
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+/* ---------- Its own updates ---------- */
+// The relay says which app it has now. Another than this one is loaded when the person comes back to Pylon, into
+// the same conversation, and never under their hands: while something would be lost or cut off, it waits.
+const here = (document.querySelector('meta[name="pylon-version"]') || { content: '' }).content;
+let newer = '', picking = false, adding = 0, front = 0, touched = 0;
+app.addEventListener('touchstart', () => { touched = Date.now(); picking = false; }, { passive: true, capture: true });
+app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = false; }, true);
+const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || voice.V.state !== 'off' || picking || adding > 0
+  || !!S.pumping || !!S.busy || S.picked.size > 0 || Object.values(S.files).some((l) => l.length) || !!S.see || !!$('.sh, .view')
+  || (S.page === 'talk' && (!S.end || (S.talk && S.talk.card && S.talk.card.k === 'code')));
+async function newest() {
+  if (!here) return;
+  try { const r = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) }), v = r.ok && (await r.json()).v; if (/^[0-9a-f]{16}$/.test(v)) newer = v === here ? '' : v; } catch (e) { /* asked again later */ }
+}
+function renew() {
+  if (S.page === 'home' && $('.scroll')) sessionStorage.setItem('pylon-top', $('.scroll').scrollTop);
+  sessionStorage.setItem('pylon-renewed', newer); location.reload();
+}
+async function cameBack() {
+  const t = front = Date.now();
+  // (A notification that was tapped says first which conversation to open.)
+  await Promise.all([newest(), new Promise((r) => setTimeout(r, 800))]);
+  // Once for each new one: a phone that still gets the old one mustn't go round in circles.
+  if (newer && front === t && !document.hidden && touched < t && Date.now() - t < 5000 && sessionStorage.getItem('pylon-renewed') !== newer && !inUse()) renew();
+}
+setInterval(() => { if (!document.hidden) newest(); }, 20 * 60000);
+
 // Back in front: what was open may have died in the phone's sleep without a word.
 let hid = 0;
 function wake(hard) { if (!S.link) return; if (hard && !S.link.room.up && S.link.room.stop) S.link.room.stop.abort(); S.link.now(); }
@@ -901,6 +928,7 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - hid > 8000 && S.link.room.stop) S.link.room.stop.abort();
   S.link.now();
   if (S.up) { look(); pump(); }
+  cameBack();
 });
 window.addEventListener('online', () => { wake(true); if (!S.up) draw(); });
 window.addEventListener('offline', () => { if (S.met) lost(); else draw(); });
