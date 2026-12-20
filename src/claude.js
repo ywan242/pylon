@@ -197,7 +197,7 @@ class Runner extends Base {
     if (this.halted()) return;
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.began(proc);
-    this.bgCount = 0;
+    this.bg = []; this.ended = null; this.spent = 0;
     let buf = '', err = '', gotResult = false;
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
@@ -217,7 +217,10 @@ class Runner extends Base {
     proc.on('error', (e) => { err += e.message; });
     proc.on('close', (code) => {
       this.proc = null;
-      if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
+      // What its last turn said is the end only now: it may have gone on after it by itself, when
+      // something in the background finished. Said sooner, the conversation would show Done while it works.
+      if (this.ended) this.emit('item', this.ended);
+      else if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!gotResult) {
         const tail = err.trim().split('\n').slice(-6).join('\n');
         this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped without an answer (exit ${code}).` });
@@ -274,6 +277,7 @@ class Runner extends Base {
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
     } else if (ev.type === 'assistant' && ev.message) {
+      if (!ev.parent_tool_use_id) this.ended = null; // it goes on
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
       // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
       const parent = ev.parent_tool_use_id || '';
@@ -304,20 +308,21 @@ class Runner extends Base {
       // id), or a long command. The page marks that subagent done.
       this.emit('item', { kind: 'bg-end', id: ev.tool_use_id, failed: /fail|error|kill|stop/i.test(String(ev.status || '')), summary: String(ev.summary || '') });
     } else if (ev.type === 'system' && ev.subtype === 'background_tasks_changed') {
-      this.bgCount = Array.isArray(ev.tasks) ? ev.tasks.length : 0;
+      this.bg = Array.isArray(ev.tasks) ? ev.tasks : [];
     } else if (ev.type === 'result') {
-      // With subagents in the background, the agent's turn can end while they work, and it goes on
-      // when they report: that turn's result isn't the task's end.
-      if (this.bgCount > 0 && !ev.is_error) return;
       // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
       // turn error_during_execution. It isn't a failure; the close says Stopped.
       if (this.stopped && ev.is_error) return;
       // Claude Code cleared its old conversation (after a month, say): told, and begun again by the task.
       if (ev.is_error && (ev.startup_failure_reason === 'resume_target_not_found' || /No conversation found/i.test((ev.errors || []).join(' ')))) { this.sessionId = null; this.emit('item', { kind: 'lost' }); return; }
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
-      this.emit('item', { kind: 'done', ms: ev.duration_ms, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error });
+      this.spent += ev.duration_ms || 0;
+      this.ended = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
     }
   }
+  // Its turn is over, and it's there only for commands of its own in the background to end (not for
+  // subagents: their work would be lost). A message needn't wait for those.
+  get idle() { return !!(this.proc && this.ended && this.bg.length && this.bg.every((x) => x.task_type === 'local_bash')); }
 }
 
 function explain(s) {

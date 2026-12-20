@@ -4571,7 +4571,14 @@ function replyTask(task, text, files, more) {
   files = files || [];
   for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
-  if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
+  const r = taskRunners.get(task.id);
+  if (r && r.busy) {
+    const done = queueReply(task, text, files, more);
+    // Only waiting for a command in the background, which may take hours: it goes now. The agent hears
+    // that its command was stopped, and can start it again.
+    if (r.idle) { sendNowAt.set(task.id, conns.task(task.id).queue.slice(-1)[0].id); r.stop(); }
+    return done;
+  }
   if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
