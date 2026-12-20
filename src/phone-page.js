@@ -64,7 +64,10 @@ const CODE = `(go) => {
   const not = (e) => /\\b(cc-|postal)/.test(e.autocomplete) || /card|cvc|cvv|passwor|api.?key|secret|zip|postal|post.?code|coupon|promo|gift|discount|country|area.?code|referral|invite/i.test(words(e)) || (/security.?code/i.test(words(e)) && !!document.querySelector('[autocomplete^="cc-"],[name*="card" i],[id*="card" i]'));
   const is = (e) => String(e.autocomplete).includes('one-time-code') || /\\b(otp|totp|mfa|2fa)|one.?time|(verif\\w*|auth(entication|enticator|orization|)\\b|login|sign.?in|confirmation|security|sms|two.?factor|digit).{0,12}code|code.{0,24}(sent|texted|emailed)|pass.?code|enter.{0,12}code|(guard|recovery|backup).?code|^\\W*(code|pin)\\W*$|验证码|驗證碼|認証コード|인증/i.test(words(e));
   // A page of one box only, with the words for it above.
-  const alone = (l) => l.length === 1 && !/mail|user|phone|search|name/i.test(l[0].type + ' ' + words(l[0])) && /(enter|type|sent|text).{0,60}code|code.{0,40}(sent|text|app|email)|验证码|驗證碼|認証コード/i.test(document.body.innerText.slice(0, 3000));
+  const alone = (l) => l.length === 1 && !/mail|user|phone|search|name/i.test(l[0].type + ' ' + words(l[0])) && (!words(l[0]).trim() || (l[0].maxLength >= 4 && l[0].maxLength <= 8) || /numeric|decimal/.test(l[0].inputMode) || l[0].type === 'tel')
+    && /\\b(enter|type)\\b.{0,30}\\bcode\\b|\\bcode\\b.{0,40}\\b(sent|text|texted|app|emailed|email)\\b|\\b(sent|texted|emailed)\\b.{0,40}\\bcode\\b|验证码|驗證碼|認証コード/i.test(document.body.innerText.slice(0, 3000));
+  // Whoever can sign out is in.
+  if ([...document.querySelectorAll('a, button, input[type=submit], [role=button], [role=menuitem]')].some((e) => /^(sign ?out|log ?out)$/i.test(String(e.innerText || e.textContent || e.value || e.getAttribute('aria-label') || '').trim()))) return null;
   const l = all.filter((e) => free(e) && !not(e)), ones = l.filter((e) => e.maxLength === 1), split = ones.length >= 4 && ones.length <= 8 && (ones.some(is) || /code/i.test(document.body.innerText.slice(0, 5000)));
   const e = split ? ones[0] : l.find(is) || (alone(l) ? l[0] : null);
   if (!e) return null;

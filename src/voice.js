@@ -20,8 +20,12 @@ const DESK = [
 ].join(' ');
 const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it. Signing in and approving are the user\'s to do on the page: never offer to do them. Once you hand off, say only that you\'re on it, then what the desk reports; ask only what the desk asks.';
 
+// The desk reads what agents and websites wrote: of Codex's own tools it gets none (no shell, files, web, apps), only Pylon's.
+const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fromEntries(['shell_tool', 'unified_exec', 'unified_exec_tty', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use',
+  'image_generation', 'view_image', 'multi_agent', 'hooks', 'code_mode_host', 'goals', 'tool_suggest', 'worktrees'].map((k) => [k, false])) };
+
 function setUp({ findCodex, run, acts, onEvent, log }) {
-  let proc = null, buf = '', id = 0, threadId = '', state = 'off', answerFor = null, turn = 0;
+  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -56,6 +60,8 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
 
   async function onToolCall(m) {
     const p = m.params || {};
+    // Asked by a call that has ended: nothing is done for it any more.
+    if (!threadId || p.threadId !== threadId) { send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'The call has ended. Stop here.' }], success: false } }); return; }
     const argv = argvOf(p.tool, p.arguments || {});
     let out = '', ok = true;
     let did;
@@ -81,6 +87,8 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     const p = m.params || {};
     if (p.threadId && p.threadId !== threadId) return;
     switch (m.method) {
+      case 'turn/started': turnId = (p.turn && p.turn.id) || ''; break;
+      case 'turn/completed': turnId = ''; break;
       case 'thread/realtime/sdp': if (answerFor) answerFor.res(p.sdp); break;
       case 'thread/realtime/started': setState('live'); break;
       case 'thread/realtime/transcript/done': say({ type: 'said', role: p.role, text: String(p.text || '').trim() }); break;
@@ -127,7 +135,7 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
       const ml = await call('model/list', {}).catch(() => ({}));
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
       const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
-        config: { model_reasoning_effort: 'low' }, developerInstructions: DESK, dynamicTools: TOOLS });
+        config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: DESK, dynamicTools: TOOLS });
       still();
       threadId = th.thread.id;
       answer = new Promise((res, rej) => {
@@ -150,10 +158,12 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
   // reason: requested (the user stopped it), idle (nobody spoke for a while).
   async function stop(reason) {
     const id = threadId;
-    threadId = '';
+    const going = turnId;
+    threadId = ''; turnId = '';
     turn++;
     if (answerFor) answerFor.rej(new Error('Voice was stopped.'));
     if (state !== 'off') setState('off', { reason: reason || 'requested' });
+    if (id && proc && going) call('turn/interrupt', { threadId: id, turnId: going }).catch(() => {});
     if (id && proc) { try { await call('thread/realtime/stop', { threadId: id }); } catch (e) { /* closed already */ } }
   }
   // Something the user should hear (a task done, or waiting for them): said as it is.

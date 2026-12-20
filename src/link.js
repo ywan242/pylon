@@ -78,7 +78,7 @@ class Room extends EventEmitter {
     for (let tries = 0; !this.ended;) {
       const stop = this.stop = new AbortController();
       let quiet = null, knock = null;
-      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), QUIET_MS); };
+      const alive = () => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), QUIET_MS); };
       try {
         alive();
         // The relay's answer starts with the first note passed on: one of our own brings it at once.
@@ -528,8 +528,8 @@ class Link extends EventEmitter {
       if (Date.now() - (this.pinged || 0) > PING_MS) { this.pinged = Date.now(); this.had(); }
       if (Date.now() - this.heard > LOST_MS) this.lose();
     }
-    // Nothing from the other end: the stream from the relay may be dead without having said so (wifi to mobile). A new one.
-    const since = Math.max(this.heard, this.fresh || 0, this.isOpen ? 0 : this.began || (this.began = Date.now()));
+    // Nothing from the other end (not even part of something big on a slow line): the stream from the relay may be dead without having said so (wifi to mobile). A new one.
+    const since = Math.max(this.heard, this.room.last || 0, this.fresh || 0, this.isOpen ? 0 : this.began || (this.began = Date.now()));
     if ((this.isOpen || !this.home) && this.room.up && Date.now() - since > STALE_MS && this.room.stop) { this.fresh = Date.now(); this.room.stop.abort(); }
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
   }
