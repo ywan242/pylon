@@ -20,7 +20,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 button:active { opacity: .6; }
 p { margin: 0; }
 #app { position: fixed; left: 0; right: 0; top: 0; height: 100%; display: flex; flex-direction: column; padding-top: var(--top); background: var(--bg); overflow: hidden; }
-.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 .mk { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-dim); font-size: 13px; font-weight: 600; }
 .mk.sm { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
@@ -78,7 +78,7 @@ h2.g.first { padding-top: 4px; }
 /* The conversation */
 .cv { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 14px; min-height: 100%; }
 .cv > * { flex: none; max-width: 100%; }
-.cv .list-in { display: contents; }
+.cv .list-in { display: contents; } .cv .list-in > * { max-width: 100%; }
 .you { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: 16px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .you small { display: block; color: var(--text-dim); font-size: 13px; line-height: 18px; }
 .yf { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 84%; }
@@ -87,7 +87,7 @@ h2.g.first { padding-top: 4px; }
 .pic img { display: block; max-width: 100%; max-height: 260px; }
 .fl { display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 0 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 15px; }
 .fl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fl svg { flex: none; color: var(--text-dim); }
-.meta { font-size: 13px; line-height: 18px; color: var(--text-faint); display: flex; align-items: center; gap: 8px; }
+.meta { font-size: 13px; line-height: 18px; color: var(--text-faint); overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
 .meta.r1 { align-self: flex-end; } .meta.bad { color: var(--bad); }
 .meta button { color: var(--text-dim); font-weight: 500; padding: 13px 10px; margin: -13px -10px; }
 .earlier { align-self: center; }
@@ -105,7 +105,7 @@ h2.g.first { padding-top: 4px; }
 .msg .mh b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .msg .mh i { font-style: normal; color: var(--text-dim); } .msg .mh time { flex: 1; color: var(--text-faint); font-size: 13px; white-space: nowrap; }
 .msg .mh .f { display: flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: 14px; white-space: nowrap; } .msg.open .mh .f svg { transform: rotate(180deg); }
 .msg .m1 { font-weight: 500; } .msg .m2 { margin-top: 2px; color: var(--text-dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.things { display: grid; gap: 8px; } .msg .things { margin-top: 12px; }
+.things { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .msg .things { margin-top: 12px; }
 .thing { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 12px 0 8px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .thing .pv { width: 64px; height: 48px; border-radius: 8px; background: var(--bg-soft); overflow: hidden; flex: none; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; color: var(--text-dim); }
 .thing .pv img { width: 64px; height: 48px; object-fit: cover; object-position: top; display: block; }
@@ -115,7 +115,7 @@ h2.g.first { padding-top: 4px; }
 .act .dot { animation: blink 1.6s ease-in-out infinite; }
 .did { position: relative; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 12px; border-radius: 10px; background: var(--bg-soft); color: var(--text-dim); font-size: 14px; line-height: 20px; }
 button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to touch */
-.did svg { flex: none; } .did.open svg { transform: rotate(180deg); } .did em { margin-left: 6px; font-style: normal; color: var(--bad); }
+.did span { min-width: 0; overflow-wrap: anywhere; } .did svg { flex: none; } .did.open svg { transform: rotate(180deg); } .did em { margin-left: 6px; font-style: normal; color: var(--bad); }
 .dl { margin: -8px 0 0; padding: 0 0 0 14px; list-style: none; color: var(--text-dim); font-size: 14px; line-height: 20px; border-left: 2px solid var(--line); } .dl li { margin: 5px 0; overflow-wrap: anywhere; }
 
 /* Below it: the card that asks, and the box to write in */
