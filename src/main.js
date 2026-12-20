@@ -8303,7 +8303,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (String(a.key) === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (String(a.key).split('.')[0] === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
