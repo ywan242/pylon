@@ -8125,6 +8125,7 @@ async function pageCommand(t, cmd, arg) {
       const q = asks.get(String(a.id));
       // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
       if (!q || (a.q && a.q !== q.id)) return true;
+      if (!(q.type === 'question' ? ['answer', 'skip'] : ['allow', 'deny', 'always']).includes(a.choice)) return true;
       answeredHere(String(a.id), q.id);
       if (q && q.type === 'question') {
         if (a.choice === 'answer') {
@@ -8140,7 +8141,6 @@ async function pageCommand(t, cmd, arg) {
         else if (a.choice === 'skip') answer(q.id, null);
         return true;
       }
-      if (!q || !['allow', 'deny', 'always'].includes(a.choice)) return true;
       // Its own third answer (Always allow Runpod) is the caller's to keep; else Always allow changes here.
       if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
       const c = a.choice === 'always' && q.always && conns.get(q.conn);
@@ -8378,9 +8378,8 @@ async function testCommand(cmd, arg) {
     // As if the home went without a word and started again after a while: its pages have new numbers.
     const H = devices.home;
     if (arg && arg.quit) { await H.quit(); H.quitting = false; } // as it quits: it says so
-    for (const l of H.links.values()) l.end();
-    H.links.clear(); H.held.clear();
-    await H.drop(false);
+    for (const s of [...H.seats.values()]) { s.link.end(); H.left(s); if (s.screen) H.o.gone(s); }
+    H.seats.clear();
     H.boot = crypto.randomBytes(8).toString('hex');
     setTimeout(() => { for (const d of devices.data.devices) H.add(d); }, Number(arg && arg.ms) || 4000);
     return true;

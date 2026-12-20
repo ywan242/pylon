@@ -314,7 +314,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .ask .ui-spinner { border-color: color-mix(in srgb, var(--ask-text) 25%, transparent); border-top-color: var(--ask-text); }
 .opts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); }
 /* Answered on another Mac: said where its buttons were, as high as they were. */
-.answered { display: flex; align-items: center; gap: 8px; margin-top: var(--s-3); color: var(--ask-dim); } .answered svg { width: 14px; height: 14px; color: var(--ok); }
+.answered { display: flex; align-items: center; gap: 8px; height: 30px; margin-top: var(--s-3); padding: 0 2px; color: var(--ask-dim); } .answered svg { width: 14px; height: 14px; color: var(--ok); }
 .ask .ui-button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--ask-soft); color: var(--ask-text); box-shadow: none; font-weight: var(--w-label); white-space: nowrap; }
 .ask .ui-button:hover:not(:disabled) { background: var(--ask-hover); }
 .ask .ui-button.primary { background: var(--ask-text); color: var(--ask); }

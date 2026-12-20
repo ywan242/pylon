@@ -1861,17 +1861,20 @@ const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTime
 api.on('tasks', reload);
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
-  const c = x && x.task === T.id && document.querySelector(`#dcard > .ask[data-qid="${CSS.escape(x.q)}"]`);
+  let c = x && x.task === T.id && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
   if (!c) return;
-  const was = c.querySelector('.opts') || c.querySelector('.qlist'), h = was ? was.offsetHeight : 30;
+  const w = c.offsetWidth, h = c.offsetHeight; // it keeps its size
+  // (A question is drawn with the reply box, which goes on: what's said stands where it was.)
+  if (!$('dcard').contains(c)) { const k = c.cloneNode(true); c.style.display = 'none'; $('dcard').replaceChildren(k); c = k; c.style.animation = 'none'; }
+  Object.assign(c.style, { boxSizing: 'border-box', width: `${w}px`, minHeight: `${h}px` });
   for (const e of c.querySelectorAll('button, input, select')) e.disabled = true;
   const d = document.createElement('div');
-  d.className = 'answered'; d.style.height = `${Math.max(30, h)}px`; d.setAttribute('role', 'status');
+  d.className = 'answered'; d.setAttribute('role', 'status');
   d.innerHTML = `${ICONS.check || ''}<span>Answered on ${esc(x.by)}</span>`;
   for (const e of c.querySelectorAll('.qlist, .opts, .askx')) e.remove();
   c.append(d);
   T.heldCard = x.q; T.opts = null; T.q = null;
-  setTimeout(() => { T.heldCard = ''; const k = $('dcard'); if (k) k._html = ''; if (T.task) renderTask(); }, 2000);
+  setTimeout(() => { T.heldCard = ''; const k = $('dcard'); if (k) k._html = k._was = null; if (T.task) renderTask(); }, 2000);
 });
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
 api.on('focus', async (f) => {

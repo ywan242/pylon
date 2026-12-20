@@ -240,7 +240,8 @@ function layout() {
 }
 new ResizeObserver(layout).observe($('note'));
 
-api.on('prompt', (p) => { stopFade(); P = P.filter((x) => x.id !== p.id).concat(p); render(); });
+const tells = (p) => Number(p.place === 'corner' && p.tone === 'done'); // who connected with the link: it waits behind what asks
+api.on('prompt', (p) => { stopFade(); P = P.filter((x) => x.id !== p.id).concat(p); P.sort((a, b) => tells(a) - tells(b)); render(); });
 const gone = (id) => { if (!P.some((x) => x.id === id)) return; P = P.filter((x) => x.id !== id); stopFade(); render(); };
 // Answered on another Mac ({ id, by }): it says so where its buttons were, for a moment, then goes.
 api.on('prompt-done', (x) => {

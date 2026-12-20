@@ -61,9 +61,9 @@ class There extends EventEmitter {
       // Another start of it, or taken back there meanwhile: its pages begin again, once what was typed
       // in them is saved (a start has other pages: they're found by address, see ask).
       this.boot = r.boot;
-      if (loose) {
+      if (loose || this.unsent) {
         this.later = {}; this.state = 'on';
-        try { await this.link.call('drafts', { drafts: await this.settle() }); } catch (e) { console.error('There:', e.message); }
+        try { const drafts = loose ? await this.settle() : this.unsent; this.unsent = null; await this.link.call('drafts', { drafts }); } catch (e) { console.error('There:', e.message); }
       }
       for (const id of [...this.views.keys()]) this.forget(id);
       this.kept.clear(); this.early.clear();
@@ -306,6 +306,7 @@ class There extends EventEmitter {
     l.handle('settle', async (a) => {
       const d = await this.settle();
       this.loose = false;
+      if (a && a.off) this.unsent = d; // it starts again with none of its pages: given back then
       // It's closing: covered at once, and looked for anew rather than waited for.
       if (a && a.off) { this.say('lost'); setTimeout(() => this.link.lose(), 500); }
       return d;
