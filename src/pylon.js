@@ -2061,11 +2061,12 @@ function makePylon(o) {
     return { name: 'custom', perMin: Math.max(1, Number(p.perMin) || 40), parallel: Math.max(1, Number(p.parallel) || 1) };
   }
   const paceWords = (p) => (p.off ? 'no limit' : `${p.parallel === 1 ? 'one call at a time' : `up to ${p.parallel} calls at once`}, at most ${p.perMin} a minute`);
-  const pacers = new Map(); // conn id → { active, q, next, until }
+  const pacers = new Map(); // conn id → { active, q, next, until, calm: no quick calls before this, at: when the last minute's were }
+  const CALM = 10 * 60000;
   async function paced(conn, fn) {
     const lim = paceOf(conn);
     let p = pacers.get(conn.id);
-    if (!p) pacers.set(conn.id, (p = { active: 0, q: [], next: 0, until: 0, at: [] }));
+    if (!p) pacers.set(conn.id, (p = { active: 0, q: [], next: 0, until: 0, calm: 0, at: [] }));
     while (p.until > Date.now()) await sleep(p.until - Date.now());
     if (lim.off) return fn();
     while (p.active >= lim.parallel) await new Promise((r) => p.q.push(r));
@@ -2076,11 +2077,16 @@ function makePylon(o) {
       p.at = p.at.filter((x) => x > now - 60000);
       const full = p.at.length >= lim.perMin ? p.at[p.at.length - lim.perMin] + 60000 : 0;
       const at = Math.max(now, p.next, p.until, full);
-      // The first half of them quickly, as a page itself makes its calls (a short job needn't wait for a long one's
-      // pace), then evenly. A website's a little irregular, as a person's would be.
-      const quick = conn.kind === 'web' && lim.name !== 'careful' && p.at.length < lim.perMin / 2;
+      // A website's first half quickly, as a page itself makes its calls (a short job needn't wait for a long one's
+      // pace), the rest spread over what's left of the minute. None quickly for a while after it said "slow down".
+      const even = 60000 / lim.perMin, web = conn.kind === 'web' && lim.name !== 'careful' && lim.perMin >= 20;
+      const quick = web && now > p.calm && p.at.length < lim.perMin / 2;
       p.at.push(at);
-      p.next = at + (quick ? 200 : 60000 / lim.perMin) * (conn.kind === 'web' ? 0.7 + Math.random() * 0.6 : 1);
+      const left = lim.perMin - p.at.length;
+      const spread = web ? Math.max(...p.at.map((x, i) => (x + 60000 - at) / Math.max(1, left + i + 1))) : even;
+      const gap = quick ? 200 : now > p.calm ? spread : Math.max(even, spread);
+      // A website's a little irregular, as a person's would be.
+      p.next = at + gap * (conn.kind === 'web' ? 0.7 + Math.random() * 0.6 : 1);
       if (at > now) await sleep(at - now);
       return await fn();
     } finally { p.active--; const w = p.q.shift(); if (w) w(); }
@@ -2090,6 +2096,7 @@ function makePylon(o) {
   async function politely(conn, run, send) {
     for (let i = 0; ; i++) {
       const r = await paced(conn, send);
+      if (slowDown(r) || r.status === 503) { const p = pacers.get(conn.id); p.calm = Math.max(p.calm, Date.now() + CALM + (Number(r.retryAfter) || 0) * 1000); }
       if (!slowDown(r)) { if (i) conns.setState(conn.id, { state: 'ok', note: conn.kind === 'web' ? 'Signed in' : 'Token works' }); return r; }
       if (i >= 4) {
         conns.setState(conn.id, { state: conn.state || 'ok', note: `Rate-limited by the site (HTTP ${r.status})` });

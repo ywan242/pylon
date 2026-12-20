@@ -847,28 +847,47 @@ function fit() {
   const kb = window.innerHeight - vv.height > 120;
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
   app.classList.toggle('kb', kb);
-  if (vv.width !== wide) { wide = vv.width; tall = 0; }
+  // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
+  if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; }
   tall = Math.max(tall, vv.height);
+  if (low) low = vv.height - low > 120 ? 0 : Math.min(low, vv.height);
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
   if (up && !keys()) letGo();
   up = keys();
+  if (up) own = false;
 }
-let wide = 0, tall = 0, up = false;
-const keys = () => !!vv && tall - vv.height > 120; // the keyboard is on screen
+let wide = 0, tall = 0, low = 0, up = false;
+let own = false, used = 0, since = 0; // a keyboard of its own; when the box was last written in, and when it took the focus
+const keys = () => !!vv && (low > 0 || tall - vv.height > 120); // the keyboard is on screen
 const inBox = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a : null; };
 function letGo() { const a = inBox(); if (a) a.blur(); window.scrollTo(0, 0); }
 // A tap on a box that has the focus without a keyboard (back from another app, after a call): let go first, so the
 // tap takes it anew. None still, on an iPhone: a new box in its place, as opening the conversation again gives.
+// Never under someone's hands: not with a keyboard of its own, nor once they've written or moved the cursor.
 let boxT = 0;
-app.addEventListener('touchstart', (e) => { const a = inBox(); if (a && a === e.target && !keys()) a.blur(); }, { passive: true });
-app.addEventListener('touchend', (e) => {
-  if (e.target.id !== 'text' || name !== 'iPhone' || keys()) return;
+for (const k of ['keydown', 'beforeinput', 'input', 'compositionstart']) app.addEventListener(k, (e) => {
+  if (e.target !== inBox()) return;
+  used = Date.now(); if (k === 'keydown' && !keys()) own = true;
+}, true);
+app.addEventListener('focusin', () => { since = Date.now(); });
+app.addEventListener('touchstart', (e) => {
   clearTimeout(boxT);
-  boxT = setTimeout(() => {
-    const t = $('#text');
-    if (!t || t !== e.target || keys() || document.hidden) return;
-    const n = t.cloneNode(); n.value = t.value; const on = document.activeElement === t; t.replaceWith(n); if (on) n.focus(); grow(); drawSend();
-  }, 900);
+  const a = inBox(); if (a && a === e.target && !keys() && !own && Date.now() - since > 1000) a.blur();
+}, { passive: true });
+app.addEventListener('touchend', (e) => {
+  if (e.target.id !== 'text' || name !== 'iPhone' || keys() || own) return;
+  clearTimeout(boxT);
+  const t = e.target, at = Date.now(), cur = () => `${t.selectionStart} ${t.selectionEnd}`;
+  boxT = setTimeout(() => { // the tap itself has put the cursor by now
+    const was = cur();
+    boxT = setTimeout(() => {
+      if (t !== $('#text') || keys() || own || document.hidden || used >= at || cur() !== was || t.selectionStart !== t.selectionEnd) return;
+      const n = t.cloneNode(), on = document.activeElement === t, top = t.scrollTop;
+      n.value = t.value; t.replaceWith(n); n.setSelectionRange(t.selectionStart, t.selectionEnd);
+      if (on) n.focus();
+      grow(); drawSend(); n.scrollTop = top;
+    }, 550);
+  }, 350);
 }, { passive: true });
 fit();
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
