@@ -197,7 +197,7 @@ class Runner extends Base {
     if (this.halted()) return;
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.began(proc);
-    this.bg = []; this.ended = null; this.spent = 0;
+    this.bg = []; this.ended = this.said = null; this.spent = 0;
     let buf = '', err = '', gotResult = false;
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
@@ -219,7 +219,9 @@ class Runner extends Base {
       this.proc = null;
       // What its last turn said is the end only now: it may have gone on after it by itself, when
       // something in the background finished. Said sooner, the conversation would show Done while it works.
-      if (this.ended) this.emit('item', this.ended);
+      // (Stopped while it waited for something of its own: that won't come, so it's Stopped, not Done.)
+      const last = this.ended || this.said;
+      if (last && (!this.stopped || (this.goesOn && this.ended))) this.emit('item', last);
       else if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!gotResult) {
         const tail = err.trim().split('\n').slice(-6).join('\n');
@@ -271,7 +273,7 @@ class Runner extends Base {
 
   onEvent(ev) {
     if (ev.session_id) this.sessionId = ev.session_id;
-    if (ev.type === 'stream_event' && ev.event) { this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
+    if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) this.ended = null; this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
     if (ev.type === 'system' && ev.subtype === 'init') {
       const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
@@ -304,6 +306,7 @@ class Runner extends Base {
         this.emit('item', { kind: 'result', id: c.tool_use_id, parent: ev.parent_tool_use_id || '', isError: !!c.is_error, text: textOut.slice(0, 8000), image });
       }
     } else if (ev.type === 'system' && ev.subtype === 'task_notification' && ev.tool_use_id) {
+      this.ended = null; // it's told, and goes on
       // Something running in the background finished: a subagent the agent started (its Task call's
       // id), or a long command. The page marks that subagent done.
       this.emit('item', { kind: 'bg-end', id: ev.tool_use_id, failed: /fail|error|kill|stop/i.test(String(ev.status || '')), summary: String(ev.summary || '') });
@@ -317,7 +320,8 @@ class Runner extends Base {
       if (ev.is_error && (ev.startup_failure_reason === 'resume_target_not_found' || /No conversation found/i.test((ev.errors || []).join(' ')))) { this.sessionId = null; this.emit('item', { kind: 'lost' }); return; }
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.spent += ev.duration_ms || 0;
-      this.ended = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
+      this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
+      if (this.idle) this.emit('idle');
     }
   }
   // Its turn is over, and it's there only for commands of its own in the background to end (not for

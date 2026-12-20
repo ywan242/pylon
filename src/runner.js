@@ -11,7 +11,7 @@ class Runner extends EventEmitter {
   async run(prompt, opts) {
     if (this.busy) return;
     this.starting = true;
-    this.stopped = false;
+    this.stopped = false; this.goesOn = false;
     try { await this.launch(prompt, opts || {}); } catch (e) { if (this.starting) this.fail(`It couldn’t start: ${e.message}`); else throw e; }
   }
   // It didn't start: said, and the turn is over.
@@ -36,8 +36,10 @@ class Runner extends EventEmitter {
     proc.stderr.setEncoding('utf8');
     if (proc.stdin) proc.stdin.on('error', () => { /* it ended before it read everything: its close says why */ });
   }
-  stop() {
+  // on: not the user's Stop: a message is to go now, and the agent goes on with it.
+  stop(on) {
     if (!this.busy) return;
+    this.goesOn = !!on;
     this.stopped = true;
     const p = this.proc;
     if (!p) return; // launch() sees it

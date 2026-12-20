@@ -3518,7 +3518,7 @@ function localTermDone(tm, code, raw) {
   const shown = `Ran in Terminal: ${p.cmd}${code ? ` (exit ${code})` : ''}`;
   const r = taskRunners.get(task.id);
   try {
-    if (r && r.busy) { const q = (conns.task(task.id) || task).queue || []; conns.updateTask(task.id, { queue: q.concat([{ id: crypto.randomBytes(4).toString('hex'), text: shown, full, at: Date.now() }]) }); }
+    if (r && r.busy) toQueue(task.id, { text: shown, full });
     else runTask(conns.task(task.id), full, false, { text: shown, ran: true });
   } catch (e) { console.error('command result:', e.message); }
   pushState();
@@ -4381,9 +4381,22 @@ const sendNowAt = new Map(); // task id → the queued message Send now was pres
 // command's output), else the words and the files with it.
 const queuedText = (m) => m.full || (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text);
 function queueReply(task, text, files, more) {
-  const q = (conns.task(task.id) || task).queue || [];
-  conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, files, at: Date.now() }, more)]) });
+  toQueue(task.id, Object.assign({ text, files }, more));
   return true;
+}
+// Every message that waits for an agent at work goes in here.
+function toQueue(id, m) {
+  conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
+  pushState();
+  queueNow(id);
+}
+// Its agent only waits for a command of its own in the background, which may take hours: what's queued
+// goes now. The agent hears that its command was stopped, and can start it again.
+function queueNow(id) {
+  const r = taskRunners.get(id), q = (conns.task(id) || {}).queue || [];
+  if (!r || !r.idle || r.stopped || !q.length) return;
+  sendNowAt.set(id, q[q.length - 1].id);
+  r.stop(true);
 }
 function sendQueued(id, upTo) {
   const t = conns.task(id);
@@ -4481,9 +4494,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : job ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
   if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); jobEnded(task, fromTask.id, 'done'); }
   if ((taskRunners.get(task.id) || {}).busy) {
-    const q = (conns.task(task.id) || task).queue || [];
-    conns.updateTask(task.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), text, full, from, at: Date.now() }, withIt)]) });
-    pushState();
+    toQueue(task.id, Object.assign({ text, full, from }, withIt));
   } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
   return got;
 }
@@ -4526,7 +4537,7 @@ function tellStuck() {
       const m = Object.assign({ text, from, wait: x.key }, to.assistant ? { reach: reachFrom(t, to, true) } : {});
       trace('stuck ' + t.id, { waiting: t.waiting || '', told: id });
       try {
-        if ((taskRunners.get(id) || {}).busy) { conns.updateTask(id, { queue: (to.queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), full, at: Date.now() }, m)]) }); pushState(); }
+        if ((taskRunners.get(id) || {}).busy) toQueue(id, Object.assign({ full }, m));
         else runTask(to, full, false, m);
       } catch (e) { console.error('Telling of a wait:', e.message); }
     }
@@ -4535,7 +4546,7 @@ function tellStuck() {
 // An agent that ends its turn on a job of Assistant's without writing back: Assistant gets its last
 // words, so the user hears what came of it. Not when it wrote to another one and may still wait for that.
 function tellEnded(x) {
-  const since = (x.turnAt || 0) - 1000;
+  const since = (x.jobAt || x.turnAt || 0) - 1000; // (jobAt: the turn a message cut in on)
   if ((x.steps || []).some((s) => s.kind === 'sent' && s.at >= since)) return;
   for (const a of conns.tasks) {
     if (!a.assistant || a.archived || a.id === x.id) continue;
@@ -4547,7 +4558,7 @@ function tellEnded(x) {
     const m = { text, from, reach: reachFrom(x, a) };
     jobEnded(a, x.id, 'done');
     try {
-      if ((taskRunners.get(a.id) || {}).busy) { const q = (conns.task(a.id) || a).queue || []; conns.updateTask(a.id, { queue: q.concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), full, at: Date.now() }, m)]) }); pushState(); }
+      if ((taskRunners.get(a.id) || {}).busy) toQueue(a.id, Object.assign({ full }, m));
       else runTask(conns.task(a.id), full, false, m);
     } catch (e) { console.error('Telling Assistant:', e.message); }
   }
@@ -4571,14 +4582,7 @@ function replyTask(task, text, files, more) {
   files = files || [];
   for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
-  const r = taskRunners.get(task.id);
-  if (r && r.busy) {
-    const done = queueReply(task, text, files, more);
-    // Only waiting for a command in the background, which may take hours: it goes now. The agent hears
-    // that its command was stopped, and can start it again.
-    if (r.idle) { sendNowAt.set(task.id, conns.task(task.id).queue.slice(-1)[0].id); r.stop(); }
-    return done;
-  }
+  if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
   if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
@@ -4894,6 +4898,7 @@ async function endCheck(id) {
 }
 let quitting = false;
 function wireTask(id, r) {
+  r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
   r.on('item', (it) => {
@@ -5010,9 +5015,14 @@ function wireTask(id, r) {
       shelfStale(wsOfTask(conns.task(id) || {}), 'shown');
       if (now && (now.pinAsk || []).length) pinCards(now).catch((e) => console.error('A pin it suggests:', e.message));
       if (now && now.assistant) madeCards(now).catch((e) => console.error('What Assistant made:', e.message));
-      // A job Assistant gave it, not done: its row there says so.
-      if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
-      if (conns.task(id) && conns.task(id).status === 'done') tellEnded(conns.task(id));
+      // A job Assistant gave it, not done: its row there says so. Stopped for a message that goes now, it
+      // goes on: how the job ended is told when that turn is over.
+      if (now && sendNowAt.has(id)) conns.updateTask(id, { jobAt: now.jobAt || now.turnAt || 0 });
+      else {
+        if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
+        if (conns.task(id) && conns.task(id).status === 'done') tellEnded(conns.task(id));
+        if (now && now.jobAt) conns.updateTask(id, { jobAt: 0 });
+      }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
       // stopped, or waiting for them.
       const upTo = sendNowAt.get(id);
@@ -7670,7 +7680,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'task-send-now': {
       const id = String(a.id), r = taskRunners.get(id);
-      if (r && r.busy) { sendNowAt.set(id, String(a.qid)); r.stop(); return true; }
+      if (r && r.busy) { sendNowAt.set(id, String(a.qid)); r.stop(true); return true; }
       return sendQueued(id, String(a.qid));
     }
     case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
@@ -8732,7 +8742,7 @@ function crewOn() {
       const t = conns.task(id);
       if (!t) return;
       const text = 'Pylon: The reviewer answered.';
-      if ((taskRunners.get(id) || {}).busy) { conns.updateTask(id, { queue: (t.queue || []).concat([{ id: crypto.randomBytes(4).toString('hex'), text, full, by: 'pylon', at: Date.now() }]) }); pushState(); return; }
+      if ((taskRunners.get(id) || {}).busy) { toQueue(id, { text, full, by: 'pylon' }); return; }
       try { runTask(t, full, false, { text, by: 'pylon' }); } catch (e) { console.error('Review answer:', e.message); }
     } });
   return crew;
