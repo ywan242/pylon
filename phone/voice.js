@@ -5,7 +5,7 @@
 const LISTENING = require('./listening.js');
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0, awake = null;
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0, awake = null, made = false;
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -18,7 +18,7 @@ function talker(o) {
     } catch (e) { /* an older phone, or one saving its battery: it sleeps as it always does */ }
   }
   function quiet() {
-    turn++;
+    turn++; made = false;
     if (awake) { const w = awake; awake = null; w.release().catch(() => {}); }
     clearInterval(timer); timer = null;
     if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
@@ -31,15 +31,16 @@ function talker(o) {
   const loud = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
   // Said on the phone itself, so they know without looking; the microphone waits for that second, or the call would hear it.
   async function cue() {
-    const t = mic.getAudioTracks()[0], c = ctx;
+    const t = mic.getAudioTracks()[0];
     t.enabled = false;
-    try {
-      if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
-      const b = await c.decodeAudioData(Uint8Array.from(atob(LISTENING), (x) => x.charCodeAt(0)).buffer), s = c.createBufferSource();
-      s.buffer = b; s.connect(c.destination);
-      await new Promise((y) => { s.onended = y; s.start(); setTimeout(y, b.duration * 1000 + 400); });
-    } catch (e) { /* then without it */ }
+    await Promise.race([say(ctx).catch(() => {}), new Promise((y) => setTimeout(y, 2500))]); // (it won't play: then without it)
     t.enabled = true;
+  }
+  async function say(c) {
+    if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
+    const b = await c.decodeAudioData(Uint8Array.from(atob(LISTENING), (x) => x.charCodeAt(0)).buffer), s = c.createBufferSource();
+    s.buffer = b; s.connect(c.destination);
+    await new Promise((y) => { s.onended = y; s.start(); setTimeout(y, b.duration * 1000 + 400); });
   }
   // Called in the tap itself: an iPhone lets sound begin only then.
   async function start(to) {
@@ -62,13 +63,15 @@ function talker(o) {
       c.ontrack = (e) => { if (!still()) return; audio.srcObject = e.streams[0]; audio.play().catch(() => {}); A.it = ear(e.streams[0]); };
       c.onconnectionstatechange = () => { if (still() && c.connectionState === 'failed') stop('lost'); };
       await c.setLocalDescription(await c.createOffer());
-      const through = new Promise((y) => { c.addEventListener('connectionstatechange', () => { if (c.connectionState === 'connected') y(); }); setTimeout(y, 10000); });
+      const through = new Promise((y) => { c.addEventListener('connectionstatechange', () => { if (c.connectionState === 'connected') y(true); }); setTimeout(() => y(false), 10000); });
       const sdp = await o.call('start', { sdp: c.localDescription.sdp, to: to ? to.id : '' });
       if (!still()) return;
       if (!sdp) throw new Error('It was stopped.');
+      made = true;
       await c.setRemoteDescription({ type: 'answer', sdp });
-      await through; // it hears them from here on, not before
+      const ok = await through; // it hears them from here on, not before
       if (!still()) return;
+      if (!ok) { stop('lost'); return; }
       await cue();
       if (!still()) return;
       let quietAt = 0, mumAt = 0;
@@ -85,10 +88,10 @@ function talker(o) {
     } catch (e) { if (!still()) return; quiet(); set({ state: 'off', why: e.mic ? 'mic' : e.message }); if (!e.mic) o.call('stop', {}).catch(() => {}); }
   }
   function stop(why) { if (V.state === 'off') return; quiet(); set({ state: 'off', why: why || '' }); o.call('stop', {}).catch(() => {}); }
-  // What the Mac says of the call.
+  // What the Mac says of the call (made: it has answered this one; an end before that was the last one's).
   function event(e) {
     if (V.state === 'off') return;
-    if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && V.state === 'live') { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken' }[e.reason] || '' }); }
+    if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken' }[e.reason] || '' }); }
     else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text } }, e.role === 'user' ? { about: null } : {}));
     else if (e.type === 'tell' && e.text) set({ said: { me: false, text: e.text } });
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
