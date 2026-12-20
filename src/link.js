@@ -377,7 +377,7 @@ async function joinLink(L, o) {
 }
 
 /* ---------- The channel ---------- */
-const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, DOWN_MS = 5000;
+const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, STALE_MS = 12000, DOWN_MS = 5000;
 // o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
 // disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
 class Link extends EventEmitter {
@@ -401,7 +401,7 @@ class Link extends EventEmitter {
 
   /* Hello: the one that comes says it, the home answers; only then do they have keys. */
   hello() {
-    if (this.home || this.ended || !this.room.up) return;
+    if (this.home || this.ended || !this.room.up || (this.calm && this.calm())) return;
     this.trying = { s: b64u(rand(12)), me: keyPair(), at: Date.now() };
     const { s, me } = this.trying;
     this.room.post({ t: 'hello', s, e: me.pub, m: b64u(hmac(this.key, 'hello', s, me.pub)) }).catch(() => {});
@@ -430,6 +430,8 @@ class Link extends EventEmitter {
       this.use(this.session(T.s, T.me.priv, m.e, T.me.pub, String(m.e)));
       return;
     }
+    // The home has no such connection any more (it started anew, or gave this one up): greeted again at once.
+    if (m.t === 'new' && !this.home) { if (this.S && m.s === this.S.s && same(un(m.m), hmac(this.key, 'new', this.S.s))) { this.lose(); this.hello(); } return; }
     if (m.t !== 'x' && m.t !== 'a') return;
     if (this.home && m.t === 'x' && this.next.has(m.s)) {
       const n = this.next.get(m.s);
@@ -438,7 +440,10 @@ class Link extends EventEmitter {
       this.use(n);
     }
     const S = this.S;
-    if (!S || m.s !== S.s) return;
+    if (!S || m.s !== S.s) {
+      if (this.home && m.t === 'x' && !this.next.has(m.s) && Date.now() - (this.told || 0) > 1000) { this.told = Date.now(); this.room.post({ t: 'new', s: String(m.s), m: b64u(hmac(this.key, 'new', String(m.s))) }).catch(() => {}); }
+      return;
+    }
     if (m.t === 'a') { this.heard = Date.now(); for (const q of S.sent.keys()) if (q <= m.a) S.sent.delete(q); this.flush(); return; }
     if (!Number.isSafeInteger(m.q) || m.q <= S.in) { if (m.q <= S.in) this.ack(); return; }
     if (S.held.has(m.q) || m.q > S.in + 4000) return;
@@ -523,6 +528,9 @@ class Link extends EventEmitter {
       if (Date.now() - (this.pinged || 0) > PING_MS) { this.pinged = Date.now(); this.had(); }
       if (Date.now() - this.heard > LOST_MS) this.lose();
     }
+    // Nothing from the other end: the stream from the relay may be dead without having said so (wifi to mobile). A new one.
+    const since = Math.max(this.heard, this.fresh || 0, this.isOpen ? 0 : this.began || (this.began = Date.now()));
+    if ((this.isOpen || !this.home) && this.room.up && Date.now() - since > STALE_MS && this.room.stop) { this.fresh = Date.now(); this.room.stop.abort(); }
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
   }
   failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }

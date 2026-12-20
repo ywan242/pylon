@@ -42,6 +42,7 @@ so are files, which the Mac's own window would ask for. Hand back ends the guide
 While a sign-in waits and its page asks for a one-time code, the card on the phone asks for it (`code`): the iPhone
 offers the one that just came in Messages. It goes straight into the page's box; the agent never gets it, and it's
 kept nowhere. Passwords are still typed on the Mac only.
+A page that asks for a code isn't signed in yet, whatever its address (`asksCode`): the sign-in goes on waiting.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC

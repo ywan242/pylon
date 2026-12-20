@@ -62,9 +62,11 @@ const CODE = `(go) => {
   const free = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly && /^(text|tel|number|)$/.test(e.type); };
   const words = (e) => [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), ...[...(e.labels || [])].map((l) => l.textContent)].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
   const not = (e) => /\\b(cc-|postal)/.test(e.autocomplete) || /card|cvc|cvv|passwor|api.?key|secret|zip|postal|post.?code|coupon|promo|gift|discount|country|area.?code|referral|invite/i.test(words(e)) || (/security.?code/i.test(words(e)) && !!document.querySelector('[autocomplete^="cc-"],[name*="card" i],[id*="card" i]'));
-  const is = (e) => String(e.autocomplete).includes('one-time-code') || /\\b(otp|totp|mfa|2fa)|one.?time|(verif\\w*|auth(entication|enticator|orization|)\\b|login|sign.?in|confirmation|security|sms|two.?factor|digit).{0,12}code|code.{0,24}(sent|texted|emailed)/i.test(words(e));
+  const is = (e) => String(e.autocomplete).includes('one-time-code') || /\\b(otp|totp|mfa|2fa)|one.?time|(verif\\w*|auth(entication|enticator|orization|)\\b|login|sign.?in|confirmation|security|sms|two.?factor|digit).{0,12}code|code.{0,24}(sent|texted|emailed)|pass.?code|enter.{0,12}code|(guard|recovery|backup).?code|^\\W*(code|pin)\\W*$|验证码|驗證碼|認証コード|인증/i.test(words(e));
+  // A page of one box only, with the words for it above.
+  const alone = (l) => l.length === 1 && !/mail|user|phone|search|name/i.test(l[0].type + ' ' + words(l[0])) && /(enter|type|sent|text).{0,60}code|code.{0,40}(sent|text|app|email)|验证码|驗證碼|認証コード/i.test(document.body.innerText.slice(0, 3000));
   const l = all.filter((e) => free(e) && !not(e)), ones = l.filter((e) => e.maxLength === 1), split = ones.length >= 4 && ones.length <= 8 && (ones.some(is) || /code/i.test(document.body.innerText.slice(0, 5000)));
-  const e = split ? ones[0] : l.find(is);
+  const e = split ? ones[0] : l.find(is) || (alone(l) ? l[0] : null);
   if (!e) return null;
   if (typeof go === 'number') { if (split && !go) { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; for (const o of ones) if (o.value) { set.call(o, ''); o.dispatchEvent(new Event('input', { bubbles: true })); } } const to = split ? ones[go] : e; if (!to) return null; to.focus(); to.select(); }
   return { n: split ? ones.length : e.maxLength >= 4 && e.maxLength <= 8 ? e.maxLength : 0, split, letters: !(e.type === 'number' || e.type === 'tel' || /numeric|decimal/.test(e.inputMode) || /^\\^?(\\[0-9\\]|\\\\d)/.test(e.pattern)) };
@@ -180,16 +182,19 @@ function pages(o) {
     if (!s || s.id !== a.q || !s.tab || s.tab.wc.isDestroyed()) throw new Error('It doesn’t wait for a code any more.');
     const t = s.tab;
     if (!/^[a-z0-9]{3,12}$/i.test(text)) return { kind: 'no', why: 'A code is letters and digits only.' };
-    if (t.manual || t.vaultFilled) return { kind: 'no', why: `Type it on ${o.mac()}.` };
+    if (t.manual) return { kind: 'no', why: `Type it on ${o.mac()}.` };
     await o.awake(t);
     const f = await run(t, CODE, 0);
     if (!f) return { kind: 'no', why: 'The page doesn’t ask for a code any more.' };
     const was = t.wc.getURL();
     o.said(t); s.went(true);
+    const n = t.reqs.size;
     if (f.split) for (let i = 0; i < text.length && (!i || await run(t, CODE, i)); i++) await within(t.cdp('Input.insertText', { text: text[i] }), 2500);
     else await within(t.cdp('Input.insertText', { text }), 4000);
     await sleep(900);
     const asks = async () => t.wc.getURL() === was && !t.wc.isLoading() && !!(await run(t, CODE));
+    // It went already, and the page is slow: Enter would send it twice.
+    if (f.split || t.reqs.size > n) for (let i = 0; i < 6 && await asks(); i++) await sleep(500);
     if (await asks()) for (const type of ['rawKeyDown', 'char', 'keyUp']) await within(t.cdp('Input.dispatchKeyEvent', Object.assign({ type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, type === 'char' ? { text: '\r' } : {})), 2500);
     // In, when no box for a code is there any more (twice: between two pages there's none either). One on a new page: it asks again.
     for (let i = 0, gone = 0; i < 14 && gone < 2; i++) {
@@ -202,7 +207,8 @@ function pages(o) {
     s.went(false);
     return { kind: 'no', why: `${s.name} still asks for a code. Check it and try again.` };
   }
-  const asksCode = (t) => (t.manual || t.vaultFilled || t.wc.isDestroyed() ? null : run(t, CODE));
-  return { asksCode, code, look, tap, scroll, type, choose, box, back };
+  return { code, look, tap, scroll, type, choose, box, back };
 }
-module.exports = { pages, watchSecrets };
+// The box for a one-time code the page asks for, if it does (a sign-in that isn't through yet).
+const asksCode = async (t) => (t.manual || t.wc.isDestroyed() ? null : run(t, CODE).catch(() => null));
+module.exports = { pages, watchSecrets, asksCode };

@@ -107,6 +107,7 @@ function start() {
   if (S.link) S.link.end();
   Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
+  l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
   l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); });
   l.on('lost', () => { S.up = false; lost(); });
   l.on('gone', () => { S.gone = true; });

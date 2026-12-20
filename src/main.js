@@ -3054,7 +3054,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     if (terminal || !taskId || !tab || tab.wc.isDestroyed() || chrome || mine.looking || !devices || !devices.phones.all.size) return;
     if (mine.went && Date.now() - mine.went > 10000) { mine.went = 0; sendPages('tasks', null); } // not in after all
     mine.looking = true;
-    try { const c = await PAGES_SEEN.asksCode(tab); if (open && JSON.stringify(c) !== JSON.stringify(mine.code)) { mine.code = c; sendPages('tasks', null); } } catch (e) { /* looked again soon */ } finally { mine.looking = false; }
+    try { const c = await PP.asksCode(tab); if (open && JSON.stringify(c) !== JSON.stringify(mine.code)) { mine.code = c; sendPages('tasks', null); } } catch (e) { /* looked again soon */ } finally { mine.looking = false; }
   }, 1500);
   const show = () => {
     const item = saved();

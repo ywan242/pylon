@@ -2,7 +2,7 @@
 // Pylon behind the `pyl` command. Agents name a connection and an action; Pylon signs
 // in for them (cookies, tokens, SSH sessions it keeps), asks the user where the approval rules say
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
-const { watchSecrets } = require('./phone-page');
+const { watchSecrets, asksCode } = require('./phone-page');
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
@@ -980,7 +980,8 @@ function makePylon(o) {
           await sleep(2000);
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
-          yes = (await signedIn(tab)) ? yes + 1 : 0;
+          // (A page that asks for a one-time code has no password box either, and isn't through.)
+          yes = (await signedIn(tab)) && !(await asksCode(tab)) ? yes + 1 : 0;
           const u = tab.wc.isDestroyed() ? '' : bare(tab.wc.getURL());
           if (u !== lastUrl) { lastUrl = u; T('page', { url: u, signedIn: !!yes, signInAddress: !!signInUrl(tab.wc.getURL()) }); }
           if (yes >= 2) { ok = true; break; }
