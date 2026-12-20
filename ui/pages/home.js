@@ -51,7 +51,7 @@ function renderSetup() {
   const btn = (act, label, primary) => `<button class="ui-button${primary ? ' primary' : ' quiet'} sm" data-act="${act}">${esc(label)}</button>`;
   const item = (k, title, about, body, act) => `<div class="suitem"><span class="suic">${SICON[k]}</span><div class="sutx"><div class="sut">${title}</div><div class="sud">${about}</div>${body}</div><div class="suact">${act || ''}</div></div>`;
   const a = U.agent, def = a.agents.find((x) => x.isDefault) || a.agents[0];
-  const agents = '<div class="subs">' + a.agents.map((x) => `<div class="sub"><span class="ui-dot ${x.signedIn ? 'ok' : x.found ? 'agent' : 'off'}"></span>${esc(x.name)}<span>${x.signedIn ? ' · signed in' : x.found ? ' · not signed in' : ' · not installed'}${x.isDefault ? ' · runs new tasks' : ''}</span></div>`).join('') + '</div>';
+  const agents = '<div class="subs">' + a.agents.map((x) => `<div class="sub"><span class="ui-dot ${x.signedIn ? 'ok' : x.found ? 'agent' : 'off'}"></span>${esc(x.name)}<span>${x.signedIn ? ' · signed in' : x.found ? ' · not signed in' : ' · not installed'}${x.isDefault ? ' · runs new agents' : ''}</span></div>`).join('') + '</div>';
   const im = U.images, via = im.openai.signedIn ? 'OpenAI, through Codex' : im.nanobanana.signedIn ? 'Nano Banana, through Antigravity' : '';
   const t = U.tools;
   const done = 5 - U.needs - (U.chrome.ok ? 0 : 1);

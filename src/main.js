@@ -542,7 +542,7 @@ function srcTabs(src) {
   const list = tabs.all().filter((t) => !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && !String(param(t, 'id') || '').startsWith('local:') && srcOf(t) === src);
   return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
 }
-// The page just opened gets the keyboard, so typing goes into it (a new task's box) without a click
+// The page just opened gets the keyboard, so typing goes into it without a click
 // first. Once for each page shown: not when the same one is drawn again, never for an agent's
 // command, and not from under a card that asks.
 function giveKeys(t) {
@@ -591,12 +591,12 @@ function showSource(src) {
   else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'allconns') openPage(HOME + '?view=conns');
   else if (src === 'settings') openSettings('');
-  else if (src === 'tasks') newTask('');
+  else if (src === 'tasks') openHome();
   else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
   else if (conns.get(src)) openConn(src);
 }
 // Closing shows the next tab of the same source; the last tab of an app or connection goes Home;
-// the last page that isn't connected (or the last new task) goes back to where you were before. Closing a connection's own page, or Settings, goes
+// the last page that isn't connected goes back to where you were before. Closing a connection's own page, or Settings, goes
 // Home (the connection's other tabs keep running; its name in the panel brings them back); closing
 // a task's page goes back to where you were. Home itself stays.
 function closeTab(id) {
@@ -643,14 +643,7 @@ function selectTab(id) {
   else if (awayWins.has(s)) awayWins.get(s).focus();
   else tabs.select(s);
 }
-// The strip's +: a new task, with the connection you're in already checked. Among pages that
-// aren't connected, a blank page.
-function stripPlus() {
-  const src = srcOf(tabs.active);
-  if (src === 'loose') newTab();
-  else newTask(conns.get(src) ? src : '');
-}
-// ⌘T: on a website's pages, another tab of it at its signed-in page (where you land once signed
+// ⌘T, and the strip's + (there only among websites' pages and terminals): on a website's pages, another tab of it at its signed-in page (where you land once signed
 // in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
 // else (an API, Home, a task), a blank tab with the address ready to type.
 function newTab() {
@@ -817,7 +810,7 @@ function ensureAssistant() {
 // With nothing else open: Assistant, in the workspace it's in; in the others the agent looked at last there (else the
 // first in the list); with no agent yet, the page that says how to start.
 const wsAgents = (id) => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived && wsOfTask(t) === id).sort((x, y) => (y.openedAt || 0) - (x.openedAt || 0) || !!x.parent - !!y.parent || (x.created || 0) - (y.created || 0));
-function openHome() { const a = assistant(), t = a && wsOfTask(a) === wsNow() ? a : wsAgents(wsNow())[0]; if (t) openTask(t.id); else newTask(''); }
+function openHome() { const a = assistant(), t = a && wsOfTask(a) === wsNow() ? a : wsAgents(wsNow())[0]; if (t) openTask(t.id); else startPage(); }
 const inNow = (c) => inWs(c, wsNow());
 let madeList = null;
 const madeBy = () => madeList || (madeList = new (require('./made').Made)(path.join(app.getPath('userData'), 'made.json')));
@@ -1172,7 +1165,7 @@ function switchWs(id) {
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   // One with no agent yet says how to start, even while Set up has something open.
-  if (wsEmpty(id) && agentOk) newTask(''); else showSource('home');
+  if (wsEmpty(id) && agentOk) startPage(); else showSource('home');
   pushState();
   return true;
 }
@@ -1569,7 +1562,7 @@ function tabView(t) {
   else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Set up';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
-    v.title = task ? taskName(task) : wsEmpty(wsNow()) && !param(t, 'conn') ? workspaces.of(wsNow()).name : 'New task';
+    v.title = task ? taskName(task) : workspaces.of(wsNow()).name;
     v.task = task ? task.id : '';
     v.status = task ? task.status : 'new';
   }
@@ -4877,7 +4870,7 @@ function voiceTasks() {
 function viewLine(t) {
   const v = tabView(t);
   const k = v.kind;
-  const what = k === 'task' ? (v.task ? `the task “${v.title}” (id ${v.task}, ${v.status === 'needs' ? 'waiting for the user' : v.status})` : 'a new task, not started yet')
+  const what = k === 'task' ? (v.task ? `the task “${v.title}” (id ${v.task}, ${v.status === 'needs' ? 'waiting for the user' : v.status})` : 'the first page of a workspace with no agent yet')
     : k === 'web' ? `the web page “${v.title}” (${t.url})${v.connName ? ' of the ' + v.connName + ' connection' : ''}`
       : k === 'home' ? `Pylon's ${v.title} page` : `${v.connName && v.connName !== v.title ? v.connName + ': ' : ''}“${v.title}” (a ${k} page in Pylon)`;
   return what + (v.ask ? '; it has a card waiting for the user' : '');
@@ -5461,10 +5454,10 @@ async function checkPath() {
   if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); if (setupAt) checkSetup(); }
   return i;
 }
-// Set up: what Pylon needs on this Mac (the coding agent for new tasks signed in, pyl on the PATH,
+// Set up: what Pylon needs on this Mac (the coding agent signed in, pyl on the PATH,
 // images, the tools agents use), in one place for the Set up page and the side panel, which shows
 // Set up only while something is missing. 0 until known, so it doesn't flash on.
-let setupNeeds = 0, setupAt = 0, agentOk = true; // agentOk: the coding agent for new tasks is signed in
+let setupNeeds = 0, setupAt = 0, agentOk = true; // agentOk: the coding agent is signed in
 async function setupState() {
   const [st, img, br, cli] = await Promise.all([agentStatus(), images.ready(), CHROME.pick().catch(() => null), cliInfo()]);
   const tools = (setup ? setup.list() : []).filter((t) => t.kind === 'tool');
@@ -7043,7 +7036,7 @@ async function shotNote(rel, store) {
 }
 const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
 const openTask = (id) => openPage(`browser://task/?id=${encodeURIComponent(id)}`);
-const newTask = (connId) => openPage(`browser://task/?conn=${encodeURIComponent(connId || '')}`);
+const startPage = () => openPage('browser://task/'); // a workspace with no agent yet: how to start
 
 async function connCheck(c) {
   if (c.kind === 'web') {
@@ -7315,16 +7308,6 @@ function deleteTask(id) {
   sendPages('ws', null); // Settings › Archived
   return true;
 }
-// Running a task again: a new task with the same prompt, agent and connections.
-function runAgain(id) {
-  const t = conns.task(id);
-  if (!t) return null;
-  const n = conns.addTask({ connId: conns.get(t.connId) ? t.connId : '', prompt: t.prompt, mentions: (t.mentions || []).filter((m) => conns.get(m)), agent: t.agent, mode: modeOf(t), ws: wsNow() });
-  runTask(n, n.prompt, true);
-  openTask(n.id);
-  pushState();
-  return n;
-}
 // On a device, a page that says where it is.
 function showWeb(t) { if (!usedThere()) tabs.select(t.id); else { const c = connOfTab(t); tabs.open(t.url || t.wanted, { src: c ? c.id : '' }); } }
 // A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
@@ -7540,7 +7523,6 @@ async function pageCommand(t, cmd, arg) {
     case 'choose-conns': send('choose-conns', { ws: wsNow() }); return true;
     case 'new-agent': send('agent-window', { ws: wsNow() }); return true;
     // What a workspace with no agent yet shows: null once it has one.
-    case 'ws-shown': return { name: workspaces.of(wsNow()).name, assistant: !!assistant() };
     case 'ws-home': openHome(); return true;
     case 'ws-start': {
       const id = wsNow();
@@ -7654,25 +7636,6 @@ async function pageCommand(t, cmd, arg) {
     case 'term-open': { const c = conns.get(String(a)); if (c && c.kind === 'ssh') openTermTab(c); return true; }
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
-    case 'task-new': newTask(String(a || '')); return true;
-    case 'task-run': {
-      const hasFiles = (Array.isArray(a.files) ? a.files : []).some(staged);
-      const text = String(a.prompt || '').trim() || (hasFiles ? 'See the attached files.' : '');
-      if (!text) throw new Error('Say what the task is.');
-      const agent = ['claude', 'codex', 'antigravity'].includes(a.agent) ? a.agent : settings.get('agent');
-      if (a.agent && a.agent !== settings.get('agent')) settings.set('agent', agent);
-      const connId = conns.get(a.connId) && inNow(conns.get(a.connId)) ? a.connId : '';
-      // The connections checked on the new task's page, and those named with @.
-      const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
-      const mode = MODES[a.mode] ? a.mode : settings.get('mode');
-      const how = taskHow(a);
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow() });
-      if (how.model || how.effort) conns.updateTask(task.id, how);
-      const files = attachMove(task, a.files);
-      if (files.length) conns.updateTask(task.id, { attached: files });
-      runTask(task, files.length ? text + '\n\n' + attachLines(files) : text, true);
-      return task;
-    }
     // A task's mode, changed from its reply box: the next action it takes goes by it.
     case 'task-mode': {
       if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
@@ -7795,10 +7758,9 @@ async function pageCommand(t, cmd, arg) {
       const w = img.getSize().width;
       return (w > 640 ? img.resize({ width: 640, quality: 'good' }) : img).toDataURL();
     }
-    // For a new task: the last few, or those that used this connection.
+    // A workspace with no agent: the last few conversations there.
     case 'tasks-recent': {
-      const id = typeof a === 'string' ? a : ''; // none given arrives as {}
-      return conns.tasks.filter((x) => !x.hidden && !x.archived && wsOfTask(x) === wsNow() && (!id || taskUses(x).has(id))).sort((x, y) => y.created - x.created).slice(0, 5)
+      return conns.tasks.filter((x) => !x.hidden && !x.archived && wsOfTask(x) === wsNow()).sort((x, y) => y.created - x.created).slice(0, 5)
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created,
           uses: Array.from(taskUses(x)).map((u) => conns.get(u)).filter(Boolean).slice(0, 2).map((c) => Object.assign({ id: c.id, name: c.name }, look(c))) }));
     }
@@ -8015,14 +7977,15 @@ async function pageCommand(t, cmd, arg) {
       return { tab: await filesView(t, String(a.rel), String(a.loc || '')) };
     }
     case 'files-close': { const f = tabs.all().find((x) => kindOf(x) === 'file' && x.filesOf === t.id); if (f) tabs.close(f.id); return true; }
-    // A question that needs more than the parts that matched: a task, with pyl files to search.
+    // A question that needs more than the parts that matched: to the agent last looked at in this workspace (else Assistant),
+    // which has pyl files to search.
     case 'files-task': {
-      const c = filesConn();
-      const text = `From my files (Pylon's Files app): ${String(a || '').trim()}`;
-      const task = conns.addTask({ connId: c ? c.id : '', prompt: text, mentions: [], agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow() });
-      runTask(task, text, true);
-      openPage(`browser://task/?id=${encodeURIComponent(task.id)}`);
-      return task.id;
+      const to = wsAgents(wsNow())[0] || assistant();
+      if (!to) throw new Error('There is no agent here yet. Make one with the + beside the workspace.');
+      const r = voiceNew(to, `From my files (Pylon's Files app${wsOfTask(to) === wsNow() ? '' : `, workspace ${workspaces.of(wsNow()).name}`}): ${String(a || '').trim()}`);
+      if (/^NOT/.test(r)) throw new Error(`${taskName(to)} is waiting for your answer. Answer it first, then ask again.`);
+      openTask(to.id);
+      return to.id;
     }
     case 'app-add': if (/^cat:/.test(String(a)) && catalog) { catalog.offerInstall(String(a).slice(4)); return true; }
     // falls through: one of Pylon's own
@@ -8267,7 +8230,7 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     case 'agents-ready': {
-      // Just how new tasks start, at once: finding the agents can take seconds when Pylon opens.
+      // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
       return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
@@ -8457,7 +8420,7 @@ async function testCommand(cmd, arg) {
     const out = [];
     const before = conns.task(id).steps;
     conns.updateTask(id, { steps: before.concat([{ kind: 'cmd', cmd: `pyl web ${c.id} open`, state: 'ok', at: Date.now() }]) }); // the site is one of its pages, as when its agent runs it
-    const places = [['the Apps page', () => showSource('allapps')], ['a new task', () => newTask('')], ['its task, panel closed', async () => { openTask(id); await wait(1200); tabs.active.wc.send('page:pane', { act: 'hide' }); }], ['its task, panel open', async () => { openTask(id); await wait(600); tabs.active.wc.send('page:pane', { act: 'show' }); }]];
+    const places = [['the Apps page', () => showSource('allapps')], ['the Connections page', () => showSource('allconns')], ['its task, panel closed', async () => { openTask(id); await wait(1200); tabs.active.wc.send('page:pane', { act: 'hide' }); }], ['its task, panel open', async () => { openTask(id); await wait(600); tabs.active.wc.send('page:pane', { act: 'show' }); }]];
     for (const [name, go] of places) {
       await go(); await wait(1200);
       const on = tabs.active;
@@ -8583,8 +8546,7 @@ async function command(cmd, arg) {
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
-    case 'strip-plus': stripPlus(); return true;
-    case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
+    case 'strip-plus': newTab(); return true;
     case 'show-src': showSource(String(arg)); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
     case 'conns-ws': return connsWs(arg || {});
@@ -8623,7 +8585,6 @@ async function command(cmd, arg) {
     }
     case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
     case 'row-task-stop': { const r = taskRunners.get(String(arg)); if (r && r.busy) r.stop(); else conns.updateTask(String(arg), { status: 'stopped' }); return true; }
-    case 'row-task-again': runAgain(String(arg)); return true;
     case 'row-task-files': return agentFiles(arg);
     // An agent's files in the side panel, and each workspace's Files row.
     case 'shelf-files': openFiles(String((arg || {}).ws || ''), ''); return true;
@@ -8680,7 +8641,7 @@ async function command(cmd, arg) {
 }
 
 // The menu bar's commands are for the Pylon that's shown: another Mac's gets them over the connection.
-const menuActs = new Map(); // 'File/New Task' → what it does here
+const menuActs = new Map(); // 'File/New Tab' → what it does here
 function menuGo(menu, label) { if (devices && devices.there) devices.there.tell('menu', { path: [menu, label] }); else { const f = menuActs.get(menu + '/' + label); if (f) f(); } }
 function buildMenu() {
   const tabAt = (i) => () => { const list = stripTabs(); const v = list[i === 9 ? list.length - 1 : i - 1]; if (v) selectTab(v.id); };
@@ -8692,7 +8653,6 @@ function buildMenu() {
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] },
     { label: 'File', submenu: [
-      { label: 'New Task', accelerator: 'CmdOrCtrl+N', click: () => { const s = srcOf(tabs.active); newTask(conns.get(s) ? s : ''); } },
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
       { label: 'Add Connection…', accelerator: 'Shift+CmdOrCtrl+N', click: () => { ui.webContents.focus(); send('add-conn', {}); } },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => tabs.active && closeTab(tabs.active.id) },
@@ -9635,7 +9595,7 @@ async function start() {
       setTimeout(off, 20000);
       t.wc.once('destroyed', off);
     }
-    // The tabs come back behind; Pylon opens to Assistant or a new task, never to the page last on show (Settings).
+    // The tabs come back behind; Pylon opens to an agent, never to the page last on show (Settings).
     openHome();
   } else {
     // Nothing to bring back: where Assistant is.

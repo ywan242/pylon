@@ -289,8 +289,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .modemenu .md { color: var(--text-faint); font-size: var(--t-sm); }
 .modemenu .nochk { width: 15px; }
 .modemenu .mset { margin-top: var(--s-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-md) var(--r-md); color: var(--text-dim); font-size: var(--t-sm); }
-.plusmenu { left: var(--s-1); width: 220px; }
-.mentions { width: 300px; max-height: 258px; overflow-y: auto; }
 
 /* Something that needs you, in the dock (a question, an approval, a key, a payment, a sign-in): one
    card, a step brighter than the conversation (near-black on light, a lifted gray on dark). Who asks
@@ -398,17 +396,15 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .pbar .mode-pill.manual { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); box-shadow: none; }
 .pbody { position: relative; flex: 1; min-height: 0; background: var(--bg); }
 
-/* A new task: recent tasks in the middle. */
+/* A workspace with no agent yet: how to start, in the middle. */
 .nt { position: fixed; inset: 0; display: flex; flex-direction: column; }
 .nt .mid { flex: 1; min-height: 0; overflow-y: auto; display: flex; padding: var(--s-4) var(--s-6); }
 .pick { width: var(--page-read); max-width: 100%; margin: auto; animation: pyl-in var(--d-slow) var(--ease-out); }
 .pick h1 { margin: 0 0 var(--s-8); font-size: var(--t-xl); line-height: 32px; font-weight: var(--w-title); letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
-.pfoot.say { max-width: 480px; margin: calc(-1 * var(--s-5)) auto 0; text-align: center; font-size: var(--t-base); color: var(--text-dim); }
-/* (One under the title: what a task is, as an agent's page is what's there first.) */
-.pick .say.one { margin: calc(var(--s-2) - var(--s-8)) 0 var(--s-8); text-align: center; color: var(--text-dim); }
 /* A workspace just made: its first steps, in place of recent tasks. */
 .pick.start { width: 560px; }
 .pick.start h1 { margin: 0; overflow-wrap: anywhere; }
+.pick .first + .pfoot { margin-top: var(--s-8); }
 .pick.start .say { margin: var(--s-2) 0 var(--s-6); text-align: center; color: var(--text-dim); }
 .first > * { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; padding: 8px 12px 8px 16px; }
 .first .g { width: 18px; display: grid; place-items: center; color: var(--text-dim); flex: none; }

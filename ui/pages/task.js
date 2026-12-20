@@ -5,11 +5,11 @@
 // the page it works in beside it.
 const T = {
   member: null, // the crew member whose view is open (its name), or null for the task
-  id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
-  picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
+  id: params.get('id'), task: null, ready: null,
+  recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
   msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
-  openChanges: new Set(), att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
+  openChanges: new Set(), att: [], attWait: 0, thumbs: {}, // files for the message being written, and their thumbnails
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
 // over the page; it draws the pill or the card, and the same dock as here.
@@ -71,42 +71,11 @@ const took = (ms) => { const s = Math.round(ms / 1000), m = Math.round(s / 60); 
 const small = (c) => (c && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c);
 const MARK = (st) => (st === 'running' ? '<span class="ui-caret"></span>' : st === 'needs' ? '<span class="ui-dot agent"></span>' : `<span class="ui-dot${st === 'failed' ? ' bad' : ''}"></span>`);
 
-/* ---------- A new task ---------- */
-function buildNew() {
-  document.title = 'New task';
+/* ---------- A workspace with no agent yet ---------- */
+function buildStart() {
   document.body.className = 'taskpage';
-  const R = T.ready || {};
-  const agent = R.agent || 'claude';
-  $('main').innerHTML = `<div class="nt">
-    <div class="thead"><span class="dragfill"></span></div>
-    <div class="mid"><div class="pick"><h1 id="pickHead"></h1><div id="pick"></div></div></div>
-    <div class="dock">
-      <div class="bar2" id="box">
-        <div class="attwrap" id="attsNew"></div>
-        <button class="ui-button ui-icon-button ic" data-act="plus" aria-label="Add files or mention a connection" aria-haspopup="menu">${ICONS.plus}</button>
-        <div class="plusmenu boxmenu" id="plusmenu" role="menu" hidden><button role="menuitem" data-act="attach">${ICONS.clip}Add files or photos</button><button role="menuitem" data-act="at">${ICONS.at}Mention a connection</button></div>
-        <textarea id="prompt" rows="1" spellcheck="true"></textarea>
-        <button class="send" id="run" aria-label="Run" data-tip="Run (↵)">${ICONS.up}</button>
-        <div id="menu" class="mentions boxmenu" hidden></div>
-      </div>
-      <div class="under">
-        <span class="sp"></span>
-        <input type="hidden" id="agent" value="${esc(agent)}"><span class="howwrap" id="howNew"></span>
-        <span class="modewrap" id="modeNew"></span>
-      </div>
-    </div>
-  </div>`;
-  const p = $('prompt');
-  p.addEventListener('input', () => { grow(p); mentionMenu(); sendable(); });
-  p.addEventListener('keydown', onKey);
-  p.addEventListener('click', mentionMenu);
-  $('run').addEventListener('click', run);
-  T.mode = R.mode || 'risky';
-  agentHow();
-  put($('modeNew'), modePicker(T.mode));
+  $('main').innerHTML = '<div class="nt"><div class="thead"><span class="dragfill"></span></div><div class="mid"><div class="pick start"><h1 id="pickHead"></h1><div id="pick"></div></div></div></div>';
   renderPick();
-  sendable();
-  p.focus();
 }
 // The box to write in: the keyboard goes there when the page shows, and after a menu or button by it.
 function toBox() { const b = attBox(); if (b && !b.disabled) b.focus(); }
@@ -116,7 +85,6 @@ function keysToBox() { if (!FLOAT && (!document.activeElement || document.active
 window.addEventListener('focus', keysToBox);
 // Under the box: the model and effort this task uses. Settings › Agents has the defaults; a change
 // here is for this task only.
-function agentHow() { if ($('howNew') && !(T.ready || {}).quick) put($('howNew'), howPicker($('agent').value, T.model || '', T.effort || '')); }
 const EFFORT_NAME = { auto: 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Higher', max: 'Max' };
 const EFFORT_NOTE = { max: 'Slowest, most thorough' };
 // The default: what Settings › Agents sets, or else the agent's own.
@@ -151,41 +119,36 @@ function howPicker(agent, model, effort) {
       + item('model', '', dd.model, ['Your default', dd.modelNote].filter(Boolean).join(' · '), mine && !model, k)
       + ok.models.filter((x) => x.name !== dd.model).map((x) => item('model', x.id, x.name, x.note || '', mine && x.id === model, k)).join('');
   };
-  const foot = '<div class="mfoot">Just this task. Defaults are in Settings › Agents.</div></div>';
+  const foot = '<div class="mfoot">Just this conversation. Defaults are in Settings › Agents.</div></div>';
   const menu = T.howOpen !== 'model' ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Agent and model">${ready.map(([k]) => listOf(k)).join('')}${foot}`;
   const effMenu = T.howOpen !== 'effort' || !levels.length ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Effort">`
     + (item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)
       + levels.filter((l) => EFFORT_NAME[l] !== d.effort).map((l) => item('effort', l, EFFORT_NAME[l] || l, EFFORT_NOTE[l] || '', l === effort)).join(''))
     + foot;
-  return `<span class="howone"><button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen === 'model'}" title="Agent and model for this task"><span class="agn">${esc(AGENT_NAME[agent] || agent)}</span>${esc(mName)}${ICONS.chev}</button>${menu}</span>`
-    + (eff ? `<span class="howone"><button class="it modebtn" data-act="effort" aria-haspopup="menu" aria-expanded="${T.howOpen === 'effort'}" title="Effort for this task">${esc(eff)} effort${ICONS.chev}</button>${effMenu}</span>` : '');
+  return `<span class="howone"><button class="it modebtn" data-act="how" aria-haspopup="menu" aria-expanded="${T.howOpen === 'model'}" title="Agent and model"><span class="agn">${esc(AGENT_NAME[agent] || agent)}</span>${esc(mName)}${ICONS.chev}</button>${menu}</span>`
+    + (eff ? `<span class="howone"><button class="it modebtn" data-act="effort" aria-haspopup="menu" aria-expanded="${T.howOpen === 'effort'}" title="Effort">${esc(eff)} effort${ICONS.chev}</button>${effMenu}</span>` : '');
 }
 function setHow(kind, v, ag) {
   T.howOpen = false;
   setTimeout(toBox, 0);
-  // Another agent's model: the task (or the new one) moves to that agent.
-  if (kind === 'model' && ag && ag !== (T.task ? T.task.agent || 'claude' : $('agent').value)) {
-    if (T.task) { T.task.agent = ag; T.task.model = v; T.task.effort = ''; call('task-how', { id: T.task.id, agent: ag, model: v, effort: '' }); renderTask(); }
-    else { $('agent').value = ag; T.model = v; T.effort = ''; agentHow(); }
+  if (!T.task) return;
+  // Another agent's model: the task moves to that agent.
+  if (kind === 'model' && ag && ag !== (T.task.agent || 'claude')) {
+    T.task.agent = ag; T.task.model = v; T.task.effort = ''; call('task-how', { id: T.task.id, agent: ag, model: v, effort: '' }); renderTask();
     return;
   }
-  if (T.task) {
-    T.task[kind] = v;
-    call('task-how', { id: T.task.id, model: T.task.model || '', effort: T.task.effort || '' });
-    renderTask();
-  } else {
-    if (kind === 'model') T.model = v; else T.effort = v;
-    agentHow();
-  }
+  T.task[kind] = v;
+  call('task-how', { id: T.task.id, model: T.task.model || '', effort: T.task.effort || '' });
+  renderTask();
 }
 function toggleHow(which) {
   T.howOpen = which && T.howOpen !== which ? which : ''; T.modeOpen = false;
-  if (T.task) renderTask(); else { agentHow(); put($('modeNew'), modePicker(T.mode)); }
+  if (T.task) renderTask();
   fitMenu();
   const on = T.howOpen && document.querySelector('.howmenu [aria-checked="true"]');
   if (on) on.scrollIntoView({ block: 'nearest' });
 }
-// The mode: what the agent asks you before. A new task starts in Settings › Approval's; each task
+// The mode: what the agent asks you before. A new agent starts in Settings › Approval's; each
 // keeps its own, and its reply box can change it.
 const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before it clicks, writes or sends.']];
 function modePicker(mode) {
@@ -196,12 +159,11 @@ function modePicker(mode) {
 function setMode(mode) {
   T.modeOpen = false;
   if (T.task) { T.task.mode = mode; call('task-mode', { id: T.task.id, mode }); renderTask(); }
-  else { T.mode = mode; put($('modeNew'), modePicker(mode)); }
   toBox();
 }
 function toggleMode() {
   T.modeOpen = !T.modeOpen;
-  if (T.task) renderTask(); else put($('modeNew'), modePicker(T.mode));
+  if (T.task) renderTask();
   fitMenu();
 }
 // An open menu sits above the box, never over what's being written, and in a narrow column moves
@@ -242,13 +204,11 @@ function liveText(t) {
   const took = Date.now() - (L.since || Date.now());
   return [L.label, L.kb, took > 2000 ? clock(took) : ''].filter(Boolean).join(' · ');
 }
-const sendable = () => { $('run').classList.toggle('off', !$('prompt').value.trim() && !T.att.length); };
-
 /* ---------- Files attached to a message ---------- */
 // Dropped, pasted or picked: main keeps a copy and the agent gets its path. Images show small.
 const fsize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const IS_IMG = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
-const attBox = () => $('prompt') || $('replyText');
+const attBox = () => $('replyText');
 function attHtml() {
   if (!T.att.length && !T.attWait) return '';
   const x = (i, f) => `<button type="button" class="attx" data-unatt="${i}" aria-label="Remove ${esc(f.name)}">${ICONS.x}</button>`;
@@ -258,8 +218,7 @@ function attHtml() {
     + '<span class="att wait"><span class="ui-spinner sm"></span></span>'.repeat(T.attWait);
 }
 function drawAtt() {
-  if ($('attsNew')) { put($('attsNew'), attHtml()); sendable(); }
-  else if (T.task) renderTask();
+  if (T.task) renderTask();
 }
 async function addFiles(list) {
   for (const f of Array.from(list || [])) {
@@ -276,8 +235,6 @@ async function addFiles(list) {
   if (b) b.focus();
 }
 async function pickFiles() {
-  T.plusOpen = false;
-  if ($('plusmenu')) $('plusmenu').hidden = true;
   const got = await call('attach-pick').catch(() => []);
   for (const r of got || []) { if (r.error) toast(r.error); else if (T.att.length < 20) T.att.push(r); }
   drawAtt();
@@ -442,11 +399,6 @@ function youFiles(list) {
   }).join('')}</div>`;
 }
 const TASKI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>';
-const isOn = (id) => id === T.connId || T.picked.has(id);
-// A new task needs no connections picked: the agent finds the ones (and the apps) it needs. The
-// middle asks what to do and shows recent tasks (with none yet, a few to try). @ in the box names a
-// connection; a task started from a connection's page has that one (the box says so).
-const TRY = [['sheets', 'Put my subscriptions and what they cost in a sheet'], ['calendar', 'Add the due dates in these bills to my calendar'], ['notes', 'Compare three standing desks and write up the best one'], ['', 'Connect a site I use and show me what you can do there']];
 const WHEN = (r) => (r.status === 'running' ? `<span class="when live">${MARK('running')}Working</span>` : r.status === 'needs' ? `<span class="when live">${MARK('needs')}Needs you</span>` : r.status === 'failed' ? `<span class="when">${MARK('failed')}Failed</span>` : `<span class="when">${esc(ago(r.created))}</span>`);
 // A workspace with nothing in it yet: what to do first, until it has an agent or a task.
 const PLUGI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/></svg>';
@@ -468,82 +420,10 @@ function firstHtml(a) {
   return `<div class="aintro first1"><h2>${a.solo ? 'Ask for anything' : 'Ask for anything, in any workspace'}</h2><p>${a.solo ? 'It uses your connections, files and notes, here and in any workspace you add.' : `It sits in ${esc(a.home)} but works everywhere: itself, or through the agent that knows the topic.`}</p><div class="try"><div class="pfoot">Try one</div><div class="rlist">${list.map(([i, x]) => `<button class="rrow" data-try="${esc(x)}">${i}<span class="nm">${esc(x)}</span></button>`).join('')}</div></div></div>`;
 }
 function renderPick() {
-  let h = '';
-  const st = !T.connId ? T.start : null;
-  $('pickHead').textContent = st ? `${st.name} is ready` : `New task${T.here ? ` in ${T.here.name}` : ''}`;
-  $('pickHead').parentNode.classList.toggle('start', !!st);
-  document.querySelector('.nt .dock').hidden = !!st; // (with no agent there's nobody to write to)
-  if (st) document.title = st.name;
-  if (!st) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
-  if (st) h += startRows(st);
-  if (T.recent.length) {
-    h += '<div class="pfoot">Recent</div>';
-    h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>`;
-  } else if (!st && !T.connId && !(T.here && T.here.assistant)) { // (with Assistant, they're on its first screen)
-    const app = (id) => small(T.conns.find((c) => c.id === id));
-    h += '<div class="pfoot">Try one</div>';
-    h += `<div class="rlist">${TRY.filter(([a]) => !a || app(a)).map(([a, t]) => `<button class="rrow" data-try="${esc(t)}"><span class="ruses">${a ? chipOf(app(a)) : TASKI}</span><span class="nm">${esc(t)}</span></button>`).join('')}</div>`;
-  }
-  put($('pick'), h);
-  const sel = T.conns.filter((x) => isOn(x.id));
-  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
-}
-// The @ menu: connections whose name has what's typed after @. It opens above the box.
-function mentionMenu() {
-  const p = $('prompt');
-  const before = p.value.slice(0, p.selectionStart);
-  const m = before.match(/(^|\s)@([\w.-]*)$/);
-  const menu = $('menu');
-  if (!m) { menu.hidden = true; T.menu = null; return; }
-  const q = m[2].toLowerCase();
-  // Sites, APIs and servers first, those used lately on top, then the apps; the list scrolls.
-  const list = T.conns.filter((c) => c.name.toLowerCase().includes(q) || c.id.includes(q)).sort((a, b) => (a.kind === 'app') - (b.kind === 'app') || (b.usedAt || 0) - (a.usedAt || 0));
-  if (!list.length) { menu.hidden = true; T.menu = null; return; }
-  T.menu = { list, at: before.length - m[2].length - 1, i: T.menu && T.menu.q === q ? Math.min(T.menu.i, list.length - 1) : 0, q };
-  menu.innerHTML = list.map((c, i) => `<button class="${i === T.menu.i ? 'on' : ''}" data-pick="${i}">${chipOf(small(c))}<span class="ui-name">${esc(c.name)}</span><span class="ui-detail">${esc(c.kind)}</span><span class="ui-dot ${c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'}"></span></button>`).join('');
-  const at = caretAt(p, T.menu.at);
-  const box = $('box').getBoundingClientRect();
-  const r = p.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.left - box.left + at.left - 10, box.width - 308)) + 'px';
-  menu.hidden = false;
-  menu.children[T.menu.i].scrollIntoView({ block: 'nearest' });
-}
-function caretAt(el, i) {
-  const m = document.createElement('div');
-  const cs = getComputedStyle(el);
-  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'padding', 'border', 'boxSizing', 'whiteSpace', 'wordWrap', 'overflowWrap']) m.style[k] = cs[k];
-  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: el.clientWidth + 'px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
-  m.textContent = el.value.slice(0, i);
-  const span = document.createElement('span');
-  span.textContent = '@';
-  m.appendChild(span);
-  document.body.appendChild(m);
-  const out = { top: span.offsetTop, left: span.offsetLeft, height: span.offsetHeight };
-  m.remove();
-  return out;
-}
-function pick(i) {
-  const p = $('prompt');
-  const c = T.menu.list[i];
-  const end = p.selectionStart;
-  const text = `@${c.name} `;
-  p.value = p.value.slice(0, T.menu.at) + text + p.value.slice(end);
-  const at = T.menu.at + text.length;
-  p.setSelectionRange(at, at);
-  $('menu').hidden = true;
-  T.menu = null;
-  if (c.id !== T.connId) T.picked.add(c.id);
-  renderPick();
-  sendable();
-  p.focus();
-}
-function onKey(e) {
-  if (T.menu && !$('menu').hidden) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); T.menu.i = (T.menu.i + (e.key === 'ArrowDown' ? 1 : T.menu.list.length - 1)) % T.menu.list.length; mentionMenu(); return; }
-    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(T.menu.i); return; }
-    if (e.key === 'Escape') { $('menu').hidden = true; T.menu = null; return; }
-  }
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); }
+  const st = T.start;
+  document.title = st.name;
+  $('pickHead').textContent = `${st.name} is ready`;
+  put($('pick'), startRows(st) + (T.recent.length ? `<div class="pfoot">Recent</div><div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>` : ''));
 }
 // The menus by the box from the keyboard, as every menu (ui.menu): arrows move, Enter picks, Escape
 // closes and the keyboard goes back to the box. First in line, so a question's own keys wait.
@@ -553,25 +433,10 @@ document.addEventListener('keydown', (e) => {
   const list = [...m.querySelectorAll('button')], i = list.indexOf(document.activeElement);
   const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
   if (to) { e.preventDefault(); to.focus(); }
-  else if (e.key === 'Escape') { e.preventDefault(); if (T.plusOpen) { T.plusOpen = false; m.hidden = true; } if (T.modeOpen) toggleMode(); if (T.howOpen) toggleHow(); toBox(); }
+  else if (e.key === 'Escape') { e.preventDefault(); if (T.modeOpen) toggleMode(); if (T.howOpen) toggleHow(); toBox(); }
   else if (!(i >= 0 && (e.key === 'Enter' || e.key === ' '))) return;
   e.stopImmediatePropagation();
 }, true);
-document.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pick(Number(b.dataset.pick)); } });
-async function run() {
-  const text = $('prompt').value.trim();
-  if (!text && !T.att.length) { $('prompt').focus(); return; }
-  if (T.attWait) { toast('Still adding files.'); return; }
-  $('run').disabled = true;
-  try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '' });
-    T.att = [];
-    T.id = t.id;
-    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
-    await loadTask();
-  } catch (e) { $('run').disabled = false; }
-}
-
 /* ---------- A task ---------- */
 function buildTask() {
   document.body.className = 'taskpage';
@@ -1418,7 +1283,7 @@ document.addEventListener('click', async (e) => {
   let b;
   // An artboard an agent speaks of: there, beside the conversation.
   if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
-  if ((b = el('[data-try]'))) { const p = $('replyText') || $('prompt'); p.value = b.dataset.try; grow(p); if (p.id === 'prompt') sendable(); else sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
+  if ((b = el('[data-try]'))) { const p = $('replyText'); p.value = b.dataset.try; grow(p); sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
   if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
@@ -1429,7 +1294,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-thing]'))) { openThing(b); return; }
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
   if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
-  if (T.plusOpen && !el('[data-act="plus"]')) { T.plusOpen = false; if ($('plusmenu')) $('plusmenu').hidden = true; }
   if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }
   if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
@@ -1548,18 +1412,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'add') call('add-conn', {});
   else if (act === 'first-agent') call('new-agent');
   else if (act === 'first-conns') call('choose-conns');
-  else if (act === 'plus') { T.plusOpen = !T.plusOpen; $('plusmenu').hidden = !T.plusOpen; }
   else if (act === 'attach') pickFiles();
-  else if (act === 'at') {
-    const p = $('prompt');
-    const at = p.selectionStart;
-    const pre = p.value.slice(0, at);
-    const ins = (pre && !/\s$/.test(pre) ? ' ' : '') + '@';
-    p.value = pre + ins + p.value.slice(p.selectionEnd);
-    p.focus();
-    p.setSelectionRange(at + ins.length, at + ins.length);
-    mentionMenu();
-  }
 });
 // Sent: the box is empty and one line high again.
 const emptyBox = (id) => { const b = $(id); if (b) { b.value = ''; grow(b); } };
@@ -1659,8 +1512,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
 let soon = null;
-// A new task's page: its recent tasks, as they go on.
-const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-shown'); if (!T.id && $('pick')) { if (T.start && !st && !T.connId) { call('ws-home'); return; } T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
+// A workspace with no agent yet: its recent conversations, as they go on, until it has one.
+const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, st] = await Promise.all([call('tasks-recent'), call('ws-start')]); if (!st) { call('ws-home'); return; } T.recent = r; T.start = st; renderPick(); }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
@@ -1779,7 +1632,7 @@ api.on('pane', (p) => {
 window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
 
 // What's typed and not sent yet comes along when Pylon is used on another Mac, or here again (src/home.js).
-const typingBox = () => $('replyText') || $('prompt');
+const typingBox = () => $('replyText');
 window.pylonDraft = () => (typingBox() ? typingBox().value : '');
 async function takeDraft() {
   const text = await call('draft-held').catch(() => ''), box = text && typingBox();
@@ -1788,15 +1641,10 @@ async function takeDraft() {
 }
 
 (async () => {
-  // A task's page names its model too (the picker under the box): the agents' models, as on a new task.
+  // A task's page names its model too (the picker under the box): the agents' models, found in the background.
   if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); takeDraft(); return; }
-  // Drawn at once, to type in; the model is filled in when the agents are found.
-  const full = call('agents-ready').catch(() => null);
-  [T.conns, T.ready, T.recent, T.start, T.here] = await Promise.all([call('conns'), call('agents-ready', { quick: true }), call('tasks-recent', T.connId), call('ws-start'), call('ws-shown')]);
-  if (T.connId && !T.conns.some((c) => c.id === T.connId)) T.connId = '';
-  buildNew(); takeDraft();
-  const r = await full;
-  if (r) { T.ready = r; if (T.task) renderTask(); else agentHow(); }
+  [T.recent, T.start] = await Promise.all([call('tasks-recent'), call('ws-start')]);
+  if (T.start) buildStart(); else call('ws-home'); // it has an agent by now
 })();
 
 // Right-click a file it made: Show in Finder.

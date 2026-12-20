@@ -104,9 +104,9 @@ function menuItems() {
     const c = S.conns.find((x) => x.id === RM.id);
     if (!c) return '';
     if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? ${c.kind === 'app' ? 'Its data on this Mac is deleted. You can get it again.' : 'Its sign-in and memo are deleted.'}</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('task', 'plus', 'New task') + mi('unpin', 'pin', 'Remove from sidebar') + (c.fromCatalog ? sep + mi('remove', 'trash', 'Remove…') : '');
+    if (c.kind === 'app') return mi('unpin', 'pin', 'Remove from sidebar') + (c.fromCatalog ? sep + mi('remove', 'trash', 'Remove…') : '');
     const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
-    return mi('rename', 'pen', 'Rename') + mi('task', 'plus', 'New task') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
+    return mi('rename', 'pen', 'Rename') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
   }
   const conf = (text, act, label) => `<div class="conf">${text}</div><div class="cb"><button class="r" data-ract="${act}">${label}</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   if (RM.kind === 'ws') {
@@ -222,7 +222,6 @@ function multiItems(mi, sep) {
   if (svcIds.length && svcIds.length === ids.length && svcIds.every((id) => SEL.has(id))) h += mi('rename-svc', 'pen', 'Rename') + sep;
   if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
   else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
-  if (ids.length === 1) h += sep + mi('task', 'plus', 'New task');
   return h;
 }
 // Add to / Move to: the workspaces, in a submenu beside the item, open while the pointer is on it.
@@ -269,7 +268,6 @@ async function multiAct(act) {
   if (act === 'cancel') { closeMenu(); return; }
   if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
   if (act === 'newws') { closeMenu(); newWs(ids); return; }
-  if (act === 'task') { closeMenu(); api.invoke('task-new', ids[0]); return; }
   if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
   if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
   if (act.startsWith('ws:')) {
@@ -368,13 +366,11 @@ async function rowAct(act) {
   // Letting a workspace's agents change Pylon asks first; taking it back doesn't.
   if (act === 'ws-pylon' && !(S.ws.list.find((w) => w.id === id) || {}).pylon) { RM.confirm = 'pylon'; renderRowMenu(); return; }
   closeMenu();
-  if (act === 'task') api.invoke('task-new', c ? c.id : '');
-  else if (act === 'unpin') api.invoke('app-pin', { id, on: false });
+  if (act === 'unpin') api.invoke('app-pin', { id, on: false });
   else if (act === 'go') api.invoke('row-conn-go', id);
   else if (act === 'copy') api.invoke('row-copy', id);
   else if (act === 'remove-yes') api.invoke(c && c.kind === 'app' ? 'app-remove' : 'row-conn-remove', id);
   else if (act === 'stop') api.invoke('row-task-stop', id);
-  else if (act === 'again') api.invoke('row-task-again', id);
   else if (act === 'files') api.invoke('row-task-files', id).catch(err);
   else if (act === 'file-pin') api.invoke('shelf-pin', { key: id, on: !(fileOf(id) || {}).pin }).catch(err);
   else if (act === 'file-reveal') api.invoke('shelf-reveal', { key: id }).catch(err);
@@ -967,11 +963,11 @@ function renderTabs() {
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
   </div>`).join(''));
   if (tabShown !== S.active) { tabShown = S.active; showTab(); }
-  // The +: a new task, with this connection checked; among pages not connected, a blank page.
+  // The +, as ⌘T: another page of this website, another terminal, or a blank page. Nowhere else.
   const c = S.conns.find((x) => x.id === S.src);
   const b = $('newTab');
-  b.hidden = S.src === 'settings';
-  b.title = S.src === 'loose' ? 'New tab (⌘T)' : c ? `New task with ${c.name} (⌘N)` : 'New task (⌘N)';
+  b.hidden = !(S.src === 'loose' || (c && (c.kind === 'web' || c.kind === 'ssh')));
+  b.title = c && c.kind === 'ssh' ? 'New terminal (⌘T)' : 'New tab (⌘T)';
   b.setAttribute('aria-label', b.title);
 }
 

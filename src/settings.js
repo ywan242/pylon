@@ -23,7 +23,7 @@ const DEFAULTS = {
   efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
   crewModel: '',          // the model crew members use (pyl crew); empty: Sonnet
   subagentModel: '',      // the model a Claude Code task's subagents use; empty: Sonnet; 'task': the task's own
-  // What agents ask you before, in a new task (each task keeps its own): auto (nothing but what
+  // What agents ask you before, in a new agent (each keeps its own): auto (nothing but what
   // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
   // clicks, writes or sends).
   mode: 'risky',

@@ -174,7 +174,7 @@ function render() {
   let h = `<button class="cback" data-act="back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg>${c.kind === 'app' ? 'Apps' : 'Connections'}</button>`
     + `<header class="chead">${chipOf(c, 40)}<div class="who"><h1 class="ell">${esc(c.name)}</h1>`
     + `<div class="sub">${KIND[c.kind] || esc(c.kind)}${c.production ? ' · <span class="bad">Production</span>' : ''}<span>·</span><span class="ui-dot ${dot}"></span><span class="ell"${c.checkedAt ? ` title="Checked ${esc(ago(c.checkedAt))}"` : ''}>${esc(word)}</span></div></div>`
-    + (ready ? `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}<button class="ui-button${s ? '' : ' primary'}" data-act="new-task">Ask an agent</button></div>` : '') + '</header>';
+    + (ready ? `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}</div>` : '') + '</header>';
   h += setupBox(c) + generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
   h += group('', row('Remove', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
   // Only when something's different: drawing it again closes an open list and drops a click halfway.
@@ -269,7 +269,6 @@ document.addEventListener('click', async (e) => {
       if (await ui.confirm(`Remove ${c.name}?`, `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, 'Remove')) await call('conn-remove', ID);
       break;
     case 'all-tasks': V.allTasks = true; render(); break;
-    case 'new-task': call('task-new', ID); break;
     case 'check': await check(); break;
     case 'renew': { const d = await call('conn-renew', ID); V.d = d; V.test = d.test || ''; render(); if (!d.test) toast('Token renewed'); break; }
     case 'replace': V.replacing = true; render(); setTimeout(() => { const f = document.querySelector('#secretForm input'); if (f) f.focus(); }, 0); break;

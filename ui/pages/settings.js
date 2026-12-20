@@ -117,7 +117,7 @@ function renderAgents() {
   const st = S.status;
   let h = head('Agents');
   if (!st) { $('agents').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
-  h += '<div class="group">' + row('Agent for new tasks', '', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent))
+  h += '<div class="group">' + row('Coding agent', 'What new agents run on.', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent))
     + agentRow('claude', st.claude) + agentRow('codex', st.codex) + (st.antigravity ? agentRow('antigravity', st.antigravity) : '') + '</div>';
   // Crew members (pyl crew): other agents a task brings in. They run on Claude Code.
   if (st.claude && st.claude.found) {
@@ -192,7 +192,7 @@ function renderApproval() {
   const g = S.s.gate;
   $('approval').innerHTML = head('Approval', 'Risky steps: delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
     + '<div class="group">'
-    + row('Mode for new tasks', 'You can change it in each task.', seg('mode', [['auto', 'Auto'], ['risky', 'Careful'], ['changes', 'Ask']], S.s.mode))
+    + row('Mode for new agents', 'You can change it for each agent.', seg('mode', [['auto', 'Auto'], ['risky', 'Careful'], ['changes', 'Ask']], S.s.mode))
     + row('Signing in, codes, CAPTCHAs', 'Agents never see these.', '<span class="fixed">Always you</span>')
     + row('Filling in from your vault, adding or removing connections, triggers', '', '<span class="fixed">Always asks</span>')
     + '</div><div class="group">'
@@ -435,7 +435,7 @@ function renderAbout() {
   $('about').innerHTML = head('About') + '<div class="group">'
     + row('Pylon', `Version ${esc(A.version)} · Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}${updateLine(A.update)}`, updateBtn(A.update))
     + row('Data folder', `<span class="mono" title="${esc(A.data)}">${esc(tilde(A.data))}</span>`, btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
-    + row('Shortcuts', 'New task ⌘N · New tab ⌘T · Add a connection ⇧⌘N · Close tab ⌘W · Address ⌘L · Settings ⌘, · Tabs ⌘1–9')
+    + row('Shortcuts', 'New tab ⌘T · Add a connection ⇧⌘N · Close tab ⌘W · Address ⌘L · Settings ⌘, · Tabs ⌘1–9')
     + '</div>';
 }
 

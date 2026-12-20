@@ -272,7 +272,7 @@ function askHtml() {
     if (a.res.sources.length) {
       h += '<section class="srcs" aria-label="Sources"><div class="lab">Sources</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${extTag(s.name)}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
     }
-    h += '<div class="acts"><button class="ui-button" data-act="task">Ask as a task</button><button class="ui-button quiet" data-act="again">New question</button></div>';
+    h += '<div class="acts"><button class="ui-button" data-act="task">Ask an agent</button><button class="ui-button quiet" data-act="again">New question</button></div>';
   }
   // While it reads (or if it found nothing to cite): the parts that matched.
   if ((a.busy || (a.res && !a.res.sources.length)) && a.hits && a.hits.length) {
