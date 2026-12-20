@@ -1362,6 +1362,7 @@ function makePylon(o) {
   }
   async function cardFirst(conn, cls, who, card, ctx) {
     onCard.set(conn.id, (onCard.get(conn.id) || 0) + 1);
+    if (!maySee(conn, ctx, cls)) ctx.carded = true; // (do: the user isn't asked twice for one step)
     try { return await allowed(conn, cls, who, card, ctx); } finally { const n = onCard.get(conn.id) - 1; if (n > 0) onCard.set(conn.id, n); else onCard.delete(conn.id); }
   }
   // An agent's work in a tab, ended early when the page stops to ask something.
@@ -1399,7 +1400,7 @@ function makePylon(o) {
     if (added.length > 20 && added.length > all.length * 0.6) return `\nThe page now:\n${cut(now, 6000)}`;
     return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
   }
-  const maySee = (conn, ctx) => { const t = ctx.task && conns.task(ctx.task); return !asksFirst(t && t.mode, conn, 'read'); };
+  const maySee = (conn, ctx, cls) => { const t = ctx.task && conns.task(ctx.task); return !asksFirst(t && t.mode, conn, cls || 'read'); };
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
   async function doSteps(conn, steps, who, ctx) {
     const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
@@ -1423,11 +1424,12 @@ function makePylon(o) {
       if (refs.has(a[1]) && (tab !== tab0 || await tools.docNow(tab, a[1]) !== refs.get(a[1]))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
       let r = null;
       // What a step needs may still be on its way: looked for again, for up to 5 s.
+      ctx.carded = false;
       for (const until = Date.now() + 5000; ;) {
         try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: 1, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
         // The page changed right before: nothing was done, so what's named by its words is looked for on the new one.
         if (r.code && /so nothing was/.test(r.out) && !/^ref_\d+$/.test(a[1] || '')) r.none = true;
-        if (!r.none || Date.now() > until) break;
+        if (!r.none || ctx.carded || Date.now() > until) break;
         await sleep(200);
       }
       said.push(at + String(r.out || '').trim());

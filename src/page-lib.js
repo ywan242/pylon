@@ -517,7 +517,7 @@ function lib() {
     if (was.length !== now.length) return 'other';
     const bare = (x) => x.replace(/\d[\d.,]*/g, '#');
     let r = '';
-    for (let i = 0; i < was.length; i++) if (was[i] !== now[i] && !onTime(was[i], now[i], secs)) { if (bare(was[i]) !== bare(now[i])) return 'other'; r = 'ticks'; }
+    for (let i = 0; i < was.length; i++) if (was[i] !== now[i] && !onTime(was[i], now[i], secs)) { if (bare(was[i]) !== bare(now[i]) || !/\d\.\d|[%$€£¥:]|\d[sm]\b/.test(was[i])) return 'other'; r = 'ticks'; } // (a plain number may be an order's)
     return r;
   }
   // Is el still what sig says? '' yes, 'ticks' (a number by it changed: maybe by itself, look again), 'other' no.
