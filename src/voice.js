@@ -72,11 +72,13 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     const t0 = Date.now();
     let own;
     // What a screen (or a phone) does itself; undefined: it's the pyl command's.
-    // The same words to the same agent again a moment later (the desk asked twice): sent once.
+    // The same words to the same agent again in one handoff (the desk asked twice): sent once. A new question asked
+    // after it is a new handoff, so a second "yes" goes.
     if (p.tool === 'reply_task') {
-      const k = JSON.stringify(p.arguments || {}), at = sent.get(k);
-      if (at && Date.now() - at < 30000) { did('reply_task: the same again, not sent'); send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'Already sent a moment ago; its answer is read out when it comes. Don\'t send it again.' }], success: true } }); return; }
-      sent.set(k, Date.now());
+      const k = (p.turnId || turnId) + JSON.stringify(p.arguments || {});
+      if (sent.has(k)) { did('reply_task: the same again, not sent'); send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'Already sent a moment ago; its answer is read out when it comes. Don\'t send it again.' }], success: true } }); return; }
+      if (sent.size > 50) sent.clear();
+      sent.set(k, 1);
     }
     if (acts && acts[p.tool]) { try { own = await acts[p.tool](p.arguments || {}); } catch (e) { own = e.message; ok = false; } }
     const argv = argvOf(p.tool, p.arguments || {}); // (an act may have filled in whose it is)

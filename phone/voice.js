@@ -4,7 +4,7 @@
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -36,12 +36,12 @@ function talker(o) {
     t.enabled = true;
   }
   // While Pylon looks something up, the voice is silent: a soft tick every few seconds says it's still at it. The
-  // microphone is off for the tick, or the call would hear it.
+  // microphone is off for the tick, or the call would hear it; so never just as they may begin to speak (quiet a while first).
   function ticking() {
     clearInterval(tick); tick = null;
     if (!V.busy || V.state !== 'live') return;
     tick = setInterval(() => {
-      if (!V.busy || V.state !== 'live' || !ctx || !mic || V.speaking || V.talking) { if (!V.busy || V.state !== 'live') { clearInterval(tick); tick = null; } return; }
+      if (!V.busy || V.state !== 'live' || !ctx || !mic || V.speaking || V.talking || Date.now() - meAt < 1200) { if (!V.busy || V.state !== 'live') { clearInterval(tick); tick = null; } return; }
       const t = mic.getAudioTracks()[0], c = ctx, at = c.currentTime + 0.02, o = c.createOscillator(), g = c.createGain();
       t.enabled = false;
       o.type = 'sine'; o.frequency.value = 880;
@@ -102,6 +102,7 @@ function talker(o) {
         if ((V.me > 0.04 || V.it > 0.04) && Date.now() - heard > 10000) { ask(); }
         if (V.it > 0.04) quietAt = Date.now() + 1100;
         if (V.me > 0.06) mumAt = Date.now() + 600;
+        if (V.me > 0.03) meAt = Date.now();
         V.speaking = Date.now() < quietAt; V.talking = !V.speaking && Date.now() < mumAt;
         o.changed(V, true);
       }, 150);
