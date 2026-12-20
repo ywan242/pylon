@@ -95,6 +95,7 @@ class Tab {
     // Pages sit in a card with rounded corners (see the window's layer).
     if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
     this.wc = this.view.webContents;
+    mgr.made(this.wc);
     this.title = '';
     this.favicon = '';
     this.status = 0;
@@ -513,6 +514,7 @@ class Tab {
     return true;
   }
   async go(url) {
+    if (this.mgr.webAs && /^https?:/i.test(url)) url = this.mgr.webAs(url, this);
     this.going = { url, at: Date.now() };
     this.error = null;
     this.domReady = 0;
@@ -541,7 +543,10 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession, mayShow, onScreen }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
+    this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
+    this.made = made || (() => {}); // a tab's page, before it loads anything
+    this.webAs = webAs || null; // a device's screen: websites stay on this Mac, and this is the page shown for one
     // Whether the tab on show may change now: not from an agent's command (the user is looking).
     this.mayShow = mayShow || (() => true);
     this.onScreen = onScreen || ((t) => t.id === this.activeId); // the user sees it now
@@ -581,7 +586,7 @@ class TabManager {
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
     const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);
-    const t = new Tab(this, 't' + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
+    const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
     t.opener = o.adopt ? o.opener : null;
     t.openedBy = o.opener ? o.opener.id : ''; // which tab it came from (a link opened from an app stays with the app)
     // Opened from a page that sits somewhere else (beside a task): it goes there too.

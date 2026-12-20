@@ -53,6 +53,8 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 #note.risky .nbtns button.primary:hover { filter: brightness(1.06); }
 .nbtns button.quiet { background: none; color: var(--dim); padding: 0 6px; }
 .nbtns button.quiet:hover { color: var(--ask-text); background: none; }
+.nbtns .answered { display: flex; align-items: center; gap: 8px; height: 30px; color: var(--dim); }
+.nbtns .answered svg { color: var(--ok); }
 .nmeta { flex: 1; min-width: 0; text-align: right; font-size: var(--t-sm); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .nfade { height: 2px; background: transparent; }

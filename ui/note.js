@@ -240,8 +240,20 @@ function layout() {
 }
 new ResizeObserver(layout).observe($('note'));
 
-api.on('prompt', (p) => { stopFade(); P.push(p); render(); });
-api.on('prompt-done', (id) => { if (!P.some((x) => x.id === id)) return; P = P.filter((x) => x.id !== id); stopFade(); render(); });
+api.on('prompt', (p) => { stopFade(); P = P.filter((x) => x.id !== p.id).concat(p); render(); });
+const gone = (id) => { if (!P.some((x) => x.id === id)) return; P = P.filter((x) => x.id !== id); stopFade(); render(); };
+// Answered on another Mac ({ id, by }): it says so where its buttons were, for a moment, then goes.
+api.on('prompt-done', (x) => {
+  const p = x && x.by && shownP()[0];
+  if (!p || p.id !== x.id || p.fade) { gone(x && x.id ? x.id : x); return; }
+  Q = null;
+  const b = $('nBtns'), body = $('nBody');
+  for (const i of body.querySelectorAll('input, select, button')) i.disabled = true;
+  b.style.minHeight = `${b.offsetHeight}px`;
+  b.innerHTML = '<span class="answered"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span>';
+  b.firstChild.append(`Answered on ${x.by}`);
+  setTimeout(() => { b.style.minHeight = ''; gone(x.id); }, 2000);
+});
 function applyPrefs(p) {
   if (!p) return;
   document.body.classList.toggle('small', p.uiText === 'small');

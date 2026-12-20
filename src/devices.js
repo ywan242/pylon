@@ -19,8 +19,8 @@ class Devices extends EventEmitter {
     this.offer = null; this.joining = null;
     this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
     this.asked = new Map(); // links asked about here, not used yet: id → link
-    this.home = new Home(Object.assign({ notice: () => this.notice() }, o.home));
-    this.home.on('change', () => { const d = this.home.user && this.device(this.home.user.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
+    this.home = new Home(o.home);
+    this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
     this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
@@ -37,13 +37,13 @@ class Devices extends EventEmitter {
   // (What couldn't be opened isn't written over.)
   save() { if (!this.shut) KEEP.write(this.o.file, this.o.safe.encryptString(JSON.stringify(this.data)).toString('base64'), { mode: 0o600 }); }
   name() { return deviceName(); }
-  // For the window and Settings.
-  view() {
-    const on = this.home.user;
-    return { mac: this.name(), on: on ? on.name : '', awake: !!this.o.settings.get('keepAwake'),
+  // For the window and Settings. of: the device whose screen asks (none: this Mac). also: who else uses this Pylon now.
+  view(of) {
+    const on = this.home.using(), also = on.filter((s) => s !== of).map((s) => s.name);
+    return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
-      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, last: d.last || 0, now: !!on && on.id === d.id })),
+      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, last: d.last || 0, now: on.some((s) => s.id === d.id) })),
       homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
   }
   // Only while it's plugged in, and something can reach it.
@@ -111,8 +111,8 @@ class Devices extends EventEmitter {
     w.start();
   }
   linkCancel() { if (this.waiting && this.data.link) this.waiting.end('cancelled'); return true; }
-  // Who connected with the link, until the user here has seen it: over the cover while it's used there
-  // (ui/pages/away.js), as a card otherwise (main.js), and as a notification behind other windows.
+  // Who connected with the link, until the user here has seen it: as a card (main.js), and as a
+  // notification behind other windows.
   notice() { const d = this.device(this.data.notice); return d ? { id: d.id, name: d.name } : null; }
   noticeDone(off) { const n = this.notice(); this.data.notice = ''; this.save(); if (n && off) this.disconnect(n.id); this.emit('notice'); return true; }
   said(d) {

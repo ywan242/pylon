@@ -1029,14 +1029,14 @@ function renderDock(t, cur, busy, working, w, signPage) {
   if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.keyFor = ''; }
   const card = $('dcard');
   // A change in a card is drawn in place; its buttons, switched off by a click, work again then.
-  const draw = (html) => { if (card._html === html) return; patch(card, html); for (const x of card.querySelectorAll('button:disabled')) x.disabled = false; };
+  const draw = (html) => { if (T.heldCard || card._html === html) return; patch(card, html); for (const x of card.querySelectorAll('button:disabled')) x.disabled = false; };
   if (!qq && !q && t.key) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
     if (T.keyFor !== k.title) {
       T.keyFor = k.title;
-      draw(`<form class="ask wide" id="keyForm" role="dialog" aria-label="${esc(k.title)}">`
+      draw(`<form class="ask wide" id="keyForm" data-qid="${esc(k.id)}" role="dialog" aria-label="${esc(k.title)}">`
         + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
         + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
@@ -1054,7 +1054,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
       const field = (f) => (f.options
         ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
         : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-      draw(`<form class="ask wide" id="payForm" role="dialog" aria-label="${esc(p.title)}">`
+      draw(`<form class="ask wide" id="payForm" data-qid="${esc(p.id)}" role="dialog" aria-label="${esc(p.title)}">`
         + `<div class="askq">${esc(p.title)}</div>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
         + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
@@ -1600,13 +1600,13 @@ function sendQ(picked, skip, words, files) {
   for (const b of document.querySelectorAll('.qcard button')) b.disabled = true;
   const q = T.q.q;
   T.q = null;
-  call('task-answer', skip ? { id: T.id, choice: 'skip' } : { id: T.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: files || [] });
+  call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: files || [] });
 }
 function answer(v) {
   if (!T.task || !T.task.ask) return;
   if (v === 'deny') { T.saidNo = true; T.focusReply = true; }
   for (const b of document.querySelectorAll('[data-answer]')) b.disabled = true;
-  call('task-answer', { id: T.id, choice: v });
+  call('task-answer', { id: T.id, q: T.task.ask.id, choice: v });
 }
 
 document.addEventListener('click', async (e) => {
@@ -1653,7 +1653,7 @@ document.addEventListener('click', async (e) => {
     const values = b.dataset.pay === 'pay' && f ? Object.fromEntries([...f.querySelectorAll('input, select')].map((i) => [i.name, i.value])) : {};
     b.disabled = true;
     T.keyFor = '';
-    call('task-pay', { id: T.id, choice: b.dataset.pay, values });
+    call('task-pay', { id: T.id, q: f ? f.dataset.qid : '', choice: b.dataset.pay, values });
     return;
   }
   if ((b = el('[data-key]'))) {
@@ -1662,7 +1662,7 @@ document.addEventListener('click', async (e) => {
     const values = b.dataset.key === 'save' && f ? Object.fromEntries([...f.querySelectorAll('input')].map((i) => [i.name, i.value])) : {};
     b.disabled = true;
     T.keyFor = '';
-    call('task-key', { id: T.id, choice: b.dataset.key, values });
+    call('task-key', { id: T.id, q: f ? f.dataset.qid : '', choice: b.dataset.key, values });
     return;
   }
   if ((b = el('[data-file]'))) {
@@ -1859,6 +1859,20 @@ let soon = null;
 const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, c, st] = await Promise.all([call('tasks-recent', T.connId), call('conns'), call('ws-start')]); T.here = await call('ws-shown'); if (!T.id && $('pick')) { T.recent = r; T.conns = c; T.start = st; renderPick(); } }, 300); };
 const reload = () => { if (!T.id) { if ($('pick')) recent(); return; } clearTimeout(soon); soon = setTimeout(loadTask, 80); };
 api.on('tasks', reload);
+// Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
+api.on('answered', (x) => {
+  const c = x && x.task === T.id && document.querySelector(`#dcard > .ask[data-qid="${CSS.escape(x.q)}"]`);
+  if (!c) return;
+  const was = c.querySelector('.opts') || c.querySelector('.qlist'), h = was ? was.offsetHeight : 30;
+  for (const e of c.querySelectorAll('button, input, select')) e.disabled = true;
+  const d = document.createElement('div');
+  d.className = 'answered'; d.style.height = `${Math.max(30, h)}px`; d.setAttribute('role', 'status');
+  d.innerHTML = `${ICONS.check || ''}<span>Answered on ${esc(x.by)}</span>`;
+  for (const e of c.querySelectorAll('.qlist, .opts, .askx')) e.remove();
+  c.append(d);
+  T.heldCard = x.q; T.opts = null; T.q = null;
+  setTimeout(() => { T.heldCard = ''; const k = $('dcard'); if (k) k._html = ''; if (T.task) renderTask(); }, 2000);
+});
 // Suggest a change to Pylon: a picture of the page it's about, put on the message being written.
 api.on('focus', async (f) => {
   if (!f || !f.attach) return;

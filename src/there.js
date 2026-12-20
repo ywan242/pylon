@@ -42,6 +42,7 @@ class There extends EventEmitter {
     this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
     this.link.on('gone', () => { this.gone = true; if (this.state !== 'taken') this.say('far'); });
     this.link.on('event', (n, d) => this.got(n, d));
+    this.usedAt = 0;
     this.answers();
     this.say('opening');
   }
@@ -246,6 +247,8 @@ class There extends EventEmitter {
     const x = { view, kind: it.k, boot: this.boot, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
     this.views.set(it.v, x); this.early.delete(it.v);
     view.setBackgroundColor(it.k === 'shell' || /[?&]float=1/.test(it.u || '') || /^browser:\/\/comment\//.test(it.u || '') ? '#00000000' : this.o.bg());
+    // Someone is using it: that Pylon then counts this Mac in, and tells it what needs them.
+    wc.on('input-event', (e, input) => { if (input && /^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type) && Date.now() - this.usedAt > 5000) { this.usedAt = Date.now(); this.tell('used', {}); } });
     if (web) return x;
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) x.loading = true; });
     wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });

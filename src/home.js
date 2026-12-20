@@ -1,250 +1,219 @@
 'use strict';
-// This Mac's Pylon, used from another Mac (the other side is there.js; the connection, link.js).
+// This Mac's Pylon, used from other Macs (the other side is there.js; the connection, link.js).
 //
-// Pylon's window is a pile of views: its own layer, the page on show, the one beside it, cards. While
-// another Mac uses it, that Mac has a view for each of Pylon's own (not websites), showing the same
-// page, at the same place. What a page there asks comes here and is done as if this Mac's copy had
+// Each device that uses it has a screen of its own here (screens.js): its tabs, its workspace, in a
+// window that's never shown. That Mac has a view for each of the screen's (not websites), showing the
+// same page, at the same place. What a page there asks comes here and is done as if the copy here had
 // asked; what Pylon tells a page goes there instead of to the copy here. The copies here are asleep
-// (what they ask isn't done): two awake would both save, both answer. They load again when this Mac
-// is used again. The Mac's own things (menus, file windows, the clipboard, notifications) show there.
-// Agents, files and everything behind it go on here as ever.
-const { app, BaseWindow, WebContentsView, Menu, dialog, clipboard, shell, webContents, nativeImage, Notification } = require('electron');
+// (what they ask isn't done): two awake would both save, both answer. The Mac's own things (menus,
+// file windows, the clipboard, notifications) show on the Mac that asked. Everything behind the
+// screens (agents, files, connections) is one, whoever asks.
+const { app, BaseWindow, Menu, dialog, clipboard, shell, webContents, nativeImage, Notification } = require('electron');
 const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
+const SCR = require('./screens');
 
-const TICK = 40; // how often what's on screen is looked at, while it's used from another Mac
+const TICK = 40; // how often a device's screen is looked at, while it uses this Pylon
 const TMP = path.join(os.tmpdir(), 'pylon-there');
 const real = { popup: Menu.prototype.popup, open: dialog.showOpenDialog, save: dialog.showSaveDialog, box: dialog.showMessageBox,
   write: clipboard.writeText, read: clipboard.readText, clear: clipboard.clear, external: shell.openExternal, reveal: shell.showItemInFolder, openPath: shell.openPath };
 
-// o: { win, views() → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in the window), radius(view), invoke(channel, e, cmd, arg),
-//      get(scheme, request) → Response, name(), layout(), settle() (before it goes there), back(pages) (here again: those load anew), fresh(wc) (a layer's page loaded there),
-//      focused(on), open(url, wc), say(text), webBack(wc), busyHere() (someone at this Mac now),
-//      pageFor(url) (the page at that address, opened behind when there's none) }
-class Home extends EventEmitter {
-  constructor(o) {
-    super();
-    this.o = o;
-    this.boot = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
-    this.links = new Map(); // device id → Link
-    this.user = null; // { id, name, link, size, focused } while a device uses it
-    this.nav = new Map(); // webContents id → { n: loads so far, url }
+const IN_USE = 5 * 60000; // a device counts as using Pylon this long after it was last touched
+
+// A device's place here: its connection, and the screen it has while it uses this Pylon.
+class Seat {
+  constructor(H, d, link) {
+    Object.assign(this, { H, id: d.id, name: d.name, link });
+    this.screen = null; // made when it first uses Pylon (main.js), kept while Pylon runs
+    this.on = false; // its window is open there
+    this.size = [1440, 900]; this.focused = false; this.used = 0;
     this.hold = []; // said while the connection was lost, for when it's back
-    this.saves = new Map(); // a folder here → where on the other Mac its files go
-    this.cover = null;
-    this.sentOver = new Set(); // addresses of messages being written here when it was taken
-    this.left = new Set(); // devices it was taken back from
-    this.waits = [];
     this.held = new Map(); // a page's address → a message being written in it
-    this.slept = new Set(); // pages used there since it was taken
-    app.on('web-contents-created', (e, wc) => this.watch(wc));
-    this.patch();
-    fs.promises.rm(TMP, { recursive: true, force: true }).catch(() => {});
+    this.slept = new Set(); // pages it has had on screen: those are there now
   }
-
-  /* ---------- Which views ---------- */
-  mine(wc) { return this.o.views().find((v) => v.wc === wc) || null; }
-  // Used from the other Mac: this one's copy is asleep.
-  // (Kept until this Mac is used again and its pages load anew: Electron complains of one it loses.)
-  unanswered() { return new Promise((r) => { this.waits.push(r); }); }
-  // One not on screen since it was taken goes on here: nothing of it is there yet.
-  asleep(wc) {
-    if (!this.user || wc.isDestroyed()) return false;
-    const v = this.mine(wc);
-    if (!v) return false;
-    if (v.kind === 'shell' || this.slept.has(wc)) return true;
-    if (!v.view || !v.view.getVisible()) return false;
-    this.slept.add(wc);
-    return true;
-  }
-  watch(wc) {
-    const id = wc.id, st = { n: 0, url: '' };
-    this.nav.set(id, st);
-    wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { st.n++; st.url = d.url; } else if (d.isMainFrame) st.url = d.url; });
-    wc.on('did-navigate-in-page', (e, url, main) => { if (main) st.url = url; });
-    wc.once('destroyed', () => this.nav.delete(id));
-    const send = wc.send.bind(wc), focus = wc.focus.bind(wc), exec = wc.executeJavaScript.bind(wc), iso = wc.executeJavaScriptInIsolatedWorld.bind(wc), shot = wc.capturePage.bind(wc);
-    wc.send = (ch, ...a) => { if (this.asleep(wc)) this.out('send', { v: id, ch, a: pack(a) }); else send(ch, ...a); };
-    wc.focus = () => { if (this.asleep(wc)) this.out('focus', { v: id }); else focus(); };
-    wc.executeJavaScript = (code, g) => (this.asleep(wc) ? this.ask('exec', { v: id, code, g: !!g }).catch(() => exec(code, g)) : exec(code, g));
-    wc.executeJavaScriptInIsolatedWorld = (w, s, g) => (this.asleep(wc) ? this.ask('exec', { v: id, w, code: s.map((x) => x.code).join('\n;') }).catch(() => iso(w, s, g)) : iso(w, s, g));
-    wc.capturePage = (r, x) => (this.asleep(wc) ? this.ask('shot', { v: id, r }).then((d) => nativeImage.createFromBuffer(Buffer.from(d, 'base64')), () => shot(r, x)) : shot(r, x));
-  }
-
-  /* ---------- Devices ---------- */
-  add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true });
-    this.links.set(d.id, l);
-    const using = (fn) => (a) => { if (!this.user || this.user.id !== d.id) throw new Error(`Pylon is in use on ${this.o.name()}.`); return fn(a); };
-    l.handle('take', (a) => this.take(d, l, a || {}));
-    l.handle('leave', (a) => { if (this.user && this.user.id === d.id) { this.drafts(a && a.drafts); this.drop(false); } return true; });
-    l.handle('invoke', using((a) => this.invoke(a)));
-    l.handle('get', using((a) => this.get(a)));
-    l.handle('drafts', using((a) => { this.drafts(a.drafts); return true; }));
-    l.handle('css', using(() => this.o.css()));
-    l.handle('put', using((a) => this.put(a)));
-    l.on('event', (name, a) => {
-      if (!this.user || this.user.id !== d.id) return;
-      const wc = a && a.v ? webContents.fromId(a.v) : null, v = wc && this.mine(wc);
-      if (name === 'size') { this.user.size = [Math.max(400, a.w | 0), Math.max(300, a.h | 0)]; this.o.layout(); }
-      else if (name === 'focus') { this.user.focused = !!a.on; this.o.focused(!!a.on); }
-      else if (name === 'menu') this.emit('menu', a.path);
-      else if (name === 'webback' && wc) this.o.webBack(wc);
-      else if (!v) return;
-      else if (name === 'loaded') this.o.fresh(wc);
-      else if (name === 'title') wc.emit('page-title-updated', { preventDefault() {} }, String(a.title), true);
-      else if (name === 'nav') wc.loadURL(String(a.url)).catch(() => {});
-      else if (name === 'open') this.o.open(String(a.url), wc);
-      else if (name === 'inpage') { const st = this.nav.get(wc.id), url = String(a.url); if (st) st.url = url; const f = wc.mainFrame; if (f) f.executeJavaScript(`history.replaceState(history.state, '', ${JSON.stringify(url)})`).catch(() => {}); }
-    });
-    l.on('open', () => {
-      if (!this.user || this.user.id !== d.id) return;
-      const held = this.hold; this.hold = []; this.last = '';
-      for (const [n, x] of held) l.event(n, x);
-    });
-    // Its place on the relay went (the relay lost it): made again, so the device finds it.
-    l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
-    l.start();
-    return l;
-  }
-  // Pylon quits: what's typed there is saved, and it knows at once (it waits for the next start).
-  async quit() {
-    this.quitting = true;
-    const on = this.user;
-    if (on && on.link.isOpen) await Promise.race([on.link.call('settle', { off: true }).then((l) => this.drafts(l), () => {}), new Promise((r) => setTimeout(r, 4000))]);
-    for (const l of this.links.values()) l.end();
-  }
-  remove(d) {
-    const l = this.links.get(d.id);
-    if (this.user && this.user.id === d.id) this.drop(false);
-    this.links.delete(d.id);
-    if (!l) return;
-    l.event('bye', {});
-    setTimeout(() => l.end(d.owner), 1500);
-  }
-
-  /* ---------- There, and back ---------- */
-  async take(d, link, a) {
-    if (this.quitting) throw new Error('Pylon is closing there.');
-    // Its connection came back by itself: not when Pylon was taken here, or by another, meanwhile.
-    const taken = a.auto && (this.user && this.user.id !== d.id ? this.user.name : !this.user && (this.left.has(d.id) || this.o.busyHere()) ? this.o.name() : '');
-    if (taken) return { taken };
-    this.left.delete(d.id);
-    if (this.user && this.user.id !== d.id) { const was = this.user; await this.saved(was); was.link.event('taken', { by: d.name }); this.left.add(was.id); }
-    // What's typed here and not saved yet is saved first.
-    if (!this.user) { await this.o.settle(); this.sentOver = new Set(this.held.keys()); }
-    const again = this.user && this.user.id === d.id && a.boot === this.boot;
-    this.user = { id: d.id, name: d.name, link, size: [Math.max(400, a.w | 0), Math.max(300, a.h | 0)], focused: !!a.focused };
-    if (!again) this.hold = [];
-    this.last = '';
-    this.covered();
-    clearInterval(this.timer);
-    this.timer = setInterval(() => this.look(), TICK);
-    this.o.layout();
-    this.emit('change');
-    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
-  }
-  // Messages being written there, for their pages here (or on the next Mac).
-  // By the page's address: after a new start its number is another's.
-  urlOf(wc) { return (this.nav.get(wc.id) || { url: '' }).url; }
-  drafts(l) { for (const x of Array.isArray(l) ? l : []) { this.sentOver.delete(String(x.url)); if (x.text) this.held.set(String(x.url), String(x.text)); else this.held.delete(String(x.url)); } }
-  draft(wc) { const u = this.urlOf(wc), t = this.held.get(u) || ''; this.held.delete(u); return t; }
-  async saved(on) { if (on.link.isOpen) this.drafts(await Promise.race([on.link.call('settle').catch(() => []), new Promise((r) => setTimeout(r, 4000))])); }
-  // save: what's typed there is saved first (“Use it here”).
-  async drop(save) {
-    const on = this.user;
-    if (!on) return;
-    if (save) {
-      await this.saved(on);
-      if (this.user !== on) return;
-      on.link.event('taken', { by: this.o.name() });
-      this.left.add(on.id); // it may not have heard: it only comes back by being asked to
-    }
-    this.user = null;
-    this.waits = [];
-    this.hold = [];
-    clearInterval(this.timer);
-    if (this.cover) { try { this.o.win().contentView.removeChildView(this.cover); this.cover.webContents.close(); } catch (e) { /* went already */ } this.cover = null; }
-    const slept = [...this.slept, ...this.o.views().filter((v) => v.kind === 'shell').map((v) => v.wc)];
-    // What went over from here and was never opened there: its page here still has it, and may have
-    // changed when it's next needed.
-    const went = new Set([...this.slept].filter((wc) => !wc.isDestroyed()).map((wc) => this.urlOf(wc)));
-    for (const u of this.sentOver) if (!went.has(u)) this.held.delete(u);
-    this.sentOver.clear();
-    this.slept.clear();
-    this.o.back(slept);
-    this.emit('change');
-  }
-  // Who connected with a link, said over the cover until it's closed there (devices.js, notice).
-  notice() { const n = this.o.notice && this.o.notice(); return n ? `&link=${encodeURIComponent(n.name)}` : ''; }
-  covered() {
-    const win = this.o.win();
-    const url = `browser://away/?state=taken&by=${encodeURIComponent(this.user.name)}&here=1${this.notice()}`;
-    if (!this.cover) {
-      this.cover = new WebContentsView({ webPreferences: { partition: this.o.partition, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
-      this.cover.setBackgroundColor(this.o.bg());
-      const fit = () => { if (!this.cover || win.isDestroyed()) return; const [w, h] = win.getContentSize(); this.cover.setBounds({ x: 0, y: 0, width: w, height: h }); };
-      if (!this.fit) win.on('resize', this.fit = () => fit());
-      fit();
-    }
-    this.cover.webContents.loadURL(url).catch(() => {});
-    this.onTop();
-  }
-  // Whatever Pylon puts in the window goes under the cover.
-  onTop() { const cv = this.o.win().contentView; if (this.cover && cv.children[cv.children.length - 1] !== this.cover) cv.addChildView(this.cover); }
-
-  /* ---------- What's on screen ---------- */
-  look() {
-    const win = this.o.win();
-    if (!this.user || win.isDestroyed()) return;
-    this.onTop();
-    if (!this.user.link.isOpen) return;
-    const mine = new Map(this.o.views().map((v) => [v.wc, v])), list = [];
-    const walk = (parent, x, y) => {
-      for (const v of parent.children) {
-        if (v === this.cover || !v.webContents || v.webContents.isDestroyed() || !v.getVisible()) continue;
-        const b = v.getBounds(), wc = v.webContents, m = mine.get(wc), st = this.nav.get(wc.id) || { n: 0, url: '' };
-        if (!b.width || !b.height) continue;
-        const it = { v: wc.id, k: m ? m.kind : 'web', b: [x + b.x, y + b.y, b.width, b.height], r: this.o.radius(v) };
-        if (m && m.kind === 'shell') it.f = m.file;
-        else if (m) { it.u = st.url; it.n = st.n; it.z = Math.round((wc.getZoomFactor() || 1) * 1000) / 1000; } else Object.assign(it, this.o.site(wc));
-        if (m && m.kind !== 'shell' && !/^(browser|app):/.test(st.url)) continue;
-        if (m) this.asleep(wc);
-        list.push(it);
-        walk(v, x + b.x, y + b.y);
-      }
-    };
-    walk(win.contentView, 0, 0);
-    // The layer's own views, on screen or not: cards ask for their place from there.
-    const shells = [...mine.values()].filter((m) => m.kind === 'shell').map((m) => { const b = m.view.getBounds(); return { v: m.wc.id, k: 'shell', f: m.file, b: [b.x, b.y, b.width || 480, b.height || 400], r: 0 }; });
-    const s = JSON.stringify({ list, shells, all: [...mine.keys()].map((wc) => wc.id) });
-    if (s === this.last) return;
-    this.last = s;
-    this.user.link.event('scene', JSON.parse(s));
-  }
+  inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
   out(name, d) {
-    if (!this.user) return;
-    if (this.user.link.isOpen) { this.user.link.event(name, d); return; }
+    if (!this.on) return;
+    if (this.link.isOpen) { this.link.event(name, d); return; }
     // Lost for a while: the last of each state, the rest in order.
     if (name === 'pages' && d.ch !== 'term') this.hold = this.hold.filter(([n, x]) => !(n === name && x.ch === d.ch && JSON.stringify(x.d) === JSON.stringify(d.d)));
     if (name === 'send' && d.ch === 'pyl') this.hold = this.hold.filter(([n, x]) => !(n === name && x.ch === d.ch && x.v === d.v));
     this.hold.push([name, d]);
     if (this.hold.length > 5000) this.hold.shift();
   }
-  ask(fn, d) { return this.user && this.user.link.isOpen ? this.user.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')); }
-  // To all of Pylon's pages: once over the connection.
-  pages(ch, data) { if (!this.user) return false; this.out('pages', { ch, d: pack(data) }); return true; }
+  ask(fn, d) { return this.on && this.link.isOpen ? this.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')); }
+  // Messages being written there, by their page's address: after a new start its number is another's.
+  drafts(l) { for (const x of Array.isArray(l) ? l : []) if (x.text) this.held.set(String(x.url), String(x.text)); else this.held.delete(String(x.url)); }
+  draft(url) { const t = this.held.get(url) || ''; this.held.delete(url); return t; }
+}
+
+// o: { views(screen) → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in its window), sites(screen) → websites on this Mac
+//      that it would show: [{ wc, over (the view they lie on), b, what, url }], radius(view), invoke(channel, e, cmd, arg),
+//      get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
+//      (disconnected), touched() (someone there did something), layout(), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
+//      pageFor(url) (the page at that address, opened behind when there's none) }: all but views and sites called in the device's screen.
+// 'change' (seat): it began or stopped using this Pylon.
+class Home extends EventEmitter {
+  constructor(o) {
+    super();
+    this.o = o;
+    this.boot = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
+    this.seats = new Map(); // device id → its seat
+    this.whose = new Map(); // webContents id → the seat whose screen it's in
+    this.nav = new Map(); // webContents id → { n: loads so far, url }
+    this.saves = new Map(); // a folder here → where on the other Mac its files go
+    this.waits = [];
+    app.on('web-contents-created', (e, wc) => this.watch(wc));
+    this.patch();
+    fs.promises.rm(TMP, { recursive: true, force: true }).catch(() => {});
+    // Not touched for a while: no longer said to be using it.
+    setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000);
+  }
+  using() { return [...this.seats.values()].filter((s) => s.inUse()); }
+  on() { return [...this.seats.values()].filter((s) => s.on); }
+
+  /* ---------- Which views ---------- */
+  owns(wc, seat) { if (seat) this.whose.set(wc.id, seat); }
+  mine(seat, wc) { return seat.screen ? this.o.views(seat.screen).find((v) => v.wc === wc) || null : null; }
+  unanswered() { return new Promise((r) => { this.waits.push(r); }); } // (kept: Electron complains of one it loses)
+  // → the seat it's shown on, when the copy here is asleep. One not on screen yet goes on here: nothing of it is there.
+  asleep(wc) {
+    const seat = this.whose.get(wc.id);
+    if (!seat || wc.isDestroyed()) return null;
+    if (seat.slept.has(wc)) return seat;
+    const v = this.mine(seat, wc);
+    if (!v || (v.kind !== 'shell' && (!v.view || !v.view.getVisible()))) return null;
+    seat.slept.add(wc);
+    return seat;
+  }
+  watch(wc) {
+    const id = wc.id, st = { n: 0, url: '' };
+    this.nav.set(id, st);
+    wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { st.n++; st.url = d.url; } else if (d.isMainFrame) st.url = d.url; });
+    wc.on('did-navigate-in-page', (e, url, main) => { if (main) st.url = url; });
+    wc.once('destroyed', () => { this.nav.delete(id); const s = this.whose.get(id); this.whose.delete(id); if (s) s.slept.delete(wc); });
+    const send = wc.send.bind(wc), focus = wc.focus.bind(wc), exec = wc.executeJavaScript.bind(wc), iso = wc.executeJavaScriptInIsolatedWorld.bind(wc), shot = wc.capturePage.bind(wc);
+    const there = (a, b) => { const s = this.asleep(wc); return s ? a(s) : b(); };
+    wc.send = (ch, ...a) => there((s) => s.out('send', { v: id, ch, a: pack(a) }), () => send(ch, ...a));
+    wc.focus = () => there((s) => s.out('focus', { v: id }), focus);
+    wc.executeJavaScript = (code, g) => there((s) => s.ask('exec', { v: id, code, g: !!g }).catch(() => exec(code, g)), () => exec(code, g));
+    wc.executeJavaScriptInIsolatedWorld = (w, s, g) => there((t) => t.ask('exec', { v: id, w, code: s.map((x) => x.code).join('\n;') }).catch(() => iso(w, s, g)), () => iso(w, s, g));
+    wc.capturePage = (r, x) => there((s) => s.ask('shot', { v: id, r }).then((d) => nativeImage.createFromBuffer(Buffer.from(d, 'base64')), () => shot(r, x)), () => shot(r, x));
+  }
+
+  /* ---------- Devices ---------- */
+  add(d) {
+    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), seat = new Seat(this, d, l);
+    this.seats.set(d.id, seat);
+    const using = (fn) => (a) => { if (!seat.on) throw new Error('Not open.'); return seat.screen.run(() => fn(a)); };
+    l.handle('take', (a) => this.sit(seat, a || {}));
+    l.handle('leave', (a) => { if (seat.on) { seat.drafts(a && a.drafts); this.left(seat); } return true; });
+    l.handle('invoke', using((a) => this.invoke(seat, a)));
+    l.handle('get', using((a) => this.get(a)));
+    l.handle('drafts', using((a) => { seat.drafts(a.drafts); return true; }));
+    l.handle('css', using(() => this.o.css()));
+    l.handle('put', using((a) => this.put(a)));
+    l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
+    l.on('open', () => {
+      if (!seat.on) return;
+      const held = seat.hold; seat.hold = []; seat.last = '';
+      for (const [n, x] of held) l.event(n, x);
+      this.emit('change', null);
+    });
+    l.on('lost', () => { if (seat.on) this.emit('change', null); });
+    // Its place on the relay went (the relay lost it): made again, so the device finds it.
+    l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    l.start();
+    return l;
+  }
+  touched(seat) { const was = seat.inUse(); seat.used = Date.now(); this.o.touched(); if (!was) this.emit('change', null); }
+  got(seat, name, a) {
+    if (name === 'size') { seat.size = sizeOf(a); this.o.layout(); return; }
+    if (name === 'used') { this.touched(seat); return; }
+    if (name === 'focus') { seat.focused = !!a.on; if (a.on) this.touched(seat); this.o.focused(seat.focused); return; }
+    if (name === 'menu') { this.emit('menu', a.path); return; }
+    const wc = a.v ? webContents.fromId(a.v) : null;
+    if (name === 'webback' && wc) { this.o.webBack(wc); return; }
+    if (!wc || !this.mine(seat, wc)) return;
+    if (name === 'loaded') this.o.fresh(wc);
+    else if (name === 'title') wc.emit('page-title-updated', { preventDefault() {} }, String(a.title), true);
+    else if (name === 'nav') wc.loadURL(String(a.url)).catch(() => {});
+    else if (name === 'open') this.o.open(String(a.url), wc);
+    else if (name === 'inpage') { const st = this.nav.get(wc.id), url = String(a.url); if (st) st.url = url; const f = wc.mainFrame; if (f) f.executeJavaScript(`history.replaceState(history.state, '', ${JSON.stringify(url)})`).catch(() => {}); }
+  }
+  // Pylon quits: what's typed there is saved, and it knows at once (it waits for the next start).
+  async quit() {
+    this.quitting = true;
+    await Promise.all(this.on().filter((s) => s.link.isOpen).map((s) => Promise.race([s.link.call('settle', { off: true }).catch(() => {}), new Promise((r) => setTimeout(r, 4000))])));
+    for (const s of this.seats.values()) s.link.end();
+  }
+  remove(d) {
+    const seat = this.seats.get(d.id);
+    if (!seat) return;
+    this.left(seat);
+    this.seats.delete(d.id);
+    if (seat.screen) this.o.gone(seat);
+    seat.link.event('bye', {});
+    setTimeout(() => seat.link.end(d.owner), 1500);
+  }
+  // Its window opened there, or its connection came back (again: with its pages as they were).
+  sit(seat, a) {
+    if (this.quitting) throw new Error('Pylon is closing there.');
+    const again = seat.on && a.boot === this.boot;
+    Object.assign(seat, { on: true, size: sizeOf(a), focused: !!a.focused, last: '', used: Date.now() });
+    if (!again) seat.hold = [];
+    this.o.sit(seat, again);
+    clearInterval(seat.timer);
+    seat.timer = setInterval(() => this.look(seat), TICK);
+    this.emit('change', seat);
+    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
+  }
+  left(seat) {
+    if (!seat.on) return;
+    seat.on = false; seat.focused = false; seat.hold = [];
+    clearInterval(seat.timer);
+    this.emit('change', seat);
+  }
+  urlOf(wc) { return (this.nav.get(wc.id) || { url: '' }).url; }
+  draft(wc) { const s = this.whose.get(wc.id); return s ? s.draft(this.urlOf(wc)) : ''; }
+
+  /* ---------- What's on screen ---------- */
+  look(seat) {
+    const win = seat.screen.win;
+    if (!seat.link.isOpen || win.isDestroyed()) return;
+    const mine = new Map(this.o.views(seat.screen).map((v) => [v.wc, v])), list = [], sites = this.o.sites(seat.screen);
+    const walk = (parent, x, y) => {
+      for (const v of parent.children) {
+        if (!v.webContents || v.webContents.isDestroyed() || !v.getVisible()) continue;
+        const b = v.getBounds(), wc = v.webContents, m = mine.get(wc), st = this.nav.get(wc.id) || { n: 0, url: '' };
+        if (!m || !b.width || !b.height || (m.kind !== 'shell' && !/^(browser|app):/.test(st.url))) continue;
+        const it = { v: wc.id, k: m.kind, b: [x + b.x, y + b.y, b.width, b.height], r: this.o.radius(v) };
+        if (m.kind === 'shell') it.f = m.file; else { it.u = st.url; it.n = st.n; it.z = Math.round((wc.getZoomFactor() || 1) * 1000) / 1000; }
+        this.asleep(wc);
+        list.push(it);
+        for (const w of sites) if (w.over === v) list.push({ v: w.wc.id, k: 'web', b: w.b, r: 0, what: w.what, url: w.url, back: true });
+        walk(v, x + b.x, y + b.y);
+      }
+    };
+    walk(win.contentView, 0, 0);
+    // The layer's own views, on screen or not: cards ask for their place from there.
+    const shells = [...mine.values()].filter((m) => m.kind === 'shell').map((m) => { const b = m.view.getBounds(); return { v: m.wc.id, k: 'shell', f: m.file, b: [b.x, b.y, b.width || 480, b.height || 400], r: 0 }; });
+    const s = JSON.stringify({ list, shells, all: [...mine.keys()].map((wc) => wc.id).concat(sites.map((w) => w.wc.id)) });
+    if (s === seat.last) return;
+    seat.last = s;
+    seat.link.event('scene', JSON.parse(s));
+  }
 
   /* ---------- What a page there asks ---------- */
-  async invoke(a) {
+  async invoke(seat, a) {
     // url: what was typed before this start, in a page by that address (there.js, take).
     const wc = a.url ? await this.o.pageFor(String(a.url)) : webContents.fromId(Number(a.v));
     if (!['ui', 'page', 'app'].includes(a.ch)) throw new Error('Not allowed');
-    if (!wc || !this.mine(wc)) return pack(null); // closed here meanwhile
+    if (!wc || !this.mine(seat, wc)) return pack(null); // closed here meanwhile
     const e = { there: true, sender: wc, senderFrame: { url: wc.getURL(), parent: null } };
     return pack(await this.o.invoke(a.ch, e, a.cmd, unpack(a.arg)));
   }
@@ -267,12 +236,13 @@ class Home extends EventEmitter {
 
   /* ---------- The Mac's own things, shown there ---------- */
   patch() {
-    const H = this;
+    const H = this, seat = () => SCR.now().seat; // the device whose screen asks (null: this Mac's own)
     Menu.prototype.popup = function popup(opt) {
-      if (!H.user || (opt && opt.here)) return real.popup.call(this, opt);
+      const on = seat();
+      if (!on || (opt && opt.here)) return real.popup.call(this, opt);
       const flat = (items, at) => items.map((i, n) => ({ t: i.type, l: i.label, e: i.enabled, c: i.checked, r: i.role || '', a: i.accelerator ? String(i.accelerator) : '', p: at.concat(n), s: i.submenu ? flat(i.submenu.items, at.concat(n)) : undefined }));
       const o = opt || {};
-      H.ask('popup', { items: flat(this.items, []), x: o.x, y: o.y }).then((p) => {
+      on.ask('popup', { items: flat(this.items, []), x: o.x, y: o.y }).then((p) => {
         let it = null, items = this.items;
         for (const n of p || []) { it = items[n]; items = it && it.submenu ? it.submenu.items : []; }
         if (it && it.enabled) it.click();
@@ -282,17 +252,19 @@ class Home extends EventEmitter {
     const opts = (a) => a.find((x) => x && typeof x === 'object' && !(x instanceof BaseWindow)) || {};
     const clean = (o) => { const { signal, icon, ...r } = o; return r; };
     dialog.showOpenDialog = (...a) => {
-      if (!H.user) return real.open.apply(dialog, a);
+      const on = seat();
+      if (!on) return real.open.apply(dialog, a);
       const o = clean(opts(a));
       // A key stays on the Mac it's on: only its path is kept, and that has to be here.
       if (/\.ssh/.test(String(o.defaultPath || ''))) return Promise.reject(new Error(`Choose the key on ${H.o.name()}: it stays there.`));
       delete o.defaultPath;
-      return H.ask('open-files', o);
+      return on.ask('open-files', o);
     };
     dialog.showSaveDialog = async (...a) => {
-      if (!H.user) return real.save.apply(dialog, a);
+      const on = seat();
+      if (!on) return real.save.apply(dialog, a);
       const o = clean(opts(a)), name = path.basename(String(o.defaultPath || 'File'));
-      const r = await H.ask('save-file', Object.assign(o, { defaultPath: name }));
+      const r = await on.ask('save-file', Object.assign(o, { defaultPath: name }));
       if (r.canceled || !r.filePath) return { canceled: true, filePath: '' };
       // Written here first; it goes there when it's shown (shell.showItemInFolder, below).
       const dir = path.join(TMP, 'out-' + crypto.randomBytes(6).toString('hex'));
@@ -300,42 +272,46 @@ class Home extends EventEmitter {
       H.saves.set(dir, r.filePath);
       return { canceled: false, filePath: path.join(dir, path.basename(r.filePath)) };
     };
-    dialog.showMessageBox = (...a) => (H.user ? H.ask('box', clean(opts(a))).catch(() => ({ response: opts(a).cancelId || 0, checkboxChecked: false })) : real.box.apply(dialog, a));
-    clipboard.writeText = (t, ...r) => { if (H.user) { H.out('copy', { t: String(t) }); return undefined; } return real.write.call(clipboard, t, ...r); };
-    clipboard.readText = (...r) => (H.user ? H.ask('paste') : real.read.call(clipboard, ...r));
-    clipboard.clear = (...r) => { if (H.user) { H.out('copy', { t: '' }); return undefined; } return real.clear.call(clipboard, ...r); };
+    dialog.showMessageBox = (...a) => (seat() ? seat().ask('box', clean(opts(a))).catch(() => ({ response: opts(a).cancelId || 0, checkboxChecked: false })) : real.box.apply(dialog, a));
+    clipboard.writeText = (t, ...r) => { const on = seat(); if (on) { on.out('copy', { t: String(t) }); return undefined; } return real.write.call(clipboard, t, ...r); };
+    clipboard.readText = (...r) => (seat() ? seat().ask('paste') : real.read.call(clipboard, ...r));
+    clipboard.clear = (...r) => { const on = seat(); if (on) { on.out('copy', { t: '' }); return undefined; } return real.clear.call(clipboard, ...r); };
     const name = () => H.o.name(), short = (p) => String(p).replace(os.homedir(), '~');
     shell.openExternal = (u, ...r) => {
-      if (!H.user) return real.external.call(shell, u, ...r);
-      if (/^(https?|mailto):/i.test(u)) H.out('browse', { u }); else H.o.say(`That opens on ${name()}.`);
+      const on = seat();
+      if (!on) return real.external.call(shell, u, ...r);
+      if (/^(https?|mailto):/i.test(u)) on.out('browse', { u }); else H.o.say(`That opens on ${name()}.`);
       return Promise.resolve();
     };
     shell.showItemInFolder = (p) => {
-      if (!H.user) return real.reveal.call(shell, p);
+      const on = seat();
+      if (!on) return real.reveal.call(shell, p);
       const dir = [...H.saves.keys()].find((d) => p.startsWith(d + path.sep));
-      if (dir) H.bring(dir).catch((e) => H.o.say(e.message)); else H.o.say(`It’s on ${name()}, in ${short(path.dirname(p))}`);
+      if (dir) H.bring(on, dir).catch((e) => H.o.say(e.message)); else H.o.say(`It’s on ${name()}, in ${short(path.dirname(p))}`);
       return undefined;
     };
-    shell.openPath = (p) => { if (!H.user) return real.openPath.call(shell, p); H.o.say(`It’s on ${name()}: ${short(p)}`); return Promise.resolve(''); };
+    shell.openPath = (p) => { if (!seat()) return real.openPath.call(shell, p); H.o.say(`It’s on ${name()}: ${short(p)}`); return Promise.resolve(''); };
   }
   // What was saved goes to where it was asked for on the other Mac.
-  async bring(dir) {
+  async bring(seat, dir) {
     const to = this.saves.get(dir), id = crypto.randomBytes(6).toString('hex');
     this.saves.delete(dir);
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     const files = walk(dir);
-    for (const f of files) await sendFile(f, (x) => this.ask('save-put', Object.assign(x, { id, to, rel: path.relative(dir, f) })));
-    await this.ask('save-show', { id });
+    for (const f of files) await sendFile(f, (x) => seat.ask('save-put', Object.assign(x, { id, to, rel: path.relative(dir, f) })));
+    await seat.ask('save-show', { id });
     fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
-  note(o) {
-    if (!this.user || !this.user.link.isOpen) return new Notification(o);
+  // A notification on that device (seat), or on this Mac.
+  note(o, seat) {
+    if (!seat || !seat.on || !seat.link.isOpen) return new Notification(o);
     const n = new EventEmitter();
-    n.show = () => { this.ask('notify', { title: o.title, body: o.body }).then((clicked) => { if (clicked) n.emit('click'); }, () => {}); };
+    n.show = () => { seat.ask('notify', { title: o.title, body: o.body }).then((clicked) => { if (clicked) seat.screen.run(() => n.emit('click')); }, () => {}); };
     n.close = () => {};
     return n;
   }
 }
+const sizeOf = (a) => [Math.max(400, a.w | 0), Math.max(300, a.h | 0)];
 
 const CHUNK = 1 << 20;
 async function sendFile(file, put) {

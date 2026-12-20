@@ -1047,8 +1047,11 @@ function micRow() {
 // (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
 function macRow() {
   const d = S.devices;
-  if (!d || (!d.on && !d.homes.length)) return '';
-  return `<button class="row macrow" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  if (!d) return '';
+  // Others use this Pylon now: said quietly, and where to see which.
+  const also = !d.on && (d.also || []).length ? `<button class="row macrow" id="alsoRow" title="Settings › Devices"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAPTOP}</svg></span><span class="name">Also on ${esc(d.also.length > 1 ? `${d.also.length} devices` : d.also[0])}</span></button>` : '';
+  if (!d.on && !d.homes.length) return also;
+  return also + `<button class="row macrow" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
 function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
 function talk(o) {
@@ -1282,6 +1285,7 @@ document.addEventListener('click', async (e) => {
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#impBtn')) { api.invoke('improve-open'); return; }
   if (q('#micRow')) { talk(); return; }
+  if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
   if (q('#updNow')) { const b = q('#updNow'); b.disabled = true; b.querySelector('.name').textContent = 'Restarting…'; api.invoke('update-now'); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }

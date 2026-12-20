@@ -130,10 +130,11 @@ const signInTabs = {}; // agent id → { url }: its sign-in page, opened in the 
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
 const NOTE_W = 320, NOTE_ASK_W = 440, NOTE_PAD = 16, NOTE_INSET = 12;
 
-// This Pylon used from another Mac, and another Mac's Pylon shown here (devices.js).
+// This Pylon used from other Macs, and another Mac's Pylon shown here (devices.js).
 let devices = null;
-const usedThere = () => (devices && devices.home.user) || null;
-// The window's size as Pylon lays it out: the other Mac's while it's used from there.
+// The device whose screen this is (screens.js); none: this Mac's own.
+const usedThere = () => SCR.now().seat;
+// The window's size as Pylon lays it out: a device's, for its screen.
 const winSize = () => (usedThere() ? usedThere().size : win && !win.isDestroyed() ? win.getContentSize() : [0, 0]);
 // In front of the user, here or there.
 const inFront = () => (usedThere() ? usedThere().focused && usedThere().link.isOpen : !!win && !win.isDestroyed() && win.isFocused());
@@ -149,12 +150,21 @@ function writeJson(name, value) {
 }
 function send(channel, data) { if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, data); }
 function sendNote(channel, data) { if (note && !note.webContents.isDestroyed()) note.webContents.send(channel, data); }
-// To Pylon's own pages open in tabs. While another Mac uses this Pylon its pages are there (home.js).
+// Every tab, on every screen. (One closes with its own: t.mgr.close.)
+const allTabs = () => SCR.all().flatMap((s) => (s.tabs ? s.tabs.all().slice() : []));
+// Whether some screen shows this workspace.
+const wsShown = (id) => SCR.open().some((s) => s.tabs && s.run(wsNow) === id);
+// To Pylon's own pages open in tabs, on every screen: a device's go over once, for all it has (home.js).
 function sendPages(channel, data) {
+  SCR.each(() => pagesHere(channel, data));
+}
+// Only to this screen's.
+function pagesHere(channel, data) {
   if (!tabs) return;
-  const there = !!devices && devices.home.pages(channel, data);
-  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(there && devices.home.asleep(t.wc))) t.wc.send('page:' + channel, data);
-  if (!there && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
+  const seat = usedThere();
+  if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
+  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) t.wc.send('page:' + channel, data);
+  if (!seat && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
 
 // Typed text → address. Phrases become a search.
@@ -184,6 +194,7 @@ function connOfTab(t) {
   const k = kindOf(t);
   if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || ownStore(t) || conns.forUrl(t.url) || null;
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
+  if (k === 'away') return conns.get(param(t, 'id')); // a website, on a device's screen
   if (k === 'note') return notesConn();
   if (k === 'design') return designsConn();
   if (k === 'dashboard') return dashboardsConn();
@@ -717,7 +728,7 @@ function moveImprove() {
     conns.updateTask(t.id, { ws: IMPROVE_WS });
   }
 }
-const wsNow = () => workspaces.current;
+const wsNow = () => { const s = SCR.now(); return s !== SCR.here && s.ws && workspaces.get(s.ws) && !workspaces.isHidden(s.ws) ? s.ws : workspaces.current; };
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
 function wsFor(ctx) { const t = ctx && ctx.task && conns.task(ctx.task); return t ? ctx.ws || wsHome(t) : wsNow(); }
 /* ---------- Assistant: the agent Pylon comes with (src/assistant.js) ---------- */
@@ -958,7 +969,7 @@ function fileMoved(from, to, is) {
     if (b && !(b instanceof Promise)) { b.file = to; S.open.set(to, b); try { b.savedAt = fs.statSync(to).mtimeMs; } catch (e) { /* gone since */ } }
     if (S.meta.books[from]) { S.meta.books[to] = S.meta.books[from]; delete S.meta.books[from]; S.saveMeta(); }
   }
-  for (const t of tabs.all()) {
+  for (const t of allTabs()) {
     if (t.wc.isDestroyed() || kindOf(t) !== 'file') continue;
     const set = param(t, 'sheet') === from ? { sheet: to } : is(t);
     if (!set) continue;
@@ -1058,15 +1069,15 @@ function shelfSide(act) {
 function bundle(id) {
   const w = workspaces.of(id);
   // Outside the command that first opens it: its watchers and timers aren't that command's.
-  return WS.get(w.id) || cmdScope.exit(() => openBundle(w));
+  return WS.get(w.id) || outside(() => openBundle(w));
 }
 function openBundle(w) {
   const dir = workspaces.dir(w.id);
   const B = { id: w.id, dir };
-  const here = () => B.id === wsNow();
+  const here = () => wsShown(B.id);
   WS.set(B.id, B);
   // Its pages may be open while another workspace is shown (beside a task of this one).
-  const open = () => here() || (!!tabs && tabs.all().some((t) => pageWs(t) === B.id));
+  const open = () => here() || allTabs().some((t) => pageWs(t) === B.id);
   B.notes = new Notes(path.join(dir, 'Notes'));
   B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
   B.notes.lockOf = (rel) => (share ? share.lockOf('notes', B.id, rel) : '');
@@ -1074,7 +1085,7 @@ function openBundle(w) {
   // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
   B.triggers = new TRIG.Triggers(path.join(dir, 'Triggers'), {
     // On its own, not as part of the command whose change set it off.
-    run: (t, events, why) => cmdScope.exit(() => runTrigger(t, events, why, B.id)),
+    run: (t, events, why) => outside(() => runTrigger(t, events, why, B.id)),
     cause: () => cmdScope.getStore(),
     startedBy: (id) => {
       const out = [];
@@ -1179,9 +1190,9 @@ const sameWs = (t, ws) => (pageWs(t) || wsNow()) === (ws || wsNow());
 const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'builder']);
 function switchWs(id) {
   if (!workspaces.get(id) || workspaces.isHidden(id) || id === wsNow()) return false;
-  workspaces.setCurrent(id);
+  if (SCR.now() === SCR.here) workspaces.setCurrent(id); else SCR.now().ws = id;
   useWs(id);
-  sendPages('ws', null);
+  pagesHere('ws', null);
   watchDesign();
   designChanged();
   for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
@@ -1207,12 +1218,13 @@ async function removeWs(id) {
   const mine = conns.tasks.filter((t) => wsOfTask(t) === id);
   const busy = mine.find((t) => ACTIVE.has(t.status) || (taskRunners.get(t.id) || {}).busy);
   if (busy) throw new Error(`A task in ${w.name} is still working (“${taskName(busy)}”). Stop it first.`);
-  if (wsNow() === id) {
+  SCR.each(() => {
+    if (wsNow() !== id) return;
     // Archived from Settings: Settings stays in front, now for the workspace left.
     const back = tabs.active && kindOf(tabs.active) === 'settings' ? tabs.active : null;
     switchWs(workspaces.list().find((x) => x.id !== id).id);
     if (back && tabs.get(back.id)) tabs.select(back.id);
-  }
+  }, SCR.all());
   const at = Date.now();
   for (const t of mine) if (t.kind === 'agent' && !t.archived) conns.updateTask(t.id, { archived: at, archivedWith: id });
   const B = WS.get(id);
@@ -1357,12 +1369,16 @@ function taskPages(task) {
     }
   }
   // A site it's waiting on the user for (a sign-in), even before its steps say so.
-  for (const x of tabs.all()) {
+  for (const x of SCR.here.tabs.all()) {
     const c = x.paneFor === task.id && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
     if (c && c.kind === 'web' && !order.includes(c)) { order.push(c); used[c.id] = Date.now(); }
   }
-  const tabOf = (c) => (c.kind === 'web' ? tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed())
-    : tabs.all().find((x) => (x.wc.getURL() || x.wanted) === `browser://term/?id=${encodeURIComponent(c.id)}`));
+  // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
+  const tabOf = (c) => {
+    if (c.kind === 'web') return SCR.here.tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed());
+    const url = `browser://term/?id=${encodeURIComponent(c.id)}`, at = (l) => l.find((x) => (x.wc.getURL() || x.wanted) === url);
+    return at(tabs.all()) || (usedThere() && at(SCR.here.tabs.all()) ? tabs.open(url, { activate: false }) : undefined);
+  };
   const pages = [];
   const page = (t, c, extra) => {
     const h = t.history();
@@ -1374,7 +1390,7 @@ function taskPages(task) {
     if (!t || shut('conn:' + c.id, used[c.id])) continue;
     pages.push(page(t, c, { key: 'conn:' + c.id }));
     // Pages it opened (a sign-in popup, a new tab), named by their site.
-    for (const x of tabs.all()) {
+    for (const x of t.mgr.all()) {
       if (x.paneOf !== t.id || x.wc.isDestroyed()) continue;
       const host = hostOf(x.url).replace(/^www\./, '') || 'New tab';
       pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id, key: 'tab:' + x.id }));
@@ -1569,6 +1585,7 @@ function tabView(t) {
   Object.assign(v, look(c));
   if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
+  else if (k === 'away') v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website';
   else if (k === 'term') v.title = 'Terminal';
   else if (k === 'memo') v.title = 'Memo';
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
@@ -1641,7 +1658,7 @@ function pylState() {
     improve: improveView(activeTask),
     files: shelfSide(act),
     tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
-    devices: devices ? devices.view() : null,
+    devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
     svcs: Object.fromEntries([...SV.services(conns.list(), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
@@ -1650,7 +1667,7 @@ function pylState() {
 let stateTimer = null;
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (tabs) { const st = pylState(); send('pyl', st); sendPages('pyl', st); layout(); voiceScreen(); } }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; SCR.each(() => { const st = pylState(); send('pyl', st); pagesHere('pyl', st); layout(); }); voiceScreen(); }, 30);
 }
 
 /* ---------- Layout ---------- */
@@ -1727,6 +1744,17 @@ function paneNow() {
   const p = tabs.get(pane.tab);
   return p && p !== a && !p.away ? p : null;
 }
+// On a device: the website its panel would show, which is on this Mac; and where. It says so there (home.js, look).
+function paneSite() {
+  const a = usedThere() && tabs && tabs.active, t = a && pane && pane.open && pane.rect && pane.owner === a.id && SCR.here.tabs.get(pane.tab);
+  return t && !t.wc.isDestroyed() ? { t, b: paneRect() } : null;
+}
+// The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
+// say otherwise, and then the page beside it landed off its spot).
+function paneRect() {
+  const a = tabs.active, b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
+  return { x: Math.round(b.x + r.x * z), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) };
+}
 // Only when something changed: each call can make the page lay itself out again.
 const radii = new WeakMap();
 const round = (t, r) => { if (typeof t.view.setBorderRadius === 'function' && radii.get(t.view) !== r) { radii.set(t.view, r); t.view.setBorderRadius(r); } };
@@ -1752,10 +1780,7 @@ function placePane() {
   if (inPane !== p) setImmediate(() => { syncCards(); placeNote(); pushState(); }); // its cards show with it, or wait on it
   inPane = p;
   if (!p) return;
-  // The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
-  // say otherwise, and then the page beside it landed off its spot).
-  const a = tabs.active, b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
-  setBounds(p.view, { x: Math.round(b.x + r.x * z), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) });
+  setBounds(p.view, paneRect());
   round(p, 0);
   if (!p.view.getVisible()) p.view.setVisible(true);
 }
@@ -1772,6 +1797,7 @@ function placeFloat() {
   if (!a) { if (floatView) floatView.setVisible(false); return; }
   if (!floatView) {
     floatView = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    if (usedThere()) devices.home.owns(floatView.webContents, usedThere());
     floatView.setBackgroundColor(pageBg());
   }
   const id = param(a, 'id');
@@ -1863,6 +1889,7 @@ async function behind(t) {
 // it): it goes straight back to where the user was typing. Nor one beside a task while an agent is
 // at work in it (touched, tabs.js): the user may be writing in the reply box.
 app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
+  if (SCR.here.tabs && !SCR.here.tabs.all().some((x) => x.wc === wc) && (screenOf(wc) || SCR.here) !== SCR.here) return; // a device's: its keyboard is there
   const t = tabs && tabs.all().find((x) => x.wc === wc);
   const agents = t && Date.now() - (t.touched || 0) < 2500;
   if (!t || t.away || tabs.active === t || (paneNow() === t && !agents)) { lastFocus = wc; return; }
@@ -1875,8 +1902,7 @@ function showTab(t, taskId) {
   if (taskId && conns.task(taskId)) {
     t.paneFor = taskId;
     pushState();
-    const a = tabs.active;
-    if (a && isTask(a) && param(a, 'id') === taskId) { if (!reveal(t) && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.id, open: true }); }
+    beside(t, taskId);
     return;
   }
   if (!reveal(t)) tabs.select(t.id);
@@ -1905,10 +1931,21 @@ async function showUse(task, use) {
 }
 // What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
 // panel opening if it was closed, while that task is what's on screen.
+// On every screen that shows the task: each has a page of its own for it (a website is this Mac's).
 function beside(t, taskId) {
-  if (reveal(t)) return;
-  const a = tabs.active;
-  if (a && isTask(a) && param(a, 'id') === taskId && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.id, open: true });
+  SCR.each(() => {
+    const a = tabs && tabs.active;
+    if (!a || !isTask(a) || param(a, 'id') !== taskId || a.wc.isDestroyed()) return;
+    const x = ownOf(t, taskId);
+    if (!reveal(x)) a.wc.send('page:pane', { tab: x.id, open: true });
+  });
+}
+function ownOf(t, taskId) {
+  if (tabs.get(t.id) || kindOf(t) === 'web') return t;
+  const url = t.wc.getURL() || t.wanted;
+  let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
+  if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = taskId; }
+  return x;
 }
 // App-level cards (nothing a task asks: those wait on the task's own page). One that needs an
 // answer is the same card as a task's, at the bottom in the middle of the page, nothing dimmed;
@@ -1986,7 +2023,6 @@ function stack() {
   const kids = cv.children.filter((v) => want.includes(v));
   if (kids.length === want.length && kids.every((v, i) => v === want[i])) return;
   for (const v of want) cv.addChildView(v);
-  if (devices) devices.home.onTop();
 }
 
 /* ---------- Appearance ---------- */
@@ -2010,11 +2046,10 @@ function prefs() { return { sideClosed: settings.get('sideClosed') || {}, svcOpe
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
   if (!devices || !devices.there) nativeTheme.themeSource = settings.get('theme');
-  if (usedThere()) devices.home.out('theme', { t: settings.get('theme') });
-  if (win) win.setBackgroundColor(frameBg());
-  if (tabs) for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL()));
-  send('prefs', prefs());
-  sendNote('prefs', prefs());
+  if (devices) for (const s of devices.home.on()) s.out('theme', { t: settings.get('theme') });
+  if (SCR.here.win) SCR.here.win.setBackgroundColor(frameBg());
+  for (const t of allTabs()) t.view.setBackgroundColor(tabBg(t.wc.getURL()));
+  SCR.each(() => { send('prefs', prefs()); sendNote('prefs', prefs()); });
   sendPages('settings', settings.all);
   pushState();
 }
@@ -2173,9 +2208,8 @@ function offerConnect(link, page) {
     const x = { step: 'open', id: devices.linkAsk(r.L), name: r.name, until: r.until, fault: r.fault };
     if (there) { if (!page) { T.win.show(); T.win.focus(); } wc.send('device-dialog', x); return; }
     if (usedThere()) {
-      // Opened on this Mac, covered meanwhile; or in this Pylon's own pages, from the Mac that uses it.
-      if (page) toast('Open that link outside this Pylon: it connects the Mac it’s opened on.');
-      else if (win && !win.isDestroyed()) { win.show(); win.focus(); require('./home').real.box.call(require('electron').dialog, win, { type: 'info', message: `Pylon is in use on ${usedThere().name}`, detail: 'Choose “Use it here” first, then open the link again.', buttons: ['OK'] }).catch(() => {}); }
+      // In this Pylon's own pages, on another Mac.
+      toast('Open that link outside this Pylon: it connects the Mac it’s opened on.');
       return;
     }
     if (!page) bringUp();
@@ -2198,26 +2232,29 @@ async function linkJoin(id) {
   if (r.name && at) for (const t of tabs.all().slice()) if (t.wc.getURL().includes(at)) tabs.close(t.id);
   return r;
 }
-// Who connected with this Mac's link, as a card, when its window isn't covered by them (the cover says it then).
+// Who connected with this Mac's link, as a card here.
 let connectedCard = null;
 function connectedNotice() {
-  const n = !usedThere() && devices.notice();
+  const n = devices.notice();
   if (connectedCard && (!n || connectedCard.of !== n.id)) { const c = connectedCard; connectedCard = null; answer(c.id, 'moved'); }
   if (!n || connectedCard) return;
   const c = connectedCard = { of: n.id };
-  c.id = prompt({ tone: 'done', title: `${n.name} connected with your link`, detail: 'It can use this whole Pylon.', buttons: [{ id: 'off', label: 'Disconnect' }] }, (choice) => { if (choice === 'moved') return; connectedCard = null; devices.noticeDone(choice === 'off'); });
+  c.id = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: `${n.name} connected with your link`, detail: 'It can use this whole Pylon.', buttons: [{ id: 'off', label: 'Disconnect' }] }, (choice) => { if (choice === 'moved') return; connectedCard = null; devices.noticeDone(choice === 'off'); }));
 }
 
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
 const cmdScope = new (require('async_hooks').AsyncLocalStorage)();
+// For what goes on by itself (an agent's run, a trigger, a watcher): no command's, and no screen's.
+const outside = (fn) => cmdScope.exit(() => SCR.outside(fn));
 function prompt(p, onAnswer, ms) {
   const id = 'p' + crypto.randomBytes(4).toString('hex');
   const scope = cmdScope.getStore();
   // A sign-in outlives the command that asked for it (the agent's call ran out of time, or was
   // stopped): the user may be halfway through, and the next command joins the same wait.
   if (scope && p.type !== 'signin') scope.prompts.add(id);
-  const entry = { onAnswer, timer: null };
+  // of: the screen it's on: the one that asked, or the one with its tab. None: every one, and the first answer counts.
+  const entry = { onAnswer, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
   prompts.set(id, entry);
   // A note that fades closes itself in the note's own time; this is the backstop for when the
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
@@ -2229,27 +2266,32 @@ function prompt(p, onAnswer, ms) {
   // An app's own card (a website's "Save your password?", Sheets' "Saved"): shown in that app's
   // page, never over the window. One that only says how it went shows only if its page is on show.
   if (p.tab) {
-    const t = tabs.get(p.tab);
-    if (!t || (p.fade && !cardOnShow(t))) { setImmediate(() => answer(id, null)); return id; }
+    const t = entry.of.tabs.get(p.tab);
+    if (!t || (p.fade && !entry.of.run(() => cardOnShow(t)))) { setImmediate(() => answer(id, null)); return id; }
     entry.card = Object.assign({ id }, p, { place: p.fade || p.tone === 'done' ? 'line' : 'corner' });
-    syncCards();
+    entry.of.run(syncCards);
     pushState();
     if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
     return id;
   }
   entry.said = Object.assign({ id }, p);
-  sendNote('prompt', entry.said);
+  SCR.each(() => sendNote('prompt', entry.said), entry.of && [entry.of]);
   // Not looking at Pylon: an app-level question gets a notification too.
   if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
   return id;
 }
+// A task's card (q), answered on this screen: the others that show it say where, for a moment.
+function answeredHere(task, q) { const by = SCR.now(); SCR.each((s) => { if (s !== by) pagesHere('answered', { task, q, by: macOf(by) }); }); }
+const macOf = (s) => (s.seat ? s.seat.name : devices.name());
 function answer(id, choice, values) {
   const e = prompts.get(id);
   if (!e) return;
   prompts.delete(id);
   clearTimeout(e.timer);
-  if (e.card) { inNote.delete(id); pushState(); }
-  sendNote('prompt-done', id);
+  if (e.card) { e.of.inNote.delete(id); pushState(); }
+  // Answered on another screen: it says so there for a moment.
+  const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
+  SCR.each((s) => sendNote('prompt-done', by && s !== by ? { id, by: macOf(by) } : id), e.of && [e.of]);
   try { e.onAnswer(choice, values); } catch (err) { console.error(err); }
 }
 /* An app's cards: in its page while that page is on show (the note view placed over it), waiting
@@ -2259,7 +2301,7 @@ function answer(id, choice, values) {
 const cardOnShow = (t) => !!t && (tabs.active === t || paneNow() === t);
 function syncCards() {
   for (const [id, e] of prompts) {
-    if (!e.card) continue;
+    if (!e.card || e.of !== SCR.now()) continue;
     const t = tabs.get(e.card.tab);
     if (!t) { answer(id, e.card.type === 'approve' ? 'deny' : null); continue; }
     const on = cardOnShow(t);
@@ -2276,8 +2318,8 @@ function cardsWaiting() {
   const tabsOn = new Set(), connsOn = new Set();
   for (const e of prompts.values()) {
     if (!e.card || e.card.place === 'line') continue;
-    const t = tabs.get(e.card.tab);
-    if (!t || cardOnShow(t)) continue;
+    const t = e.of.tabs.get(e.card.tab);
+    if (!t || e.of.run(() => cardOnShow(t))) continue;
     tabsOn.add(t.id);
     const c = connOfTab(t);
     if (c) connsOn.add(c.id);
@@ -2292,25 +2334,37 @@ function cardsWaiting() {
 // tasks that need you.
 const taskWas = new Map(); // task id → its status when last seen here
 const awayNow = () => !win || win.isDestroyed() || (!usedThere() && (!win.isVisible() || win.isMinimized())) || !inFront(); // destroyed: Pylon is quitting while a task still talks
-function taskOnShow(id) {
+// Nobody is looking at Pylon, on any screen. With several, one left alone for a while doesn't count.
+const allAway = () => SCR.open().every((s) => (s.seat ? !s.seat.inUse() : SCR.open().length > 1 && macIdle() > IDLE_MS) || s.run(awayNow));
+const IDLE_MS = 5 * 60000, macIdle = () => require('electron').powerMonitor.getSystemIdleTime() * 1000;
+const taskOnShow = (id) => SCR.open().some((s) => s.run(() => {
   const t = tabs && tabs.active;
   return !!(t && !awayNow() && kindOf(t) === 'task' && param(t, 'id') === id);
-}
+}));
 // The same, with another app in front too: its window is open, and this is what it shows.
-const taskUp = (id) => { const t = tabs && tabs.active; return !!(t && win && !win.isDestroyed() && (usedThere() ? usedThere().link.isOpen : win.isVisible() && !win.isMinimized()) && kindOf(t) === 'task' && param(t, 'id') === id); };
+const taskUp = (id) => SCR.open().some((s) => s.run(() => { const t = tabs && tabs.active; return !!(t && win && !win.isDestroyed() && (usedThere() ? usedThere().link.isOpen : win.isVisible() && !win.isMinimized()) && kindOf(t) === 'task' && param(t, 'id') === id); }));
+// On the Mac in use: the device touched last, when this one isn't being used; on every one when none is.
+// click: in the screen of the Mac it was clicked on. → { close }
+function tellAway(title, body, click) {
+  const { Notification } = require('electron');
+  if (!Notification.isSupported()) return null;
+  const idle = macIdle(), last = devices.home.using().sort((a, b) => b.used - a.used)[0], on = devices.home.on().filter((s) => s.link.isOpen);
+  const to = last && Date.now() - last.used < idle ? [last] : idle > IDLE_MS ? [null, ...on] : [null];
+  const l = to.map((seat) => (seat ? seat.screen : SCR.here).run(() => {
+    const n = devices.home.note({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) }, seat);
+    n.on('click', () => (seat ? seat.screen : SCR.here).run(() => { if (!win) return; bringUp(); click(); }));
+    n.show();
+    return n;
+  }));
+  return { close: () => { for (const n of l) n.close(); } };
+}
 function notifyAway(title, body, taskId) {
-  if (!awayNow()) return;
+  if (!allAway()) return;
   try {
-    const { Notification } = require('electron');
-    if (!Notification.isSupported()) return;
-    const n = devices.home.note({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) });
-    n.on('click', () => {
-      if (!win) return;
-      bringUp();
+    tellAway(title, body, () => {
       const t = taskId && conns.task(taskId);
       if (t) { if (t.ws && t.ws !== wsNow() && workspaces.get(t.ws)) switchWs(t.ws); openTask(t.id); }
     });
-    n.show();
   } catch (e) { /* no notifications */ }
 }
 function watchTasks() {
@@ -2326,14 +2380,14 @@ function watchTasks() {
     if (t.status === 'needs' && t.waiting !== 'sign-in') {
       const q = asks.get(t.id);
       notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
-      if (app.dock && awayNow()) app.dock.bounce('informational');
+      if (app.dock && allAway()) app.dock.bounce('informational');
     } else if ((t.status === 'done' || t.status === 'failed') && (was === 'running' || was === 'needs')) {
       if (!taskOnShow(t.id)) conns.updateTask(t.id, { unseen: true });
       notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
   if (app.dock) app.dock.setBadge(needs ? String(needs) : '');
-  if (usedThere()) devices.home.out('badge', { n: needs });
+  if (devices) for (const s of devices.home.on()) s.out('badge', { n: needs });
 }
 // Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
 function seenTask() {
@@ -2461,7 +2515,7 @@ app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
 // Nobody is at Pylon: untouched, with another app in front; or in front, with the whole Mac untouched.
 function leftAlone() {
   if (Date.now() - touchedAt < TYPING_MS) return false;
-  if (awayNow()) return true;
+  if (allAway()) return true;
   try { return require('electron').powerMonitor.getSystemIdleTime() > 300; } catch (e) { return false; }
 }
 // Other tasks at work, a crew member answering the user on a task's page too.
@@ -2799,7 +2853,9 @@ function onSignInDone(id, r) {
 
 /* ---------- Pylon ---------- */
 // Each website connection has a tab agents work in; the user can watch it, and sign in there.
-async function ensureWebTab(conn) {
+// (A website's tab is always this Mac's, whichever screen needs it.)
+const ensureWebTab = (conn) => SCR.here.run(() => webTabOf(conn));
+async function webTabOf(conn) {
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
   if (t) return t;
   t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
@@ -2875,14 +2931,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
   let notice = null;
-  if (win && !inFront()) {
+  if (allAway()) {
     try {
-      const { Notification } = require('electron');
-      if (Notification.isSupported()) {
-        notice = devices.home.note({ title: `Sign in to ${conn.name}`, body: `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}` });
-        notice.on('click', () => { bringUp(); if (tab && tabs.get(tab.id)) showTab(tab, taskId); });
-        notice.show();
-      }
+      notice = tellAway(`Sign in to ${conn.name}`, `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}`,
+        () => { if (tab && !tab.wc.isDestroyed()) { if (usedThere() && taskId) openTask(taskId); showTab(tab, taskId); } });
     } catch (e) { /* no notifications */ }
     if (app.dock) app.dock.bounce('informational');
   }
@@ -3978,13 +4030,8 @@ async function runTrigger(t, events, why, ws) {
   if (t.do.kind === 'notify') {
     const body = `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}`;
     // Looking at Pylon: a toast in it. Away: a macOS notification; clicking it opens the connection.
-    if (!awayNow()) { prompt({ type: 'ack', tone: 'done', from: c.name, state: '', title: `${c.name}: ${t.do.text}`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return { ok: true, result: 'Told you' }; }
-    const { Notification } = require('electron');
-    if (Notification.isSupported()) {
-      const n = devices.home.note({ title: c.name, body });
-      n.on('click', () => { if (!win) return; bringUp(); if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
-      n.show();
-    }
+    if (!allAway()) { prompt({ type: 'ack', tone: 'done', from: c.name, state: '', title: `${c.name}: ${t.do.text}`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return { ok: true, result: 'Told you' }; }
+    tellAway(c.name, body, () => { if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
     return { ok: true, result: 'Told you' };
   }
   // A function: run as pyl run <conn> <function> would, from the connection's folder, as the trigger.
@@ -4535,9 +4582,9 @@ function voiceTasks() {
   for (const t of conns.tasks) {
     const was = voiceSeen.get(t.id);
     voiceSeen.set(t.id, t.status);
-    if (t.hidden || was === t.status || wsOfTask(t) !== wsNow()) continue;
+    if (t.hidden || was === t.status || wsOfTask(t) !== voiceAt.run(wsNow)) continue;
     const name = taskName(t);
-    if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') sendVbar('voice', { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' });
+    if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') voiceAt.run(() => sendVbar('voice', { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }));
     if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
     else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
@@ -4636,6 +4683,7 @@ function voiceShow(what) {
 }
 // What voice does, to the window (the mic) and the bar: a tool's task by its name.
 let voiceLast = 0, voiceIdle = null;
+let voiceAt = SCR.here; // the screen it was started on: what it shows and does is there
 function voiceEvent(e) {
   voiceLast = Date.now();
   if (e.type === 'tool') {
@@ -4649,7 +4697,7 @@ function voiceEvent(e) {
     voiceIdle = setInterval(() => { if (voice.state() === 'live' && Date.now() - voiceLast > 120000) voice.stop('idle'); }, 10000);
   }
   if (e.type === 'state' && e.state !== 'live' && e.state !== 'starting' && voiceIdle) { clearInterval(voiceIdle); voiceIdle = null; }
-  send('voice', e); sendVbar('voice', e);
+  voiceAt.run(() => { send('voice', e); sendVbar('voice', e); });
 }
 // While voice is on, a change of page is a note for it, so “this” means what's in front.
 let voiceView = '', voiceViewTimer = null;
@@ -4657,7 +4705,7 @@ function voiceScreen() {
   if (!voice || voice.state() !== 'live' || voiceViewTimer) return;
   voiceViewTimer = setTimeout(async () => {
     voiceViewTimer = null;
-    const s = await onScreen(false);
+    const s = await voiceAt.run(() => onScreen(false));
     if (s !== voiceView) { voiceView = s; voice.note('The user is now looking at:\n' + s); }
   }, 800);
 }
@@ -4674,7 +4722,9 @@ function agentNewTask(prompt, connId, ws, fromId) {
   return task;
 }
 const lastTurn = new Map(); // task id → what its agent was told this turn, to tell it again when its conversation is gone
-function runTask(task, text, first, shown) {
+// (It goes on by itself: on no screen, whoever sent it.)
+function runTask(...a) { return outside(() => runTaskNow(...a)); }
+function runTaskNow(task, text, first, shown) {
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] : shown) + text;
   let r = taskRunners.get(task.id);
   if (!r) {
@@ -5720,9 +5770,9 @@ async function renameSheet(B, p, as) {
   const from = madeKey('sheet', B.id, path.basename(p)), now = madeKey('sheet', B.id, path.basename(to));
   madeBy().move(from, now); shelfMoved(from, now);
   // A page showing it goes on with it under its new name.
-  for (const t of tabs.all()) if (!t.wc.isDestroyed() && kindOf(t) === 'file' && param(t, 'sheet') === p) t.go(sheetUrl(to, pageWs(t)));
+  for (const t of allTabs()) if (!t.wc.isDestroyed() && kindOf(t) === 'file' && param(t, 'sheet') === p) t.go(sheetUrl(to, pageWs(t)));
   S.emit('list');
-  if (B.id === wsNow()) sendPages('sheets', { moved: [p, to] });
+  if (wsShown(B.id)) sendPages('sheets', { moved: [p, to] });
   return to;
 }
 // A change from the page: one operation on the open book.
@@ -5819,12 +5869,7 @@ function calTickIn(calendar) {
     const key = `${e.id}@${o.start.getTime()}`;
     if (due > now || now - due > 120000 || calTold.has(key)) continue;
     calTold.add(key);
-    const { Notification } = require('electron');
-    if (Notification.isSupported()) {
-      const n = devices.home.note({ title: e.title, body: e.allDay ? 'Today' : `${o.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${e.remind ? ` · in ${e.remind} min` : ''} · ${(calendar.cal(e.cal) || {}).name || ''}` });
-      n.on('click', () => { const c = calConn(); if (c) openConn(c.id); });
-      n.show();
-    }
+    tellAway(e.title, e.allDay ? 'Today' : `${o.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${e.remind ? ` · in ${e.remind} min` : ''} · ${(calendar.cal(e.cal) || {}).name || ''}`, () => { const c = calConn(); if (c) openConn(c.id); });
   }
 }
 
@@ -5933,7 +5978,7 @@ function dashRefresh(B, item, t, run) {
   const k = `${B.id}|${item}|${t.id}`;
   if (dashBusy.has(k)) return dashBusy.get(k);
   if (!dashRunner) dashRunner = makeRunner({ tileRun: (...a) => pylon.tileRun(...a), sheetsFor: (ws) => bundle(ws).sheets, base: () => os.homedir() });
-  if (B.id === wsNow()) sendPages('dashboards', { item, what: 'busy', tile: t.id });
+  if (wsShown(B.id)) sendPages('dashboards', { item, what: 'busy', tile: t.id });
   const p = dashRunner.refresh(B.dashboards, item, t, run || { who: 'Dashboards', ctx: {}, quiet: true }, B.id).finally(() => dashBusy.delete(k));
   dashBusy.set(k, p);
   return p;
@@ -6327,7 +6372,7 @@ function sendComments(B, key, m) {
   if (!tabs) return;
   const msg = Object.assign({ key, ws: B.id }, m || {});
   sendPages('comments', msg);
-  if (key.startsWith('app:')) for (const t of tabs.all()) { const P = kindOf(t) === 'app' && !t.wc.isDestroyed() && commentPage(t); if (P && P.key === key && P.B === B) { t.wc.send('app:comments', msg); const over = commentOver.get(t.id); if (over && !over.wc.isDestroyed()) over.wc.send('page:comments', msg); } }
+  if (key.startsWith('app:')) for (const t of allTabs()) { const P = kindOf(t) === 'app' && !t.wc.isDestroyed() && commentPage(t); if (P && P.key === key && P.B === B) { t.wc.send('app:comments', msg); const over = commentOver.get(t.id); if (over && !over.wc.isDestroyed()) over.wc.send('page:comments', msg); } }
 }
 // The part pointed at, as the agent and the conversation see it: the part with some of what's around it.
 async function commentPic(P, a) {
@@ -6388,6 +6433,7 @@ function commentWrite(t, id) {
   if (on) { on.wc.focus(); return true; }
   const view = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
   const O = { t, view, wc: view.webContents, P };
+  if (usedThere()) devices.home.owns(O.wc, usedThere());
   view.setBackgroundColor('#00000000');
   O.fit = () => { const b = t.view.getBounds(); setBounds(view, { x: 0, y: 0, width: b.width, height: b.height }); };
   O.gone = () => commentWriteEnd(t);
@@ -7096,9 +7142,11 @@ function deleteTask(id) {
     conns.updateTask(x.id, { archived: at });
   }
   const ids = new Set(all.map((x) => x.id));
-  const wasOn = tabs.active && ((isTask(tabs.active) && ids.has(param(tabs.active, 'id'))) || ids.has(tabs.active.taskOf));
-  for (const x of tabs.all().slice()) if ((isTask(x) && ids.has(param(x, 'id'))) || ids.has(x.taskOf) || ids.has(param(x, 'task'))) tabs.close(x.id);
-  if (wasOn) showSource('home');
+  SCR.each(() => {
+    const wasOn = tabs.active && ((isTask(tabs.active) && ids.has(param(tabs.active, 'id'))) || ids.has(tabs.active.taskOf));
+    for (const x of tabs.all().slice()) if ((isTask(x) && ids.has(param(x, 'id'))) || ids.has(x.taskOf) || ids.has(param(x, 'task'))) tabs.close(x.id);
+    if (wasOn) showSource('home');
+  }, SCR.all());
   pushState();
   sendPages('tasks', null);
   sendPages('ws', null); // Settings › Archived
@@ -7114,11 +7162,13 @@ function runAgain(id) {
   pushState();
   return n;
 }
+// On a device, a page that says where it is.
+function showWeb(t) { if (!usedThere()) tabs.select(t.id); else { const c = connOfTab(t); tabs.open(t.url || t.wanted, { src: c ? c.id : '' }); } }
 // A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
 async function connGo(id) {
   const c = conns.get(id);
   if (!c) return false;
-  if (c.kind === 'web') { const w = await ensureWebTab(c); tabs.select(w.id); }
+  if (c.kind === 'web') showWeb(await ensureWebTab(c));
   else if (c.kind === 'ssh') openTermTab(c);
   else if (c.kind === 'api') { await connCheck(c).catch(() => {}); pushState(); }
   return true;
@@ -7130,11 +7180,11 @@ function removeConn(id, keep, by) {
   const c = conns.get(id);
   if (!c || isEssential(c)) return false;
   if (c.kind === 'ssh') { endSsh(c); terms.delete(id); }
-  for (const x of tabs.all().slice()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) tabs.close(x.id);
-  for (const x of tabs.all()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
+  for (const x of allTabs()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) x.mgr.close(x.id);
+  for (const x of allTabs()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
   // Another account's own cookie store: its pages close, and what it kept goes.
   if (c.partition) {
-    for (const x of tabs.all().slice()) if (x !== keep && x.partition === c.partition) tabs.close(x.id);
+    for (const x of allTabs()) if (x !== keep && x.partition === c.partition) x.mgr.close(x.id);
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
@@ -7418,7 +7468,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'conn-open': {
       const c = conns.get(String(a));
-      if (c.kind === 'web') { const w = await ensureWebTab(c); tabs.select(w.id); } else if (c.kind === 'ssh') {
+      if (c.kind === 'web') showWeb(await ensureWebTab(c)); else if (c.kind === 'ssh') {
         // Sign in by itself when it can; the terminal only when someone has to type.
         const r = await sshConnect(c);
         if (r !== 'open') openTermTab(c);
@@ -7501,8 +7551,8 @@ async function pageCommand(t, cmd, arg) {
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
       return Object.assign({}, task, { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
-        key: task.status === 'needs' && keyWaits.get(task.id) ? (({ fields, title, detail, create }) => ({ fields, title, detail, create }))(keyWaits.get(task.id)) : null,
-        pay: task.status === 'needs' && payWaits.get(task.id) ? (({ fields, title, detail, note }) => ({ fields, title, detail, note }))(payWaits.get(task.id)) : null,
+        key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
+        pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
@@ -7666,11 +7716,15 @@ async function pageCommand(t, cmd, arg) {
     // The user answering a task's question on its page, as on the card.
     case 'task-key': {
       const w = keyWaits.get(String(a.id));
+      if (w && a.q && a.q !== w.id) return true;
+      if (w && ['save', 'stop', 'create'].includes(a.choice)) answeredHere(String(a.id), w.id);
       if (w && ['save', 'stop', 'create'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
       return true;
     }
     case 'task-pay': {
       const w = payWaits.get(String(a.id));
+      if (w && a.q && a.q !== w.id) return true;
+      if (w && ['pay', 'stop'].includes(a.choice)) answeredHere(String(a.id), w.id);
       if (w && ['pay', 'stop'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
       return true;
     }
@@ -8069,6 +8123,9 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': {
       const q = asks.get(String(a.id));
+      // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
+      if (!q || (a.q && a.q !== q.id)) return true;
+      answeredHere(String(a.id), q.id);
       if (q && q.type === 'question') {
         if (a.choice === 'answer') {
           // The answer shows in the conversation as the user's message, as anything they write does.
@@ -8388,15 +8445,18 @@ async function command(cmd, arg) {
     case 'devices-open': openSettings('devices'); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
-    case 'voice-level': sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
+    case 'voice-level': if (voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+      // On one Mac at a time: started here, it ends there.
+      if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
+      voiceAt = SCR.now();
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
       voiceView = await onScreen(false);
       return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nWhat they are looking at in Pylon:\n${voiceView}`);
     }
-    case 'voice-stop': return voice.stop();
+    case 'voice-stop': return voiceAt === SCR.now() ? voice.stop() : true;
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
@@ -8621,7 +8681,7 @@ async function designShell(wc) {
 }
 const RELINK = `for (const l of document.querySelectorAll('link[rel=stylesheet]')) if (/(\\/system\\.css|\\/_pylon\\/page\\.css)(\\?|$)/.test(l.href)) { const n = l.cloneNode(); n.href = l.href.replace(/[?#].*$/, '') + '?v=' + Date.now(); n.onload = () => l.remove(); l.after(n); }`;
 function designChanged() {
-  for (const v of [ui, note]) if (v) designShell(v.webContents);
+  SCR.each(() => { for (const v of [ui, note]) if (v) designShell(v.webContents); });
   const { webContents } = require('electron');
   for (const wc of webContents.getAllWebContents()) {
     if (wc.isDestroyed()) continue;
@@ -8810,8 +8870,13 @@ async function designCmd(argv, who, ctx) {
 }
 function showDesignPage() { if (!tabs) return; const ex = tabs.all().find((t) => /^browser:\/\/look/.test(t.wc.getURL())); if (ex) tabs.select(ex.id); else tabs.open('browser://look/'); }
 
-let designStop = null;
-function watchDesign() { if (designStop) designStop(); designStop = designDir() ? design.watch(designDir(), designChanged) : null; }
+const designStops = new Map(); // a workspace's folder → stops watching it
+// (Each workspace some screen shows.)
+function watchDesign() {
+  const want = new Set(SCR.open().map((s) => s.run(designDir)).filter(Boolean));
+  for (const [d, stop] of designStops) if (!want.has(d)) { stop(); designStops.delete(d); }
+  for (const d of want) if (!designStops.has(d)) designStops.set(d, design.watch(d, designChanged));
+}
 
 function serveInternal() {
   eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req) : new Response('Not found', { status: 404 }))));
@@ -8858,6 +8923,7 @@ function internal(req) {
 
 let saveTimer = null;
 function saveSession() {
+  if (SCR.now() !== SCR.here) return; // a device's tabs last as long as Pylon runs
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     // An App Builder window's pages (its header, design, app) are its own: not the main window's tabs.
@@ -8873,8 +8939,8 @@ function saveSession() {
 function asked(ch, e, cmd, arg) {
   if (TEST_COPY && /^test-/.test(cmd)) return testCommand(cmd, arg);
   const T = devices && devices.there;
-  const away = devices && ((T && e.sender === T.over.webContents) || (devices.home.cover && e.sender === devices.home.cover.webContents));
-  if (away || (T && T.owns(e.sender))) {
+  const away = T && e.sender === T.over.webContents;
+  if (T && T.owns(e.sender)) {
     if (/^away-/.test(cmd)) return awayCommand(e.sender, cmd);
     if (away) return null;
     if (ch === 'ui' && cmd === 'devices-menu') return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => T.ask(e.sender, 'ui', 'devices-open').catch(() => {}));
@@ -8884,6 +8950,14 @@ function asked(ch, e, cmd, arg) {
     return T.ask(e.sender, ch, cmd, arg);
   }
   if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
+  return (screenOf(e.sender) || SCR.here).run(() => askedHere(ch, e, cmd, arg));
+}
+// The screen a page of Pylon's is on.
+function screenOf(wc) {
+  const s = devices && devices.home.whose.get(wc.id);
+  return s && s.screen ? s.screen : SCR.here;
+}
+function askedHere(ch, e, cmd, arg) {
   if (ch === 'app') return apps ? apps.ipc(e, cmd, arg) : null;
   if (ch === 'ui') return e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null;
   return pageAsked(e, cmd, arg);
@@ -8891,8 +8965,7 @@ function asked(ch, e, cmd, arg) {
 // The page that says whose Pylon is shown where (ui/pages/away.html).
 function awayCommand(wc, cmd) {
   const T = devices.there, over = T && wc === T.over.webContents;
-  if (cmd === 'away-here') { if (over) T.again().catch((e) => console.error('Devices:', e.message)); else devices.home.drop(true); }
-  else if (/^away-link-/.test(cmd) && !over) devices.noticeDone(cmd === 'away-link-off');
+  if (cmd === 'away-here' && over) T.again().catch((e) => console.error('Devices:', e.message)); // (a Pylon from before it could be used from several at once)
   else if (cmd === 'away-try' && over) T.link.now();
   else if (cmd === 'away-local' && over) devices.showHere();
   else if (cmd === 'away-back' && T) { const f = T.of(wc); if (f) T.tell('webback', { v: f.v }); }
@@ -8914,42 +8987,52 @@ async function pageAsked(e, cmd, arg) {
 }
 // What devices.js needs of Pylon.
 const shellFile = (wc) => (wc === ui.webContents ? 'index.html' : wc === note.webContents ? 'note.html' : 'voicebar.html');
-function mineViews() {
+const mineViews = (s) => s.run(viewsHere);
+function viewsHere() {
   if (!ui) return [];
   const out = [ui, note, vbar].filter((v) => v && !v.webContents.isDestroyed()).map((v) => ({ wc: v.webContents, view: v, kind: 'shell', file: shellFile(v.webContents) }));
   if (tabs) for (const t of [...tabs.all(), ...tabs.leaving]) if (!t.away && !t.build && !t.wc.isDestroyed() && kindOf(t) !== 'web') out.push({ wc: t.wc, view: t.view, kind: 'page' });
   if (floatView && !floatView.webContents.isDestroyed()) out.push({ wc: floatView.webContents, view: floatView, kind: 'page' });
-  for (const O of commentOver.values()) if (!O.wc.isDestroyed()) out.push({ wc: O.wc, view: O.view, kind: 'page' });
+  for (const O of commentOver.values()) if (!O.wc.isDestroyed() && tabs && tabs.get(O.t.id)) out.push({ wc: O.wc, view: O.view, kind: 'page' });
   return out;
 }
 // The cards a page of its own shows come back with it when it loads again.
-const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if (p.said) sendNote('prompt', p.said); syncCards(); };
+const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if (p.said && (!p.of || p.of === SCR.now())) sendNote('prompt', p.said); syncCards(); };
 function makeDevices() {
   const D = require('./devices');
-  const own = () => { overlay = false; keysTo = ''; noteBox = Object.assign({}, noteBox, { visible: false }); vbarBox = { visible: false, w: 0, h: 0 }; };
   return new D.Devices({
     file: file('devices.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, settings,
-    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
+    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: async () => { if (voice) voice.stop(); send('voice-toggle', { stop: true }); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
     there: { partition: PARTITION, bg: pageBg },
     home: {
-      win: () => win, views: mineViews, partition: PARTITION, bg: pageBg, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
+      views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
+      sites: (s) => s.run(() => { const x = paneSite(); if (!x) return []; const c = connOfTab(x.t), b = x.b; return [{ wc: x.t.wc, over: tabs.active.view, b: [b.x, b.y, b.width, b.height], what: c ? c.name : '', url: x.t.url }]; }),
       radius: (v) => (v === floatView ? (v.getBounds().height <= 44 ? Math.floor(v.getBounds().height / 2) : 8) : radii.has(v) ? radii.get(v) : tabs.all().some((t) => t.view === v) ? RADIUS : 0),
       invoke: (ch, e, cmd, arg) => asked(ch, e, cmd, arg),
       get: (scheme, req) => (scheme === 'app' ? (apps ? apps.serve(req) : new Response('', { status: 404 })) : internal(req)),
       layout: () => { layout(); stack(); },
-      settle: async () => { if (voice) voice.stop(); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t)));
-        for (const t of tabs.all()) if (kindOf(t) === 'task' && !t.wc.isDestroyed()) { const text = await Promise.race([t.wc.executeJavaScript('window.pylonDraft ? window.pylonDraft() : null').catch(() => null), new Promise((r) => setTimeout(r, 1000))]); if (typeof text === 'string') devices.home.drafts([{ url: devices.home.urlOf(t.wc), text }]); }
-        own(); },
-      back: (slept) => { if (voice) voice.stop(); own(); for (const wc of slept) if (!wc.isDestroyed()) wc.reload(); note.webContents.once('did-finish-load', notesAgain); layout(); stack(); pushState(); applyAppearance(); },
-      fresh: (wc) => { if (wc === note.webContents) notesAgain(); else pushState(); },
+      // A device's window opened (or came back): the screen it had, or a new one, at home in this Mac's workspace.
+      sit: (seat, again) => {
+        const s = seat.screen;
+        if (!s) { seat.screen = new SCR.Screen(seat.id, seat); seat.screen.ws = workspaces.current; SCR.others.set(seat.id, seat.screen); openScreen(seat.screen); watchDesign(); return; }
+        s.run(() => {
+          // Its pages load anew there: nothing is open over them, and the cards say themselves when they're to show.
+          if (!again) { overlay = false; keysTo = ''; noteBox = Object.assign({}, noteBox, { visible: false }); vbarBox = { visible: false, w: 0, h: 0 }; }
+          layout(); stack();
+        });
+        pushState();
+      },
+      gone: (seat) => { const s = seat.screen; SCR.others.delete(seat.id); closeScreen(s); watchDesign(); },
+      fresh: (wc) => { if (note && wc === note.webContents) notesAgain(); else pushState(); },
+      touched: () => { touchedAt = Date.now(); touched(); },
       focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
       say: (text) => toast(text),
-      site: (wc) => { const t = tabs.all().find((x) => x.wc === wc), c = t && connOfTab(t); return { what: c ? c.name : '', url: t ? t.url : '', back: true }; },
-      webBack: (wc) => { const t = tabs.all().find((x) => x.wc === wc); if (!t) return; if (paneNow() === t) { const a = tabs.active; a.wc.send('page:pane', { act: 'hide' }); } else if (prevSrc && prevSrc !== curSrc) showSource(prevSrc); else openHome(); },
+      // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
+      webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {
         if (!/^browser:\/\//.test(url)) return null;
         const at = (u) => String(u).replace(/#.*$/, ''), has = tabs.all().find((t) => !t.wc.isDestroyed() && at(t.wc.getURL()) === at(url));
@@ -8959,81 +9042,62 @@ function makeDevices() {
         setTimeout(() => { if (tabs.get(t.id) && tabs.active !== t && !devices.home.asleep(t.wc)) tabs.close(t.id); }, 15000);
         return t.wc;
       },
-      busyHere: () => win.isFocused() && require('electron').powerMonitor.getSystemIdleTime() < 60,
     },
   });
 }
 const toast = (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {});
 
-async function start() {
-  conf = readJson('connect.json', {});
-  if (!conf.token) conf.token = crypto.randomBytes(24).toString('hex');
-  if (!conf.port) conf.port = DEFAULT_PORT;
-  writeJson('connect.json', conf);
-  innerToken = crypto.randomBytes(24).toString('hex');
-  settings = new Settings(app.getPath('userData'));
-  vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
-  cards = new Cards({ vault, dir: app.getPath('userData') });
-  cards.onChange = () => sendPages('cards', null);
-  // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
-  memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
-  // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
-  conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
-  settingUp = SETTING_UP({ conns, asks: setUpAsks,
-    who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
-  // Signed-in websites, looked at quietly soon after start and every half hour after, so the
-  // status says when a session has ended rather than what it was hours ago.
-  const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };
-  setTimeout(lookAll, 8000);
-  setInterval(lookAll, 30 * 60000);
-  nativeTheme.themeSource = settings.get('theme');
-  serveInternal();
-
+// A screen's window (screens.js): this Mac's, or a device's, which is never shown here. With Pylon's
+// own layer in it (the side panel, the cards, the voice bar), and its tabs.
+let touchID = false;
+const openWindow = (S) => S.run(() => windowIn(S));
+function windowIn(S) {
+  const seat = S.seat;
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 },
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 }, show: !seat,
   });
   // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.
+  const whose = seat ? { query: { device: seat.id } } : {}; // (tells its copies from this Mac's own)
   const layer = () => {
     const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+    if (seat) devices.home.owns(v.webContents, seat);
     v.webContents.on('render-process-gone', (e, d) => {
       if (d.reason === 'clean-exit') return;
       console.error(`Pylon's own page crashed (${d.reason}):`, path.basename(v.webContents.getURL()));
       // The cards it had on show come back with it.
-      if (v === note) v.webContents.once('did-finish-load', notesAgain);
+      if (v === S.note) v.webContents.once('did-finish-load', () => S.run(notesAgain));
       setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
     });
     return v;
   };
-  devices = makeDevices(); // before any view: it follows each one
-  devices.on('menu', (p) => { const f = Array.isArray(p) && menuActs.get(p.join('/')); if (f) f(); });
+  // (What a view's own events do is this screen's too: they come from outside any.)
+  const styled = (v) => v.webContents.on('dom-ready', () => S.run(() => designShell(v.webContents)));
   ui = layer();
   ui.setBackgroundColor('#00000000');
   win.contentView.addChildView(ui);
-  ui.webContents.on('dom-ready', () => designShell(ui.webContents));
-  ui.webContents.loadFile(path.join(ROOT, 'ui', 'index.html'));
-  ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) tabs.open(url); return { action: 'deny' }; });
+  styled(ui);
+  ui.webContents.loadFile(path.join(ROOT, 'ui', 'index.html'), whose);
+  ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; });
   ui.webContents.on('will-navigate', (e) => e.preventDefault());
   note = layer();
   note.setBackgroundColor('#00000000');
-  note.webContents.on('dom-ready', () => designShell(note.webContents));
-  note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'));
+  styled(note);
+  note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'), whose);
   note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   note.webContents.on('will-navigate', (e) => e.preventDefault());
   vbar = layer();
   vbar.setBackgroundColor('#00000000');
   vbar.setBounds({ x: 0, y: 0, width: 900, height: 120 }); // room to measure itself before it shows
-  vbar.webContents.on('dom-ready', () => designShell(vbar.webContents));
-  vbar.webContents.loadFile(path.join(ROOT, 'ui', 'voicebar.html'));
+  styled(vbar);
+  vbar.webContents.loadFile(path.join(ROOT, 'ui', 'voicebar.html'), whose);
   vbar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   vbar.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  const touchID = setUpPasskeys();
-  setUpPasskeyPicker(touchID);
-  setUpSiteAsks();
-  tabs = new TabManager({
-    win,
-    touchID,
+  const opts = {
+    prefix: seat ? `d${seat.id}-` : 't',
+    made: (wc) => { if (seat) devices.home.owns(wc, seat); },
+    webAs: seat ? (url, t) => { const c = (t.src && conns.get(t.src)) || conns.forUrl(url); return `browser://away/?state=web&back=1&by=${encodeURIComponent(devices.name())}&what=${encodeURIComponent(c ? c.name : '')}&id=${encodeURIComponent(c ? c.id : '')}&url=${encodeURIComponent(url)}`; } : null,
     partitionOf: (id) => conns.partitionOf(id),
     onSession: readySession,
     // An agent's command for a task (pyl) never changes the tab on show, whatever it opens: its
@@ -9078,7 +9142,59 @@ async function start() {
     },
     radius: RADIUS,
     home: HOME,
+  };
+  // Each is called from a page's events, or whatever used the tabs: always in this screen.
+  for (const [k, f] of Object.entries(opts)) if (typeof f === 'function') opts[k] = (...a) => S.run(() => f(...a));
+  tabs = new TabManager(Object.assign(opts, { win, touchID }));
+}
+// A device's, when it first uses this Pylon: at home, in the workspace this Mac shows.
+function openScreen(S) {
+  openWindow(S);
+  S.run(() => { useWs(wsNow()); openHome(); layout(); stack(); });
+  pushState();
+}
+// Disconnected: its pages close.
+function closeScreen(S) {
+  if (voice && voiceAt === S) { voice.stop(); voiceAt = SCR.here; }
+  for (const [id, e] of [...prompts]) if (e.of === S) S.run(() => answer(id, null));
+  S.run(() => {
+    const own = [ui, note, vbar, floatView].filter(Boolean), l = tabs.all().slice();
+    for (const t of l) { try { if (t.wc.debugger.isAttached()) t.wc.debugger.detach(); } catch (e) { /* ignore */ } if (!t.wc.isDestroyed()) t.wc.close(); }
+    for (const v of own) if (!v.webContents.isDestroyed()) v.webContents.close();
+    if (!win.isDestroyed()) win.destroy();
   });
+}
+
+async function start() {
+  conf = readJson('connect.json', {});
+  if (!conf.token) conf.token = crypto.randomBytes(24).toString('hex');
+  if (!conf.port) conf.port = DEFAULT_PORT;
+  writeJson('connect.json', conf);
+  innerToken = crypto.randomBytes(24).toString('hex');
+  settings = new Settings(app.getPath('userData'));
+  vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
+  cards = new Cards({ vault, dir: app.getPath('userData') });
+  cards.onChange = () => sendPages('cards', null);
+  // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
+  memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
+  // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
+  conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
+  settingUp = SETTING_UP({ conns, asks: setUpAsks,
+    who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
+  // Signed-in websites, looked at quietly soon after start and every half hour after, so the
+  // status says when a session has ended rather than what it was hours ago.
+  const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };
+  setTimeout(lookAll, 8000);
+  setInterval(lookAll, 30 * 60000);
+  nativeTheme.themeSource = settings.get('theme');
+  serveInternal();
+
+  devices = makeDevices(); // before any view: it follows each one
+  devices.on('menu', (p) => { const f = Array.isArray(p) && menuActs.get(p.join('/')); if (f) f(); });
+  touchID = setUpPasskeys();
+  setUpPasskeyPicker(touchID);
+  setUpSiteAsks();
+  openWindow(SCR.here);
   // Downloads an agent asked for (pyl web … download): Pylon catches the file, in its own
   // folder, and hands it to the keeper; the user's own downloads go as usual.
   const dlWait = { pending: null };
@@ -9253,7 +9369,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
-  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: VOICE_ACTS,
+  voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), onEvent: voiceEvent, acts: Object.fromEntries(Object.entries(VOICE_ACTS).map(([k, f]) => [k, (...a) => voiceAt.run(() => f(...a))])),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
@@ -9285,7 +9401,7 @@ async function start() {
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
   conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); syncComments(); pushState(); sendPages('tasks', null); });
-  setInterval(dashTick, 20000);
+  setInterval(() => SCR.each(dashTick), 20000); // (what each screen shows)
   setInterval(tellStuck, 5000);
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
@@ -9375,7 +9491,7 @@ async function start() {
     if (a && !a.steps.length) conns.updateTask(a.id, { [key]: settings.get(key) });
     if (key === 'pageZoom') for (const t of tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
   });
-  nativeTheme.on('updated', () => { if (win.isDestroyed()) return; win.setBackgroundColor(frameBg()); for (const t of tabs.all()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); send('prefs', prefs()); sendNote('prefs', prefs()); });
+  nativeTheme.on('updated', () => { if (win.isDestroyed()) return; win.setBackgroundColor(frameBg()); for (const t of allTabs()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); SCR.each(() => { send('prefs', prefs()); sendNote('prefs', prefs()); }); });
 
   const saved = readJson('session.json', null);
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
@@ -9402,9 +9518,9 @@ async function start() {
   }
 
   devices.on('link', (x) => send('devices', { link: x }));
-  // (As it connects it takes the window a moment later: the card only when it doesn't.)
-  devices.on('notice', () => { if (devices.home.cover) devices.home.covered(); else setTimeout(connectedNotice, devices.notice() ? 6000 : 0); });
-  devices.home.on('change', () => setTimeout(connectedNotice, 500));
+  devices.on('notice', connectedNotice);
+  // It stopped using Pylon: what it said aloud ends with it.
+  devices.home.on('change', (seat) => { if (seat && !seat.on && voice && voiceAt === seat.screen) voice.stop(); });
   devices.start();
   devices.began = true;
   connectedNotice();
@@ -9415,7 +9531,7 @@ async function start() {
   const opened = tabs.active;
   setTimeout(() => checkSetup().then((s) => { const a = assistant(); if (s && !s.agent.ok && a && !a.steps.length && tabs.active === opened && isTask(opened) && param(opened, 'id') === a.id) openPage(HOME); }), 3000);
   checkPath().catch(() => {});
-  win.on('close', (e) => { if (!leftSaved && tabs && (usedThere() || tabs.all().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
+  win.on('close', (e) => { if (!leftSaved && tabs && (devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -9431,7 +9547,7 @@ process.on('exit', () => { if (conns) try { conns.flushTasks(); } catch (e) { /*
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const T = devices && !leftSaved ? devices.there : null;
-  const used = devices && !leftSaved ? usedThere() : null;
+  const used = !!devices && !leftSaved && devices.home.on().length > 0;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
   if (un.length || books.length || T || used) {
