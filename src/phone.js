@@ -1,0 +1,248 @@
+'use strict';
+// Pylon on a phone (phone/app.js, in the phone's browser): what it may see and do here.
+//
+// Unlike another Mac (home.js) a phone gets no screen of its own. It asks a few fixed things: the agents
+// and what needs the user; one conversation; say something in it, answer its card, stop it. Nothing else
+// here can be reached from it: no page, no file but those in a conversation, no key, password or card.
+// What it looks at is sent again whenever it changes, only the part that did.
+const { EventEmitter } = require('events');
+const { Link } = require('./link');
+const STEPS = require('../ui/pages/steps.js');
+
+const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
+const IN_USE = 5 * 60000, SOON = 200;
+const FILE_MAX = 50 * 1024 * 1024, KEPT = 60;
+const MORE = 40, STEP_CUT = 100;
+
+/* ---------- What it sees ---------- */
+const cut = (s, n) => { s = String(s || ''); return s.length > n ? [...s.slice(0, n)].slice(0, -1).join('') + '…' : s; };
+const base = (p) => String(p).split('/').pop();
+const IMG = /\.(png|jpe?g|gif|webp|heic)$/i;
+const files = (l) => (l || []).map((p) => ({ name: base(p), img: IMG.test(p) }));
+const THING = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' };
+const things = (t, l) => (l || []).map((x) => {
+  const now = (t.thingNow || {})[`${x.kind}|${x.ws}|${x.item}|${x.at}`] || { title: x.title, state: '' };
+  return { kind: x.kind, name: now.title, sub: [THING[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : ''].filter(Boolean).join(' · '), pic: !!x.pic };
+});
+
+// What an agent at work is doing, in a few words, and since when.
+function nowOf(t) {
+  if (t.status !== 'running') return null;
+  for (let i = t.steps.length - 1; i >= 0 && i > t.steps.length - 60; i--) {
+    const s = t.steps[i];
+    if (s.kind === 'cmd' && !s.sub && s.state === 'run') return { text: STEPS.ing(STEPS.describe(s.cmd, s.out, s.desc).text), since: s.at || 0 };
+  }
+  const L = t.live;
+  return L ? { text: String(L.label || 'Working').replace(/…$/, ''), since: L.since || 0 } : { text: 'Working', since: 0 };
+}
+// Its last words, as a row of the list says them.
+function lineOf(t) {
+  const now = nowOf(t);
+  if (now) return now.text;
+  if (t.error && t.status === 'failed') return cut(STEPS.gist(t.error).first, 140);
+  for (let i = t.steps.length - 1; i >= 0 && i > t.steps.length - 200; i--) {
+    const s = t.steps[i];
+    if (s.kind === 'text' && !s.sub && s.text.trim()) return cut(STEPS.gist(s.text).first, 140);
+    if (s.kind === 'you' && !s.from && s.text) return cut(STEPS.gist(s.text).first, 140);
+  }
+  return cut(t.prompt ? STEPS.gist(t.prompt).first : t.about, 140);
+}
+// A conversation as a list of things to draw (t: main.js, phoneTask). → { items, more: there's earlier }
+function itemsOf(t, want) {
+  const out = [], n = t.steps.length;
+  // Only as far back as is shown: whole hundreds of steps, so what's on screen doesn't change its groups as it grows.
+  const from = Math.max(0, Math.floor((n - want * 12) / STEP_CUT) * STEP_CUT);
+  const you = (k, s) => {
+    if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
+    else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+    else out.push({ k, t: 'you', text: s.text, on: s.on || '', files: files(s.files), at: s.at });
+  };
+  if (!from && (t.kind !== 'agent' || t.prompt)) you('p', { text: t.prompt, from: t.from, files: t.attached, at: t.created });
+  let run = [];
+  // Steps, one after another: one line for all of them, what each did behind it.
+  const done = () => {
+    if (!run.length) return;
+    const bad = run.filter((x) => x.bad).length, l = run.filter((x) => !x.going);
+    if (l.length) out.push({ k: run[0].k, t: 'did', text: l.length === 1 && l[0].n === 1 ? l[0].d.text : STEPS.sumText(l), bad, list: l.length > 1 ? l.slice(-30).map((x) => cut(x.d.text, 120) + (x.n > 1 ? ` ×${x.n}` : '')) : [] });
+    run = [];
+  };
+  for (let i = from; i < n; i++) {
+    const s = t.steps[i], k = String(i);
+    if (s.sub) continue; // a subagent's
+    if (s.kind === 'cmd') {
+      if ((/^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') || STEPS.sentHere(t, s, i)) continue;
+      const read = /^read (\S+)$/.exec(s.cmd || '');
+      if (read && (s.image || STEPS.IS_SHOT.test(read[1]))) continue;
+      const d = STEPS.describe(s.cmd || '', s.out, s.desc), bad = s.state === 'error', last = run[run.length - 1];
+      if (last && !bad && !last.bad && last.d.text === d.text && last.d.icon === d.icon && s.state !== 'run') last.n++;
+      else run.push({ k, d, n: 1, bad, going: s.state === 'run' });
+      continue;
+    }
+    if (s.kind === 'plan') continue;
+    done();
+    if (s.kind === 'you') you(k, s);
+    else if (s.kind === 'text') { if (s.text.trim()) out.push({ k, t: 'say', text: s.text }); }
+    else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+    else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
+    else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
+    else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run' });
+    else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
+    else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [] });
+    else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
+  }
+  done();
+  // So many at a time, and not one fewer at the top for each one more at the end.
+  const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+  return { items: out.slice(at), more: at > 0 || from > 0 };
+}
+// The one card that waits for the user. Those that need a key, a password or a card are only said: they're for the Mac.
+function cardOf(t, mac) {
+  const a = t.ask;
+  if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '' })), multi: !!a.multi };
+  if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: cut(a.detail, 4000), mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky };
+  const NEVER = 'Keys, passwords and cards are never typed on a phone.';
+  if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
+  return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
+}
+function talkOf(t, want, mac) {
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+    took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
+    queue: (t.queue || []).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })) }, itemsOf(t, want));
+}
+const WAITS = { approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment' };
+// rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
+function homeOf(rows, spaces, mac) {
+  const word = (r) => WAITS[r.waiting] || 'needs you';
+  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: r.updated }; }).sort((a, b) => b.at - a.at);
+  const groups = spaces.map((w) => {
+    const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
+    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
+    walk('', 0);
+    return { name: w.name, rows: out };
+  }).filter((g) => g.rows.length);
+  return { mac, needs, groups };
+}
+
+/* ---------- Each phone ---------- */
+class Phone {
+  constructor(d, link) {
+    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, files: new Map() });
+  }
+  inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
+}
+
+// o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
+//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, keep(device), off(device) }
+// 'change' (phone): it began or stopped using this Pylon.
+class Phones extends EventEmitter {
+  constructor(o) {
+    super();
+    this.o = o; this.all = new Map();
+    setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000).unref();
+  }
+  using() { return [...this.all.values()].filter((p) => p.inUse()); }
+  // Whether one shows this conversation now: it isn't unread then.
+  shows(id) { return this.using().some((p) => p.talk === id); }
+
+  add(d) {
+    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
+    this.all.set(d.id, p);
+    const may = (id) => { const t = this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
+    const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
+    // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
+    l.handle('look', did((a) => {
+      p.talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '';
+      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {};
+      if (p.talk) this.o.seen(p.talk);
+      setImmediate(() => this.send(p));
+      return { v: V, mac: this.o.name(), talk: p.talk };
+    }));
+    l.handle('away', () => { if (p.on) { p.on = false; this.emit('change', p); } return true; });
+    l.handle('say', did((a) => this.say(p, may(a.id), a)));
+    l.handle('file', did((a) => this.file(p, a)));
+    l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
+    l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));
+    l.handle('stop', did((a) => { may(a.id); return this.o.stop(String(a.id)); }));
+    l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
+    l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, a.what === 'thing' ? 'thing' : 'file', !!a.big); }));
+    l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
+    l.on('open', () => { p.last = {}; this.emit('change', p); });
+    l.on('lost', () => { if (p.on) { p.on = false; this.emit('change', p); } });
+    l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    l.start();
+    return l;
+  }
+  remove(d) {
+    const p = this.all.get(d.id);
+    if (!p) return;
+    this.all.delete(d.id);
+    p.link.event('bye', {});
+    setTimeout(() => p.link.end(d.owner), 1500);
+  }
+  quit() { for (const p of this.all.values()) p.link.end(); }
+
+  /* ---------- What changed, to those looking ---------- */
+  tell() {
+    if (this.soon || !this.using().length) return;
+    this.soon = setTimeout(() => { this.soon = null; for (const p of this.using()) this.send(p); }, SOON);
+  }
+  send(p) {
+    if (!p.on || !p.link.isOpen) return;
+    try { if (p.talk) this.sendTalk(p); else this.sendHome(p); } catch (e) { console.error('Phone:', e); }
+  }
+  sendHome(p) {
+    const h = homeOf(this.o.rows(), this.o.spaces(), this.o.name()), s = JSON.stringify(h);
+    if (p.last.home === s) return;
+    p.last = { home: s };
+    p.link.event('home', Object.assign({ clock: Date.now() }, h));
+  }
+  sendTalk(p) {
+    const t = this.o.task(p.talk);
+    if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
+    const { items, ...head } = talkOf(t, p.want, this.o.name());
+    const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
+    let same = 0;
+    while (same < all.length && same < was.length && all[same] === was[same]) same++;
+    if (p.last.head === h && same === all.length && same === was.length) return;
+    p.last = { head: h, items: all };
+    // keep: how many of the first it has already; the rest follow. clock: this Mac's, for how long things take.
+    p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
+  }
+  // A card answered: the other phones that show it say where, for a moment.
+  answered(id, q, by, not) { for (const p of this.using()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
+
+  /* ---------- What it does ---------- */
+  // A file for a message, in pieces: kept here until the message comes.
+  file(p, a) {
+    const f = String(a.f), d = Buffer.from(String(a.d || ''), 'base64');
+    if (a.first) p.files.set(f, { name: base(a.name || 'File'), type: String(a.type || ''), parts: [], size: 0 });
+    const x = p.files.get(f);
+    if (!x || x.path) throw new Error('Send that file again.');
+    x.size += d.length; x.parts.push(d);
+    if (x.size > FILE_MAX) { p.files.delete(f); throw new Error(`${x.name} is over 50 MB.`); }
+    if (a.last) { x.path = this.o.save(x.name, x.type, Buffer.concat(x.parts)); x.parts = []; }
+    while (p.files.size > 40) p.files.delete(p.files.keys().next().value);
+    return true;
+  }
+  // mid: the message's own number. One said again (its answer was lost on the way) isn't said twice, over a new start of Pylon too.
+  async say(p, t, a) {
+    const d = p.d, mid = cut(a.mid, 40), text = String(a.text || '').trim();
+    if (!mid || (d.said || []).includes(mid)) return true;
+    const list = (Array.isArray(a.files) ? a.files : []).map((f) => (p.files.get(String(f)) || {}).path);
+    if (list.some((x) => !x)) return { files: true }; // Pylon started anew since they came: they come again
+    if (!text && !list.length) return false;
+    d.said = (d.said || []).concat(mid).slice(-KEPT);
+    try {
+      const card = t.ask;
+      // Words while a question waits are its answer.
+      if (card && card.type === 'question' && a.q === card.id) await this.o.answer(t.id, { q: card.id, choice: 'answer', picked: [], text, files: list }, p.name);
+      else await this.o.say(t.id, text, list);
+    } catch (e) { d.said = d.said.filter((x) => x !== mid); throw e; }
+    this.o.keep(d);
+    for (const f of a.files || []) p.files.delete(String(f));
+    return true;
+  }
+}
+module.exports = { Phones, homeOf, talkOf, itemsOf, cardOf };

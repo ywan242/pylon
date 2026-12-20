@@ -1,5 +1,5 @@
 'use strict';
-// This Pylon's devices: the Macs that may use it (home.js), and the other Macs' Pylons it opens
+// This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
 const { app, Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { EventEmitter } = require('events');
@@ -9,8 +9,12 @@ const KEEP = require('./keep');
 const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName } = require('./link');
 const { Home } = require('./home');
 const { There } = require('./there');
+const { Phones } = require('./phone');
+const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
-// o: { file, safe (seals: safeStorage, or a test copy's own), relay(), settings, home: Home's options, there: There's, win(), prefsTheme(), changed() }
+const PHONE_MS = 10 * 60000; // how long a QR code works
+
+// o: { file, safe (seals: safeStorage, or a test copy's own), relay(), settings, home: Home's options, there: There's, phone: Phones', win(), prefsTheme(), changed() }
 class Devices extends EventEmitter {
   constructor(o) {
     super();
@@ -22,16 +26,20 @@ class Devices extends EventEmitter {
     this.home = new Home(o.home);
     this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
+    this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id) }, o.phone));
+    this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
     this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
   }
   start() {
-    for (const d of this.data.devices) this.home.add(d);
+    for (const d of this.data.devices) this.on_(d).add(d);
     if (this.data.link) this.linkWait();
     this.awake();
     if (this.data.shown && this.homeOf(this.data.shown)) this.show(this.data.shown);
   }
+  // Where a device is kept: a phone isn't given a screen here, as a Mac is.
+  on_(d) { return d.kind === 'phone' ? this.phones : this.home; }
   device(id) { return this.data.devices.find((d) => d.id === id); }
   homeOf(id) { return this.data.homes.find((d) => d.id === id); }
   // (What couldn't be opened isn't written over.)
@@ -39,11 +47,11 @@ class Devices extends EventEmitter {
   name() { return deviceName(); }
   // For the window and Settings. of: the device whose screen asks (none: this Mac). also: who else uses this Pylon now.
   view(of) {
-    const on = this.home.using(), also = on.filter((s) => s !== of).map((s) => s.name);
+    const on = this.home.using().concat(this.phones.using()), also = on.filter((s) => s !== of).map((s) => s.name);
     return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
-      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, last: d.last || 0, now: on.some((s) => s.id === d.id) })),
+      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id) })),
       homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
   }
   // Only while it's plugged in, and something can reach it.
@@ -54,11 +62,11 @@ class Devices extends EventEmitter {
   }
 
   /* ---------- This Pylon, on another device ---------- */
-  // say(what): { code } (a new one after too many wrong), { asking: name }, { done: name }, { end: why }
+  // say(what): { code } (a new one after too many wrong), { asking: name, phone: it's one }, { done: name }, { end: why }
   async offerStart(say) {
     this.offerEnd();
     if (!this.o.safe.isEncryptionAvailable() || this.shut) throw new Error('Pylon can’t open its Keychain, where the connection’s key is kept.');
-    const f = this.offer = new Offer({ relay: this.o.relay(), name: this.name(), kind: 'mac', ask: (d) => new Promise((res) => { this.answer = res; say({ asking: d.name }); }) });
+    const f = this.offer = new Offer({ relay: this.o.relay(), name: this.name(), kind: 'mac', ask: (d) => new Promise((res) => { this.answer = res; say({ asking: d.name, phone: d.kind === 'phone' }); }) });
     f.on('code', (code) => say({ code }));
     f.on('end', (why) => { if (this.offer === f) { this.offer = null; this.answer = null; say({ end: why || 'ended' }); } });
     f.on('done', (r) => {
@@ -68,12 +76,37 @@ class Devices extends EventEmitter {
     try { await f.start(); } catch (e) { this.offerEnd(); throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); }
     return { code: f.code };
   }
+  // On a phone: a QR code to scan, which connects who opens it as a link does, and a code to type when the
+  // phone lost what it scanned (that one asks here, as any typed code). Whichever is used first ends the other.
+  // → { qr: its rows, as 0s and 1s, code }
+  async phoneStart(say) {
+    const r = await this.offerStart(say), f = this.offer, off = () => this.offer !== f;
+    if (off()) return {};
+    let L;
+    try { L = await LinkOffer.make(this.o.relay()); } catch (e) { this.offerEnd(); throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); }
+    L.until = Date.now() + PHONE_MS;
+    const w = new LinkOffer({ link: L, name: this.name(), done: (d) => {
+      const x = this.added(d);
+      say({ done: x.name }); this.o.changed();
+      if (!off()) { this.offer = null; f.end('done'); }
+    } });
+    f.once('end', () => { if (!w.used) w.end(); });
+    if (off()) { w.start(); w.end(); return {}; }
+    w.start();
+    const q = qrcode(0, 'L');
+    q.addData(`${String(L.relay).replace(/\/+$/, '')}/phone/#${L.room}.${L.secret}.${Math.floor(L.until / 1000).toString(36)}.${encodeURIComponent(this.name())}`);
+    q.make();
+    const n = q.getModuleCount(), at = [...Array(n).keys()];
+    return { code: r.code, qr: at.map((y) => at.map((x) => (q.isDark(y, x) ? '1' : '0')).join('')) };
+  }
   offerAnswer(yes) { const a = this.answer; this.answer = null; if (a) a(!!yes); return !!a; }
   offerEnd() { const f = this.offer; this.offer = null; if (this.answer) { this.answer(false); this.answer = null; } if (f) f.end(); return true; }
+  // (A second iPhone is “iPhone 2”: they don't say whose they are.)
+  called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
-    const d = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
+    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
     this.data.devices.push(d); this.save();
-    this.home.add(d); this.awake();
+    this.on_(d).add(d); this.awake();
     return d;
   }
 
@@ -128,7 +161,7 @@ class Devices extends EventEmitter {
     if (!d) return false;
     this.data.devices = this.data.devices.filter((x) => x !== d);
     if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
-    this.save(); this.home.remove(d); this.awake(); this.o.changed();
+    this.save(); this.on_(d).remove(d); this.awake(); this.o.changed();
     return true;
   }
 

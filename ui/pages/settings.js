@@ -254,6 +254,7 @@ function renderSharing() {
   $('sharing').innerHTML = h;
 }
 /* ---------- Devices: this Pylon on another Mac, another Mac's here ---------- */
+const PHONE = '<svg class="dvi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 12.2h1.6"/></svg>';
 const LAPTOP = '<svg class="dvi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="3.2" width="9.6" height="6.8" rx="1.2"/><path d="M1.8 12.6h12.4"/></svg>';
 const lastUsed = (t) => { if (!t) return 'Not used yet'; const d = new Date(t); return `Last used ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { day: 'numeric', month: 'long' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 function renderDevices() {
@@ -261,11 +262,11 @@ function renderDevices() {
   let h = head('Devices', 'Use one Pylon from several devices. Agents, files and sign-ins stay on the Mac they’re on.');
   if (!D) { $('devices').innerHTML = h; return; }
   const one = (x, kind, sub) => (S.unplug === x.id
-    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? 'It can’t open this Pylon again until you add it with a new code or link.' : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'danger'))
-    : `<div class="row dev">${LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id })}</div></div>`);
+    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.` : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'danger'))
+    : `<div class="row dev">${x.phone ? PHONE : LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id })}</div></div>`);
   if (D.devices.length) h += `<div class="group">${D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')}</div>`;
   if (D.homes.length) h += `<div class="group">${D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}`)).join('')}</div>`;
-  h += `<div class="group">${row(D.on ? `Use ${esc(D.mac)}’s Pylon on another device` : 'Use this Pylon on another device', 'Shows a code to type on the other Mac.', btn('Show code', 'dev-code'))}${row('Use another Mac’s Pylon here', 'Type the code the other Mac shows. Nothing is copied.', btn('Type code', 'dev-type'))}</div>`;
+  h += `<div class="group">${row(D.on ? `Use ${esc(D.mac)}’s Pylon on your phone` : 'Use this Pylon on your phone', 'Shows a QR code to scan. Agents, approvals and what they show.', btn('Show QR code', 'dev-phone'))}${row(D.on ? `Use ${esc(D.mac)}’s Pylon on another Mac` : 'Use this Pylon on another Mac', 'Shows a code to type on the other Mac.', btn('Show code', 'dev-code'))}${row('Use another Mac’s Pylon here', 'Type the code the other Mac shows. Nothing is copied.', btn('Type code', 'dev-type'))}</div>`;
   if (D.devices.length) h += `<div class="group">${row(D.on ? `Keep ${esc(D.mac)} awake` : 'Keep this Mac awake', 'So your devices can always reach it. Only while it’s plugged in.', toggle('keepAwake', D.awake))}</div>`;
   $('devices').innerHTML = h;
 }
@@ -275,7 +276,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act^="dev-"]');
   if (!b) return;
   const a = b.dataset.act;
-  if (a === 'dev-code' || a === 'dev-type') call('devices-open', a.slice(4));
+  if (a === 'dev-code' || a === 'dev-phone' || a === 'dev-type') call('devices-open', a.slice(4));
   else if (a === 'dev-off') { S.unplug = ''; await call(b.dataset.kind === 'home' ? 'devices-forget' : 'devices-disconnect', b.dataset.id); loadDevices(); }
   else { S.unplug = a === 'dev-ask' ? b.dataset.id : ''; renderDevices(); }
 });

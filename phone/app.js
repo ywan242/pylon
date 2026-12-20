@@ -1,0 +1,495 @@
+'use strict';
+// Pylon on the phone: a Mac's agents, in the phone's browser, from an icon on its home screen. The Mac's
+// side is src/phone.js: what's on screen here comes from there, and again whenever it changes. The
+// connection is the one Macs have (src/link.js). Kept here: this phone's own key to connect, what's
+// being written, and messages that wait to go. scripts/build-phone.js makes relay/phone/app.js of it.
+const { Link, joinLink, join } = require('../src/link.js');
+const { esc, md } = require('../ui/pages/md.js');
+const { gist, isLong, loose } = require('../ui/pages/steps.js');
+
+const app = document.getElementById('app');
+const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
+const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
+const apple = /^iP/.test(name);
+const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const S = { dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, picked: new Set(), pics: new Map(), busy: '' };
+
+/* ---------- What's kept ---------- */
+const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* full, or not allowed */ } };
+const kept = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+// Messages waiting to go, with their pictures: too big for the above.
+const DB = new Promise((yes) => { try { const r = indexedDB.open('pylon', 1); r.onupgradeneeded = () => r.result.createObjectStore('out', { keyPath: 'mid' }); r.onsuccess = () => yes(r.result); r.onerror = () => yes(null); } catch (e) { yes(null); } });
+const db = async (how, fn) => { const d = await DB; if (!d) return undefined; return new Promise((yes) => { const x = fn(d.transaction('out', how).objectStore('out')); x.onsuccess = () => yes(x.result); x.onerror = () => yes(undefined); }); };
+const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/* ---------- Drawing ---------- */
+const svg = (d, n, w) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w || 1.3}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  right: svg('<path d="M6.2 4l4 4-4 4"/>', 16, 1.4), down: svg('<path d="M4 6l4 4 4-4"/>', 14, 1.5), back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>', 22, 1.4), plus: svg('<path d="M8 3v10M3 8h10"/>', 22),
+  send: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 18, 1.8), stop: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>',
+  x: (n) => svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', n, 1.4), tick: (n) => svg('<path d="M3.5 8.5l3 3 6-7"/>', n || 18, 1.5), file: svg('<path d="M4 2h5.5L12.5 5v9H4zM9.5 2v3h3M6 8.5h4.5M6 11h3"/>', 16),
+  sheet: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11M6.4 6.2v7.3"/>', 16), design: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11"/>', 16),
+  share: svg('<path d="M8 10V2.2M5.2 4.8L8 2l2.8 2.800M5 7H3.800v7h8.400V7H11"/>', 20), add: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M8 5.5v5M5.5 8h5"/>', 20),
+  phone: (n, w) => svg('<rect x="4.5" y="1.8" width="7" height="12.4" rx="1.8"/><path d="M7.2 12.2h1.6"/>', n, w), mac: svg('<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>', 44, 0.6),
+  off: svg('<path d="M2 6a9 9 0 0 1 12 0M4.2 8.5a5.800 5.800 0 0 1 7.600 0M6.300 10.900a2.700 2.700 0 0 1 3.400 0M2.500 2.500l11 11"/>', 44, 0.6),
+};
+const $ = (s) => app.querySelector(s);
+const el = (html) => { const d = document.createElement('template'); d.innerHTML = html; return d.content.firstElementChild; };
+const mark = (n, c) => `<span class="mk ${c || ''}" aria-hidden="true">${esc(([...String(n || '?').trim()][0] || '?').toUpperCase())}</span>`;
+const mac = () => (S.dev && S.dev.name) || 'your Mac';
+const now = () => Date.now() - S.skew; // the Mac's clock
+const agoOf = (at) => { const m = Math.max(0, now() - at) / 60000; return m < 1 ? 'now' : m < 60 ? `${Math.floor(m)} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`; };
+const timeOf = (at) => { if (!at) return ''; const d = new Date(at + S.skew), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`; };
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+let dropT = 0;
+// A word over the page, for a moment (or until drop('')).
+function drop(text, o) {
+  clearTimeout(dropT);
+  const was = $('.drop');
+  if (was) was.remove();
+  if (!text) return;
+  app.append(el(`<div class="drop" role="status">${o && o.spin ? '<span class="spin"></span>' : ''}<span>${esc(text)}</span></div>`));
+  if (!(o && o.stay)) dropT = setTimeout(() => { drop(''); lost(); }, 3500);
+}
+
+/* ---------- The first time ---------- */
+// What was scanned: <relay>/phone/#<where they meet>.<secret>.<until>.<the Mac's name>
+function scanned() {
+  const [room, secret, until, ...n] = location.hash.slice(1).split('.');
+  if (!/^[\w-]{16,64}$/.test(room || '') || !/^[\w-]{43}$/.test(secret || '')) return null;
+  let who = '';
+  try { who = decodeURIComponent(n.join('.')); } catch (e) { /* cut off */ }
+  return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Mac' };
+}
+const ICON = '<img class="ic" src="/phone/icon.png" alt="">';
+const page = (id, html) => { S.page = id; app.innerHTML = html; };
+function addToHome() {
+  // The icon's address, with what was scanned, said in a manifest made here: the relay never sees it.
+  const l = document.createElement('link');
+  l.rel = 'manifest';
+  l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({ name: 'Pylon', short_name: 'Pylon', display: 'standalone', start_url: location.href, scope: location.origin + '/phone/', icons: [{ src: location.origin + '/phone/icon.png', sizes: '180x180', type: 'image/png' }] }));
+  document.head.append(l);
+  page('add', `<div class="one top">${ICON}<h1>Add Pylon to your home screen</h1><p>You open it from there.</p><ol class="steps"><li><i>1</i><span>Tap Share<small>It may be under the three dots</small></span>${I.share}</li><li><i>2</i><span>Choose Add to Home Screen</span>${I.add}</li><li><i>3</i><span>Open Pylon from your home screen</span></li></ol></div>`);
+}
+function askConnect(L, err) {
+  page('connect', `<div class="one">${ICON}<h1>Connect to ${esc(L.name)}?</h1><p>Its agents show here. Everything stays on the Mac.</p>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}</div><div class="feet"><button class="bt p big" data-do="connect">${err ? 'Try again' : 'Connect'}</button></div>`);
+}
+async function connect(L) {
+  const b = $('[data-do="connect"]');
+  b.disabled = true; b.textContent = 'Connecting…';
+  try { joined(await joinLink(L, { name, kind: 'phone' })); } catch (e) {
+    if (e.code === 'old' || e.code === 'used') typeCode(e.code === 'old' ? 'That QR code has run out. Show a new one on your Mac, and type the code under it.' : 'That QR code was used already. Show a new one on your Mac, and type the code under it.');
+    else askConnect(L, e.code === 'offline' ? `${L.name} doesn’t answer. Is the QR code still open there?` : 'No connection. Check this phone’s internet.');
+  }
+}
+function typeCode(why, err) {
+  page('code', `<div class="one top"><h1>Type the code</h1><p>${esc(why || 'It’s under the QR code on your Mac.')}</p><div class="codein"><input id="code" aria-label="Code" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"><div class="boxes" aria-hidden="true"></div></div><p class="err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p></div>`);
+  boxes(); $('#code').focus();
+}
+const typed = () => $('#code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+function boxes() { const v = typed(), b = (i) => `<b class="${i === Math.min(v.length, 7) ? 'on' : ''}">${esc(v[i] || '')}</b>`; $('.boxes').innerHTML = [0, 1, 2, 3].map(b).join('') + '<u></u>' + [4, 5, 6, 7].map(b).join(''); }
+async function sendCode(code) {
+  page('wait', '<div class="one"><span class="spin"></span><h1>Connecting…</h1></div>');
+  try { joined(await join({ relay: location.origin, code, name, kind: 'phone', step: () => { if (S.page === 'wait') $('.one').innerHTML = '<span class="spin"></span><h1>Say yes on your Mac</h1>'; } })); } catch (e) {
+    typeCode('', { wrong: 'That code doesn’t work. Check it, or show a new one on your Mac.', old: 'That code has run out. Show a new one on your Mac.', no: 'Your Mac said not now.', busy: 'Another device is using that code. Try again in a moment.' }[e.code] || 'Your Mac didn’t answer. Is the code still showing there?');
+  }
+}
+function joined(r) {
+  S.dev = { key: r.key, room: r.room, relay: r.relay, name: r.name, last: Date.now() };
+  keep(KEY, S.dev);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  start();
+}
+
+/* ---------- The connection ---------- */
+function start() {
+  if (S.link) S.link.end();
+  Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
+  const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
+  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); });
+  l.on('lost', () => { S.up = false; lost(); });
+  l.on('gone', () => { S.gone = true; });
+  l.on('event', got);
+  l.start();
+  S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS);
+  draw();
+}
+// Lost while something is on screen: it stays, and a word over it says so.
+let lostT = 0;
+function lost() {
+  clearTimeout(lostT);
+  lostT = setTimeout(() => {
+    if (S.up || !S.link) return;
+    if (shown()) drop(navigator.onLine === false ? 'This phone is offline' : 'Trying again…', { spin: navigator.onLine !== false, stay: true });
+    drawTail();
+  }, S.met ? 1200 : 0);
+}
+const shown = () => ['home', 'talk'].includes(S.page);
+const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')));
+// Says what's on this phone's screen; what comes back, and every change of it, are events.
+function look() {
+  if (document.hidden) return;
+  call('look', { talk: at(), want: S.want }).then((r) => {
+    if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
+    if (at() && !r.talk) { drop('That conversation isn’t there any more.'); history.back(); }
+  }).catch(() => {});
+}
+function got(ev, d) {
+  if (ev === 'bye') return off();
+  if (d && d.clock) S.skew = Date.now() - d.clock;
+  if (ev === 'home') { S.home = d; if (!at()) draw(); return undefined; }
+  if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); history.back(); } return undefined; }
+  if (ev === 'answered' && d.id === at() && S.talk && S.talk.card && S.talk.card.q === d.q) { S.done = { card: S.talk.card, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); return undefined; }
+  if (ev === 'talk' && d.id === at()) {
+    const was = S.talk && S.talk.id === d.id ? S.talk.items : [];
+    if (d.keep > was.length) { look(); return undefined; } // (not what it was said to)
+    S.talk = Object.assign(d, { items: was.slice(0, d.keep).concat(d.items) });
+    S.out = S.out.filter((m) => !m.gone);
+    S.busy = '';
+    if (S.page === 'talk' && was.length) drawTalk(d.keep); else draw();
+  }
+  return undefined;
+}
+// Disconnected, there or here: nothing of the Mac's is left on this phone.
+function off() {
+  if (!S.dev) return; // (said twice: here, and from there)
+  if (S.link) S.link.end();
+  for (const k of [KEY, 'pylon-drafts']) keep(k, null);
+  db('readwrite', (s) => s.clear());
+  const n = mac();
+  Object.assign(S, { dev: null, link: null, up: false, home: null, talk: null, drafts: {}, files: {}, out: [] });
+  S.pics.clear(); drop('');
+  page('off', `<div class="one">${I.phone(44, 0.6)}<h1>This phone is disconnected</h1><p>To use it again, open Settings, Devices on ${esc(n)} and choose Show QR code. Then type the code under it here.</p></div><div class="feet"><button class="bt big" data-do="type">Type a code</button></div>`);
+}
+
+/* ---------- Where it is: the list, or a conversation (the phone's own way back works) ---------- */
+const at = () => (history.state && history.state.talk) || '';
+function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href); moved(); }
+function moved() { S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); draw(); look(); }
+let homeTop = 0;
+const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
+function draw() {
+  if (!S.dev) return;
+  if (at()) { if (S.talk) return S.page === 'talk' && app.dataset.id === at() ? drawTalk(0) : buildTalk(); if (S.up || !S.far) return opening(); }
+  else if (S.home) return drawHome();
+  else if (!S.far) return opening();
+  if (navigator.onLine === false) return page('far', `<div class="one">${I.off}<h1>This phone is offline</h1><p>Pylon connects as soon as it’s back.</p></div>`);
+  const d = new Date(S.dev.last || Date.now());
+  return page('far', `<div class="one">${I.mac}<h1>${esc(mac())} can’t be reached</h1><p>It may be asleep, off or offline. Pylon keeps trying.</p><p class="f">Last reached ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { month: 'long', day: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p></div><div class="feet"><button class="bt big" data-do="try">Try now</button>${S.gone ? '<button class="bt big q" data-do="type">Type a code</button>' : ''}</div>`);
+}
+function opening() {
+  if (at()) {
+    const r = S.home && S.home.groups.flatMap((g) => g.rows).find((x) => x.id === at());
+    return page('opening', `${bar(r ? r.name : '')}<div class="one"><span class="spin"></span></div>`);
+  }
+  return page('opening', '<div class="one"><span class="spin"></span></div>');
+}
+
+/* ---------- Home ---------- */
+const MARK = { needs: '<span class="dot" role="img" aria-label="Needs you"></span>', work: '<span class="car" role="img" aria-label="Working"></span>', new: '<span class="dot new" role="img" aria-label="New"></span>' };
+function drawHome() {
+  const h = S.home;
+  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div>`); if (!S.up) lost(); }
+  $('.whose span').textContent = mac();
+  const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
+  const list = h.groups.map((g, i) => `<h2 class="g${!need && !i ? ' first' : ''}">${esc(g.name)}</h2>${g.rows.map((r) => `<button class="r d${Math.min(r.d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`).join('')}`).join('');
+  $('.scroll').innerHTML = `${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
+  if (homeTop) { $('.scroll').scrollTop = homeTop; homeTop = 0; }
+}
+
+/* ---------- A conversation ---------- */
+const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
+const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
+const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`);
+const thingHtml = (x, k, n) => `<div class="thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span></div>`;
+const things = (x) => ((x.things || []).length || (x.files || []).length ? `<div class="things">${(x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('')}${(x.files || []).map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : '');
+function itemHtml(x) {
+  const open = S.open.has(x.k);
+  if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text ? `<div class="you">${x.on ? `<small>${esc(`On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
+  if (x.t === 'say') return `<div class="say">${md(loose(x.text))}</div>`;
+  if (x.t === 'msg') {
+    const g = gist(x.text), long = x.to || isLong(x.text);
+    const head = `<button class="mh" ${long ? `data-open="${esc(x.k)}" aria-expanded="${open}"` : 'disabled'}>${mark(x.who, 'sm')}<b>${x.to ? '<i>To </i>' : ''}${esc(x.who)}</b><time>${esc(timeOf(x.at))}</time>${long ? `<span class="f">${open ? 'Fold' : 'Show all'}${I.down}</span>` : ''}</button>`;
+    return `<div class="msg${open ? ' open' : ''}">${head}${open || !long ? `<div class="rich">${md(loose(x.text))}</div>` : `<div class="m1">${esc(g.first)}</div>${g.rest && !x.to ? `<div class="m2">${esc(g.rest)}</div>` : ''}`}${x.to && !open ? '' : things(x)}</div>`;
+  }
+  if (x.t === 'did') {
+    const t = `${esc(x.text)}${x.bad ? `<em>${x.list.length ? `${x.bad} failed` : 'failed'}</em>` : ''}`;
+    return x.list.length ? `<button class="did${open ? ' open' : ''}" data-open="${esc(x.k)}" aria-expanded="${open}"><span>${t}</span>${I.down}</button>${open ? `<ul class="dl">${x.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}` : `<div class="did"><span>${t}</span>${x.going ? '<span class="car"></span>' : ''}</div>`;
+  }
+  if (x.t === 'things') return things(x);
+  return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
+}
+const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
+function buildTalk() {
+  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
+  app.dataset.id = S.talk.id;
+  $('#text').value = S.drafts[S.talk.id] || '';
+  const sc = $('.scroll');
+  S.end = true;
+  // Away from the end only when it's scrolled there, not when the page itself got longer or shorter.
+  let top = 0, size = 0;
+  sc.addEventListener('scroll', () => {
+    const n = sc.scrollHeight - sc.clientHeight;
+    if (n - sc.scrollTop < 60) S.end = true; else if (n === size && sc.scrollTop < top) S.end = false;
+    top = sc.scrollTop; size = n;
+  }, { passive: true });
+  // What grows later (a picture that comes, the card, the keyboard) keeps the last message in view.
+  if (S.watch) S.watch.disconnect();
+  S.watch = new ResizeObserver(() => { if (S.end) sc.scrollTop = sc.scrollHeight; });
+  S.watch.observe(sc); S.watch.observe($('.cv'));
+  drawTalk(0); grow(); drawPics();
+  if (!S.up) lost();
+}
+function drawTalk(from) {
+  const t = S.talk, box = $('#items'), sc = $('.scroll');
+  const below = sc.scrollHeight - sc.scrollTop, kids = box.children;
+  // Earlier ones put in front: what's being read stays where it is.
+  const front = from === 0 && kids.length && t.items.length > kids.length && kids[0].dataset.k !== t.items[0].k;
+  while (kids.length > from) kids[from].remove();
+  box.append(...t.items.slice(from).map(group));
+  $('[data-do="earlier"]').hidden = !t.more;
+  $('.tb b').textContent = t.name;
+  drawTail(); drawCard(); fillPics();
+  if (S.end) sc.scrollTop = sc.scrollHeight; else if (front) sc.scrollTop = sc.scrollHeight - below;
+}
+// After the conversation itself: the work going on, what waits to go, how it ended.
+function drawTail() {
+  if (S.page !== 'talk' || !S.talk) return;
+  const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
+  let h = '';
+  if (t.now) h += `<div class="act"><span class="dot"></span><span>${esc(t.now.text)}</span><i data-since="${t.now.since || ''}"></i></div>`;
+  if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
+  for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.who ? `<small>${esc(m.who)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">Goes when this step is done<button data-now="${esc(m.id)}">Send now</button></div>`;
+  for (const m of mine) h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`;
+  if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
+  $('#tail').innerHTML = h;
+  ticks(); drawSend(); fillPics();
+}
+function ticks() {
+  for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? clock(ms) : ''; }
+}
+setInterval(() => { if (!document.hidden) { ticks(); for (const i of app.querySelectorAll('[data-ago]')) i.textContent = agoOf(Number(i.dataset.ago)); } }, 1000);
+
+/* The card that asks */
+function drawCard() {
+  if (S.page !== 'talk' || !S.talk) return;
+  const c = S.done ? S.done.card : S.talk.card, box = $('#card');
+  const key = JSON.stringify([c, S.done && S.done.by, S.busy]);
+  if (box.dataset.key === key) { drawSend(); return; }
+  if (!c || box.dataset.q !== c.q) S.picked.clear();
+  box.dataset.key = key; box.dataset.q = c ? c.q : '';
+  if (!c) box.innerHTML = '';
+  else {
+    const who = `<span>${esc(S.talk.name)} · </span>`, wait = S.busy === c.q ? 'disabled' : '';
+    let h = `<div class="ask"><div class="in"><div class="q">${who}${esc(c.title)}</div>${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
+    if (c.k === 'question' && !S.done) h += `<div class="ops">${c.options.map((o, i) => `<button class="op${S.picked.has(i) ? ' on' : ''}" data-op="${i}" ${c.multi ? `aria-pressed="${S.picked.has(i)}"` : ''} ${wait}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
+    h += '</div>';
+    if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
+    else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
+    else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
+    else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
+    box.innerHTML = h + '</div>';
+  }
+  drawSend();
+}
+async function answer(fn, a) {
+  const c = S.talk.card, id = S.talk.id;
+  if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
+  S.busy = c.q; drawCard();
+  try { await call(fn, Object.assign({ id, q: c.q }, a)); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); }
+  // (What it did comes by itself; a card that's still there can be answered again.)
+  setTimeout(() => { if (S.busy === c.q) { S.busy = ''; drawCard(); } }, 1500);
+}
+
+/* The box to write in */
+const draft = () => $('#text').value;
+function grow() { const t = $('#text'); t.style.height = '44px'; t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; }
+function drawSend() {
+  if (S.page !== 'talk' || !S.talk) return;
+  const t = S.talk, c = t.card, has = !!(draft().trim() || (S.files[t.id] || []).length), stop = !has && t.status === 'running' && t.working, b = $('.snd');
+  $('#text').placeholder = c ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
+  if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
+  b.classList.toggle('o', !has && !stop);
+}
+function drawPics() {
+  const l = S.files[S.talk.id] || [], box = $('.pics');
+  box.hidden = !l.length;
+  box.innerHTML = l.map((f, i) => `<div>${f.url ? `<img src="${esc(f.url)}" alt="">` : `<span>${esc(f.name)}</span>`}<button class="rm" data-rm="${i}" aria-label="Remove ${esc(f.name)}"><i>${I.x(14)}</i></button></div>`).join('');
+  drawSend();
+}
+// A photo as it's needed, not as it was taken: 12 MB would take long to go, and an agent sees no more in it.
+async function shrink(f) {
+  if (!/^image\//.test(f.type) || /gif|svg/.test(f.type) || (f.size < 1200000 && /png|jpe?g|webp/.test(f.type))) return f;
+  try {
+    const url = URL.createObjectURL(f), img = new Image();
+    img.src = url; await img.decode();
+    const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
+    return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
+  } catch (e) { return f; }
+}
+async function attach(list) {
+  const id = S.talk.id;
+  for (const f0 of list) {
+    const f = await shrink(f0);
+    if (f.size > 50 * 1024 * 1024) { drop(`${f.name} is over 50 MB.`); continue; }
+    (S.files[id] = S.files[id] || []).push({ name: f.name || 'Photo.jpg', type: f.type, data: await f.arrayBuffer(), url: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' });
+  }
+  if (S.page === 'talk' && S.talk && S.talk.id === id) drawPics();
+}
+const saveDrafts = () => keep('pylon-drafts', S.drafts);
+function send() {
+  const t = S.talk, text = draft().trim(), files = (S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
+  if (!text && !files.length) return;
+  const m = { mid: rand(9), id: t.id, text, files, q: t.card && t.card.k === 'question' ? t.card.q : '', at: Date.now() };
+  for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
+  delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
+  $('#text').value = ''; grow(); drawPics();
+  S.out.push(m); db('readwrite', (s) => s.put(m));
+  S.end = true; drawTail();
+  pump();
+}
+const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+// What waits goes, one after another in the order written. One cut off half way is said again, by the same
+// number: the Mac takes it once.
+async function pump() {
+  if (S.pumping) return;
+  S.pumping = true;
+  try {
+    for (let m; S.up && (m = S.out.find((x) => !x.gone));) {
+      let end = false;
+      try {
+        for (let again = 0; ; again++) {
+          const ids = [];
+          for (const f of m.files) {
+            const id = rand(6); ids.push(id);
+            for (let i = 0; i === 0 || i < f.data.byteLength; i += PIECE) await call('file', { f: id, first: !i, last: i + PIECE >= f.data.byteLength, name: f.name, type: f.type, d: b64(f.data.slice(i, i + PIECE)) });
+          }
+          const r = await call('say', { id: m.id, mid: m.mid, text: m.text, q: m.q, files: ids });
+          if (!r || !r.files || again) break;
+        }
+        end = true;
+      } catch (e) {
+        if (!S.up || /connection was lost|Disconnected/.test(e.message)) break; // it waits, and goes when the Mac is back
+        end = true;
+        drop(e.message);
+        if (!S.drafts[m.id] && m.text) { S.drafts[m.id] = m.text; saveDrafts(); if (S.page === 'talk' && S.talk.id === m.id && !draft()) { $('#text').value = m.text; grow(); } }
+        S.out = S.out.filter((x) => x !== m);
+      }
+      if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
+    }
+  } finally { S.pumping = false; }
+  drawTail();
+}
+
+/* Pictures: asked for once, by where they are in the conversation */
+function pic(key, big) {
+  const k = `${at()}:${key}:${big ? 1 : 0}`;
+  if (!S.pics.has(k)) {
+    const [a, n, what] = key.split(':'), p = call('pic', { id: at(), at: a, n: Number(n), what, big: !!big });
+    S.pics.set(k, p);
+    p.catch(() => S.pics.delete(k));
+    if (S.pics.size > 80) S.pics.delete(S.pics.keys().next().value);
+  }
+  return S.pics.get(k);
+}
+function fillPics() {
+  for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
+    b.dataset.on = '1';
+    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
+  }
+}
+function closeBig() { const b = $('.view'); if (b) b.remove(); }
+function showBig(key) {
+  app.append(el(`<div class="view" role="dialog" aria-label="Picture"><button class="ib" data-do="bigoff" aria-label="Close">${I.x(22)}</button><div class="z"><span class="spin"></span></div></div>`));
+  pic(key, true).then((src) => { const z = $('.view .z'); if (z && src) { const i = new Image(); i.src = src; i.alt = ''; z.replaceChildren(i); } }).catch((e) => { closeBig(); drop(e.message); });
+}
+
+/* ---------- The Mac's name, tapped ---------- */
+function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
+function sheet(sure) {
+  closeSheet();
+  const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
+    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p><button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+  app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
+  // It goes with a swipe down.
+  const s = $('.sh'); let y0 = 0, y = 0;
+  s.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; y = 0; }, { passive: true });
+  s.addEventListener('touchmove', (e) => { y = Math.max(0, e.touches[0].clientY - y0); s.style.transform = `translateY(${y}px)`; }, { passive: true });
+  s.addEventListener('touchend', () => { if (y > 60) closeSheet(); else s.style.transform = ''; });
+}
+
+/* ---------- Touches ---------- */
+const DO = {
+  connect: () => connect(scanned()), type: () => { if (S.link) S.link.end(); S.link = null; S.dev = null; typeCode(); },
+  try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
+  back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
+  disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
+  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig,
+  stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
+  decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
+};
+app.addEventListener('click', (e) => {
+  const q = (s) => e.target.closest(s);
+  let b;
+  if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
+  if ((b = q('a[data-dlink]'))) { e.preventDefault(); drop(`That opens on ${mac()}.`); return; }
+  if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
+  if ((b = q('[data-go]'))) { go(b.dataset.go); return; }
+  if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
+  if ((b = q('[data-op]'))) {
+    const i = Number(b.dataset.op), c = S.talk.card;
+    if (!c.multi) { answer('answer', { choice: 'answer', picked: [c.options[i].label] }); return; }
+    if (S.picked.has(i)) S.picked.delete(i); else S.picked.add(i);
+    b.classList.toggle('on'); b.setAttribute('aria-pressed', S.picked.has(i));
+    return;
+  }
+  if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
+  if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
+  if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
+  if ((b = q('[data-pic]'))) showBig(b.dataset.pic);
+});
+app.addEventListener('input', (e) => {
+  if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
+  if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
+});
+app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; attach(l); } });
+
+/* ---------- The phone itself ---------- */
+// The keyboard covers the page instead of making it smaller: the page gets as high as what's left.
+const vv = window.visualViewport;
+function fit() {
+  if (!vv) return;
+  const kb = window.innerHeight - vv.height > 120;
+  app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
+  app.classList.toggle('kb', kb);
+}
+if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+// Back in front: what was open may have died in the phone's sleep without a word.
+let hid = 0;
+function wake(hard) { if (!S.link) return; if (hard && !S.link.room.up && S.link.room.stop) S.link.room.stop.abort(); S.link.now(); }
+document.addEventListener('visibilitychange', () => {
+  if (!S.link) return;
+  if (document.hidden) { hid = Date.now(); call('away', {}).catch(() => {}); return; }
+  if (Date.now() - hid > 8000 && S.link.room.stop) S.link.room.stop.abort();
+  S.link.now();
+  if (S.up) { look(); pump(); }
+});
+window.addEventListener('online', () => { wake(true); if (!S.up) draw(); });
+window.addEventListener('offline', () => { if (S.met) lost(); else draw(); });
+window.addEventListener('popstate', () => { if (S.dev) moved(); });
+
+(async () => {
+  S.drafts = kept('pylon-drafts') || {};
+  S.dev = kept(KEY);
+  if (history.state && history.state.talk && !S.dev) history.replaceState(null, '', location.href);
+  const L = scanned();
+  if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); start(); }
+  else if (apple && !alone && L) addToHome();
+  else if (L) askConnect(L);
+  else if (alone || !apple) typeCode('Open Settings, Devices on your Mac and choose Show QR code. The code is under it.');
+  else page('none', `<div class="one">${ICON}<h1>Pylon on your phone</h1><p>On your Mac, open Settings, Devices and choose Show QR code. Then scan it with this phone’s camera.</p></div>`);
+})();

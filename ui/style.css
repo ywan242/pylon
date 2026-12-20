@@ -84,6 +84,12 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #dvForm .lk input { flex: 1; min-width: 0; font: var(--t-sm) var(--mono); color: var(--text-dim); text-overflow: ellipsis; }
 #dvForm .lk .ui-button { min-width: 92px; justify-content: center; }
 #dvForm .lk .ok svg { color: var(--ok); }
+#dvForm .qr { display: grid; place-items: center; margin: var(--s-4) 0 var(--s-2); }
+#dvForm .qr svg, #dvForm .qw { border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+#dvForm .qw { width: 200px; height: 200px; display: grid; place-items: center; }
+#dvForm .qn { text-align: center; }
+#dvForm .cd { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: var(--s-4); padding: 10px 14px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); }
+#dvForm .cd b { font: 400 16px/22px var(--mono); letter-spacing: .05em; color: var(--text); user-select: text; }
 #dvForm .warn { margin-top: var(--s-4); color: var(--text); }
 .sechead { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 10px 0 18px; color: var(--side-faint); font-size: var(--t-sm); font-weight: var(--w-label); }
 .sechead.gap { margin-top: 14px; }

@@ -219,15 +219,6 @@ function fitMenu() {
   m.style.right = `${Math.min(-6, Math.round(by.right - 8 - m.offsetWidth))}px`;
 }
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-// The step running now, in words that say it's going on: "Editing task.js", not "Edited".
-const ING = { ran: 'Running', read: 'Reading', made: 'Making', took: 'Taking', wrote: 'Writing', sent: 'Sending', found: 'Finding', built: 'Building', put: 'Putting', set: 'Setting', got: 'Getting', went: 'Going', began: 'Beginning', drew: 'Drawing', kept: 'Keeping', left: 'Leaving', asked: 'Asking', brought: 'Bringing', had: 'Having', saw: 'Seeing', gave: 'Giving', chose: 'Choosing' };
-function ing(text) {
-  const m = /^([A-Za-z]+)(.*)$/s.exec(text || '');
-  if (!m) return text || '';
-  const w = m[1], l = w.toLowerCase();
-  const n = ING[l] || (/ied$/.test(l) ? w.slice(0, -3) + 'ying' : /[a-z]{2}ed$/.test(l) && !/eed$/.test(l) ? w.slice(0, -2) + 'ing' : w);
-  return n + m[2];
-}
 // What the row of the work going on says: the step running, else what the agent is doing between steps.
 function nowText(t) {
   const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && !s.sub && s.state === 'run');
@@ -345,36 +336,6 @@ function outFiles(files, kb) {
    sent, queued: the queue's id, row: in a box with others }. */
 const clockAt = (at) => { if (!at) return ''; const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`; };
 const amark = (name) => `<span class="amark" aria-hidden="true">${esc((String(name || '').trim()[0] || '?').toUpperCase())}</span>`;
-const plain = (l) => l.replace(/^\s*(#{1,6}\s+|[-*]\s+|>\s?)/, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').trim();
-const CAPS = (l) => /^[^a-z]{4,70}$/.test(l) && /[A-Z]{3}/.test(l); // a heading, as agents write them
-// Its first line (a long one: its first sentence), and what comes after in one run of words.
-function gist(text) {
-  const all = String(text || '').split('\n').filter((l) => l.trim() && !/^\s*```/.test(l));
-  const head = (l) => CAPS(l) || /^#{1,6}\s/.test(l), k = all.findIndex((l, i) => i > 1 && head(l)); // up to its first heading
-  const lines = (k > 0 ? all.slice(0, k) : all).filter((l, i) => !i || !head(l)).map(plain);
-  let first = lines[0] || '', rest = lines.slice(1).join(' ');
-  if (first.length > 180) { const m = /^.{20,180}?[.!?:](?=\s)/.exec(first), n = m ? m[0].length : first.lastIndexOf(' ', 170) > 20 ? first.lastIndexOf(' ', 170) : 170; rest = `${first.slice(n).trim()} ${rest}`; first = first.slice(0, n) + (m ? '' : '…'); }
-  return { first, rest: rest.slice(0, 500) };
-}
-const isLong = (text) => String(text || '').split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / 95), 0) > 4;
-// Agents write a heading right above its list, and go on right after it: each gets a paragraph of
-// its own, so md() draws them as headings and lists.
-function loose(text) {
-  return String(text || '').split(/(```[\s\S]*?(?:```|$))/).map((b, i) => {
-    if (i % 2) return b;
-    const out = [];
-    let was = '';
-    for (const l of b.split('\n')) {
-      const item = /^\s*([-*]|\d+[.)])\s+/.test(l), more = /^(dot|num)$/.test(was) && /^\s{2,}\S/.test(l) && !item;
-      if (more) { out[out.length - 1] += ' ' + l.trim(); continue; }
-      const caps = !item && CAPS(l), k = !l.trim() ? '' : item ? (/^\s*\d/.test(l) ? 'num' : 'dot') : caps || /^#{1,6}\s/.test(l) ? 'head' : 'text';
-      if (k && was && (k !== was || k === 'head')) out.push('');
-      out.push(caps ? '#### ' + l.trim() : item ? l.replace(/^(\s*\d+)\)/, '$1.') : l);
-      was = k;
-    }
-    return out.join('\n');
-  }).join('');
-}
 const CARD_ICON = {
   pic: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>',
   file: ICONS.file.replace('width="13" height="13"', 'width="18" height="18"'),
@@ -677,8 +638,6 @@ function buildTask() {
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
   T.built = 'task';
 }
-const SHOT = /Screenshot saved: (\S+\.(?:png|jpe?g))/i;
-const IS_SHOT = /\/screenshots\/[^/]+\.(png|jpe?g)$/i;
 // A step, said in a few plain words with an icon, from its pyl command and what it printed:
 // "Clicked “Next”", "Typed “s3-gateway”", "Ran uptime". The command and its output are a
 // click away. Returns { icon, text, mono, where }.
@@ -700,132 +659,6 @@ const ICON_STEP = {
   chev: '<path d="M6 4l4 4-4 4"/>',
 };
 const iconSvg = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_STEP[k] || ICON_STEP.run}</svg>`;
-function words(cmd) { // split like a shell, keeping quoted parts together
-  const out = []; const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g; let m;
-  while ((m = re.exec(cmd))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
-}
-const short = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > (n || 48) ? x.slice(0, (n || 48) - 1) + '…' : x; };
-// A command's set-up (cd somewhere, NAME=value) says nothing about what it does: shown without it.
-const tidy = (cmd) => String(cmd || '').replace(/^(\s*(cd\s+("[^"]*"|'[^']*'|\S+)|[A-Za-z_]\w*=("[^"]*"|'[^']*'|[^\s;&]*))\s*(;|&&)\s*)+/, '');
-// A command without the agent's own description, in plain words: what its telling part does
-// ("Committed changes", "Ran probe.py"). The command itself shows when the line is opened.
-const TRIVIAL = new Set(['cd', 'export', 'echo', 'printf', 'true', 'false', 'set', 'source', '.', 'test', '[', 'sleep', 'wait', 'time', 'sudo', 'env', 'tail', 'head']);
-function plainCmd(cmd) {
-  const segs = String(cmd || '').split(/\s*(?:&&|\|\||;|\||\n)\s*/).map((x) => words(x).filter((y) => !/^[A-Za-z_]\w*=/.test(y))).map((x) => (/^(do|then|else|\{|\()$/.test(x[0]) ? x.slice(1) : x)).filter((x) => x.length && !/^(for|while|until|if|done|fi|esac|\}|\))$/.test(x[0]));
-  if (!segs.length || segs.every((x) => TRIVIAL.has(x[0]))) return 'Ran a command';
-  const git = segs.filter((x) => x[0] === 'git').map((x) => x.find((y, i) => i > 0 && !y.startsWith('-') && !/^(-C|-c)$/.test(x[i - 1])) || '');
-  if (git.length) {
-    const has = (v) => git.includes(v);
-    return has('commit') ? (has('push') ? 'Committed and pushed changes' : 'Committed changes') : has('push') ? 'Pushed changes' : has('pull') || has('fetch') ? 'Got the latest changes'
-      : has('clone') ? 'Cloned a repository' : has('add') ? 'Staged changes' : has('checkout') || has('switch') ? 'Switched branches' : 'Looked at the changes';
-  }
-  // Tidying up (rm, mkdir…) is what it did only when it did nothing else.
-  const seg = segs.find((x) => !TRIVIAL.has(x[0]) && !/^(rm|rmdir|mkdir|touch|ln|chmod)$/.test(x[0])) || segs.find((x) => !TRIVIAL.has(x[0])) || segs[0];
-  const [p, a] = seg, file = seg.slice(1).find((y) => /\.(js|mjs|py|sh|rb|ts)$/.test(y));
-  const name = file ? file.split('/').pop() : '';
-  if (/^(npm|pnpm|yarn|bun|pip3?|uv|brew|gem|cargo)$/.test(p) && /^(install|i|add|ci)$/.test(a || '')) return 'Installed packages';
-  if (/^(pip3?|npm)$/.test(p) && /^(download|pack)$/.test(a || '')) return 'Downloaded packages';
-  if (p === 'pwd') return 'Checked the folder';
-  if (/^(npm|pnpm|yarn)$/.test(p) && /^(run|test|start|build)$/.test(a || '')) return `Ran ${p} ${a === 'run' ? seg[2] || '' : a}`.trim();
-  if (/^(node|python3?|ruby|deno|bun|bash|sh|zsh|osascript)$/.test(p)) return seg.includes('--check') ? `Checked ${name || 'a script'}` : name ? `Ran ${name}` : 'Ran a script';
-  if (/^(grep|rg|ag|find|fd|mdfind)$/.test(p)) return 'Searched files';
-  if (p === 'sed' && seg.includes('-i')) return 'Edited a file';
-  if (/^(cat|less|sed|awk|wc|jq|diff|cmp|strings|xxd|file|stat)$/.test(p)) return 'Read a file';
-  if (/^(ls|tree|du)$/.test(p)) return 'Listed files';
-  if (/^(mv|cp|rsync)$/.test(p)) return p === 'mv' ? 'Moved files' : 'Copied files';
-  if (/^(rm|rmdir|trash)$/.test(p)) return 'Removed files';
-  if (/^(mkdir|touch|ln|chmod)$/.test(p)) return 'Made files';
-  if (/^(tar|zip|unzip|gzip|gunzip)$/.test(p)) return 'Packed files';
-  if (/^(curl|wget|http)$/.test(p)) return 'Fetched a web address';
-  if (/^(ffmpeg|ffprobe|sips|magick|convert)$/.test(p)) return 'Worked on media';
-  if (p === 'sleep' || p === 'wait') return 'Waited';
-  return `Ran ${short(p.split('/').pop(), 30)}`;
-}
-// A shell line's own commands, split at ; && || | and new lines outside quotes, without a heredoc's text.
-function parts(cmd) {
-  const s = String(cmd || '').replace(/<<-?\s*['"]?(\w+)['"]?([^\n]*)\n[\s\S]*?\n\s*\1(?=\s|$)/g, '$2');
-  const out = []; let cur = '', q = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\' && q !== "'") { cur += c + (s[++i] || ''); continue; }
-    if (q) { if (c === q) q = ''; cur += c; continue; }
-    if (c === '"' || c === "'") { q = c; cur += c; continue; }
-    if (/[;\n|]/.test(c) || (c === '&' && s[i + 1] === '&')) { out.push(cur); cur = ''; if (s[i + 1] === c) i++; continue; }
-    cur += c;
-  }
-  // Without what may stand before a command: an opening bracket, VAR=value.
-  return out.concat(cur).map((x) => x.trim().replace(/^[({]\s*/, '').replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)+/, '').replace(/^(pyl\s[^"'(]*)\)$/, '$1').trim()).filter(Boolean);
-}
-// The pyl command a shell line is there for: the crew it talks to, else the last one (what comes
-// before gets ready for it). '' when it has none.
-function pylPart(cmd) {
-  const p = parts(cmd).filter((x) => /^pyl\s/.test(x));
-  return p.find((x) => /^pyl\s+crew\s+(say|round)\b/.test(x)) || p.find((x) => /^pyl\s+(ask|image)\b/.test(x)) || p[p.length - 1] || '';
-}
-const PYL_AREA = { designs: 'a design', notes: 'a note', sheet: 'a sheet', files: 'files', calendar: 'the calendar', dashboards: 'a dashboard', apps: 'an app', image: 'a picture', tools: 'tools', triggers: 'triggers', look: 'the look' };
-function describe(cmd, out, desc) {
-  const first = String(out || '').split('\n').find((l) => l.trim()) || '';
-  const file = /^(read|edit|write) (.+)$/.exec(cmd);
-  if (file) return { icon: file[1] === 'read' ? 'file' : 'edit', text: `${{ read: 'Read', edit: 'Edited', write: 'Wrote' }[file[1]]} ${file[2].split('/').pop()}` };
-  const look = /^search ([\s\S]+)$/.exec(cmd);
-  if (look) return { icon: 'find', text: `Searched for “${short(look[1], 40)}”` };
-  cmd = tidy(cmd);
-  const w = words(cmd);
-  if (w[0] !== 'pyl') {
-    const main = desc ? '' : pylPart(cmd);
-    return main ? describe(main, out) : { icon: 'run', text: desc ? short(desc, 90) : plainCmd(cmd) };
-  }
-  const [, verb, conn, act, ...rest] = w;
-  if (verb === 'web') {
-    const arg = rest.filter((x) => !x.startsWith('--')).join(' ');
-    const clicked = /^Clicked (?:\w+ )?"([^"]*)"/.exec(first);
-    const loaded = /^Loaded \S+ · (.*?) · /.exec(first);
-    switch (act || 'open') {
-      case 'open': case 'reload': return { icon: 'open', text: `Opened ${loaded ? short(loaded[1]) : short(arg || conn)}`, where: conn };
-      case 'back': return { icon: 'open', text: 'Went back', where: conn };
-      case 'forward': return { icon: 'open', text: 'Went forward', where: conn };
-      case 'read': return { icon: 'read', text: 'Read the page', where: conn };
-      case 'text': return { icon: 'read', text: 'Read the page', where: conn };
-      case 'find': return { icon: 'read', text: `Looked for “${short(arg, 32)}”`, where: conn };
-      case 'click': return { icon: 'click', text: `Clicked “${short(clicked ? clicked[1] : arg, 40)}”`, where: conn };
-      case 'type': return { icon: 'type', text: `Typed “${short(rest.filter((x) => !/^(ref_\d+|--\w+)$/.test(x)).join(' '), 32)}”`, where: conn };
-      case 'key': return { icon: 'type', text: `Pressed ${short(arg, 24)}`, where: conn };
-      case 'scroll': return { icon: 'read', text: `Scrolled ${arg || 'down'}`, where: conn };
-      case 'wait': return { icon: 'read', text: /^\d/.test(arg) ? `Waited ${arg} s` : `Waited for “${short(arg, 30)}”`, where: conn };
-      case 'screenshot': return { icon: 'shot', text: 'Took a screenshot', where: conn };
-      case 'download': return { icon: 'vault', text: /vault/i.test(first) ? 'Saved a file to the vault' : `Downloaded ${short(arg, 32)}`, where: conn };
-      case 'keep': return { icon: 'vault', text: 'Saved a secret to the vault', where: conn };
-      default: return { icon: 'run', text: short(w.slice(2).join(' '), 60), where: conn };
-    }
-  }
-  if (verb === 'ssh') { const i = w.indexOf('--'); return { icon: 'run', text: short(w.slice(i >= 0 ? i + 1 : 3).join(' '), 64), mono: true, where: conn }; }
-  if (verb === 'api') return { icon: 'api', text: `${act || ''} ${short(rest[0] || '', 56)}`.trim(), mono: true, where: conn };
-  if (verb === 'memo') {
-    if (act === 'add') return { icon: 'memo', text: rest[0] === 'function' ? `Noted how to ${short(String(rest[1] || '').replace(/_/g, ' '), 40)}` : `Noted: ${short(rest.slice(1).filter((x) => !x.startsWith('--')).join(' '), 44)}`, where: conn };
-    if (act === 'remove') return { icon: 'memo', text: 'Removed a memo note', where: conn };
-    return { icon: 'memo', text: 'Read the memo', where: conn };
-  }
-  if (verb === 'ask') {
-    const q = [];
-    for (let i = 2; i < w.length && !/^-/.test(w[i]); i++) q.push(w[i]);
-    const a = /^The user (?:chose|picked|wrote): (.*)$/.exec(first);
-    return { icon: 'read', text: a ? `Asked you: ${short(q.join(' '), 60)} → ${short(a[1], 40)}` : /skipped/.test(first) ? `Asked you: ${short(q.join(' '), 70)} (skipped)` : `Asked you: ${short(q.join(' '), 80)}` };
-  }
-  if (verb === 'list' || verb === 'ls') return { icon: 'read', text: 'Listed connections' };
-  if (verb === 'add') return { icon: 'add', text: `Added ${short((w[w.indexOf('--name') + 1] && w.includes('--name')) ? w[w.indexOf('--name') + 1] : w[3], 40)}` };
-  if (verb === 'vault') return { icon: 'vault', text: conn === 'use' ? 'Used an item from the vault' : conn === 'import' ? 'Added a file to the vault' : 'Looked in the vault' };
-  if (verb === 'help' || conn === 'help') return { icon: 'read', text: 'Read the help' };
-  if (verb === 'crew') {
-    const to = w.includes('--to') ? w[w.indexOf('--to') + 1] : 'the crew';
-    return { icon: 'read', text: { add: `Brought in ${short(act, 24)}`, say: `Asked ${short(to, 24)}`, round: 'Let the crew talk on', end: 'Ended the crew', remove: `${short(act, 24)} left` }[conn] || 'Looked at the crew' };
-  }
-  if (verb === 'tasks') return { icon: 'read', text: { new: 'Started another task', message: 'Wrote to another task' }[conn] || 'Looked at past tasks' };
-  if (verb === 'pylon') return { icon: 'run', text: { test: 'Tried it in the test copy', sync: 'Got Pylon’s latest', update: 'Asked to update Pylon', errors: 'Looked at Pylon’s errors', log: 'Looked at Pylon’s log' }[conn] || 'Looked at Pylon' };
-  if (verb === 'run') return { icon: 'run', text: `Ran ${short(act || 'a script', 32)}`, where: conn };
-  if (PYL_AREA[verb]) return /^(list|ls|show|read|find|search|guide|shot)$/.test(conn || 'list') ? { icon: 'read', text: `Looked at ${PYL_AREA[verb]}` } : { icon: 'run', text: `Worked on ${PYL_AREA[verb]}` };
-  return { icon: 'run', text: short(w.slice(1).join(' '), 60), mono: true };
-}
 // A command the agent suggested for the person to run (a ```sh block in what it said) is an action
 // card: Run runs it in the task's terminal beside the task, and the agent gets the result in a new turn.
 const unesc = (h) => { const d = document.createElement('textarea'); d.innerHTML = h; return d.value; };
@@ -908,18 +741,6 @@ function gistOf(s, d) {
   const l = lines[lines.length - 1] || '';
   return /^[\[{<]|[{;]$/.test(l) ? `${s.lines || lines.length} line${(s.lines || lines.length) === 1 ? '' : 's'}` : short(l, 120);
 }
-// What a command did, part by part, when one line does several things.
-const SHELL_WORD = /^(for|while|until|if|then|else|elif|do|done|fi|case|esac|in|function|return|exit|local|[(){}\[\]]+)$/;
-function didList(cmd) {
-  const out = [];
-  for (const p of parts(cmd)) {
-    const w = words(p), k = w.findIndex((x) => !SHELL_WORD.test(x) && !/^[A-Za-z_]\w*=/.test(x));
-    if (k < 0 || TRIVIAL.has(w[k]) || /^[#'"\\]/.test(p)) continue;
-    const said = describe(k ? w.slice(k).map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ') : p, '').text;
-    if (said && said !== 'Ran a command' && said !== out[out.length - 1]) out.push(said);
-  }
-  return out;
-}
 const tildes = (x) => String(x || '').replace(/\/Users\/[^/\s'"]+/g, '~');
 // A step, opened: what it did, what came back, and the command itself one click further.
 function detHtml(s, i, extra) {
@@ -939,12 +760,6 @@ function useChips(t, at) {
   const ids = [...new Set(at.flatMap((i) => (t.stepUses || {})[i] || []))].filter((id) => (t.used || {})[id]);
   return ids.slice(0, 4).map((id) => `<span class="ause" data-use="${esc(id)}" title="Show ${esc(t.used[id].name)}">${chipOf(small(t.used[id]), 18)}</span>`).join('');
 }
-// What a run of steps did, in a few words: "Ran 3 commands, read 2 files".
-const KIND = {
-  file: ['read', 'file', 'files'], edit: ['edited', 'file', 'files'], find: ['searched', 'time', 'times'], open: ['opened', 'page', 'pages'], click: ['clicked', 'time', 'times'], type: ['typed', 'time', 'times'],
-  read: ['looked at', 'page', 'pages'], shot: ['took', 'screenshot', 'screenshots'], memo: ['used', 'memo note', 'memo notes'],
-  vault: ['used', 'vault item', 'vault items'], add: ['added', 'connection', 'connections'], api: ['made', 'API call', 'API calls'], run: ['ran', 'command', 'commands'],
-};
 // The same for the row of steps in the conversation: each kind by its icon, "16 commands", "2 files".
 const NOUN = { click: ['click', 'clicks'], type: ['text typed', 'texts typed'], find: ['search', 'searches'], memo: ['memo', 'memo'], read: ['page read', 'pages read'], open: ['page opened', 'pages opened'], edit: ['edit', 'edits'] };
 function sumParts(items) {
@@ -956,14 +771,6 @@ function sumParts(items) {
 // The row itself: what the work going on is (filled in by tickLive, in place), or what it came to.
 const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr || ''}><span class="amk"><i></i></span><span class="alv"></span><span class="atm"></span>${attr ? CHEV : ''}</${attr ? 'button' : 'div'}>`;
-function sumText(items) {
-  const n = {}, order = [];
-  items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
-  // Clicking and typing on the same page read better as one thing.
-  const parts = order.map((k) => { const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' || k === 'find' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
-  const txt = (parts.length > 3 ? parts.slice(0, 3).concat('and more') : parts).join(', ');
-  return txt[0].toUpperCase() + txt.slice(1);
-}
 // A subagent the agent started: one card with what it did (its steps, folded into a line) and, open,
 // each step and its answer. While it works, the card shows what it's doing now.
 const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
@@ -1251,8 +1058,6 @@ function crewHtml(g, t) {
   return `<div class="crew">${html}</div>`;
 }
 // The command that only sent a message: the message itself is there, right after it.
-const SENT_CMD = /^\s*(?:\S*\/)?pyl (agents|tasks) (message|msg|say|reply)\b/;
-const sentHere = (t, s, i) => s.kind === 'cmd' && s.state !== 'run' && s.state !== 'error' && SENT_CMD.test(s.cmd || '') && parts(s.cmd).every((c) => SENT_CMD.test(c)) && /^(Sent to [^\n]+(\n|$))+$/.test(String(s.out || '').trim()) && t.steps.slice(i + 1, i + 12).some((x) => x.kind === 'sent');
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
   const cards = (t.changes || []).slice();

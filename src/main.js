@@ -157,6 +157,7 @@ const wsShown = (id) => SCR.open().some((s) => s.tabs && s.run(wsNow) === id);
 // To Pylon's own pages open in tabs, on every screen: a device's go over once, for all it has (home.js).
 function sendPages(channel, data) {
   SCR.each(() => pagesHere(channel, data));
+  if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
 }
 // Only to this screen's.
 function pagesHere(channel, data) {
@@ -2284,7 +2285,12 @@ function prompt(p, onAnswer, ms) {
   return id;
 }
 // A task's card (q), answered on this screen: the others that show it say where, for a moment.
-function answeredHere(task, q) { const by = SCR.now(); SCR.each((s) => { if (s !== by) pagesHere('answered', { task, q, by: macOf(by) }); }); }
+// phone: the name of the phone it was answered on.
+function answeredHere(task, q, phone) {
+  const at = phone ? null : SCR.now(), by = phone || macOf(at);
+  SCR.each((s) => { if (s !== at) pagesHere('answered', { task, q, by }); });
+  if (devices) devices.phones.answered(task, q, by, phone);
+}
 const macOf = (s) => (s.seat ? s.seat.name : devices.name());
 function answer(id, choice, values) {
   const e = prompts.get(id);
@@ -2385,7 +2391,7 @@ function watchTasks() {
       notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
       if (app.dock && allAway()) app.dock.bounce('informational');
     } else if ((t.status === 'done' || t.status === 'failed') && (was === 'running' || was === 'needs')) {
-      if (!taskOnShow(t.id)) conns.updateTask(t.id, { unseen: true });
+      if (!taskOnShow(t.id) && !devices.phones.shows(t.id)) conns.updateTask(t.id, { unseen: true });
       notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
@@ -4398,6 +4404,12 @@ function queueNow(id) {
   sendNowAt.set(id, q[q.length - 1].id);
   r.stop(true);
 }
+function sendNow(id, qid) {
+  const r = taskRunners.get(id);
+  if (r && r.busy) { sendNowAt.set(id, qid); r.stop(true); return true; }
+  return sendQueued(id, qid);
+}
+function stopTask(id) { const r = taskRunners.get(id); if (r && r.busy) r.stop(); else conns.updateTask(id, { status: 'stopped' }); return true; }
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
@@ -4589,6 +4601,61 @@ function replyTask(task, text, files, more) {
   else runTask(task, text, false);
   return true;
 }
+// The card of a task, answered: on its page, or on a phone (its name).
+function answerTask(a, phone) {
+    const q = asks.get(String(a.id));
+    // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
+    if (!q || (a.q && a.q !== q.id)) return true;
+    if (!(q.type === 'question' ? ['answer', 'skip'] : ['allow', 'deny', 'always']).includes(a.choice)) return true;
+    answeredHere(String(a.id), q.id, phone);
+    if (q && q.type === 'question') {
+      if (a.choice === 'answer') {
+        // The answer shows in the conversation as the user's message, as anything they write does.
+        const said = [].concat(Array.isArray(a.picked) ? a.picked : [], String(a.text || '').trim() ? [String(a.text).trim()] : []).join('\n');
+        const t = conns.task(String(a.id));
+        // Files sent with the answer: kept with the task, as a message's are, and named in the answer.
+        const files = t ? attachMove(t, a.files) : [];
+        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
+        const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
+        answer(q.id, 'answer', { picked: a.picked, text });
+      }
+      else if (a.choice === 'skip') answer(q.id, null);
+      return true;
+    }
+    // Its own third answer (Always allow Runpod) is the caller's to keep; else Always allow changes here.
+    if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
+    const c = a.choice === 'always' && q.always && conns.get(q.conn);
+    if (c) conns.update(c.id, { always: Object.assign({}, c.always || {}, { [q.kind]: true }) });
+    answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
+    return true;
+}
+/* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
+const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
+function phoneTask(id) {
+  const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
+  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
+    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title }, thingNow: thingsNow(t) });
+}
+// A picture in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
+function phonePic(id, at, n, what, big) {
+  const t = phoneMay(id);
+  if (!t) return '';
+  const s = at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)];
+  if (!s) return '';
+  if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
+  const shown = s.kind === 'files' ? (shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(id, s.names[n]) : '') : inAtt((s.files || [])[n]);
+  return shown && IMG_EXT.test(shown) ? attachThumb(shown, big ? 2000 : 640) : '';
+}
+const forPhones = () => ({
+  name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
+  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) })).filter((r) => r.task), task: phoneTask,
+  say: (id, text, files) => { const t = phoneMay(id); return replyTask(t, text, attachMove(t, files)); },
+  answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone),
+  decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
+  stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
+  seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
+  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic,
+});
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
 function voiceTasks() {
@@ -7644,7 +7711,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'draft-held': return devices.home.draft(t.wc);
     case 'devices-state': return devices.view();
-    case 'devices-open': send('device-dialog', { step: a === 'type' ? 'type' : 'code' }); return true;
+    case 'devices-open': send('device-dialog', { step: ['type', 'phone'].includes(a) ? a : 'code' }); return true;
     case 'devices-disconnect': return devices.disconnect(String(a));
     case 'devices-forget': return devices.forget(String(a));
     case 'framed': return !!inPane && inPane.id === t.id;
@@ -7678,12 +7745,8 @@ async function pageCommand(t, cmd, arg) {
         .map((x) => ({ id: x.id, title: taskName(x), prompt: x.prompt.split('\n')[0].slice(0, 200), status: x.status, created: x.created,
           uses: Array.from(taskUses(x)).map((u) => conns.get(u)).filter(Boolean).slice(0, 2).map((c) => Object.assign({ id: c.id, name: c.name }, look(c))) }));
     }
-    case 'task-send-now': {
-      const id = String(a.id), r = taskRunners.get(id);
-      if (r && r.busy) { sendNowAt.set(id, String(a.qid)); r.stop(true); return true; }
-      return sendQueued(id, String(a.qid));
-    }
-    case 'task-stop': { const r = taskRunners.get(String(a)); if (r && r.busy) r.stop(); else conns.updateTask(String(a), { status: 'stopped' }); return true; }
+    case 'task-send-now': return sendNow(String(a.id), String(a.qid));
+    case 'task-stop': return stopTask(String(a));
     // The user talking to one crew member from its view on the task page.
     case 'crew-talk': return crewOn().talk(String(a.id), String(a.name || ''), String(a.text || ''));
     case 'task-reply': {
@@ -8148,33 +8211,7 @@ async function pageCommand(t, cmd, arg) {
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
     case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : 'page']: !!a.on }); return true; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
-    case 'task-answer': {
-      const q = asks.get(String(a.id));
-      // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
-      if (!q || (a.q && a.q !== q.id)) return true;
-      if (!(q.type === 'question' ? ['answer', 'skip'] : ['allow', 'deny', 'always']).includes(a.choice)) return true;
-      answeredHere(String(a.id), q.id);
-      if (q && q.type === 'question') {
-        if (a.choice === 'answer') {
-          // The answer shows in the conversation as the user's message, as anything they write does.
-          const said = [].concat(Array.isArray(a.picked) ? a.picked : [], String(a.text || '').trim() ? [String(a.text).trim()] : []).join('\n');
-          const t = conns.task(String(a.id));
-          // Files sent with the answer: kept with the task, as a message's are, and named in the answer.
-          const files = t ? attachMove(t, a.files) : [];
-          if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
-          const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
-          answer(q.id, 'answer', { picked: a.picked, text });
-        }
-        else if (a.choice === 'skip') answer(q.id, null);
-        return true;
-      }
-      // Its own third answer (Always allow Runpod) is the caller's to keep; else Always allow changes here.
-      if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
-      const c = a.choice === 'always' && q.always && conns.get(q.conn);
-      if (c) conns.update(c.id, { always: Object.assign({}, c.always || {}, { [q.kind]: true }) });
-      answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
-      return true;
-    }
+    case 'task-answer': return answerTask(a);
     case 'agents-ready': {
       // Just how new tasks start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
@@ -8459,6 +8496,7 @@ async function command(cmd, arg) {
   switch (cmd) {
     case 'state': return pylState();
     case 'device-offer': return devices.offerStart((x) => send('devices', x)).catch((e) => ({ error: e.message }));
+    case 'device-phone': return devices.phoneStart((x) => send('devices', x)).catch((e) => ({ error: e.message }));
     case 'device-answer': return devices.offerAnswer(!!arg);
     case 'device-offer-end': return devices.offerEnd();
     case 'keep-awake': settings.set('keepAwake', !!arg); return true;
@@ -9030,7 +9068,7 @@ function makeDevices() {
   return new D.Devices({
     file: file('devices.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, settings,
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
-    say: (text) => toast(text),
+    say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: async () => { if (voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); } await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
     there: { partition: PARTITION, bg: pageBg },

@@ -1,0 +1,41 @@
+# Pylon on the phone
+
+A phone uses a Mac's Pylon from a web app on its home screen. The Mac does everything; the phone shows
+conversations and cards, and sends what the person writes and answers. Drawn in the design “Pylon on the phone”.
+
+| Where | What |
+| --- | --- |
+| `phone/app.js` | The app: first time, Home, a conversation, its card, the message box |
+| `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
+| `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and `app.js`, **built** from `phone/app.js` by `scripts/build-phone.js`. Never edit that one |
+| `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
+| `forPhones` in `src/main.js` | What that stands on: tasks, cards, replies, pictures |
+| `phoneStart` in `src/devices.js` | The QR code and the code under it |
+| `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
+
+## What it may do
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `off`:
+nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page, command or path
+it can reach. A conversation must be one the side panel lists; a picture is asked for by its place in one.
+Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
+“Always allow” is only on the Mac.
+
+## What it's sent
+After `look`, an event `home` or `talk` whenever that changed. Of a conversation, only from the first item
+that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
+
+A message has a number of its own (`mid`). One cut off half way is sent again with it, and taken once.
+
+## Connecting
+The QR code is `<relay>/phone/#<room>.<secret>.<until>.<name>`: a link as Macs use (docs/SHARING.md), for ten
+minutes and once. An iPhone keeps nothing from Safari for an icon on the home screen but the icon's address,
+so Safari's page only says how to add it, with that address in a manifest made on the phone. The app opened
+from the icon connects. If that got lost, the code under the QR code does it, with a yes on the Mac.
+
+What's after the # never reaches the relay, and what's said is sealed between the two. But the app itself
+comes from the relay: whoever could change its files there could change what the phone runs.
+
+## Changing it
+Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put
+`relay/phone` on the relay (docs/SHARING.md). A phone may run a newer or older app than the Mac's Pylon: add
+to what's said, don't change it.
