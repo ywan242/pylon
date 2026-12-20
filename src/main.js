@@ -2531,10 +2531,12 @@ function leftAlone() {
   if (allAway()) return true;
   try { return require('electron').powerMonitor.getSystemIdleTime() > 300; } catch (e) { return false; }
 }
+// (After an error it's neither: that call is over.)
+const inCall = () => !!voice && ['starting', 'live'].includes(voice.state());
 // Other tasks at work, a crew member answering the user on a task's page too. And a call: its voice would go on
 // without Pylon behind it.
 function othersBusy(task) {
-  if (voice && voice.state() !== 'off') return 'your call';
+  if (inCall()) return 'your call';
   const l = conns.tasks.filter((t) => (t.id !== task && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
@@ -5025,7 +5027,7 @@ const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k
 async function phoneVoice(who, a) {
   const mine = voicePhone && voicePhone.id === who.id;
   // Someone speaks there. The answer says whether that call is still Pylon's: not after Pylon reopened.
-  if (a.does === 'heard') { const on = !!mine && voice.state() !== 'off'; if (on) voiceLast = Date.now(); return on; }
+  if (a.does === 'heard') { const on = !!mine && inCall(); if (on) voiceLast = Date.now(); return on; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
   voicePhone = who; voiceGave.clear(); voiceSent = {};
@@ -9634,7 +9636,7 @@ async function start() {
   const opened = tabs.active;
   setTimeout(() => checkSetup().then((s) => { const a = assistant(); if (s && !s.agent.ok && a && !a.steps.length && tabs.active === opened && isTask(opened) && param(opened, 'id') === a.id) openPage(HOME); }), 3000);
   checkPath().catch(() => {});
-  win.on('close', (e) => { if (!leftSaved && tabs && (devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
+  win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -9653,7 +9655,7 @@ app.on('before-quit', (e) => {
   const used = !!devices && !leftSaved && devices.home.on().length > 0;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
-  const talks = !!voice && !leftSaved && voice.state() !== 'off';
+  const talks = !leftSaved && inCall();
   if (un.length || books.length || T || used || talks) {
     e.preventDefault();
     leftSaved = true;

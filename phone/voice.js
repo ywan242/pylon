@@ -5,7 +5,7 @@
 const LISTENING = require('./listening.js');
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false;
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -45,7 +45,7 @@ function talker(o) {
   // Called in the tap itself: an iPhone lets sound begin only then.
   async function start(to) {
     if (V.state === 'starting' || V.state === 'live') return;
-    quiet();
+    quiet(); owed = false;
     const mine = turn, still = () => mine === turn;
     set({ state: 'starting', why: '', said: null, about: null, to: to || null });
     stayOn(mine);
@@ -85,15 +85,19 @@ function talker(o) {
         o.changed(V, true);
       }, 150);
       set({ state: 'live' });
-    } catch (e) { if (!still()) return; quiet(); set({ state: 'off', why: e.mic ? 'mic' : e.message }); if (!e.mic) o.call('stop', {}).catch(() => {}); }
+      if (!there) link(false); // lost while it started
+    } catch (e) { if (!still()) return; quiet(); set({ state: 'off', why: e.mic ? 'mic' : e.message }); if (!e.mic) over(); }
   }
-  function stop(why) { if (V.state === 'off') return; quiet(); set({ state: 'off', why: why || '' }); o.call('stop', {}).catch(() => {}); }
+  function stop(why) { if (V.state === 'off') return; quiet(); set({ state: 'off', why: why || '' }); over(); }
+  function over() { const mine = turn; owed = false; o.call('stop', {}).catch(() => { if (mine === turn) owed = true; }); }
   // Told that someone speaks, the Mac says whether the call is still its own. After Pylon reopened there it isn't: the
   // voice would go on, with nobody behind it.
   function ask() { const mine = turn; heard = Date.now(); o.call('heard', {}).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
   // The connection to the Mac: lost for a while, the call ends too; there again, asked at once.
   function link(up) {
+    there = up;
     clearTimeout(cut); cut = null;
+    if (up && owed && V.state === 'off') over();
     if (V.state !== 'live') return;
     if (up) ask(); else cut = setTimeout(() => stop('lost'), 10000);
   }
