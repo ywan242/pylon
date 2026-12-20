@@ -1873,7 +1873,9 @@ async function onStage(t) {
   if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed()) {
     // Its panel goes to this page, opening if the user hasn't closed it.
     if (!reveal(t)) a.wc.send('page:pane', { tab: t.id });
-    for (let i = 0; i < 8 && !seen(); i++) await new Promise((r) => setTimeout(r, 50));
+    // (Closed by the user, it stays closed: waited for once, not at each of an agent's steps.)
+    for (let i = 0; i < 8 && !seen() && t.notBeside !== a.id; i++) await new Promise((r) => setTimeout(r, 50));
+    t.notBeside = seen() ? '' : a.id;
     if (seen()) { await new Promise((r) => setTimeout(r, 120)); return; }
   }
   await behind(t);
@@ -9726,7 +9728,8 @@ async function start() {
       frameNo: (ref) => tools.frameNo(ref),
       guideParts: (t, refs) => tools.guideParts(t, refs),
       labelOf: (t, ref) => tools.labelOf(t, ref),
-      docNow: (t) => tools.docNow(t),
+      docNow: (t, ref) => tools.docNow(t, ref),
+      docRead: (t, ref) => tools.docRead(t, ref),
       enterPresses: (t, ref) => tools.enterPresses(t, ref),
     },
     showTab,

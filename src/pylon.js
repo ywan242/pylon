@@ -1411,14 +1411,16 @@ function makePylon(o) {
       if (!(await waitManual(conn, tab0, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
       if (list[0][0] !== 'open') return { out: `Nothing was done: the user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then give the steps.`, code: 4 };
     }
-    const refsOn = tab0.refsOn || await tools.docNow(tab0), doc = await docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
+    const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
+    for (const a of list) if (/^ref_\d+$/.test(a[1] || '') && !refs.has(a[1])) refs.set(a[1], await tools.docRead(tab0, a[1]));
+    const doc = await docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
     const said = [];
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
       const a = list[i], at = `${i + 1}. `;
       tab = await ensureWebTab(conn);
       // Refs were read on the page before: on this one the same number is something else.
-      if (await docOf(tab) !== `${tab0.id} ${refsOn}` && a.slice(1, a[0] === 'upload' || a[0] === 'click' || a[0] === 'type' || a[0] === 'select' || a[0] === 'scroll' ? 2 : 0).some((x) => /^ref_\d+$/.test(x))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
+      if (refs.has(a[1]) && (tab !== tab0 || await tools.docNow(tab, a[1]) !== refs.get(a[1]))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
       let r = null;
       // What a step needs may still be on its way: looked for again, for up to 5 s.
       for (const until = Date.now() + 5000; ;) {
@@ -1480,7 +1482,7 @@ function makePylon(o) {
     const rest = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(valued.has(a) && /^--(out|max-chars|file)$/.test(all[i - 1] || '')));
     const tab = await ensureWebTab(conn);
     const args = { tab_id: tab.id };
-    let cls = spec.cls, detail = '';
+    let cls = spec.cls, detail = '', l = null;
     if (action === 'open') {
       const to = rest[0] || '';
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
@@ -1511,20 +1513,26 @@ function makePylon(o) {
       args.ref = await refFor(conn, tab, target, who, ctx);
       detail = target;
       // Its own words, not the ref an agent names it by: what you're asked about, and whether to ask.
-      const l = await tools.labelOf(tab, args.ref);
-      if (l && l.name && /^ref_\d+$/.test(target)) detail = l.name;
+      l = await tools.labelOf(tab, args.ref);
+      if (l && l.name && (/^ref_\d+$/.test(target) || risky(l))) detail = l.name;
       if (DANGER_WORDS.test(target) || (l && risky(l))) cls = 'danger';
     } else if (action === 'upload') {
       args.files = rest.slice(1);
       args.ref = await refFor(conn, tab, rest[0], who, ctx);
       detail = args.files.join('\n');
     }
+    // The page and the control this is for: what was looked at here, and said yes to, is checked again right before it's done.
+    if (args.ref && ['click', 'type', 'select', 'upload'].includes(action)) {
+      l = l || await tools.labelOf(tab, args.ref);
+      if (!l) throw new Error(`${/^ref_\d+$/.test(rest[0] || '') ? `${args.ref} is no longer on the page` : `Nothing on the page matches “${rest[0]}” now`}. Read the page again for fresh refs.`);
+      args.sig = l.sig; args.doc = await tools.docRead(tab, args.ref);
+    } else if (action === 'key') args.doc = await tools.docNow(tab);
     // Enter presses the button that has focus, or sends the form.
     let press = null;
-    // The page this is for: what was looked at here, and said yes to, isn't done on the one after it.
-    if (['click', 'type', 'select', 'upload', 'key'].includes(action)) args.doc = (args.ref && tab.refsOn) || await tools.docNow(tab);
     if ((action === 'key' && /(^|\s)(enter|return|space)(\s|$)/i.test(args.keys)) || args.submit) {
       press = await tools.enterPresses(tab, args.submit ? args.ref : '');
+      const asked = press; // the same one, or (after other keys, or with none before) one that needn't be asked about
+      args.mayPress = (now, moved) => !now || (!!asked && now.sig === asked.sig) || ((moved || !asked) && !risky(now));
       if (press && risky(press)) cls = 'danger'; else press = null;
     }
     // ⌘Enter sends in many mail and chat apps, whatever has focus.
@@ -1550,7 +1558,7 @@ function makePylon(o) {
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
-      for (let i = 0; i < 4 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
+      for (let i = 0; i < 2 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
       tab.actAt = opened ? 0 : since;
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});
@@ -4299,9 +4307,11 @@ function makePylon(o) {
     const toFiles = /^files$/i.test(f.for || '');
     const tab = await ensureWebTab(conn);
     const ref = await refFor(conn, tab, target, who, ctx, false, true);
+    const l = await tools.labelOf(tab, ref), doc = await tools.docRead(tab, ref);
+    if (!l) return { out: `${target} is no longer on the page. Read it again for fresh refs.`, code: 1 };
     if (!(await allowed(conn, 'change', who, { ask: `Download from ${conn.name}?`, what: `“${target}”`, yes: 'Download', no: 'Don’t download' }, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: download ${target} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: download ${target}`, code: 2 });
     const got = downloads.expect(tab, 45000);
-    const r = await tools.call('click', { tab_id: tab.id, ref }, { who, task: ctx.taskTitle });
+    const r = await tools.call('click', { tab_id: tab.id, ref, doc, sig: l.sig }, { who, task: ctx.taskTitle });
     if (r.isError) { downloads.cancel(); return { out: textOf(r), code: 1 }; }
     const dl = await got;
     if (!dl) return { out: `Clicking “${target}” started no download within 45 s. Read the page: it may need another step (a dialog, a confirm button), then try download on that.`, code: 1 };

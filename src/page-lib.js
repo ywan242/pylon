@@ -460,7 +460,30 @@ function lib() {
   // A control's own words, for asking the user about it. link: it only goes to another page.
   function label(r) {
     const el = get(r), role = roleOf(el, getComputedStyle(el)) || '';
-    return { name: nameOf(el, role) || clip(el.innerText || el.textContent, 60), link: role === 'link' && !!hrefOf(el) && !/^#/.test(el.getAttribute('href')) };
+    return { name: nameOf(el, role) || clip(el.innerText || el.textContent, 60), link: role === 'link' && !!hrefOf(el) && !/^#/.test(el.getAttribute('href')), sig: sigOf(el) };
+  }
+  // What a control is, to tell right before it's pressed that it's still that: its page, its words and the
+  // words it goes with (its row's, else those just around it). A page can keep an element and make it another one.
+  function sigOf(el) {
+    const role = roleOf(el, getComputedStyle(el)) || '', tidy = (x) => String(x || '').replace(/\b(\d+|an?|just|few) ?(s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?) ago\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    const said = (n) => {
+      let out = '';
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      while (w.nextNode() && out.length < 1200) { const e = w.currentNode.parentElement; if (e && !e.closest('button, [role=button], script, style, select, textarea, [role=tooltip]')) out += ' ' + w.currentNode.data; }
+      return tidy(out);
+    };
+    let around = '', row = null;
+    for (let n = up(el); n && !row; n = up(n)) if (n.matches('li, tr, [role=row], [role=listitem], [role=option], article')) row = n;
+    if (row) around = said(row);
+    else for (let n = up(el), i = 0; n && n !== document.body && i < 5 && !around; n = up(n), i++) { around = said(n); if (around.length > 200) { around = ''; break; } }
+    return [performance.timeOrigin, el.tagName, role, tidy(nameOf(el, role) || el.innerText || el.textContent), role === 'link' ? el.getAttribute('href') || '' : '', around].join('\n');
+  }
+  // Drawn anew: is that same control at this point now?
+  function sameAt(sig, x, y) {
+    let el = document.elementFromPoint(x, y);
+    if (el) el = topAt(el, x, y) || el;
+    for (let i = 0; el && i < 8; i++, el = up(el)) if (sigOf(el) === sig) return true;
+    return false;
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).
@@ -471,7 +494,9 @@ function lib() {
     if (/^(button|link|menuitem)$/.test(roleOf(el, getComputedStyle(el)) || '')) return label(ref(el));
     if (el.tagName !== 'INPUT' || !el.form) return null;
     const b = Array.from(el.form.elements).find((x) => /^(submit|image)$/.test(x.type) && !x.disabled);
-    return b ? label(ref(b)) : null;
+    if (!b) return null;
+    const l = label(ref(b));
+    return Object.assign(l, { sig: l.name }); // (what's said around it can change with what's typed)
   }
 
   function at(x, y) {
@@ -727,7 +752,7 @@ function lib() {
     if (el) { const b = el.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
     return !!el;
   }
-  window.__cb = { frameBox, overFrame, frameShow, tree, find, point, spotsOf, stillOn, at, state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
+  window.__cb = { frameBox, overFrame, frameShow, tree, find, point, spotsOf, stillOn, at, sameAt, sig: (r) => sigOf(get(r)), state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }
 
 module.exports = { PAGE_LIB: '(' + lib.toString() + ')();' };
