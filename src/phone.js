@@ -7,6 +7,7 @@
 // What it looks at is sent again whenever it changes, only the part that did.
 const { EventEmitter } = require('events');
 const { Link } = require('./link');
+const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
@@ -134,7 +135,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
-//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, keep(device), off(device) }
+//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -157,7 +158,7 @@ class Phones extends EventEmitter {
       p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {};
       if (p.talk) this.o.seen(p.talk);
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk };
+      return { v: V, mac: this.o.name(), talk: p.talk, push: !!d.push, key: this.o.pushKeys().pub };
     }));
     l.handle('away', () => { if (p.on) { p.on = false; this.emit('change', p); } return true; });
     l.handle('say', did((a) => this.say(p, may(a.id), a)));
@@ -167,6 +168,8 @@ class Phones extends EventEmitter {
     l.handle('stop', did((a) => { may(a.id); return this.o.stop(String(a.id)); }));
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, a.what === 'thing' ? 'thing' : 'file', !!a.big); }));
+    // Where its notifications go (none: it doesn't want them).
+    l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
     l.on('open', () => { p.last = {}; this.emit('change', p); });
     l.on('lost', () => { if (p.on) { p.on = false; this.emit('change', p); } });
@@ -212,6 +215,16 @@ class Phones extends EventEmitter {
   }
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.using()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
+
+  // A notification on every phone that takes them: who, and what it wants. Never what it's about: a lock screen shows it.
+  wants() { return [...this.all.values()].some((p) => p.d.push); }
+  ping(o) {
+    for (const { d } of this.all.values()) {
+      if (!d.push) continue;
+      const at = d.push;
+      push(this.o.pushKeys(), at, o).then((r) => { if (r === 'gone' && d.push === at) { d.push = null; this.o.keep(d); } else if (r !== 'ok') console.error('Phone notification:', r); }, (e) => console.error('Phone notification:', e.message));
+    }
+  }
 
   /* ---------- What it does ---------- */
   // A file for a message, in pieces: kept here until the message comes.

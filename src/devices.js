@@ -10,6 +10,7 @@ const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName } =
 const { Home } = require('./home');
 const { There } = require('./there');
 const { Phones } = require('./phone');
+const { newKeys } = require('./push');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
 const PHONE_MS = 10 * 60000; // how long a QR code works
@@ -26,7 +27,7 @@ class Devices extends EventEmitter {
     this.home = new Home(o.home);
     this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
-    this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id) }, o.phone));
+    this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id), pushKeys: () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; } }, o.phone));
     this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
     this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }

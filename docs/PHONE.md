@@ -14,7 +14,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `off`:
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page, command or path
 it can reach. A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -25,6 +25,12 @@ After `look`, an event `home` or `talk` whenever that changed. Of a conversation
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
 
 A message has a number of its own (`mid`). One cut off half way is sent again with it, and taken once.
+
+## Notifications
+`src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
+8291) and signed with this Pylon's own key (kept with the devices). `relay/phone/sw.js` shows them. They say
+the agent and what it wants, never what it's about. One goes when nobody has touched a Mac for a minute and no
+phone is in use: a task that needs the user, or one they asked for that finished (`pingNow` in `src/main.js`).
 
 ## Connecting
 The QR code is `<relay>/phone/#<room>.<secret>.<until>.<name>`: a link as Macs use (docs/SHARING.md), for ten

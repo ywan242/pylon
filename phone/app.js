@@ -27,7 +27,7 @@ const svg = (d, n, w) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fi
 const I = {
   right: svg('<path d="M6.2 4l4 4-4 4"/>', 16, 1.4), down: svg('<path d="M4 6l4 4 4-4"/>', 14, 1.5), back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>', 22, 1.4), plus: svg('<path d="M8 3v10M3 8h10"/>', 22),
   send: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 18, 1.8), stop: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>',
-  x: (n) => svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', n, 1.4), tick: (n) => svg('<path d="M3.5 8.5l3 3 6-7"/>', n || 18, 1.5), file: svg('<path d="M4 2h5.5L12.5 5v9H4zM9.5 2v3h3M6 8.5h4.5M6 11h3"/>', 16),
+  bell: svg('<path d="M3.5 11.5h9c-.8-.9-1.2-1.8-1.2-4.2a3.3 3.3 0 0 0-6.6 0c0 2.4-.4 3.3-1.2 4.2zM6.8 13.6h2.4"/>', 20), x: (n) => svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', n, 1.4), tick: (n) => svg('<path d="M3.5 8.5l3 3 6-7"/>', n || 18, 1.5), file: svg('<path d="M4 2h5.5L12.5 5v9H4zM9.5 2v3h3M6 8.5h4.5M6 11h3"/>', 16),
   sheet: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11M6.4 6.2v7.3"/>', 16), design: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11"/>', 16),
   share: svg('<path d="M8 10V2.2M5.2 4.8L8 2l2.8 2.800M5 7H3.800v7h8.400V7H11"/>', 20), add: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M8 5.5v5M5.5 8h5"/>', 20),
   phone: (n, w) => svg('<rect x="4.5" y="1.8" width="7" height="12.4" rx="1.8"/><path d="M7.2 12.2h1.6"/>', n, w), mac: svg('<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>', 44, 0.6),
@@ -131,6 +131,8 @@ function look() {
   if (document.hidden) return;
   call('look', { talk: at(), want: S.want }).then((r) => {
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
+    S.vapid = r.key || ''; S.push = !!r.push;
+    subAgain(); if (S.page === 'home') drawHome();
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); history.back(); }
   }).catch(() => {});
 }
@@ -154,13 +156,46 @@ function got(ev, d) {
 function off() {
   if (!S.dev) return; // (said twice: here, and from there)
   if (S.link) S.link.end();
-  for (const k of [KEY, 'pylon-drafts']) keep(k, null);
+  for (const k of [KEY, 'pylon-drafts', 'pylon-push', 'pylon-tell']) keep(k, null);
+  if (canPush) navigator.serviceWorker.getRegistration('/phone/').then(async (reg) => { const s = reg && await reg.pushManager.getSubscription(); if (s) s.unsubscribe(); }).catch(() => {});
   db('readwrite', (s) => s.clear());
   const n = mac();
   Object.assign(S, { dev: null, link: null, up: false, home: null, talk: null, drafts: {}, files: {}, out: [] });
   S.pics.clear(); drop('');
   page('off', `<div class="one">${I.phone(44, 0.6)}<h1>This phone is disconnected</h1><p>To use it again, open Settings, Devices on ${esc(n)} and choose Show QR code. Then type the code under it here.</p></div><div class="feet"><button class="bt big" data-do="type">Type a code</button></div>`);
 }
+
+/* ---------- Notifications ---------- */
+// The phone maker's service brings them, straight from the Mac (src/push.js); sw.js shows them.
+const canPush = alone && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const key64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function subscribe() {
+  const reg = await navigator.serviceWorker.register('/phone/sw.js', { scope: '/phone/' });
+  await navigator.serviceWorker.ready;
+  let s = await reg.pushManager.getSubscription();
+  const k = s && s.options && s.options.applicationServerKey;
+  if (s && k && btoa(String.fromCharCode(...new Uint8Array(k))) !== btoa(String.fromCharCode(...key64(S.vapid)))) { await s.unsubscribe(); s = null; } // another Mac's
+  s = s || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key64(S.vapid) });
+  const j = s.toJSON();
+  S.push = await call('push', { sub: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth } });
+}
+// Turned on before: said again each time, as the phone may have changed where they go.
+function subAgain() { if (canPush && S.vapid && kept('pylon-push') && Notification.permission === 'granted') subscribe().then(clearNotes).catch(() => {}); }
+async function pushOn() {
+  if ((await Notification.requestPermission()) !== 'granted') { drop('Turn them on in the phone’s Settings, Notifications, Pylon.'); keep('pylon-tell', 1); if (S.page === 'home') drawHome(); return; }
+  keep('pylon-push', 1); keep('pylon-tell', 1);
+  try { await subscribe(); } catch (e) { drop('Couldn’t turn them on. Try again.'); keep('pylon-push', null); }
+  if (S.page === 'home') drawHome();
+}
+async function pushOff() { keep('pylon-push', null); S.push = false; await call('push', { sub: null }); }
+// What's seen here isn't also on the lock screen.
+async function clearNotes() {
+  if (!canPush || document.hidden) return;
+  const reg = await navigator.serviceWorker.getRegistration('/phone/');
+  if (reg) for (const n of await reg.getNotifications()) n.close();
+  if (S.home && navigator.setAppBadge) (S.home.needs.length ? navigator.setAppBadge(S.home.needs.length) : navigator.clearAppBadge()).catch(() => {});
+}
+if (canPush) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go && S.dev && e.data.go !== at()) { if (at()) { history.replaceState({ talk: e.data.go }, '', location.href); moved(); } else go(e.data.go); } });
 
 /* ---------- Where it is: the list, or a conversation (the phone's own way back works) ---------- */
 const at = () => (history.state && history.state.talk) || '';
@@ -192,8 +227,10 @@ function drawHome() {
   if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div>`); if (!S.up) lost(); }
   $('.whose span').textContent = mac();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
-  const list = h.groups.map((g, i) => `<h2 class="g${!need && !i ? ' first' : ''}">${esc(g.name)}</h2>${g.rows.map((r) => `<button class="r d${Math.min(r.d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`).join('')}`).join('');
-  $('.scroll').innerHTML = `${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
+  const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked. The lock screen never says what it’s about.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
+  const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${g.rows.map((r) => `<button class="r d${Math.min(r.d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`).join('')}`).join('');
+  $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
+  clearNotes().catch(() => {});
   if (homeTop) { $('.scroll').scrollTop = homeTop; homeTop = 0; }
 }
 
@@ -413,7 +450,7 @@ function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.rem
 function sheet(sure) {
   closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p><button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
   // It goes with a swipe down.
   const s = $('.sh'); let y0 = 0, y = 0;
@@ -426,6 +463,8 @@ function sheet(sure) {
 const DO = {
   connect: () => connect(scanned()), type: () => { if (S.link) S.link.end(); S.link = null; S.dev = null; typeCode(); },
   try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
+  tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
+  push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig,
@@ -486,7 +525,8 @@ window.addEventListener('popstate', () => { if (S.dev) moved(); });
   S.drafts = kept('pylon-drafts') || {};
   S.dev = kept(KEY);
   if (history.state && history.state.talk && !S.dev) history.replaceState(null, '', location.href);
-  const L = scanned();
+  const L = scanned(), to = /^#go=([\w-]+)$/.exec(location.hash);
+  if (to) { history.replaceState(null, '', '/phone/'); if (S.dev) history.pushState({ talk: to[1] }, '', location.href); } // a notification, tapped
   if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); start(); }
   else if (apple && !alone && L) addToHome();
   else if (L) askConnect(L);

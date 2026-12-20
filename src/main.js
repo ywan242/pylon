@@ -2376,6 +2376,28 @@ function notifyAway(title, body, taskId) {
     });
   } catch (e) { /* no notifications */ }
 }
+/* On the phone, when nobody is at a Mac: a task that needs the user, and one they asked for that finished.
+   What needs them while they're there is said once they've left, if it still does. */
+const PING_IDLE = 60000, pings = new Map(); // task id → { done, at }
+const PING = { approval: 'Needs your approval', question: 'Has a question', key: 'Needs a key', pay: 'Needs you to pay', 'sign-in': 'Needs you to sign in', manual: 'Needs you to sign in' };
+const macLeft = () => Math.min(macIdle(), ...devices.home.using().map((s) => Date.now() - s.used)) >= PING_IDLE;
+function pingLater(t, done) {
+  if (!devices || !devices.phones.wants() || t.hidden || t.improve || t.archived) return;
+  if (done && (!macLeft() || ([...t.steps].reverse().find((s) => s.kind === 'you') || {}).from)) return;
+  pings.set(t.id, { done, at: Date.now() });
+  pingNow();
+}
+function pingNow() {
+  for (const [id, p] of pings) {
+    const t = conns.task(id), now = t && (p.done ? t.unseen && (t.status === 'done' || t.status === 'failed') : t.status === 'needs');
+    if (!now) { pings.delete(id); continue; }
+    // (A sign-in is tried without them first. And a phone in use shows it itself.)
+    if (!macLeft() || devices.phones.using().length || (!p.done && /sign-in/.test(t.waiting) && Date.now() - p.at < 30000)) continue;
+    pings.delete(id);
+    devices.phones.ping({ id, name: taskName(t).slice(0, 60), text: p.done ? (t.status === 'failed' ? 'Couldn’t finish' : 'Has finished') : PING[t.waiting] || 'Needs you', n: conns.tasks.filter((x) => x.status === 'needs' && !x.hidden && !x.archived).length });
+  }
+}
+setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
 function watchTasks() {
   const list = conns.tasks || [];
   const first = !taskWas.size;
@@ -2386,12 +2408,14 @@ function watchTasks() {
     if (t.status === 'needs') needs++;
     if (first || was === t.status || was === undefined) continue;
     const name = taskName(t);
+    if (t.status === 'needs') pingLater(t, false);
     if (t.status === 'needs' && t.waiting !== 'sign-in') {
       const q = asks.get(t.id);
       notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
       if (app.dock && allAway()) app.dock.bounce('informational');
     } else if ((t.status === 'done' || t.status === 'failed') && (was === 'running' || was === 'needs')) {
       if (!taskOnShow(t.id) && !devices.phones.shows(t.id)) conns.updateTask(t.id, { unseen: true });
+      pingLater(conns.task(t.id), true);
       notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
