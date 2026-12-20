@@ -28,7 +28,7 @@ const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.
 /* ---------- Drawing ---------- */
 const svg = (d, n, w) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w || 1.3}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
-  mic: (n) => svg('<rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/>', n, n > 24 ? 1.1 : 1.3),
+  mic: (n) => svg('<rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/>', n, 1.3),
   right: svg('<path d="M6.2 4l4 4-4 4"/>', 16, 1.4), down: svg('<path d="M4 6l4 4 4-4"/>', 14, 1.5), back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>', 22, 1.4), plus: svg('<path d="M8 3v10M3 8h10"/>', 22),
   send: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 18, 1.8), stop: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>',
   bell: svg('<path d="M3.5 11.5h9c-.8-.9-1.2-1.8-1.2-4.2a3.3 3.3 0 0 0-6.6 0c0 2.4-.4 3.3-1.2 4.2zM6.8 13.6h2.4"/>', 20), x: (n) => svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', n, 1.4), tick: (n) => svg('<path d="M3.5 8.5l3 3 6-7"/>', n || 18, 1.5), file: svg('<path d="M4 2h5.5L12.5 5v9H4zM9.5 2v3h3M6 8.5h4.5M6 11h3"/>', 16),
@@ -283,7 +283,7 @@ function itemHtml(x) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 function buildTalk() {
-  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><div id="vb"></div><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="ib mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(28)}</button><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
+  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
@@ -402,7 +402,7 @@ function drawSend() {
   $('#text').placeholder = c ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
-  $('.mc').hidden = has || voice.V.state !== 'off';
+  $('.mc').hidden = has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
 }
 function drawPics() {
   const l = S.files[S.talk.id] || [], box = $('.pics');
