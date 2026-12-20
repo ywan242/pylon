@@ -558,7 +558,7 @@ function onShown() {
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
   const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
-  if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) conns.updateTask(ag.id, { openedAt: t.shownAt });
+  if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) { ag.openedAt = t.shownAt; conns.saveTasks(); } // (a look isn't a change: "updated" stays)
   giveKeys(t);
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
@@ -4609,6 +4609,7 @@ function replyTask(task, text, files, more) {
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
   const g = pylon && pylon.guideOf(task.id);
   if (g) g.end = 'closed';
+  if (task.improve) throw new Error('This conversation is archived, to read. Write to an agent in the workspace that changes Pylon.');
   if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
   if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
@@ -5082,8 +5083,12 @@ function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] : shown) + text;
   let r = taskRunners.get(task.id);
+  // Can change Pylon was turned on or off since: what it may read and write is set as its runner is made.
+  const power = buildsPylon(conns.task(task.id) || task);
+  if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
+    r.power = power;
     // The agent's own conversation, kept with the task: a reply after Pylon restarted (or the
     // agent stopped) carries on the same conversation instead of starting over.
     const saved = (conns.task(task.id) || task).session;
@@ -7521,8 +7526,8 @@ async function pageCommand(t, cmd, arg) {
     // Archived agents of the live workspaces (an archived workspace's come back with it).
     case 'archived-list': {
       const live = new Set(workspaces.list().map((w) => w.id));
-      return conns.tasks.filter((t) => t.archived && t.kind === 'agent' && live.has(wsOfTask(t)) && !(t.kind === 'agent' && t.parent && (conns.task(t.parent) || {}).archived === t.archived))
-        .sort((x, y) => y.archived - x.archived).map((t) => ({ id: t.id, name: taskName(t), agent: t.kind === 'agent', ws: workspaces.of(wsOfTask(t)).name, at: t.archived }));
+      return conns.tasks.filter((t) => t.archived && ((t.kind === 'agent' && live.has(wsOfTask(t))) || t.improve) && !(t.kind === 'agent' && t.parent && (conns.task(t.parent) || {}).archived === t.archived))
+        .sort((x, y) => y.archived - x.archived).map((t) => ({ id: t.id, name: taskName(t), agent: t.kind === 'agent', ws: t.improve ? '' : workspaces.of(wsOfTask(t)).name, at: t.archived }));
     }
     case 'task-restore': {
       const t = conns.task(String(a));
@@ -8298,7 +8303,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (a.key === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (String(a.key) === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;

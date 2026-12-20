@@ -476,10 +476,10 @@ function renderPick() {
   if (st) document.title = st.name;
   if (!st) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   if (st) h += startRows(st);
-  else if (T.recent.length) {
+  if (T.recent.length) {
     h += '<div class="pfoot">Recent</div>';
     h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>`;
-  } else if (!T.connId && !(T.here && T.here.assistant)) { // (with Assistant, they're on its first screen)
+  } else if (!st && !T.connId && !(T.here && T.here.assistant)) { // (with Assistant, they're on its first screen)
     const app = (id) => small(T.conns.find((c) => c.id === id));
     h += '<div class="pfoot">Try one</div>';
     h += `<div class="rlist">${TRY.filter(([a]) => !a || app(a)).map(([a, t]) => `<button class="rrow" data-try="${esc(t)}"><span class="ruses">${a ? chipOf(app(a)) : TASKI}</span><span class="nm">${esc(t)}</span></button>`).join('')}</div>`;
