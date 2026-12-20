@@ -18,6 +18,7 @@ An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl
 - `pyl web <conn> do '<step>' '<step>' …` runs several steps in one command. Each goes the same way as a command of its own (approvals too); it stops at the first that fails.
 - click, type, select and key say what changed on the page, so it needn't be read after.
 - An act is over when the page is: no load, no request it started, no change for a moment (`settle` in src/tools.js), never a fixed sleep.
-- A ref belongs to the page it was read on; `do` refuses one from the page before.
+- A ref belongs to the page it was read on. Right before each press or letter the page is checked to be still that one (`same` in src/tools.js): the next page may have something else in the same spot.
+- While the user drives the tab (Manual), nothing of it is read, also not for what changed.
 
 The same for trying Pylon itself: `pyl pylon test do`, `test wait`, `test text` (src/improve.js).

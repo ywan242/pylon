@@ -1180,14 +1180,15 @@ function makePylon(o) {
   // before disabled (a breadcrumb that says "Create policy" is not the button that does), the
   // exact words, then a control.
   // field: it's to be filled in, so only something that can be.
-  async function refFor(conn, tab, target, who, ctx, field) {
+  // first: of those that fit as well, the first on the page (a field to fill in, a download's link), not a button before all.
+  async function refFor(conn, tab, target, who, ctx, field, first) {
     if (/^ref_\d+$/.test(target)) return target;
     const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }));
     const want = target.trim().toLowerCase();
     const score = (l) => {
       const m = /^-\s+(\S+)\s+"([^"]*)"/.exec(l.trim()) || [];
       return (/\[disabled/.test(l) ? 0 : 8) + ((m[2] || '').trim().toLowerCase() === want ? 4 : 0)
-        + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' ? 1 : 0);
+        + (/^(button|link|menuitem|tab|checkbox|radio|option|combobox|textbox|searchbox)$/.test(m[1] || '') ? 2 : 0) + (m[1] === 'button' && !first ? 1 : 0);
     };
     const best = found.split('\n').filter((l) => /\[ref_\d+\]/.test(l) && (!field || /^-\s+(textbox|searchbox|combobox|spinbutton|listbox|checkbox|radio|switch|slider|textarea|input|select|date|time|color)/i.test(l.trim()))).map((l, i) => ({ l, i, s: score(l) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
     if (!best) throw new Error(`Nothing on the page matches “${target}”${field ? ' that can be filled in' : ''}. Try pyl web ${conn.id} find "<words>".`);
@@ -1237,7 +1238,7 @@ function makePylon(o) {
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     const steps = [];
-    for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx), say: rest[i + 1] });
+    for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx, false, true), say: rest[i + 1] });
     showTab(tab, (ctx && ctx.task) || '');
     // The tab itself draws the note and its own steps' rings; a frame from another site holding a
     // step draws that step's rings (a part). Pylon reads every part and tells each what's done.
@@ -1380,10 +1381,11 @@ function makePylon(o) {
   /* Several steps in one command, and what came of them: an agent's every turn costs seconds, the page's work hardly any. */
   // The page as read shows it, without its first lines ('' when it can't be read now).
   const outlineOf = async (tab, who, ctx) => {
+    if (tab.manual) return ''; // the user is driving it: what they do there is theirs
     const r = await Promise.race([tools.call('read_page', { tab_id: tab.id }, { who, task: ctx.taskTitle }).catch(() => null), sleep(2500)]);
     return r && !r.isError ? out_body(textOf(r)) : '';
   };
-  const docOf = (tab) => `${tab.id} ${tab.domReady}`; // another page's refs aren't this one's
+  const docOf = async (tab) => `${tab.id} ${await tools.docNow(tab)}`; // another page's refs aren't this one's
   function whatChanged(was, now, sameDoc, id) {
     const cut = (s, n) => (s.length > n ? `${s.slice(0, s.lastIndexOf('\n', n) > 0 ? s.lastIndexOf('\n', n) : n)}\n… (${s.length - n} more characters: pyl web ${id} read)` : s);
     if (!now) return '';
@@ -1403,18 +1405,26 @@ function makePylon(o) {
     const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
     if (!list.length) return { out: `pyl web ${conn.id} do 'type "Email" "ann@example.com"' 'click "Next"' 'wait "Welcome"': each step in quotes, as the command after pyl web ${conn.id}.`, code: 64 };
     if (bad >= 0) return { out: `Nothing was done: step ${bad + 1} (“${steps[bad]}”) can't be in do. Steps: ${[...STEPS].join(', ')}.`, code: 64 };
-    const tab0 = await ensureWebTab(conn), doc = docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
+    const tab0 = await ensureWebTab(conn);
+    // The user is driving it: first they hand it back, and nothing of what they did there is told.
+    if (tab0.manual) {
+      if (!(await waitManual(conn, tab0, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
+      if (list[0][0] !== 'open') return { out: `Nothing was done: the user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then give the steps.`, code: 4 };
+    }
+    const refsOn = tab0.refsOn || await tools.docNow(tab0), doc = await docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
     const said = [];
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
       const a = list[i], at = `${i + 1}. `;
       tab = await ensureWebTab(conn);
       // Refs were read on the page before: on this one the same number is something else.
-      if (docOf(tab) !== doc && a.slice(1, a[0] === 'upload' || a[0] === 'click' || a[0] === 'type' || a[0] === 'select' || a[0] === 'scroll' ? 2 : 0).some((x) => /^ref_\d+$/.test(x))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
+      if (await docOf(tab) !== `${tab0.id} ${refsOn}` && a.slice(1, a[0] === 'upload' || a[0] === 'click' || a[0] === 'type' || a[0] === 'select' || a[0] === 'scroll' ? 2 : 0).some((x) => /^ref_\d+$/.test(x))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
       let r = null;
       // What a step needs may still be on its way: looked for again, for up to 5 s.
       for (const until = Date.now() + 5000; ;) {
         try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: 1, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
+        // The page changed right before: nothing was done, so what's named by its words is looked for on the new one.
+        if (r.code && /so nothing was/.test(r.out) && !/^ref_\d+$/.test(a[1] || '')) r.none = true;
         if (!r.none || Date.now() > until) break;
         await sleep(200);
       }
@@ -1424,7 +1434,7 @@ function makePylon(o) {
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
-    const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), docOf(tab) === doc, conn.id) : '';
+    const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
     return { out: said.join('\n') + more, code };
   }
   async function webNow(conn, argv, who, ctx) {
@@ -1511,6 +1521,8 @@ function makePylon(o) {
     }
     // Enter presses the button that has focus, or sends the form.
     let press = null;
+    // The page this is for: what was looked at here, and said yes to, isn't done on the one after it.
+    if (['click', 'type', 'select', 'upload', 'key'].includes(action)) args.doc = (args.ref && tab.refsOn) || await tools.docNow(tab);
     if ((action === 'key' && /(^|\s)(enter|return|space)(\s|$)/i.test(args.keys)) || args.submit) {
       press = await tools.enterPresses(tab, args.submit ? args.ref : '');
       if (press && risky(press)) cls = 'danger'; else press = null;
@@ -1531,7 +1543,7 @@ function makePylon(o) {
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
-    const doc = docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
+    const doc = await docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
     const since = Date.now();
     let r = await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
     if (r.asking) return { out: r.out, code: 4 };
@@ -1564,7 +1576,7 @@ function makePylon(o) {
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
     if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
-    if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), docOf(tab) === doc, conn.id);
+    if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id);
     const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
     if (waited) out = `${conn.name} asked for a sign-in; the user signed in, and Pylon keeps the session.\n` + out;
@@ -4286,7 +4298,7 @@ function makePylon(o) {
     if (!target) return { out: 'pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]', code: 64 };
     const toFiles = /^files$/i.test(f.for || '');
     const tab = await ensureWebTab(conn);
-    const ref = await refFor(conn, tab, target, who, ctx);
+    const ref = await refFor(conn, tab, target, who, ctx, false, true);
     if (!(await allowed(conn, 'change', who, { ask: `Download from ${conn.name}?`, what: `“${target}”`, yes: 'Download', no: 'Don’t download' }, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: download ${target} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: download ${target}`, code: 2 });
     const got = downloads.expect(tab, 45000);
     const r = await tools.call('click', { tab_id: tab.id, ref }, { who, task: ctx.taskTitle });

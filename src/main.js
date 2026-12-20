@@ -9726,6 +9726,7 @@ async function start() {
       frameNo: (ref) => tools.frameNo(ref),
       guideParts: (t, refs) => tools.guideParts(t, refs),
       labelOf: (t, ref) => tools.labelOf(t, ref),
+      docNow: (t) => tools.docNow(t),
       enterPresses: (t, ref) => tools.enterPresses(t, ref),
     },
     showTab,
