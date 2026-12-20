@@ -93,7 +93,10 @@ class Room extends EventEmitter {
         this.set(true);
         const dec = new TextDecoder();
         let text = '';
-        for await (const part of r.body) {
+        // (Read by hand: not every browser can walk over it, and the phone runs this too.)
+        for (const rd = r.body.getReader(); ;) {
+          const { done, value: part } = await rd.read();
+          if (done) break;
           alive();
           text += dec.decode(part, { stream: true });
           for (let i; (i = text.indexOf('\n\n')) >= 0;) {
