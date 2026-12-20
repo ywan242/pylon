@@ -3,7 +3,7 @@
 // or by Pylon), the task it went to, and stop. When voice turns off on its own, a line says so.
 const api = window.browser;
 const $ = (id) => document.getElementById(id);
-const B = { state: 'off', line: '', who: '', task: null, open: false, fade: null };
+const B = { state: 'off', line: '', who: '', task: null, open: false, fade: null, to: null };
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function size() {
@@ -20,8 +20,10 @@ function render() {
     $('bar').classList.toggle('quiet', quiet);
     $('lv').hidden = quiet;
     $('stop').hidden = quiet;
+    $('to').hidden = quiet || !B.to;
+    if (B.to) $('to').textContent = `Talking to ${B.to.name}`;
     $('line').innerHTML = B.fade ? esc(B.fade) : B.state === 'starting' ? 'Connecting…'
-      : B.line ? (B.who === 'user' ? `<em>You:</em> ${esc(B.line)}` : esc(B.line)) : '<em>Listening. Say what you need.</em>';
+      : B.line ? (B.who === 'user' ? `<em>You:</em> ${esc(B.line)}` : esc(B.line)) : `<em>${B.to ? '' : 'Listening. '}Say what you need.</em>`;
     $('chip').hidden = quiet || !B.task;
     if (B.task) $('chip').textContent = (B.who === 'user' ? '→ ' : '') + B.task.name;
     $('open').hidden = quiet || !B.open || !(B.task && B.task.id);
@@ -37,6 +39,7 @@ api.on('voice', (e) => {
   if (!e) return;
   if (e.type === 'state') {
     const was = B.state;
+    if (e.state === 'off' || e.state === 'error') B.to = null;
     B.state = e.state;
     if (e.state === 'starting') Object.assign(B, { line: '', who: '', task: null, open: false, fade: null });
     if (e.state === 'off' && was === 'live' && e.reason === 'idle') fade('Voice is off. ⌥Space to talk again.', 5000);
@@ -47,6 +50,7 @@ api.on('voice', (e) => {
   if (e.type === 'said' && e.text) { B.line = e.text; B.who = e.role === 'user' ? 'user' : 'it'; if (B.who === 'user') { B.task = null; B.open = false; } }
   else if (e.type === 'tool' && e.task) { B.task = e.task; B.open = false; }
   else if (e.type === 'about' && e.task) { B.task = e.task; B.open = !!e.open; }
+  else if (e.type === 'to') { B.to = e.task; B.task = null; B.open = false; B.line = ''; }
   else if (e.type === 'tell' && e.text) { B.line = e.text; B.who = 'it'; }
   else return;
   render();

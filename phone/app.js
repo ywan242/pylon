@@ -26,6 +26,7 @@ const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.
 /* ---------- Drawing ---------- */
 const svg = (d, n, w) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w || 1.3}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
+  mic: (n) => svg('<rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/>', n, 1.3),
   right: svg('<path d="M6.2 4l4 4-4 4"/>', 16, 1.4), down: svg('<path d="M4 6l4 4 4-4"/>', 14, 1.5), back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>', 22, 1.4), plus: svg('<path d="M8 3v10M3 8h10"/>', 22),
   send: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 18, 1.8), stop: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>',
   bell: svg('<path d="M3.5 11.5h9c-.8-.9-1.2-1.8-1.2-4.2a3.3 3.3 0 0 0-6.6 0c0 2.4-.4 3.3-1.2 4.2zM6.8 13.6h2.4"/>', 20), x: (n) => svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', n, 1.4), tick: (n) => svg('<path d="M3.5 8.5l3 3 6-7"/>', n || 18, 1.5), file: svg('<path d="M4 2h5.5L12.5 5v9H4zM9.5 2v3h3M6 8.5h4.5M6 11h3"/>', 16),
@@ -63,7 +64,7 @@ function scanned() {
   return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Mac' };
 }
 const ICON = '<img class="ic" src="/phone/icon.png" alt="">';
-const page = (id, html) => { S.page = id; app.innerHTML = html; };
+const page = (id, html) => { S.page = id; app.innerHTML = html; drawVoice(); };
 function addToHome() {
   // The icon's address, with what was scanned, said in a manifest made here: the relay never sees it.
   const l = document.createElement('link');
@@ -138,10 +139,10 @@ function look() {
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
 }
-const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: () => {} });
+const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: (V, level) => (level ? voiceLevel() : drawVoice()) });
 function got(ev, d) {
   if (ev === 'bye') return off();
-  if (ev === 'voice') { if (d.type === 'go') { if (d.task.id !== at()) go(d.task.id); } else voice.event(d); return undefined; }
+  if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (!at()) draw(); return undefined; }
   if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
@@ -208,6 +209,11 @@ function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); look();
 }
+// Where the voice takes them: an agent's conversation, or the list ('').
+function visit(id) {
+  if (id === at()) { if (id && history.state.see) history.back(); return; }
+  if (!id) leave(); else if (at()) { const see = history.state.see; history.replaceState({ talk: id }, '', location.href); if (see) closeSee(); moved(); } else go(id);
+}
 const leave = () => history.go(history.state && history.state.see ? -2 : -1);
 let homeTop = 0;
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
@@ -232,7 +238,7 @@ function opening() {
 const MARK = { needs: '<span class="dot" role="img" aria-label="Needs you"></span>', work: '<span class="car" role="img" aria-label="Working"></span>', new: '<span class="dot new" role="img" aria-label="New"></span>' };
 function drawHome() {
   const h = S.home;
-  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div>`); if (!S.up) lost(); }
+  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
   $('.whose span').textContent = mac();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked. The lock screen never says what it’s about.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
@@ -266,7 +272,7 @@ function itemHtml(x) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 function buildTalk() {
-  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
+  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><div id="vb"></div><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="ib mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}</button><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
@@ -385,6 +391,7 @@ function drawSend() {
   $('#text').placeholder = c ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
+  $('.mc').hidden = has || voice.V.state !== 'off';
 }
 function drawPics() {
   const l = S.files[S.talk.id] || [], box = $('.pics');
@@ -722,6 +729,50 @@ async function handBack(leaveIt) {
   history.back();
 }
 
+/* ---------- Talk to Pylon ---------- */
+// The call (phone/voice.js): a button on Home and in each conversation's box; while it's on, a card in its place.
+const lv = '<span class="lv idle" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>';
+const canCall = (V) => ({
+  mic: ['Pylon can’t hear you', `Allow the microphone for Pylon in ${apple ? 'the iPhone’s' : 'this phone’s'} Settings.`, 'Try again'],
+  left: ['Voice is off', 'It ended when you left Pylon.', 'Talk again'], idle: ['Voice is off', 'Nobody spoke for two minutes.', 'Talk again'],
+  taken: ['Voice is off', 'You’re talking somewhere else now.', 'Talk here'], lost: ['Voice is off', 'The connection was lost.', 'Talk again'],
+}[V.why] || (/Plus/.test(V.why) ? ['Talking needs ChatGPT Plus', `Sign in to Codex with a Plus account on ${mac()}.`] : /Codex, signed|with ChatGPT/.test(V.why) ? ['Talking needs Codex', `Sign in to Codex with ChatGPT on ${mac()}.`] : ['Couldn’t start talking', V.why, 'Try again']));
+function voiceWho(V) {
+  const to = V.to ? V.to.name : '';
+  if (V.state === 'starting') return 'Connecting…';
+  if (S.page === 'talk') return `Talking to ${to || 'Pylon'}`;
+  const who = V.speaking ? 'Pylon' : V.talking ? 'You' : V.said ? (V.said.me ? 'You' : 'Pylon') : '';
+  return who ? `${who}${to ? ` · talking to ${to}` : ''}` : to ? `Talking to ${to}` : 'Listening';
+}
+function drawVoice() {
+  const box = $('#vb'), V = voice.V;
+  if (!box) return;
+  const home = S.page === 'home', on = V.state !== 'off';
+  let h = '';
+  if (on) {
+    const a = V.about && V.about.id !== at() ? V.about : null, said = V.said ? V.said.text : V.state === 'live' ? 'Say what you need.' : '';
+    h = `<div class="vb" role="status"><div class="v1">${lv}${home ? '<span class="s"></span>' : `<span class="s2"><small class="s"></small>${said ? `<span>${esc(said)}</span>` : ''}</span>`}<button class="end" data-do="voice">End</button></div>${home && said ? `<p>${esc(said)}</p>` : ''}`
+      + (a ? (a.needs ? `<div class="to">${mark(a.name)}<span class="c"><b>${esc(a.name)}</b><small><span class="dot"></span>Needs you</small></span><button class="bt p" data-visit="${esc(a.id)}">Open</button></div>` : `<button class="to" data-visit="${esc(a.id)}">${mark(a.name)}<span class="c"><b>${esc(a.name)}</b><small>${a.sent ? 'Got your message' : 'Answered'}</small></span>${I.right}</button>`) : '') + '</div>';
+  } else if (V.why) {
+    const [t, d, b] = canCall(V);
+    h = `<div class="vb" role="alert"><div class="v1"><span class="h">${esc(t)}</span><button class="x" data-do="voicex" aria-label="Close">${I.x(16)}</button></div><p class="d">${esc(d)}</p>${b ? `<div class="bs"><button class="bt${V.why === 'mic' ? '' : ' p'}" data-do="voice">${V.why === 'mic' ? '' : I.mic(18)}${b}</button></div>` : ''}</div>`;
+  } else if (home) h = `<button class="talk" data-do="voice">${I.mic(20)}Talk to Pylon</button>`;
+  box.innerHTML = h;
+  if (home) $('.scroll').style.paddingBottom = h.startsWith('<div') ? `${box.offsetHeight + 44}px` : '';
+  else drawSend();
+  voiceLevel();
+}
+// How loud it is, a few times a second: only the level and whose it is.
+const LV = [0.55, 1, 0.7, 0.9, 0.5];
+function voiceLevel() {
+  const V = voice.V, l = $('#vb .lv'), s = $('#vb .s');
+  if (!l) return;
+  const it = V.speaking, idle = !it && !V.talking, v = it ? V.it : V.me, who = voiceWho(V);
+  l.className = `lv${it ? ' it' : idle ? ' idle' : ''}`;
+  [...l.children].forEach((b, i) => { b.style.height = `${idle ? 3 : Math.round(5 + 17 * Math.min(1, v * 1.6) * LV[i])}px`; });
+  if (s.textContent !== who) s.textContent = who;
+}
+
 /* ---------- The Mac's name, tapped ---------- */
 function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
 function sheet(sure) {
@@ -746,7 +797,12 @@ const DO = {
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
-  voice: () => (voice.V.state === 'off' ? voice.start() : voice.stop()), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
+  voice: () => {
+    if (voice.V.state !== 'off') { voice.stop(); return; }
+    if (!S.up) { drop(`Not connected to ${mac()}.`); return; }
+    if (document.activeElement) document.activeElement.blur();
+    voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
+  }, voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
 app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
@@ -754,6 +810,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
+  if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if ((b = q('[data-go]'))) { go(b.dataset.go); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
   if ((b = q('[data-op]'))) {

@@ -44,6 +44,13 @@ offers the one that just came in Messages. It goes straight into the page's box;
 kept nowhere. Passwords are still typed on the Mac only.
 A page that asks for a code isn't signed in yet, whatever its address (`asksCode`): the sign-in goes on waiting.
 
+## Talking to Pylon
+
+`phone/voice.js` is the phone's side of a call (docs/VOICE.md): the sound goes straight between the phone and ChatGPT,
+the Mac makes the call and does what's asked (`phoneVoice`, `PHONE_ACTS` in src/main.js). On Home it's Pylon they talk to;
+from a conversation, that agent. One call at a time, the newest; it ends when Pylon leaves the phone's screen or nobody
+speaks for two minutes. Started in the tap itself: an iPhone lets sound begin only then. The voice never approves or signs in.
+
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
 8291) and signed with this Pylon's own key (kept with the devices). `relay/phone/sw.js` shows them. They say

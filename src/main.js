@@ -4780,16 +4780,52 @@ const forPhones = () => ({
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
+// Who the user talks to: one of their agents (its id), which gets what they say, or Pylon ('').
+let voiceTo = '', voiceGave = new Set(); // (and whom it gave something in this call: their answers are told, wherever they are)
+const voiceMay = (id) => { const t = voicePhone ? phoneMay(id) : conns.task(id); return t && !t.hidden && !t.archived ? t : null; };
+const voiceTalks = () => voiceMay(voiceTo);
+const voiceToLine = (t) => (t ? `The user is talking to the agent ${taskName(t)} now (id ${t.id}): every question and request is for it: pass it on with reply_task and never answer it yourself, however easy it is.` : 'The user is talking to Pylon now, not to one agent.');
+const voiceSide = (t) => (t ? `From now on the user talks to their agent ${taskName(t)}, through you. Hand off everything they ask or say, word for word, even small questions you know the answer to: only ${taskName(t)} answers. Until its answer comes, say only that you passed it on. Wanting another agent, or Pylon, isn't for it: hand that off as a switch; then you passed nothing on.` : 'The user talks to you, Pylon, again.');
+function voiceTurn(id) {
+  voiceTo = id;
+  const t = voiceTalks(), e = { type: 'to', task: t ? { id: t.id, name: taskName(t) } : null };
+  if (voicePhone) voicePhone.send(e); else voiceAt.run(() => sendVbar('voice', e));
+  voice.note(voiceSide(t)); // (no call yet: it's told as it starts)
+}
+// An agent by its id or its name, as it was said: { t }, or { why } with the names there are.
+function voiceAgent(who) {
+  const w = String(who || '').trim(), k = w.toLowerCase(), all = agentsLive().filter((t) => voiceMay(t.id)), nm = (t) => taskName(t).toLowerCase();
+  if (voiceMay(w)) return { t: voiceMay(w) };
+  const l = [all.filter((t) => nm(t) === k), all.filter((t) => nm(t).split(/\s+/).includes(k)), all.filter((t) => k && nm(t).includes(k))].find((x) => x.length) || [];
+  if (l.length === 1) return { t: l[0] };
+  return { why: `${l.length ? `${l.length} agents fit “${w}”: ask which` : `No agent called “${w}”. The agents`}: ${(l.length ? l : all).map((t) => `${taskName(t)} in ${workspaces.of(wsOfTask(t)).name} (${t.id})`).join('; ')}.` };
+}
+function voiceTalkTo(who) {
+  if (!String(who || '').trim()) { voiceTurn(''); if (voicePhone) voicePhone.send({ type: 'go', task: null }); return voiceToLine(null); }
+  const { t, why } = voiceAgent(who);
+  if (!t) return why;
+  voiceTurn(t.id);
+  if (voicePhone) voicePhone.send({ type: 'go', task: { id: t.id, name: taskName(t) } }); else { openTask(t.id); bringUp(); }
+  return voiceToLine(t);
+}
+// An answer as it's read out: its words without the marks, up to a whole sentence.
+function voiceWords(text, max) {
+  const s = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:#+|[-*+]|\d+\.|>)\s+/gm, '').replace(/[*`|]+/g, ' ').replace(/\s*\n+\s*/g, '\n').replace(/([^.!?:;,])\n/g, '$1. ').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const c = s.slice(0, max), n = Math.max(c.lastIndexOf('. '), c.lastIndexOf('? '), c.lastIndexOf('! '));
+  return `${n > 80 ? c.slice(0, n + 1) : `${c.slice(0, c.lastIndexOf(' '))}…`} The rest is in its conversation.`;
+}
 function voiceTasks() {
   if (!voice || voice.state() !== 'live') return;
   const ph = voicePhone;
   for (const t of conns.tasks) {
     const was = voiceSeen.get(t.id);
     voiceSeen.set(t.id, t.status);
-    if (t.hidden || was === t.status || (ph ? !phoneMay(t.id) : wsOfTask(t) !== voiceAt.run(wsNow))) continue;
+    if (t.hidden || was === t.status || (ph ? !phoneMay(t.id) : wsOfTask(t) !== voiceAt.run(wsNow) && t.id !== voiceTo && !voiceGave.has(t.id))) continue;
     const name = taskName(t);
     if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') { const e = { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }; if (ph) ph.send(e); else voiceAt.run(() => sendVbar('voice', e)); }
-    if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
+    if (t.status === 'done' && was && (t.id === voiceTo || voiceGave.has(t.id)) && String(t.answer || '').trim()) voice.tell(`${name} says: ${voiceWords(t.answer, 480)}`);
+    else if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
     else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
   }
@@ -4827,6 +4863,15 @@ async function onScreen(text) {
 const frontTask = () => { const a = tabs && tabs.active; return a && isTask(a) ? conns.task(param(a, 'id')) : null; };
 const taskTab = (id) => tabs.all().find((x) => isTask(x) && param(x, 'id') === id && !x.wc.isDestroyed());
 const VOICE_ACTS = {
+  talk_to: (a) => voiceTalkTo(a.who),
+  reply_task: (a) => { if (!a.id && voiceTalks()) a.id = voiceTo; return a.id ? undefined : 'Say which task.'; },
+  // Something new goes to Assistant, as from the phone; without one, it's a task of its own.
+  new_task: (a) => {
+    const t = assistant(), text = String(a.prompt || '').trim(), c = conns.get(String(a.conn || ''));
+    if (!t || !text) return undefined;
+    replyTask(t, c ? `${text}\n\n(With ${c.name}.)` : text);
+    return `Given to ${taskName(t)} (${t.id}).`;
+  },
   on_screen: () => onScreen(true),
   show: (a) => voiceShow(a.what),
   stop_task: (a) => {
@@ -4878,9 +4923,10 @@ const VOICE_ACTS = {
 let voicePhone = null; // { id, talk() the conversation open on it, send(event) }
 const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${t.status === 'needs' ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
-const phoneOne = (a) => phoneMay(String(a.id || '')) || (!a.id && phoneMay(voicePhone.talk())) || null;
+const phoneOne = (a) => phoneMay(String(a.id || '')) || (!a.id && (voiceTalks() || phoneMay(voicePhone.talk()))) || null;
 const NOT_HERE = 'That can only be done on the Mac. From the phone: the conversations, what they say, and telling an agent something.';
 const PHONE_ACTS = {
+  talk_to: (a) => voiceTalkTo(a.who),
   tasks_status: () => phoneOnes().filter((t) => t.kind === 'agent' || t.status === 'running' || t.status === 'needs' || (t.updated || 0) > Date.now() - 86400000)
     .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || 0) - (a.updated || 0)).slice(0, 25).map(phoneLine).join('\n') || 'No agents yet.',
   find_tasks: (a) => {
@@ -4912,8 +4958,8 @@ const PHONE_ACTS = {
   },
   on_screen: () => { const t = phoneMay(voicePhone.talk()); return t ? `On the user's phone, the conversation ${PHONE_ACTS.task_show({ id: t.id })}` : `On the user's phone, the list of agents:\n${PHONE_ACTS.tasks_status()}`; },
   show: (a) => {
-    const t = phoneMay(String(a.what || ''));
-    if (!t) return `Only a conversation opens on the phone (its id, from tasks_status). ${NOT_HERE}`;
+    const { t, why } = voiceAgent(a.what);
+    if (!t) return `Only a conversation opens on the phone. ${why} ${NOT_HERE}`;
     voicePhone.send({ type: 'go', task: { id: t.id, name: taskName(t) } });
     return `Showing ${taskName(t)}.`;
   },
@@ -4928,16 +4974,19 @@ async function phoneVoice(who, a) {
   if (a.does === 'heard') { if (mine) voiceLast = Date.now(); return !!mine; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
-  voicePhone = who;
+  voicePhone = who; voiceGave.clear();
+  voiceTurn(phoneMay(a.to) ? a.to : '');
   voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
   voiceView = phoneView1();
-  return voice.start(a.sdp, `The user talks from their phone, away from the Mac. They can't see the Mac. Give work to an agent with reply_task when one fits what's asked; anything else is new_task.\nTheir agents now:\n${PHONE_ACTS.tasks_status()}\n\n${voiceView}`);
+  return voice.start(a.sdp, `The user talks from their phone, away from the Mac. They can't see the Mac. Give work to an agent with reply_task when one fits what's asked; anything else is new_task.\nTheir agents now:\n${PHONE_ACTS.tasks_status()}\n\n${voiceView}\n${voiceSide(voiceTalks())}`, voiceToLine(voiceTalks()));
 }
 const phoneView1 = () => { const t = phoneMay(voicePhone.talk()); return t ? `Open on the phone: the conversation with ${taskName(t)} (id ${t.id}).` : 'Open on the phone: the list of agents.'; };
 // Voice's show: a connection, a task or one of Pylon's pages to the front, the window too.
 function voiceShow(what) {
-  const w = String(what || '').trim(), k = w.toLowerCase();
+  let w = String(what || '').trim();
+  const k = w.toLowerCase();
   const page = { apps: 'allapps', connections: 'allconns', setup: 'home', 'set up': 'home' }[k];
+  if (!page && k !== 'settings' && !conns.task(w) && !conns.get(w) && voiceAgent(w).t) w = voiceAgent(w).t.id;
   if (page) showSource(page);
   else if (k === 'settings') openSettings('');
   else if (conns.task(w)) openTask(w);
@@ -4955,8 +5004,10 @@ function voiceEvent(e) {
     const a = e.args || {};
     const t = a.id ? conns.task(String(a.id)) : null;
     if (t) e.task = { id: t.id, name: taskName(t) };
+    else if (e.tool === 'new_task' && assistant()) e.task = { id: assistant().id, name: taskName(assistant()) };
     else if (e.tool === 'new_task') e.task = { id: '', name: 'New: ' + String(a.prompt || '').trim().split('\n')[0].slice(0, 60) };
   }
+  if (e.type === 'tool' && ['new_task', 'reply_task', 'continue_task'].includes(e.tool) && e.task && e.task.id) voiceGave.add(e.task.id);
   if (e.type === 'state' && e.state === 'live' && !voiceIdle) {
     // Quiet for two minutes (nobody spoke, nothing said): voice turns itself off.
     voiceIdle = setInterval(() => { if (voice.state() === 'live' && Date.now() - voiceLast > 120000) voice.stop('idle'); }, 10000);
@@ -8701,11 +8752,13 @@ async function command(cmd, arg) {
       // On one Mac at a time: started here, it ends there.
       if (voicePhone) { await voice.stop('taken'); voicePhone = null; }
       if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
-      voiceAt = SCR.now();
+      voiceAt = SCR.now(); voiceGave.clear();
+      // Started at an agent's conversation, it's that agent they talk to.
+      { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : ''); }
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
       voiceView = await onScreen(false);
-      return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nWhat they are looking at in Pylon:\n${voiceView}`);
+      return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nTheir agents: ${agentsLive().map((x) => `${taskName(x)} (${workspaces.of(wsOfTask(x)).name}, ${x.id})`).join('; ')}.\n\nWhat they are looking at in Pylon:\n${voiceView}\n${voiceSide(voiceTalks())}`, voiceToLine(voiceTalks()));
     }
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;

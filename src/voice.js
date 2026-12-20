@@ -16,9 +16,11 @@ const DESK = [
   'When the user asks for something new, start a task with their request in their own words, made clear only where needed (which account or site if they said, where to put the result). Do not add steps, guesses or Pylon\'s own parts (workspaces, tabs, panes) they did not mention. When it is about a task already going, reply to that one.',
   'Never do a task or answer it yourself, even when it looks easy: you only start tasks, pass messages to them and report on them. After starting one, say that it has started and that Pylon will say when it is done.',
   'The user may be looking at something in Pylon as they speak (a task, a web page, a note): when they say this, that, here or it without naming what, call on_screen first and take it to mean what is in front of them.',
+  'The user has agents, each with its own topic and conversation. When they want to talk to one ("let me talk to Chief", "switch to Shop"), use talk_to: it opens the conversation, and from then on they talk to that agent through you. "Open Chief" alone is only show. "Back to Pylon", "that\'s all for Chief" or "I want to talk to you": talk_to with an empty who. What they say may be misheard ("chef" for Chief): take the agent whose name sounds like it, and ask which only when two fit.',
+  'While they talk to an agent, what they say is for it: pass it on with reply_task, in their own words, only tidied of slips. Not passed on: what names another agent or Pylon, what opens, shows, stops or switches something, and a question about how it\'s going or what it said, which you answer from task_show. After passing it on, say in a few words that it has it; its answer is read out when it comes.',
   'Answer in one or two short spoken sentences: what you did, or what you found. No lists, no ids, no markdown. Say a task by its name.',
 ].join(' ');
-const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it. Signing in and approving are the user\'s to do on the page: never offer to do them. Once you hand off, say only that you\'re on it, then what the desk reports; ask only what the desk asks.';
+const VOICE = 'You are the voice of Pylon, the user\'s assistant on their Mac. Keep replies short and natural. For anything about their tasks, work, accounts or files, hand off; say briefly that you\'re on it. Signing in and approving are the user\'s to do on the page: never offer to do them. Once you hand off, say only that you\'re on it, then what the desk reports; ask only what the desk asks. The user can also talk to one of their agents through you ("let me talk to Chief"), and go back to you: hand off such a switch, and while they talk to an agent, hand off everything they say for it, also what you could answer yourself (a sum, a fact): they want that agent\'s answer. You stay Pylon: never speak as the agent or make up its answer.';
 
 // The desk reads what agents and websites wrote: of Codex's own tools it gets none (no shell, files, web, apps), only Pylon's.
 const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fromEntries(['shell_tool', 'unified_exec', 'unified_exec_tty', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use',
@@ -40,9 +42,10 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     tool('find_tasks', 'Search all tasks (not only recent ones) by words in their name, question or answer; newest first, with the first line of each answer.', { words: { type: 'string' } }, ['words']),
     tool('task_show', "One task: what it was asked, its answer, and its files. steps: also the commands it ran and what came back, and what was said along the way.", { id: { type: 'string' }, steps: { type: 'boolean' } }, ['id']),
     tool('new_task', 'Start a task, as the user would. conn: a connection id from tasks_status or connections, when the user named one.', { prompt: { type: 'string' }, conn: { type: 'string' } }, ['prompt']),
-    tool('reply_task', 'Tell a task something, as the user would from its page.', { id: { type: 'string' }, text: { type: 'string' } }, ['id', 'text']),
+    tool('reply_task', 'Tell a task something, as the user would from its page. id: the agent the user is talking to when left out.', { id: { type: 'string' }, text: { type: 'string' } }, ['text']),
+    tool('talk_to', 'Switch who the user talks to: an agent (its name or id), whose conversation opens, or Pylon again (who empty).', { who: { type: 'string' } }, ['who']),
     tool('on_screen', 'What the user is looking at in Pylon right now: the page in front (a task, with its id, or a web page, a note…), the page beside a task, and what those pages say.'),
-    tool('show', 'Bring something to the front of Pylon for the user to see: a connection (its id: a website opens its site), a task (its id), or one of apps, connections, settings, setup.', { what: { type: 'string' } }, ['what']),
+    tool('show', 'Bring something to the front of Pylon for the user to see: a connection (its id: a website opens its site), a task or an agent (its id, or the name of an agent), or one of apps, connections, settings, setup.', { what: { type: 'string' } }, ['what']),
     tool('stop_task', 'Stop a running task (id; the task in front when left out), as its Stop button does.', { id: { type: 'string' } }),
     tool('continue_task', 'Set a stopped or finished task going again (id; the task in front when left out). text: what to tell it, if the user said; else it carries on.', { id: { type: 'string' }, text: { type: 'string' } }),
     tool('beside', "Show one of a task's pages in the panel beside it (a website or server it used; on_screen lists them). id: the task, the one in front when left out; page: words of its name, title or address.", { id: { type: 'string' }, page: { type: 'string' } }, ['page']),
@@ -62,11 +65,11 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
     const p = m.params || {};
     // Asked by a call that has ended: nothing is done for it any more.
     if (!threadId || p.threadId !== threadId) { send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'The call has ended. Stop here.' }], success: false } }); return; }
-    const argv = argvOf(p.tool, p.arguments || {});
     let out = '', ok = true;
     let did;
     // What a screen (or a phone) does itself; undefined: it's the pyl command's.
     if (acts && acts[p.tool]) { try { did = await acts[p.tool](p.arguments || {}); } catch (e) { did = e.message; ok = false; } }
+    const argv = argvOf(p.tool, p.arguments || {}); // (an act may have filled in whose it is)
     if (did !== undefined) {
       say({ type: 'tool', tool: p.tool, args: p.arguments || {} });
       out = String(did);
@@ -121,8 +124,8 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
   }
 
   // offer: the page's WebRTC offer; now: what's going on (tasks, what's on screen), for the voice to know from the start.
-  // Resolves to the answer for the page.
-  async function start(offer, now) {
+  // to: for the desk, which agent the user talks to from the start. Resolves to the answer for the page.
+  async function start(offer, now, to) {
     if (state === 'live' || state === 'starting') await stop();
     setState('starting');
     // Stopped (or started again) before it was through: this one goes no further.
@@ -135,7 +138,7 @@ function setUp({ findCodex, run, acts, onEvent, log }) {
       const ml = await call('model/list', {}).catch(() => ({}));
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
       const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
-        config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: DESK, dynamicTools: TOOLS });
+        config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: to ? `${DESK} ${to}` : DESK, dynamicTools: TOOLS });
       still();
       threadId = th.thread.id;
       answer = new Promise((res, rej) => {
