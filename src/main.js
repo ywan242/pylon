@@ -643,7 +643,7 @@ function selectTab(id) {
   else if (awayWins.has(s)) awayWins.get(s).focus();
   else tabs.select(s);
 }
-// ⌘T, and the strip's + (there only among websites' pages and terminals): on a website's pages, another tab of it at its signed-in page (where you land once signed
+// ⌘T, and the strip's + (there only among websites' pages): on a website's pages, another tab of it at its signed-in page (where you land once signed
 // in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
 // else (an API, Home, a task), a blank tab with the address ready to type.
 function newTab() {
@@ -7523,7 +7523,8 @@ async function pageCommand(t, cmd, arg) {
     case 'choose-conns': send('choose-conns', { ws: wsNow() }); return true;
     case 'new-agent': send('agent-window', { ws: wsNow() }); return true;
     // What a workspace with no agent yet shows: null once it has one.
-    case 'ws-home': openHome(); return true;
+    // (The start page it came from is done with.)
+    case 'ws-home': openHome(); if (t && isTask(t) && !param(t, 'id') && tabs.active !== t) setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true;
     case 'ws-start': {
       const id = wsNow();
       if (!wsEmpty(id)) return null;
@@ -9587,7 +9588,7 @@ async function start() {
     // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
     // closes (passing through one and back is fine):
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/builder?\//.test(y.url) && !signInUrl(y.url))) {
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=))/.test(y.url) && !signInUrl(y.url))) {
       const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
       if (!/^https?:/.test(x.url)) continue;

@@ -963,11 +963,11 @@ function renderTabs() {
     ${t.kind === 'home' ? '' : `<button class="tabx" data-close="${esc(t.id)}" aria-label="Close tab">${ICON.x}</button>`}
   </div>`).join(''));
   if (tabShown !== S.active) { tabShown = S.active; showTab(); }
-  // The +, as ⌘T: another page of this website, another terminal, or a blank page. Nowhere else.
+  // The +, as ⌘T: another page of this website, or a blank page. Nowhere else (a server has one terminal).
   const c = S.conns.find((x) => x.id === S.src);
   const b = $('newTab');
-  b.hidden = !(S.src === 'loose' || (c && (c.kind === 'web' || c.kind === 'ssh')));
-  b.title = c && c.kind === 'ssh' ? 'New terminal (⌘T)' : 'New tab (⌘T)';
+  b.hidden = !(S.src === 'loose' || (c && c.kind === 'web'));
+  b.title = 'New tab (⌘T)';
   b.setAttribute('aria-label', b.title);
 }
 
