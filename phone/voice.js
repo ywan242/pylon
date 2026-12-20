@@ -2,12 +2,24 @@
 // Talking to Pylon from a phone: its microphone and speaker, as ui/voice.js on the Mac. The phone makes the
 // call's offer, the Mac starts it (src/voice.js) and hands back the answer; the sound itself goes straight
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
+const LISTENING = require('./listening.js');
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0;
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, heard = 0, turn = 0, awake = null;
   const set = (x) => { Object.assign(V, x); o.changed(V); };
+  // The screen stays on while they talk: asleep, the phone would end the call.
+  async function stayOn(mine) {
+    try {
+      const w = await navigator.wakeLock.request('screen');
+      if (mine !== turn) { w.release().catch(() => {}); return; }
+      awake = w;
+      // (The phone may take it back: asked for again, while the call goes on.)
+      w.addEventListener('release', () => { if (mine === turn && awake === w) { awake = null; setTimeout(() => { if (mine === turn && !document.hidden) stayOn(mine); }, 1000); } });
+    } catch (e) { /* an older phone, or one saving its battery: it sleeps as it always does */ }
+  }
   function quiet() {
     turn++;
+    if (awake) { const w = awake; awake = null; w.release().catch(() => {}); }
     clearInterval(timer); timer = null;
     if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
     if (mic) { for (const t of mic.getTracks()) t.stop(); mic = null; }
@@ -17,12 +29,25 @@ function talker(o) {
   }
   const ear = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
   const loud = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
+  // Said on the phone itself, so they know without looking; the microphone waits for that second, or the call would hear it.
+  async function cue() {
+    const t = mic.getAudioTracks()[0], c = ctx;
+    t.enabled = false;
+    try {
+      if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
+      const b = await c.decodeAudioData(Uint8Array.from(atob(LISTENING), (x) => x.charCodeAt(0)).buffer), s = c.createBufferSource();
+      s.buffer = b; s.connect(c.destination);
+      await new Promise((y) => { s.onended = y; s.start(); setTimeout(y, b.duration * 1000 + 400); });
+    } catch (e) { /* then without it */ }
+    t.enabled = true;
+  }
   // Called in the tap itself: an iPhone lets sound begin only then.
   async function start(to) {
     if (V.state === 'starting' || V.state === 'live') return;
     quiet();
     const mine = turn, still = () => mine === turn;
     set({ state: 'starting', why: '', said: null, about: null, to: to || null });
+    stayOn(mine);
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume().catch(() => {});
     audio = document.createElement('audio'); audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.hidden = true; document.body.append(audio);
@@ -37,10 +62,14 @@ function talker(o) {
       c.ontrack = (e) => { if (!still()) return; audio.srcObject = e.streams[0]; audio.play().catch(() => {}); A.it = ear(e.streams[0]); };
       c.onconnectionstatechange = () => { if (still() && c.connectionState === 'failed') stop('lost'); };
       await c.setLocalDescription(await c.createOffer());
+      const through = new Promise((y) => { c.addEventListener('connectionstatechange', () => { if (c.connectionState === 'connected') y(); }); setTimeout(y, 10000); });
       const sdp = await o.call('start', { sdp: c.localDescription.sdp, to: to ? to.id : '' });
       if (!still()) return;
       if (!sdp) throw new Error('It was stopped.');
       await c.setRemoteDescription({ type: 'answer', sdp });
+      await through; // it hears them from here on, not before
+      if (!still()) return;
+      await cue();
       if (!still()) return;
       let quietAt = 0, mumAt = 0;
       timer = setInterval(() => {
