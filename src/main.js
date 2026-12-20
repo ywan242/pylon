@@ -91,6 +91,7 @@ const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
 const { uri: appIconUri } = require('./app-icons');
 const { makeKeeper } = require('./vault-keep');
+const SCR = require('./screens'); // win, ui, note, tabs, pane and the rest are the current screen's: see there
 
 // The panel on the left, the tab strip, and the toolbar (website tabs only). Pages sit in a card
 // with rounded corners, GAP from the window's right and bottom edges.
@@ -121,16 +122,13 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standar
 
 let cards;
 let voice = null; // src/voice.js: talking to Pylon (GPT-Live through Codex)
-let win, ui, note, tabs, tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, notes, triggers, calendar, files, sheets, designs, dashboards, apps;
+let tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, apps;
 const signIns = {};
 // A task's own model and effort, as a page sent them: names only ('' is the default).
 const taskHow = (a) => ({ model: /^[\w.:\[\]\/ ()-]{0,80}$/.test(String(a.model || '')) ? String(a.model || '') : '', effort: ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(String(a.effort || '')) ? String(a.effort || '') : '' });
 const signInTabs = {}; // agent id → { url }: its sign-in page, opened in the user's browser
-let overlay = false;
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
 const NOTE_W = 320, NOTE_ASK_W = 440, NOTE_PAD = 16, NOTE_INSET = 12;
-let noteBox = { visible: false, height: 0, mode: 'modal' };
-let vbar = null, vbarBox = { visible: false, w: 0, h: 0 }; // the voice bar, over the page while voice is on (ui/voicebar.html)
 
 // This Pylon used from another Mac, and another Mac's Pylon shown here (devices.js).
 let devices = null;
@@ -530,12 +528,9 @@ function srcTabs(src) {
   const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && !String(param(t, 'id') || '').startsWith('local:') && srcOf(t) === src);
   return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
 }
-const lastTab = {}; // source → the tab last shown in it (never a task)
-let curSrc = 'home', prevSrc = 'home';
 // The page just opened gets the keyboard, so typing goes into it (a new task's box) without a click
 // first. Once for each page shown: not when the same one is drawn again, never for an agent's
 // command, and not from under a card that asks.
-let keysTo = '';
 function giveKeys(t) {
   if (!t || t.id === keysTo || t.wc.isDestroyed() || cmdScope.getStore()) return;
   if (!win || win.isDestroyed() || !inFront() || overlay || (noteBox.visible && noteBox.mode === 'modal')) return;
@@ -831,8 +826,6 @@ function ensureAssistant() {
 // With nothing else open: Assistant, in the workspace it's in; a new task's page in the others.
 function openHome() { const a = assistant(); if (a && wsOfTask(a) === wsNow()) openTask(a.id); else newTask(''); }
 const inNow = (c) => inWs(c, wsNow());
-// The Connections page's tab: all of them (''), or one workspace's.
-let connsFilter = '';
 let madeList = null;
 const madeBy = () => madeList || (madeList = new (require('./made').Made)(path.join(app.getPath('userData'), 'made.json')));
 const madeKey = (kind, ws, item) => `${kind}|${ws}|${item}`;
@@ -1174,7 +1167,7 @@ function openBundle(w) {
   B.triggers.start();
   return B;
 }
-function useWs(id) { const B = bundle(id); notes = B.notes; triggers = B.triggers; calendar = B.calendar; files = B.files; sheets = B.sheets; designs = B.designs; dashboards = B.dashboards; }
+function useWs(id) { SCR.now().apps = bundle(id); }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
 // A page of one workspace's apps (a note, a sheet, a design, a dashboard) opened for a task of a
@@ -1661,10 +1654,9 @@ function pushState() {
 }
 
 /* ---------- Layout ---------- */
-const sideHidden = () => !!settings.get('panelHidden');
+const sideHidden = () => (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
 // Hidden or shown, the page slides over the side panel (which stays where it is, under it).
 const SLIDE_MS = 240; // --d-slow
-let slide = null; // { from, to, at, timer } while it moves
 // --ease-move, cubic-bezier(0.4, 0, 0.2, 1), as the tab row beside it moves.
 function easeMove(k) {
   let a = 0, b = 1, t = k;
@@ -1680,7 +1672,7 @@ function setSideHidden(on) {
     const from = sideX();
     if (slide) clearInterval(slide.timer);
     slide = null;
-    settings.set('panelHidden', !!on);
+    if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
     let still = false;
     try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
     if (!still && win && !win.isDestroyed() && win.isVisible()) {
@@ -1729,8 +1721,6 @@ function layout() {
 // A task's page shows the page it works in beside the conversation: the task's page says where
 // (its own coordinates) and which tab, and that tab's view is laid over that spot while the task
 // is the tab on show.
-let pane = null; // { owner: the task page's tab id, tab, rect, open }
-let inPane = null; // the tab laid over it now
 function paneNow() {
   const a = tabs && tabs.active;
   if (!pane || !pane.open || !pane.rect || !a || a.id !== pane.owner || !(isTask(a) || kindOf(a) === 'files')) return null;
@@ -1773,7 +1763,6 @@ function placePane() {
 // of its own laid on top (the page is a view too, so nothing in the task's page can cover it). It's
 // the task's page in its float mode: a pill, or a card with the latest words, the plan and the
 // reply box; it says what size it wants.
-let floatView = null, floatFor = '', floatSize = { w: 0, h: 0 };
 function floatOwner() {
   const a = tabs && tabs.active;
   return pane && pane.expand && pane.rect && a && a.id === pane.owner && isTask(a) ? a : null;
@@ -1873,7 +1862,6 @@ async function behind(t) {
 // A page that isn't on screen never keeps the keyboard (loading one, or an agent's click in it, takes
 // it): it goes straight back to where the user was typing. Nor one beside a task while an agent is
 // at work in it (touched, tabs.js): the user may be writing in the reply box.
-let lastFocus = null; // the page the keyboard was on last, of those the user can see
 app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
   const t = tabs && tabs.all().find((x) => x.wc === wc);
   const agents = t && Date.now() - (t.touched || 0) < 2500;
@@ -2267,7 +2255,6 @@ function answer(id, choice, values) {
 /* An app's cards: in its page while that page is on show (the note view placed over it), waiting
    on its tab while it isn't. The tab's connection gets the orange dot meanwhile. Any app can raise
    one: prompt({ tab, … }). */
-const inNote = new Set(); // ids of app cards the note view has now
 // On show: the tab in front, or the page beside the task in front (a site signed in to there).
 const cardOnShow = (t) => !!t && (tabs.active === t || paneNow() === t);
 function syncCards() {
