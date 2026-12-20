@@ -191,7 +191,7 @@ class Home extends EventEmitter {
         if (!v.webContents || v.webContents.isDestroyed() || !v.getVisible()) continue;
         const b = v.getBounds(), wc = v.webContents, m = mine.get(wc), st = this.nav.get(wc.id) || { n: 0, url: '' };
         if (!m || !b.width || !b.height || (m.kind !== 'shell' && !/^(browser|app):/.test(st.url))) continue;
-        const it = { v: wc.id, k: m.kind, b: [x + b.x, y + b.y, b.width, b.height], r: this.o.radius(v) };
+        const it = { v: wc.id, k: m.kind, b: [x + b.x, y + b.y, b.width, b.height], r: seat.screen.run(() => this.o.radius(v)) };
         if (m.kind === 'shell') it.f = m.file; else { it.u = st.url; it.n = st.n; it.z = Math.round((wc.getZoomFactor() || 1) * 1000) / 1000; }
         this.asleep(wc);
         list.push(it);

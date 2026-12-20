@@ -1195,7 +1195,8 @@ function switchWs(id) {
   pagesHere('ws', null);
   watchDesign();
   designChanged();
-  for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close(); // a build window belongs to its workspace
+  // A build window belongs to its workspace, and is this Mac's: a device that changes workspace leaves it.
+  if (SCR.now() === SCR.here) for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close();
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   // One with nothing in it yet says how to start, on a new task's page, even while Set up has something open.
@@ -1932,13 +1933,15 @@ async function showUse(task, use) {
 // What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
 // panel opening if it was closed, while that task is what's on screen.
 // On every screen that shows the task: each has a page of its own for it (a website is this Mac's).
+// What a person opened themselves shows on their screen only.
 function beside(t, taskId) {
+  const by = SCR.asked();
   SCR.each(() => {
     const a = tabs && tabs.active;
     if (!a || !isTask(a) || param(a, 'id') !== taskId || a.wc.isDestroyed()) return;
     const x = ownOf(t, taskId);
     if (!reveal(x)) a.wc.send('page:pane', { tab: x.id, open: true });
-  });
+  }, by ? [by] : undefined);
 }
 function ownOf(t, taskId) {
   if (tabs.get(t.id) || kindOf(t) === 'web') return t;
@@ -5183,7 +5186,10 @@ function buildTabOf(id, url) {
   round(t, 0);
   return t;
 }
+// Its window is on the Mac that has everything; asked for from another one, a line there says so.
+function buildElsewhere() { if (!usedThere()) return false; toast(`App Builder opens on ${devices.name()} only.`); return true; }
 function openBuild(id, tab) {
+  if (buildElsewhere()) return null;
   const B = bundle(wsNow());
   const b = B.builds.get(id);
   if (!b) throw new Error('No such app being built.');
@@ -5261,6 +5267,7 @@ function showBuild(id, tab) {
 function buildCommand(cmd, a) {
   const B = bundle(wsNow());
   if (cmd === 'builds-list') return { list: B.builds.list().map((b) => buildRow(B, b)), conn: buildersConn() };
+  if (cmd === 'build-new' && buildElsewhere()) return null;
   if (cmd === 'build-new') { const b = B.builds.add({}); openBuild(b.id); return b; }
   if (cmd === 'build-open') { openBuild(String(a.id || a)); return true; }
   // Building a live app that isn't in App Builder yet: a draft from it, and a build for it.
@@ -8446,6 +8453,7 @@ async function command(cmd, arg) {
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
     case 'voice-level': if (voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
     case 'voice-start': {
+      if (usedThere() && !usedThere().on) throw new Error('This device isn’t connected any more.');
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       // On one Mac at a time: started here, it ends there.
       if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
@@ -9004,7 +9012,7 @@ function makeDevices() {
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
-    leave: async () => { if (voice) voice.stop(); send('voice-toggle', { stop: true }); await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
+    leave: async () => { if (voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); } await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
     there: { partition: PARTITION, bg: pageBg },
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
@@ -9488,7 +9496,7 @@ async function start() {
     // Assistant, until it's first used, is as a new agent would be: Set up may have changed which one.
     const a = ['agent', 'mode'].includes(key) && assistant();
     if (a && !a.steps.length) conns.updateTask(a.id, { [key]: settings.get(key) });
-    if (key === 'pageZoom') for (const t of tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
+    if (key === 'pageZoom') for (const t of SCR.here.tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
   });
   nativeTheme.on('updated', () => { if (win.isDestroyed()) return; win.setBackgroundColor(frameBg()); for (const t of allTabs()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); SCR.each(() => { send('prefs', prefs()); sendNote('prefs', prefs()); }); });
 
@@ -9516,7 +9524,7 @@ async function start() {
     openHome();
   }
 
-  devices.on('link', (x) => send('devices', { link: x }));
+  devices.on('link', (x) => SCR.each(() => send('devices', { link: x })));
   devices.on('notice', connectedNotice);
   // It stopped using Pylon: what it said aloud ends with it.
   devices.home.on('change', (seat) => { if (seat && !seat.on && voice && voiceAt === seat.screen) voice.stop(); });

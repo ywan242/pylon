@@ -1034,12 +1034,15 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // Waiting for an API's key: typed here, it goes straight to the vault.
     T.opts = null;
     const k = t.key;
-    if (T.keyFor !== k.title) {
-      T.keyFor = k.title;
+    // (Asked again, the words may be the same: it's another card.)
+    if (!T.heldCard && T.keyFor !== k.id) {
+      T.keyFor = k.id;
+      const old = $('keyForm'), typed = old && old.getAttribute('aria-label') === k.title ? Object.fromEntries([...old.querySelectorAll('input')].map((i) => [i.name, i.value])) : {};
       draw(`<form class="ask wide" id="keyForm" data-qid="${esc(k.id)}" role="dialog" aria-label="${esc(k.title)}">`
         + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
         + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
         + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
+      for (const i of document.querySelectorAll('#keyForm input')) if (typed[i.name]) i.value = typed[i.name];
       const first = document.querySelector('#keyForm input');
       if (first) first.focus();
     }
@@ -1048,8 +1051,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // the vault into the page; only a security code, when the card asks for one, is typed here.
     T.opts = null;
     const p = t.pay;
-    const was = 'pay:' + p.title + '|' + p.detail;
-    if (T.keyFor !== was) {
+    const was = p.id + '|' + p.title + '|' + p.detail;
+    if (!T.heldCard && T.keyFor !== was) {
       T.keyFor = was;
       const field = (f) => (f.options
         ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
