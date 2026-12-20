@@ -73,6 +73,7 @@ An iPhone keeps a web app open for days. The relay says which app it has (`/phon
 and written into `index.html`). When the person comes back to Pylon and it's another one, the page loads itself again,
 into the same conversation, once for each new one. Not while something would be lost or cut off (`inUse` in
 `phone/app.js`): writing, talking, sending, a file added, a card half answered, something open over the conversation.
+One that has waited ten minutes shows as an Update button on the list of agents, and only there.
 
 ## Changing it
 Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put

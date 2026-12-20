@@ -238,8 +238,8 @@ function opening() {
 const MARK = { needs: '<span class="dot" role="img" aria-label="Needs you"></span>', work: '<span class="car" role="img" aria-label="Working"></span>', new: '<span class="dot new" role="img" aria-label="New"></span>' };
 function drawHome() {
   const h = S.home;
-  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
-  $('.whose span').textContent = mac();
+  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
+  $('.whose span').textContent = mac(); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked. The lock screen never says what it’s about.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${g.rows.map((r) => `<button class="r d${Math.min(r.d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`).join('')}`).join('');
@@ -745,6 +745,7 @@ function voiceWho(V) {
   return who ? `${who}${to ? ` · talking to ${to}` : ''}` : to ? `Talking to ${to}` : 'Listening';
 }
 function drawVoice() {
+  drawNew();
   const box = $('#vb'), V = voice.V;
   if (!box) return;
   const home = S.page === 'home', on = V.state !== 'off';
@@ -795,7 +796,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => { picking = true; $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = true; $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   voice: () => {
     if (voice.V.state !== 'off') { voice.stop(); return; }
@@ -895,16 +896,18 @@ if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit)
 // The relay says which app it has now. Another than this one is loaded when the person comes back to Pylon, into
 // the same conversation, and never under their hands: while something would be lost or cut off, it waits.
 const here = (document.querySelector('meta[name="pylon-version"]') || { content: '' }).content;
-let newer = '', picking = false, adding = 0, front = 0, touched = 0;
+const LONG = 10 * 60000; // it has waited a while: the list says so, with a button
+let newer = '', newAt = 0, picking = false, adding = 0, front = 0, touched = 0;
 app.addEventListener('touchstart', () => { touched = Date.now(); picking = false; }, { passive: true, capture: true });
 app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = false; }, true);
-const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || voice.V.state !== 'off' || picking || adding > 0
-  || !!S.pumping || !!S.busy || S.picked.size > 0 || Object.values(S.files).some((l) => l.length) || !!S.see || !!$('.sh, .view')
+const busyNow = () => voice.V.state !== 'off' || picking || adding > 0 || !!S.pumping || !!S.busy || Object.values(S.files).some((l) => l.length);
+const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || busyNow() || S.picked.size > 0 || !!S.see || !!$('.sh, .view')
   || (S.page === 'talk' && (!S.end || (S.talk && S.talk.card && S.talk.card.k === 'code')));
 async function newest() {
   if (!here) return;
-  try { const r = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) }), v = r.ok && (await r.json()).v; if (/^[0-9a-f]{16}$/.test(v)) newer = v === here ? '' : v; } catch (e) { /* asked again later */ }
+  try { const r = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) }), v = r.ok && (await r.json()).v; if (/^[0-9a-f]{16}$/.test(v)) { newer = v === here ? '' : v; newAt = newer ? newAt || Date.now() : 0; } } catch (e) { /* asked again later */ }
 }
+const drawNew = () => { const b = $('.upd'); if (b) b.hidden = !newer || Date.now() - newAt < LONG || busyNow(); };
 function renew() {
   if (S.page === 'home' && $('.scroll')) sessionStorage.setItem('pylon-top', $('.scroll').scrollTop);
   sessionStorage.setItem('pylon-renewed', newer); location.reload();
@@ -917,6 +920,7 @@ async function cameBack() {
   if (newer && front === t && !document.hidden && touched < t && Date.now() - t < 5000 && sessionStorage.getItem('pylon-renewed') !== newer && !inUse()) renew();
 }
 setInterval(() => { if (!document.hidden) newest(); }, 20 * 60000);
+setInterval(() => { if (!document.hidden) drawNew(); }, 5000);
 
 // Back in front: what was open may have died in the phone's sleep without a word.
 let hid = 0;
