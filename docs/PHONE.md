@@ -14,7 +14,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `push`, `off`:
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page, command or path
 it can reach. A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -31,6 +31,13 @@ A message has a number of its own (`mid`). One cut off half way is sent again wi
 path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac; a note as
 HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
+
+## The website an agent is on
+`src/phone-page.js`. Pictures of the page its agent used last in this turn, one whenever the phone asks; none
+while Pylon fills in a password there, or while it's open by hand on the Mac. The phone can use it only while a
+guide waits for the user (`pyl web <conn> guide`): taps, scrolling, words in a field, a choice from a list.
+Passwords, keys, cards, and fields in another site's frame are refused, checked again before anything is typed;
+so are files, which the Mac's own window would ask for. Hand back ends the guide as its Done does, Not now as its ×.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC

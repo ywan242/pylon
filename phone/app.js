@@ -299,11 +299,21 @@ function drawTail() {
   const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
   let h = '';
   if (t.now) h += `<div class="act"><span class="dot"></span><span>${esc(t.now.text)}</span><i data-since="${t.now.since || ''}"></i></div>`;
+  const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
+  if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.who ? `<small>${esc(m.who)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">Goes when this step is done<button data-now="${esc(m.id)}">Send now</button></div>`;
   for (const m of mine) h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`;
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   $('#tail').innerHTML = h;
+  // The website's card stays the one it was: its picture doesn't blink with every step.
+  if (t.site) {
+    const b = kept1 || el(`<button class="site" id="site" data-do="site" data-c="${esc(t.site.conn)}"><span class="pg"></span><span class="ft"><span class="c"><b>${esc(t.site.name)}</b><small></small></span>${I.right}</span></button>`);
+    b.querySelector('small').innerHTML = `${t.now ? '<i class="car"></i>' : ''}${esc(doing())}`;
+    $('#sitehere').replaceWith(b);
+    if (!kept1) siteCard();
+  }
+  siteWords();
   ticks(); drawSend(); fillPics();
 }
 function ticks() {
@@ -321,13 +331,14 @@ function drawCard() {
   box.dataset.key = key; box.dataset.q = c ? c.q : '';
   if (!c) box.innerHTML = '';
   else {
-    const who = `<span>${esc(S.talk.name)} · </span>`, wait = S.busy === c.q ? 'disabled' : '';
+    const who = `<span>${esc(S.talk.name)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}`, wait = S.busy === c.q ? 'disabled' : '';
     let h = `<div class="ask"><div class="in"><div class="q">${who}${esc(c.title)}</div>${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
     if (c.k === 'question' && !S.done) h += `<div class="ops">${c.options.map((o, i) => `<button class="op${S.picked.has(i) ? ' on' : ''}" data-op="${i}" ${c.multi ? `aria-pressed="${S.picked.has(i)}"` : ''} ${wait}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
     h += '</div>';
     if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
-    else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
+    else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
     else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
+    else if (c.k === 'page') h += `<div class="bs"><button class="bt soft" data-do="pagenot" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="site">Open the page</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     box.innerHTML = h + '</div>';
   }
@@ -372,8 +383,10 @@ async function shrink(f) {
     return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
   } catch (e) { return f; }
 }
+const FILES = 20; // in one message: what the Mac takes
 async function attach(list) {
-  const id = S.talk.id;
+  const id = S.talk.id, room = FILES - (S.files[id] || []).length;
+  if (list.length > room) { drop(`Up to ${FILES} files in one message.`); list = list.slice(0, Math.max(0, room)); }
   for (const f0 of list) {
     const f = await shrink(f0);
     if (f.size > 50 * 1024 * 1024) { drop(`${f.name} is over 50 MB.`); continue; }
@@ -410,14 +423,18 @@ async function pump() {
             for (let i = 0; i === 0 || i < f.data.byteLength; i += PIECE) await call('file', { f: id, first: !i, last: i + PIECE >= f.data.byteLength, name: f.name, type: f.type, d: b64(f.data.slice(i, i + PIECE)) });
           }
           const r = await call('say', { id: m.id, mid: m.mid, text: m.text, q: m.q, files: ids });
-          if (!r || !r.files || again) break;
+          if (!r || !r.files) break;
+          if (again) throw new Error('Those files didn’t arrive. Send it again.');
         }
         end = true;
       } catch (e) {
         if (!S.up || /connection was lost|Disconnected/.test(e.message)) break; // it waits, and goes when the Mac is back
         end = true;
         drop(e.message);
-        if (!S.drafts[m.id] && m.text) { S.drafts[m.id] = m.text; saveDrafts(); if (S.page === 'talk' && S.talk.id === m.id && !draft()) { $('#text').value = m.text; grow(); } }
+        // Back in the box, words and files: nothing written is lost.
+        S.drafts[m.id] = [m.text, S.drafts[m.id]].filter(Boolean).join('\n'); saveDrafts();
+        S.files[m.id] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[m.id] || []);
+        if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
         S.out = S.out.filter((x) => x !== m);
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
@@ -455,8 +472,9 @@ function closeSee() { const b = $('.see'); if (b) b.remove(); S.see = null; }
 function drawSee() {
   const x = history.state && history.state.see;
   if (!x) { closeSee(); return; }
-  if (S.see && S.see.x.key === x.key && S.see.x.to === x.to) return;
+  if (S.see && (x.site ? S.see.site : S.see.x.key === x.key && S.see.x.to === x.to)) return;
   closeSee();
+  if (x.site) { openSite(); return; }
   S.see = { x, part: 0, want: 0, n: 0 };
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
@@ -518,17 +536,26 @@ async function openFile() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 // Two fingers, or two taps: closer, where they are. What's in it is as wide as that says, and slides by itself.
-function zoomer(box, inner) {
-  let z = 1, was = null, tapAt = 0, tap = null;
+// o: { side: what's left free at its sides, tap(x, y): one tap there, past(by): dragged on when there's no more to slide }
+function zoomer(box, inner, o) {
+  o = o || {};
+  const side = o.side === undefined ? 32 : o.side;
+  let z = 1, y0 = 0, late = 0, used = 0, was = null, tapAt = 0, tap = null;
   const to = (n, x, y) => { // x, y: the point of the box that stays under the fingers
     const r = box.getBoundingClientRect(), k = Math.min(8, Math.max(1, n)), px = (box.scrollLeft + x - r.left - inner.offsetLeft) / inner.offsetWidth, py = (box.scrollTop + y - r.top - inner.offsetTop) / inner.offsetHeight;
-    z = k; inner.style.width = z === 1 ? '' : `calc((100% - 32px) * ${z})`;
+    z = k; inner.style.width = z === 1 ? '' : side ? `calc((100% - ${side}px) * ${z})` : `${z * 100}%`;
     box.scrollLeft = px * inner.offsetWidth + inner.offsetLeft - (x - r.left); box.scrollTop = py * inner.offsetHeight + inner.offsetTop - (y - r.top);
   };
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2], far = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  box.addEventListener('touchstart', (e) => { tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; if (e.touches.length === 2) was = { d: far(e.touches), z, m: mid(e.touches) }; }, { passive: true });
+  box.addEventListener('touchstart', (e) => { used = Date.now(); y0 = e.touches[0].clientY; tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; if (e.touches.length === 2) was = { d: far(e.touches), z, m: mid(e.touches) }; }, { passive: true });
   box.addEventListener('touchmove', (e) => {
     if (tap && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 10) tap = null;
+    used = Date.now();
+    if (e.touches.length === 1 && o.past && !was) {
+      const y = e.touches[0].clientY, by = y0 - y;
+      if (by > 0 ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0) o.past(by, (e.touches[0].clientX - inner.getBoundingClientRect().left) / inner.offsetWidth, (y - inner.getBoundingClientRect().top) / inner.offsetHeight);
+      y0 = y;
+    }
     if (e.touches.length !== 2 || !was) return;
     e.preventDefault();
     const m = mid(e.touches);
@@ -540,10 +567,122 @@ function zoomer(box, inner) {
     if (e.touches.length < 2) was = null;
     if (!tap || e.touches.length) return;
     const p = e.changedTouches[0], now2 = Date.now();
-    if (now2 - tapAt < 320) { e.preventDefault(); to(z > 1.05 ? 1 : 2.5, p.clientX, p.clientY); tapAt = 0; } else tapAt = now2;
+    if (now2 - tapAt < 320) { e.preventDefault(); to(z > 1.05 ? 1 : 2.5, p.clientX, p.clientY); tapAt = 0; clearTimeout(late); } else { tapAt = now2; if (o.tap) { e.preventDefault(); one1(p.clientX, p.clientY); } }
   });
+  const one1 = (x, y) => { const r = inner.getBoundingClientRect(), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height; used = Date.now(); clearTimeout(late); if (fx >= 0 && fx < 1 && fy >= 0 && fy < 1) late = setTimeout(() => o.tap(fx, fy), 280); }; // (what was there when it was tapped: it may slide meanwhile)
+  if (o.tap) box.addEventListener('click', (e) => { if (e.detail === 1) one1(e.clientX, e.clientY); else clearTimeout(late); }); // (a mouse)
   box.addEventListener('dblclick', (e) => to(z > 1.05 ? 1 : 2.5, e.clientX, e.clientY)); // (a mouse: an iPad's)
   box.addEventListener('gesturestart', (e) => e.preventDefault());
+  return {
+    get z() { return z; },
+    // Goes to a part of it (0 to 1), closer if n says so; not while it's being looked around in.
+    show(fx, fy, n) {
+      if (Date.now() - used < 5000) return;
+      if (n) { z = n; inner.style.width = side ? `calc((100% - ${side}px) * ${z})` : `${z * 100}%`; }
+      if (z > 1.05) box.scrollTo({ left: inner.offsetLeft + fx * inner.offsetWidth - box.clientWidth / 2, top: inner.offsetTop + fy * inner.offsetHeight - box.clientHeight / 2, behavior: n ? 'auto' : 'smooth' });
+    },
+  };
+}
+
+/* ---------- The website an agent is on (src/phone-page.js) ---------- */
+// Pictures of it, one asked for when the last has come. Only while it waits for the user there can it be used from here.
+const mineNow = () => !!(S.talk && S.talk.card && S.talk.card.k === 'page' && !S.done);
+const doing = () => (S.talk.now ? S.talk.now.text : S.talk.status === 'needs' ? 'Waiting for you' : '');
+const pageCall = (does, a) => call('page', Object.assign({ id: at(), does }, a));
+// Its card in the conversation: a small one, again every few seconds.
+async function siteCard() {
+  const b = $('#site');
+  if (!b || document.hidden || !S.up || S.see || S.siteBusy) return;
+  S.siteBusy = true;
+  try {
+    const r = await pageCall('look', { have: b.dataset.is || '' });
+    if (b.isConnected && r.src) { b.dataset.is = r.is; const i = new Image(); i.alt = ''; i.src = r.src; b.querySelector('.pg').replaceChildren(i); } else if (b.isConnected && r.why) { b.dataset.is = ''; b.querySelector('.pg').textContent = r.why; }
+  } catch (e) { /* the next one */ } finally { S.siteBusy = false; }
+}
+setInterval(siteCard, 3000);
+function openSite() {
+  const V = S.see = { x: { site: true }, site: true, is: '', used: false };
+  app.append(el(`<div class="see st" role="dialog" aria-label="${esc((S.talk.site || {}).name || 'Website')}"><div class="tb"><button class="ib" data-do="siteback" aria-label="Back">${I.back}</button><span class="t2"><b></b><small></small></span></div><div class="lk v-site"><div class="zm"></div><span class="spin"></span></div><div class="bot"></div></div>`));
+  let by = 0, at0 = [0.5, 0.5], t = 0;
+  V.zoom = zoomer($('.lk'), $('.zm'), { side: 0, tap: (x, y) => { if (mineNow()) siteTap(V, x, y); }, past: (d, x, y) => {
+    if (!mineNow()) return;
+    by += d; at0 = [x, y];
+    if (!t) t = setTimeout(() => { t = 0; const n = by / V.zoom.z * ((V.vw || 800) / $('.lk').clientWidth); by = 0; V.used = true; pageCall('scroll', { x: at0[0], y: at0[1], by: n }).then(() => soonSite(V, 60)).catch(() => {}); }, 90);
+  } });
+  siteWords(); siteLoop(V);
+}
+const soonSite = (V, ms) => { clearTimeout(V.t); V.t = setTimeout(() => siteLoop(V), ms); };
+async function siteLoop(V) {
+  if (S.see !== V) return;
+  if (V.busy) { V.again = true; return; }
+  if (document.hidden || !S.up) { soonSite(V, 1000); return; }
+  V.busy = true;
+  let r = null;
+  try { r = await pageCall('look', { big: true, have: V.is }); } catch (e) { /* lost: again when it's back */ }
+  V.busy = false;
+  if (S.see !== V) return;
+  if (r && r.none) { if (!V.over) { V.over = true; $('.see .bot').dataset.over = '1'; siteWords(); } soonSite(V, 1500); return; }
+  if (r) {
+    V.over = false; V.name = r.name; V.vw = r.vw;
+    const z = $('.see .zm'), first = !V.is, sp = $('.see .lk > .spin');
+    if (sp) sp.remove();
+    const why = $('.see .why'); if (why) why.remove();
+    if (r.why) { V.is = ''; z.replaceChildren(); $('.see .lk').append(el(`<div class="one why"><p>${esc(r.why)}</p></div>`)); }
+    else if (r.src) {
+      const i = new Image(); i.alt = ''; i.src = r.src;
+      await Promise.race([i.decode().catch(() => {}), new Promise((ok) => setTimeout(ok, 400))]); // (no blink between two)
+      if (S.see !== V) return;
+      V.is = r.is; z.replaceChildren(i);
+    }
+    // Close up at what to tap; then along with the agent.
+    if (r.at && !r.why) { const k = r.at.map((n) => n.toFixed(2)).join(); if (k !== V.at) { V.at = k; V.zoom.show(r.at[0], r.at[1], first && mineNow() ? 2.4 : 0); } }
+    siteWords();
+  }
+  soonSite(V, V.again ? 60 : 500); V.again = false;
+}
+// What's said around it: whose it is now, and what's asked.
+function siteWords() {
+  const V = S.see, t = S.talk, b = $('.see.st');
+  if (!V || !V.site || !b || !t) return;
+  const mine = mineNow(), n = V.name || (t.site || {}).name || 'Website';
+  b.classList.toggle('mine', mine);
+  b.querySelector('.tb b').textContent = mine ? 'You’re in control' : n;
+  b.querySelector('.tb small').textContent = mine ? `${n} · ${t.name} waits` : 'Website · View only';
+  const key = JSON.stringify([mine, V.field || 0, V.over || 0, mine ? [t.card.title, t.card.detail] : [doing(), t.status, t.working]]), bot = b.querySelector('.bot');
+  if (bot.dataset.key === key) return;
+  bot.dataset.key = key;
+  const f = V.field;
+  if (mine && f) {
+    const kind = { code: 'text', datetime: 'text' }[f.type] || f.type || 'text';
+    bot.innerHTML = `<div class="ft"><span>${esc(f.name || 'Write here')}</span><button data-do="sitetype">Done</button></div>${f.lines ? '<textarea id="field" rows="3"></textarea>' : `<input id="field" type="${esc(kind)}" ${f.type === 'code' ? 'inputmode="numeric" autocomplete="one-time-code"' : 'autocomplete="off"'} ${f.type === 'email' ? 'autocapitalize="off"' : ''} enterkeyhint="done">`}`;
+    const i = $('#field'); i.value = f.value; i.focus();
+  } else if (mine) bot.innerHTML = `<p>${t.card.detail && !/^On /.test(t.card.detail) ? esc(t.card.detail) : esc(t.card.title)}</p><button class="bt p big" data-do="siteback1">Hand back to ${esc(t.name)}</button>`;
+  else bot.innerHTML = `<div class="who">${mark(t.name)}<span class="c"><b>${esc(t.name)}</b><small>${t.now ? '<i class="car"></i>' : ''}${esc(V.over ? (t.now ? t.now.text : 'It has gone on from this page') : doing())}</small></span>${t.status === 'running' && t.working ? `<button class="bt" data-do="stop">${I.stop}Stop</button>` : ''}</div>`;
+}
+async function siteTap(V, x, y) {
+  V.used = true; V.field = null; siteWords();
+  const r0 = $('.see .zm').getBoundingClientRect(), dot = el('<i class="tapped"></i>');
+  dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`; $('.see .zm').append(dot); setTimeout(() => dot.remove(), 600);
+  let r;
+  try { r = await pageCall('tap', { x, y }); } catch (e) { drop(e.message); return; }
+  if (S.see !== V || !r0) return;
+  if (r.kind === 'no') drop(r.why);
+  else if (r.kind === 'text') { V.field = r; siteWords(); }
+  else if (r.kind === 'choose') { closeSheet(); app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div><h3>${esc(r.name || 'Choose one')}</h3><div class="chs">${r.options.map((c, i) => `<button class="sr" data-choose="${i}" ${c.off ? 'disabled' : ''}><span>${esc(c.text)}</span>${i === r.at ? I.tick() : ''}</button>`).join('')}</div></div>`)); V.pick = [x, y]; }
+  soonSite(V, 60);
+}
+async function siteType() {
+  const V = S.see, i = $('#field');
+  if (!V || !i) return;
+  const text = i.value;
+  i.blur(); V.field = null; siteWords();
+  try { const r = await pageCall('type', { text }); if (r.kind === 'no') drop(r.why); } catch (e) { drop(e.message); }
+  soonSite(V, 60);
+}
+async function handBack(leaveIt) {
+  const V = S.see;
+  if (mineNow() && (V.used || !leaveIt)) { try { await pageCall('back', { q: S.talk.card.q }); } catch (e) { drop(e.message); return; } }
+  history.back();
 }
 
 /* ---------- The Mac's name, tapped ---------- */
@@ -568,7 +707,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, attach: () => $('#file').click(), send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
@@ -591,6 +730,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
   if ((b = q('[data-see]'))) { see(b.dataset.see, (b.querySelector('b') || b.querySelector('span')).textContent); return; }
+  if ((b = q('[data-choose]'))) { const V = S.see; closeSheet(); if (V && V.pick) pageCall('choose', { x: V.pick[0], y: V.pick[1], n: Number(b.dataset.choose) }).then((ok) => { if (!ok) drop('That list isn’t there any more. Tap it again.'); soonSite(V, 60); }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }
   if ((b = q('[data-tab]'))) { seePart(Number(b.dataset.tab)); return; }
   if ((b = q('[data-pic]'))) showBig(b.dataset.pic);
@@ -599,6 +739,7 @@ app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
+app.addEventListener('keydown', (e) => { if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
 app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; attach(l); } });
 
 /* ---------- The phone itself ---------- */

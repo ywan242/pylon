@@ -100,19 +100,21 @@ function itemsOf(t, want) {
 function cardOf(t, mac) {
   const a = t.ask;
   if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '' })), multi: !!a.multi };
-  if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: cut(a.detail, 4000), mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky };
+  if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky };
   const NEVER = 'Keys, passwords and cards are never typed on a phone.';
   if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
+  // A step on a page, for the user: done there, or from here.
+  if (t.guide) { const g = t.guide, l = g.steps.map((x, i) => (g.done[i] ? '' : g.steps.length > 1 ? `${i + 1}. ${x}` : x)).filter(Boolean); return { q: g.id, k: 'page', title: g.title || (g.steps.length > 1 ? `Your turn on ${g.name}` : g.steps[0]), detail: cut(g.steps.length > 1 || g.title ? l.join('\n') : `On ${g.name}.`, 1200), no: 'Not now' }; }
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
 function talkOf(t, want, mac) {
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })) }, itemsOf(t, want));
 }
-const WAITS = { approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment' };
+const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment' };
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
@@ -135,7 +137,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
-//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), keep(device), off(device), pushKeys() }
+//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -144,8 +146,10 @@ class Phones extends EventEmitter {
     setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000).unref();
   }
   using() { return [...this.all.values()].filter((p) => p.inUse()); }
+  // On someone's screen, also one that's only watched.
+  open() { return [...this.all.values()].filter((p) => p.on && p.link.isOpen); }
   // Whether one shows this conversation now: it isn't unread then.
-  shows(id) { return this.using().some((p) => p.talk === id); }
+  shows(id) { return this.open().some((p) => p.talk === id); }
 
   add(d) {
     const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
@@ -172,6 +176,12 @@ class Phones extends EventEmitter {
     const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
     l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
     l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
+    // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
+    l.handle('page', did((a) => {
+      may(a.id);
+      const does = ['look', 'tap', 'scroll', 'type', 'choose', 'back'].includes(a.does) ? a.does : 'look';
+      return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not });
+    }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
@@ -192,8 +202,8 @@ class Phones extends EventEmitter {
 
   /* ---------- What changed, to those looking ---------- */
   tell() {
-    if (this.soon || !this.using().length) return;
-    this.soon = setTimeout(() => { this.soon = null; for (const p of this.using()) this.send(p); }, SOON);
+    if (this.soon || !this.open().length) return;
+    this.soon = setTimeout(() => { this.soon = null; for (const p of this.open()) this.send(p); }, SOON);
   }
   send(p) {
     if (!p.on || !p.link.isOpen) return;
@@ -218,7 +228,7 @@ class Phones extends EventEmitter {
     p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
   }
   // A card answered: the other phones that show it say where, for a moment.
-  answered(id, q, by, not) { for (const p of this.using()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
+  answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
 
   // A notification on every phone that takes them: who, and what it wants. Never what it's about: a lock screen shows it.
   wants() { return [...this.all.values()].some((p) => p.d.push); }
@@ -240,7 +250,7 @@ class Phones extends EventEmitter {
     x.size += d.length; x.parts.push(d);
     if (x.size > FILE_MAX) { p.files.delete(f); throw new Error(`${x.name} is over 50 MB.`); }
     if (a.last) { x.path = this.o.save(x.name, x.type, Buffer.concat(x.parts)); x.parts = []; }
-    while (p.files.size > 40) p.files.delete(p.files.keys().next().value);
+    while (p.files.size > 100) p.files.delete(p.files.keys().next().value);
     return true;
   }
   // mid: the message's own number. One said again (its answer was lost on the way) isn't said twice, over a new start of Pylon too.

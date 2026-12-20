@@ -3,6 +3,7 @@
 // page at a time, as pictures drawn here; a note and text set for reading; a sheet as it shows. View only.
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const path = require('path');
 const { exportDesign } = require('./design-export');
 const { Book, load } = require('./sheets');
@@ -51,12 +52,14 @@ async function artboard(store, item, b, csp) {
 // PDF.js in a window nobody sees, kept for a while: the next page comes at once.
 let pdf = null;
 function pdfDone() { const p = pdf; pdf = null; if (p) { clearTimeout(p.timer); p.o.unlend(p.url); if (!p.w.isDestroyed()) p.w.destroy(); } }
-async function pdfPage(o, file, n) {
-  const st = fs.statSync(file), key = `${file}|${st.mtimeMs}|${st.size}`;
+// One at a time: two phones can ask for two.
+let turn = Promise.resolve();
+function pdfPage(o, file, key, n) { const p = turn.then(() => pdfDraw(o, fs.readFileSync(file), key, n)); turn = p.catch(() => {}); return p; }
+async function pdfDraw(o, data, key, n) {
   if (pdf && pdf.key !== key) pdfDone();
   if (!pdf) {
     const { BrowserWindow } = require('electron');
-    const w = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, partition: o.partition } }), url = o.lend(file);
+    const w = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, partition: o.partition } }), url = o.lend(data);
     const p = pdf = { o, key, w, url, pages: w.loadURL('browser://file/pdfpic.html').then(() => w.webContents.executeJavaScript(`openPdf(${JSON.stringify(url)})`)) };
     p.pages.catch(() => { if (pdf === p) pdfDone(); });
   }
@@ -91,8 +94,8 @@ function table(book, tab, want) {
 }
 async function sheetFile(file) { const b = new Book(file); await load(b); b.recalc(); return b; }
 
-// x: { kind: 'design', store, item, board } | { kind: 'note', store, item } | { kind: 'sheet', store, item } | { kind: 'file', file, name }
-// part: the artboard, page or tab; want: rows. o: { csp(html), partition, lend(file) → an address for it, unlend(address), picture(file) → a data URL }
+// x: { kind: 'design', store, item, board } | { kind: 'note', store, item } | { kind: 'sheet', store, item } | { kind: 'file', file, root, name }
+// part: the artboard, page or tab; want: rows. o: { csp(html), partition, copy(x, fn) → fn with a copy of the file, checked, lend(data) → an address for a PDF, unlend(address), picture(file) → a data URL }
 async function view(x, part, want, o) {
   part = Math.max(0, part | 0);
   if (x.kind === 'design') {
@@ -103,12 +106,17 @@ async function view(x, part, want, o) {
   }
   if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text) }; }
   if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
-  const file = x.file, ext = extOf(file), size = fs.statSync(file).size, type = TYPE[ext] || ext.toUpperCase() || 'File', head = { name: x.name, type, size };
-  if (ext === 'pdf') return Object.assign({ v: 'pic', label: '' }, head, await pdfPage(o, file, part));
-  if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src: o.picture(file) }, head, { type: 'Picture' });
-  if (ext === 'md') return Object.assign({ v: 'text', html: reading(fs.readFileSync(file, 'utf8')) }, head);
-  if (PLAIN.has(ext) && size < 5e6) { const t = fs.readFileSync(file, 'utf8'); return Object.assign({ v: 'text', plain: t.slice(0, TEXT), cut: t.length > TEXT }, head); }
-  if (['csv', 'tsv', 'xlsx', 'xlsm', 'xls'].includes(ext) && size < 10e6) return Object.assign({ v: 'sheet' }, head, table(await sheetFile(file), part, want));
-  return Object.assign({ v: 'file' }, head); // the phone opens it itself
+  const ext = extOf(x.file), file = { name: x.name, type: TYPE[ext] || ext.toUpperCase() || 'File' };
+  return o.copy(x, async (f) => {
+    const size = fs.statSync(f).size, head = Object.assign(file, { size });
+    try {
+      if (ext === 'pdf') return Object.assign({ v: 'pic', label: '' }, head, await pdfPage(o, f, `${x.file}|${crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')}`, part));
+      if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) { const src = o.picture(f); if (src) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src }, head, { type: 'Picture' }); }
+      if (ext === 'md') return Object.assign({ v: 'text', html: reading(fs.readFileSync(f, 'utf8')) }, head);
+      if (PLAIN.has(ext) && size < 5e6) { const t = fs.readFileSync(f, 'utf8'); return Object.assign({ v: 'text', plain: t.slice(0, TEXT), cut: t.length > TEXT }, head); }
+      if (['csv', 'tsv', 'xlsx', 'xlsm', 'xls'].includes(ext) && size < 10e6) return Object.assign({ v: 'sheet' }, head, table(await sheetFile(f), part, want));
+    } catch (e) { console.error('A file for a phone:', e.message); }
+    return Object.assign({ v: 'file' }, head); // the phone opens it itself, also one that can't be drawn here
+  });
 }
 module.exports = { view, reading, table, pdfDone };

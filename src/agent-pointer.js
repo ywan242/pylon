@@ -87,7 +87,7 @@ const WORLD = 'pyl-pointer';
 const call = (t, expr) => t.evalIsolated(`(${SCRIPT}, window.__pylPointer.${expr})`, WORLD).catch(() => {});
 
 module.exports = {
-  move: (t, x, y, who) => call(t, `move(${+x || 0}, ${+y || 0}, ${JSON.stringify(String(who || 'Agent').slice(0, 40))})`),
+  move: (t, x, y, who) => { try { const b = t.view.getBounds(), z = t.wc.getZoomFactor(); t.agentSpot = { at: Date.now(), to: [x * z / b.width, y * z / b.height] }; } catch (e) { /* no view */ } return call(t, `move(${+x || 0}, ${+y || 0}, ${JSON.stringify(String(who || 'Agent').slice(0, 40))})`); },
   click: (t, x, y) => call(t, `click(${+x || 0}, ${+y || 0})`),
   field: (t) => call(t, 'field()'),
   keys: (t, text) => call(t, `keys(${JSON.stringify(String(text).slice(0, 30))})`),

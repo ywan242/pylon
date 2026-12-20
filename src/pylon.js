@@ -1214,6 +1214,7 @@ function makePylon(o) {
     return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press });
   }
 
+  const guides = new Map(); // task → the guide the user is at now: { id, tab, conn, name, title, steps, done, end: how it was ended elsewhere (a phone, a message) }
   const guided = new Map(); // tab → the steps of a guide cut short that were done
   async function guideUser(conn, argv, who, ctx) {
     const USAGE = `pyl web ${conn.id} guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "<title>"]`;
@@ -1262,6 +1263,8 @@ function makePylon(o) {
       if (JSON.stringify(l) !== offs) { offs = JSON.stringify(l); await within(main.run(GUIDE.avoid(l)), 2000); }
     };
     if (frames.length) await keepOff();
+    const G = { id: require('crypto').randomBytes(6).toString('hex'), tab, conn: conn.id, name: conn.name, title, steps: steps.map((s) => s.say), done: was.slice(), end: '' };
+    if (ctx.task) guides.set(ctx.task, G);
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
     let last = { done: was.slice() }, end = '', goneFor = 0, told = last.done.join();
@@ -1272,6 +1275,7 @@ function makePylon(o) {
       if (Date.now() - t0 < 100 && seen[0] === false) await sleep(ms); // loading
       if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
       if (tab.wc.isDestroyed()) { end = 'gone'; break; }
+      if (G.end) { if (seen[0] && seen[0].done) last = { done: seen[0].done.slice() }; end = G.end; await stopAll(); break; }
       const st = seen[0];
       if (st === false) continue; // loading
       if (!st) { end = 'moved'; break; }
@@ -1290,8 +1294,8 @@ function makePylon(o) {
       }
       if (st.closed) { last = { done }; end = 'closed'; break; }
       if (st.said) { last = { done }; end = done.every(Boolean) ? 'done' : 'said'; break; }
-      if (done.join() !== told) { told = done.join(); for (const p of [main].concat(frames)) { await within(p.run(GUIDE.sync(done)), 2000); } }
-      last = { done };
+      if (done.join() !== told) { told = done.join(); G.done = done; if (ctx.task) conns.updateTask(ctx.task, {}); for (const p of [main].concat(frames)) { await within(p.run(GUIDE.sync(done)), 2000); } }
+      last = { done }; G.done = done;
       if (frames.length) await keepOff();
       if (done.every(Boolean)) { end = 'done'; break; }
       // The steps left went from the page and stayed gone (about 2 s): the page did them itself.
@@ -1299,6 +1303,7 @@ function makePylon(o) {
       if (gone && ++goneFor >= (frames.length ? 7 : 3)) end = 'went';
       else if (!gone) goneFor = 0;
     }
+    if (guides.get(ctx.task) === G) guides.delete(ctx.task);
     if (ctx.onResume) ctx.onResume();
     const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${left[i] ? ': not touched (it was already filled in or ticked when the guide began). Check that it\'s as you wanted' : d[i] ? ' ✓' : ''}`).join('\n');
     // The frames' rings go now; the note (in the tab) finishes on its own.
@@ -4251,7 +4256,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

@@ -75,6 +75,7 @@ const { loadHtml } = require('./draw-page');
 const SHS = require('./sheet-share');
 const DX = require('./design-export');
 const PV = require('./phone-view');
+const PP = require('./phone-page');
 const TRIG = require('./triggers');
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
@@ -2380,22 +2381,28 @@ function notifyAway(title, body, taskId) {
 /* On the phone, when nobody is at a Mac: a task that needs the user, and one they asked for that finished.
    What needs them while they're there is said once they've left, if it still does. */
 const PING_IDLE = 60000, pings = new Map(); // task id → { done, at }
-const PING = { approval: 'Needs your approval', question: 'Has a question', key: 'Needs a key', pay: 'Needs you to pay', 'sign-in': 'Needs you to sign in', manual: 'Needs you to sign in' };
+const PING = { approval: 'Needs your approval', question: 'Has a question', key: 'Needs a key', pay: 'Needs you to pay', 'sign-in': 'Needs you to sign in', manual: 'Needs you to sign in', guide: 'Needs you on a page' };
 const macLeft = () => Math.min(macIdle(), ...devices.home.using().map((s) => Date.now() - s.used)) >= PING_IDLE;
+const owed = new Set(); // tasks that ended while an agent they gave the job to was still at it: the answer comes later
 function pingLater(t, done) {
   if (!devices || !devices.phones.wants() || t.hidden || t.improve || t.archived) return;
-  if (done && (!macLeft() || ([...t.steps].reverse().find((s) => s.kind === 'you') || {}).from)) return;
-  pings.set(t.id, { done, at: Date.now() });
-  pingNow();
+  if (!done) { pings.set(t.id, Date.now()); pingNow(); return; }
+  const steps = t.steps || [], i = steps.map((s) => s.kind).lastIndexOf('you');
+  if (steps.slice(i + 1).some((s) => s.kind === 'sent' && s.to && ['running', 'needs'].includes((conns.task(s.to.id) || {}).status)) && (owed.has(t.id) || !(steps[i] || {}).from)) { owed.add(t.id); return; }
+  const asked = owed.delete(t.id) || !(steps[i] || {}).from;
+  // Said at once or not at all: at the Mac, or with Pylon open on a phone, they see it there.
+  if (asked && macLeft() && !devices.phones.using().length) pingOut(t, t.status === 'failed' ? 'Couldn’t finish' : 'Has finished');
 }
+// (A one-off task's name is made of what was asked: not for a lock screen.)
+const pingOut = (t, text) => devices.phones.ping({ id: t.id, name: t.kind === 'agent' ? taskName(t).slice(0, 60) : 'A task', text, n: conns.tasks.filter((x) => x.status === 'needs' && !x.hidden && !x.archived).length });
 function pingNow() {
-  for (const [id, p] of pings) {
-    const t = conns.task(id), now = t && (p.done ? t.unseen && (t.status === 'done' || t.status === 'failed') : t.status === 'needs');
-    if (!now) { pings.delete(id); continue; }
+  for (const [id, at] of pings) {
+    const t = conns.task(id);
+    if (!t || t.status !== 'needs') { pings.delete(id); continue; }
     // (A sign-in is tried without them first. And a phone in use shows it itself.)
-    if (!macLeft() || devices.phones.using().length || (!p.done && /sign-in/.test(t.waiting) && Date.now() - p.at < 30000)) continue;
+    if (!macLeft() || devices.phones.using().length || (/sign-in/.test(t.waiting) && Date.now() - at < 30000)) continue;
     pings.delete(id);
-    devices.phones.ping({ id, name: taskName(t).slice(0, 60), text: p.done ? (t.status === 'failed' ? 'Couldn’t finish' : 'Has finished') : PING[t.waiting] || 'Needs you', n: conns.tasks.filter((x) => x.status === 'needs' && !x.hidden && !x.archived).length });
+    pingOut(t, PING[t.waiting] || 'Needs you');
   }
 }
 setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
@@ -4430,6 +4437,7 @@ function queueNow(id) {
   r.stop(true);
 }
 function sendNow(id, qid) {
+  if (!((conns.task(id) || {}).queue || []).some((m) => m.id === qid)) return false; // it went already (a second tap)
   const r = taskRunners.get(id);
   if (r && r.busy) { sendNowAt.set(id, qid); r.stop(true); return true; }
   return sendQueued(id, qid);
@@ -4619,6 +4627,8 @@ function replyTask(task, text, files, more) {
   files = files || [];
   for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
+  const g = pylon && pylon.guideOf(task.id);
+  if (g) g.end = 'closed';
   if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
   if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
@@ -4667,40 +4677,71 @@ const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
-    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title }, thingNow: thingsNow(t) });
+    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title }, thingNow: thingsNow(t), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
+// The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
+function phoneSite(t) {
+  if (!['running', 'needs'].includes(t.status) || !pylon) return null;
+  const g = pylon.guideOf(t.id), l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.agentNote && x.agentNote.task === t.id && x.agentNote.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.agentNote.at - a.agentNote.at);
+  const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
+  return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name } : null;
+}
+const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), marks: (t) => t.evalIsolated(require('./page-guide').at(), 'pylon-tools'), said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
 const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
+// A file of it: { file, root: the folder it must really be in, below which nothing is a link }.
 function phoneFile(t, s, n) {
-  if (s.kind === 'files') return shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(t.id, s.names[n]) : '';
+  if (s.kind === 'files') { const p = shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(t.id, s.names[n]) : ''; return p ? { file: p, root: path.dirname(pylon.taskDir(t.id)) } : null; }
   const p = inAtt((s.files || [])[n]);
-  // (Not a link to somewhere else.)
-  return p && KEEP.real(p) === path.join(KEEP.real(path.dirname(p)), path.basename(p)) ? p : '';
+  return p ? { file: p, root: staged(p) ? ATT_DIR : path.dirname(path.dirname(path.dirname(p))) } : null;
 }
-function phonePic(id, at, n, what, big) {
+// Opened for a phone. Pylon reads it, not the agent whose folder it's in: it must be the file itself, checked
+// on the one that was opened, so one swapped for a link meanwhile isn't read. fn(fd, size); from here on only what was read is used.
+function phoneOpen({ file, root }, fn) {
+  const gone = () => { throw new Error('That isn’t there any more.'); };
+  let fd;
+  try { fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch (e) { gone(); }
+  try {
+    const st = fs.fstatSync(fd), at = path.join(KEEP.real(root), path.relative(root, file));
+    if (!st.isFile() || KEEP.real(file) !== at) gone();
+    const is = fs.lstatSync(at);
+    if (is.ino !== st.ino || is.dev !== st.dev) gone();
+    return fn(fd, st.size);
+  } finally { fs.closeSync(fd); }
+}
+// A copy of it in a folder of Pylon's own, for what can only read a path (pictures, sheets); gone after.
+async function phoneCopy(x, fn) {
+  const dir = fs.mkdtempSync(path.join(app.getPath('userData'), 'phone-'));
+  try {
+    const to = path.join(dir, 'file' + path.extname(x.file).toLowerCase());
+    phoneOpen(x, (fd, size) => { if (size > 50 * 1024 * 1024) throw new Error(`It’s over 50 MB. Open it on ${devices.name()}.`); fs.writeFileSync(to, fs.readFileSync(fd)); });
+    return await fn(to);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+async function phonePic(id, at, n, what, big) {
   const t = phoneMay(id), s = t && phoneAt(t, at);
   if (!s) return '';
   if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
-  const shown = phoneFile(t, s, n);
-  return shown && IMG_EXT.test(shown) ? attachThumb(shown, big ? 2000 : 640) : '';
+  const x = phoneFile(t, s, n);
+  return x && IMG_EXT.test(x.file) ? phoneCopy(x, (f) => attachThumb(f, big ? 2000 : 640)) : '';
 }
 // One of them, looked at (phone-view.js). what: a thing, a file, or a link to a design in the words there (to).
-const lent = new Map(); // PDFs being drawn: their address → the file
-const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000), lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
+const lent = new Map(); // PDFs being drawn: their address → what's in them
+const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000), copy: phoneCopy, lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
 function phoneSeen(id, a) {
   const t = phoneMay(id), s = t && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s) gone();
   if (a.what === 'link') {
-    if (!String(s.text || '').includes(`](design:${a.to})`)) gone();
+    if (!(s.kind === 'text' || s.kind === 'sent' || s.from) || !String(s.text || '').includes(`](design:${a.to})`)) gone(); // (an agent's words, not the user's)
     const { D, d, b } = linkedDesign(t, a.to);
     return { kind: 'design', store: D, item: d.item, board: b && !a.turned ? b.id : '' };
   }
-  if (a.what !== 'thing') { const p = phoneFile(t, s, a.n); return p ? { kind: 'file', file: p, name: path.basename(p) } : gone(); }
+  if (a.what !== 'thing') { const f = phoneFile(t, s, a.n); return f ? Object.assign({ kind: 'file', name: path.basename(f.file) }, f) : gone(); }
   const x = (s.things || [])[a.n];
   if (!x || !workspaces.get(x.ws)) gone();
   if (x.kind === 'doc' || x.kind === 'shown') {
     const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? bundle(x.ws).files.abs(x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
-    return p && fs.existsSync(p) ? { kind: 'file', file: p, name: path.basename(p) } : gone();
+    return p && fs.existsSync(p) ? { kind: 'file', file: p, name: path.basename(p), root: x.kind === 'doc' ? bundle(x.ws).files.dir : path.dirname(pylon.taskDir(y.task)) } : gone();
   }
   if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error(THINGS.now(x).state === 'arch' ? `It’s in the archive. Bring it back on ${devices.name()}.` : 'That isn’t there any more.');
   return { kind: x.kind, store: THINGS.store(x.kind, x.ws), item: x.item, name: x.title };
@@ -4710,13 +4751,12 @@ const phoneView = (id, a) => PV.view(phoneSeen(id, a), a.part, a.want, VIEW);
 function phoneBytes(id, a) {
   const x = phoneSeen(id, a);
   if (x.kind !== 'file') throw new Error('That isn’t there any more.');
-  const fd = fs.openSync(x.file, 'r');
-  try {
-    const size = fs.fstatSync(fd).size, b = Buffer.alloc(Math.max(0, Math.min(600 * 1024, size - a.from)));
+  return phoneOpen(x, (fd, size) => {
+    const b = Buffer.alloc(Math.max(0, Math.min(600 * 1024, size - a.from)));
     if (size > 50 * 1024 * 1024) throw new Error(`It’s over 50 MB. Open it on ${devices.name()}.`);
     fs.readSync(fd, b, 0, b.length, a.from);
     return { size, d: b.toString('base64') };
-  } finally { fs.closeSync(fd); }
+  });
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
@@ -4727,6 +4767,7 @@ const forPhones = () => ({
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes,
+  page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
@@ -9027,7 +9068,7 @@ function internal(req) {
     // A PDF being drawn for a phone, by its own address (phoneView).
     if (u.hostname === 'file' && u.pathname.startsWith('/lent/')) {
       const p = lent.get(u.pathname.slice(6));
-      return p ? net.fetch(pathToFileURL(p).toString()) : new Response('Not found', { status: 404 });
+      return p ? new Response(p, { headers: { 'content-type': 'application/pdf' } }) : new Response('Not found', { status: 404 });
     }
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;

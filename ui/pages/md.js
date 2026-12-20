@@ -1,6 +1,6 @@
 'use strict';
 // Agents' words as HTML: for Pylon's pages, and for Pylon on the phone (phone/app.js).
-const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // A Markdown table: | a | b | rows, the second a |---|:--:| line that also sets each column's
 // alignment. A header row with nothing in it (agents write | | | for a two-column list) is left out.
 const TABLE_ROW = /^\s*\|.*\|\s*$/, TABLE_SEP = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*\|?\s*$/;
@@ -11,7 +11,7 @@ function mdTable(lines, inline) {
   // A short cell (a number, a name) stays on one line, a long one wraps at a readable width; what
   // doesn't fit then scrolls sideways (pyl.css).
   const size = (c) => { const n = c.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '').length; return n <= 24 ? ' class="short"' : n > 48 ? ' class="long"' : ''; };
-  const td = (tag, c, i) => `<${tag}${tag === 'td' ? size(c) : ''}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
+  const td = (tag, c, i) => `<${tag}${tag === 'td' ? size(c) : ''}${align[i] ? ` align="${align[i]}" style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
   const rows = lines.slice(2).map(cells);
   const thead = head.some((c) => c) ? `<thead><tr>${head.map((c, i) => td('th', c, i)).join('')}</tr></thead>` : '';
   return `<div class="mdtable"><table>${thead}<tbody>${rows.map((r) => `<tr>${head.map((_, i) => td('td', r[i] || '', i)).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -23,8 +23,8 @@ function md(text) {
     // A shell block is marked, so the task page can offer to run it.
     if (i % 2) return `<pre class="mdpre"${/^(sh|bash|zsh|shell|console)\n/i.test(b) ? ' data-sh' : ''}>${esc(b.replace(/^\w*\n/, ''))}</pre>`;
     const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" data-href="$2">$1</a>')
-      .replace(/\[([^\]]+)\]\(design:([^)]+)\)/g, '<a href="#" data-dlink="$2">$1</a>'); // an artboard (design-link)
+      // A link, or an artboard (design-link). Both in one go: one written inside the other can't end up in its tag.
+      .replace(/\[([^\]]+)\]\((?:(https?:[^)\s"<>]+)|design:([^)"<>]+))\)/g, (m, t, web, design) => (web ? `<a href="${web}" data-href="${web}">${t}</a>` : `<a href="#" data-dlink="${design}">${t}</a>`));
     return b.split(/\n{2,}/).map((para) => {
       const lines = para.split('\n').filter((l) => l.trim());
       if (!lines.length) return '';
