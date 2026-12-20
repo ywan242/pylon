@@ -11,6 +11,7 @@
 //   DELETE /v1/s/:id            x-owner: token   stop sharing: the log is gone
 //   GET    /s/:id                                the page a link opens: “Open in Pylon”
 //   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
+//   GET    /phone/<file>                         Pylon on the phone: the files in phone/
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -100,12 +101,28 @@ if(phone){document.body.className='phone';$('h').textContent='Open this on a Mac
 if(name)$('h').textContent='Connect to '+name;
 $('go').href='pylon://connect?u='+encodeURIComponent(location.href);$('cc').onclick=function(){copy($('cc'),$('sh').textContent)}})();</script>`;
 
+// Pylon on the phone (phone/): a web app that talks to a Mac through the log above, sealed. Only the
+// files there when the relay starts. What's after the # in its address never comes here.
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const PHONE = new Map();
+try { for (const f of fs.readdirSync(path.join(__dirname, 'phone'))) if (TYPES[path.extname(f)]) PHONE.set(f, fs.readFileSync(path.join(__dirname, 'phone', f))); } catch (e) { /* not on this relay */ }
+const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+function phoneFile(req, res, name) {
+  const f = name ? (path.extname(name) ? name : name + '.html') : 'index.html', b = PHONE.get(f);
+  if (!b) return send(res, 404, { error: 'Not here' });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'content-length': b.length, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': PHONE_CSP });
+  return res.end(req.method === 'HEAD' ? undefined : b);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x');
     const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live))?\/?$/.exec(u.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE', 'access-control-allow-headers': 'content-type,x-write,x-owner' }); return res.end(); }
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
+    const ph = /^\/phone(?:\/([a-z0-9.-]*))?$/.exec(u.pathname);
+    if (ph) return phoneFile(req, res, ph[1] || '');
     const c = /^\/c\/([^/]+)\/?$/.exec(u.pathname);
     if (c && ID.test(c[1])) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });

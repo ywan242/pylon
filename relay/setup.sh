@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sets up a relay server (Ubuntu 24.04): Node 22, Caddy for HTTPS, the relay as a service, security
-# updates. Safe to run again. Copy server.js to /tmp/pylon-relay-server.js first, then:
+# updates. Safe to run again. Copy server.js to /tmp/pylon-relay-server.js first (and relay/phone, packed, to
+# /tmp/pylon-relay-phone.tgz: tar -czf … -C relay/phone .), then:
 #   sudo bash setup.sh "<host name>[, <another>]"     (the names Caddy gets certificates for)
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -19,6 +20,13 @@ id pylon >/dev/null 2>&1 || useradd --system --home /var/lib/pylon --shell /usr/
 install -d -o pylon -g pylon -m 750 /var/lib/pylon /var/lib/pylon/relay
 install -d -m 755 /opt/pylon/relay
 install -m 644 /tmp/pylon-relay-server.js /opt/pylon/relay/server.js
+# Pylon on the phone (relay/phone, packed): the files replace the ones there.
+if [ -f /tmp/pylon-relay-phone.tgz ]; then
+  rm -rf /opt/pylon/relay/phone.new; install -d -m 755 /opt/pylon/relay/phone.new
+  tar -xzf /tmp/pylon-relay-phone.tgz -C /opt/pylon/relay/phone.new --no-same-owner
+  chown -R root:root /opt/pylon/relay/phone.new; chmod -R a+rX /opt/pylon/relay/phone.new
+  rm -rf /opt/pylon/relay/phone; mv /opt/pylon/relay/phone.new /opt/pylon/relay/phone
+fi
 cat > /etc/systemd/system/pylon-relay.service <<UNIT
 [Unit]
 Description=Pylon share relay
