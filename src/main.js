@@ -5071,7 +5071,7 @@ function voiceEvent(e) {
     voiceIdle = setInterval(() => { if (voice.state() === 'live' && Date.now() - voiceLast > 120000) voice.stop('idle'); }, 10000);
   }
   if (e.type === 'state' && e.state !== 'live' && e.state !== 'starting' && voiceIdle) { clearInterval(voiceIdle); voiceIdle = null; }
-  if (voicePhone) { if (e.type !== 'desk') voicePhone.send({ type: e.type, state: e.state, reason: e.reason, message: e.message, role: e.role, text: e.text, tool: e.tool, task: e.task }); return; }
+  if (voicePhone) { if (e.type !== 'desk') voicePhone.send({ type: e.type, on: e.on, state: e.state, reason: e.reason, message: e.message, role: e.role, text: e.text, tool: e.tool, task: e.task }); return; }
   voiceAt.run(() => { send('voice', e); sendVbar('voice', e); });
 }
 // While voice is on, a change of page is a note for it, so “this” means what's in front.

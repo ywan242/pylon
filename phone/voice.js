@@ -3,7 +3,7 @@
 // call's offer, the Mac starts it (src/voice.js) and hands back the answer; the sound itself goes straight
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
-  const V = { state: 'off', why: '', said: null, about: null, me: 0, it: 0, speaking: false, talking: false, to: null };
+  const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null };
   let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
@@ -24,7 +24,7 @@ function talker(o) {
     if (mic) { for (const t of mic.getTracks()) t.stop(); mic = null; }
     if (audio) { audio.srcObject = null; audio.remove(); audio = null; }
     if (ctx) { ctx.close().catch(() => {}); ctx = null; }
-    V.me = V.it = 0; V.speaking = V.talking = false;
+    V.me = V.it = 0; V.speaking = V.talking = V.busy = false;
   }
   const ear = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
   const loud = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
@@ -113,6 +113,7 @@ function talker(o) {
     if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken', quit: 'quit' }[e.reason] || '' }); }
     else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text } }, e.role === 'user' ? { about: null } : {}));
     else if (e.type === 'tell' && e.text) set({ said: { me: false, text: e.text } });
+    else if (e.type === 'busy') set({ busy: !!e.on });
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }

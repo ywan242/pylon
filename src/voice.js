@@ -30,7 +30,7 @@ const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fr
 
 function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const did = trace || (() => {}); // for pyl pylon log: what was used and how long it took, never what was said
-  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0;
+  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, slow = null;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -95,10 +95,15 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     const p = m.params || {};
     if (p.threadId && p.threadId !== threadId) return;
     switch (m.method) {
-      case 'turn/started': turnId = (p.turn && p.turn.id) || ''; began = Date.now(); break;
+      case 'turn/started':
+        turnId = (p.turn && p.turn.id) || ''; began = Date.now();
+        // Looking: shown while it lasts, and said once when it's slow, as the voice itself says nothing meanwhile.
+        say({ type: 'busy', on: true });
+        clearTimeout(slow); slow = setTimeout(() => { if (turnId && state === 'live') tell('Still looking.'); }, 15000);
+        break;
       case 'turn/completed': {
         const T = p.turn || {}, why = (T.error && T.error.message) || '';
-        turnId = '';
+        turnId = ''; clearTimeout(slow); say({ type: 'busy', on: false });
         did(`the desk ${T.status || 'ended'} after ${Date.now() - began} ms`, why);
         // It has nothing to say then: said, or the voice only repeats that it's on it.
         if (T.status === 'failed') { log('Voice: the desk failed:', why); tell('I couldn’t get that just now. Please ask me again.'); }
@@ -174,6 +179,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   async function stop(reason) {
     const id = threadId;
     const going = turnId;
+    clearTimeout(slow);
     threadId = ''; turnId = '';
     turn++;
     if (answerFor) answerFor.rej(new Error('Voice was stopped.'));

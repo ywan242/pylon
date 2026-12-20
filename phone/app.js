@@ -752,6 +752,7 @@ const canCall = (V) => ({
 function voiceWho(V) {
   const to = V.to ? V.to.name : '';
   if (V.state === 'starting') return 'Connecting…';
+  if (V.busy && !V.speaking && !V.talking) return 'Looking…';
   if (S.page === 'talk') return `Talking to ${to || 'Pylon'}`;
   const who = V.speaking ? 'Pylon' : V.talking ? 'You' : V.said ? (V.said.me ? 'You' : 'Pylon') : '';
   return who ? `${who}${to ? ` · talking to ${to}` : ''}` : to ? `Talking to ${to}` : 'Listening';
