@@ -4,7 +4,7 @@
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -24,7 +24,7 @@ function talker(o) {
     if (mic) { for (const t of mic.getTracks()) t.stop(); mic = null; }
     if (audio) { audio.srcObject = null; audio.remove(); audio = null; }
     if (ctx) { ctx.close().catch(() => {}); ctx = null; }
-    V.me = V.it = 0; V.speaking = V.talking = V.busy = false;
+    V.me = V.it = 0; V.speaking = V.talking = V.busy = false; clearInterval(tick); tick = null;
   }
   const ear = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
   const loud = (a) => { if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x - 128)); return Math.min(1, m / 64); };
@@ -34,6 +34,21 @@ function talker(o) {
     t.enabled = false;
     await Promise.race([say(ctx).catch(() => {}), new Promise((y) => setTimeout(y, 2500))]); // (it won't play: then without it)
     t.enabled = true;
+  }
+  // While Pylon looks something up, the voice is silent: a soft tick every few seconds says it's still at it. The
+  // microphone is off for the tick, or the call would hear it.
+  function ticking() {
+    clearInterval(tick); tick = null;
+    if (!V.busy || V.state !== 'live') return;
+    tick = setInterval(() => {
+      if (!V.busy || V.state !== 'live' || !ctx || !mic || V.speaking || V.talking) { if (!V.busy || V.state !== 'live') { clearInterval(tick); tick = null; } return; }
+      const t = mic.getAudioTracks()[0], c = ctx, at = c.currentTime + 0.02, o = c.createOscillator(), g = c.createGain();
+      t.enabled = false;
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.08, at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, at + 0.18);
+      o.connect(g).connect(c.destination); o.start(at); o.stop(at + 0.2);
+      setTimeout(() => { if (mic && mic.getAudioTracks()[0] === t) t.enabled = true; }, 350);
+    }, 3000);
   }
   // A sound, no words: two soft rising notes, made here.
   async function say(c) {
@@ -113,7 +128,7 @@ function talker(o) {
     if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken', quit: 'quit' }[e.reason] || '' }); }
     else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text } }, e.role === 'user' ? { about: null } : {}));
     else if (e.type === 'tell' && e.text) set({ said: { me: false, text: e.text } });
-    else if (e.type === 'busy') set({ busy: !!e.on });
+    else if (e.type === 'busy') { set({ busy: !!e.on }); ticking(); }
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }

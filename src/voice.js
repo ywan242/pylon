@@ -30,7 +30,7 @@ const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fr
 
 function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const did = trace || (() => {}); // for pyl pylon log: what was used and how long it took, never what was said
-  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, slow = null;
+  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, sent = new Map();
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -72,6 +72,12 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     const t0 = Date.now();
     let own;
     // What a screen (or a phone) does itself; undefined: it's the pyl command's.
+    // The same words to the same agent again a moment later (the desk asked twice): sent once.
+    if (p.tool === 'reply_task') {
+      const k = JSON.stringify(p.arguments || {}), at = sent.get(k);
+      if (at && Date.now() - at < 30000) { did('reply_task: the same again, not sent'); send({ jsonrpc: '2.0', id: m.id, result: { contentItems: [{ type: 'inputText', text: 'Already sent a moment ago; its answer is read out when it comes. Don\'t send it again.' }], success: true } }); return; }
+      sent.set(k, Date.now());
+    }
     if (acts && acts[p.tool]) { try { own = await acts[p.tool](p.arguments || {}); } catch (e) { own = e.message; ok = false; } }
     const argv = argvOf(p.tool, p.arguments || {}); // (an act may have filled in whose it is)
     if (own !== undefined) {
@@ -97,13 +103,12 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     switch (m.method) {
       case 'turn/started':
         turnId = (p.turn && p.turn.id) || ''; began = Date.now();
-        // Looking: shown while it lasts, and said once when it's slow, as the voice itself says nothing meanwhile.
+        // Looking: shown while it lasts (the voice says nothing meanwhile, and nothing it's given then either).
         say({ type: 'busy', on: true });
-        clearTimeout(slow); slow = setTimeout(() => { if (turnId && state === 'live') tell('Still looking.'); }, 15000);
         break;
       case 'turn/completed': {
         const T = p.turn || {}, why = (T.error && T.error.message) || '';
-        turnId = ''; clearTimeout(slow); say({ type: 'busy', on: false });
+        turnId = ''; say({ type: 'busy', on: false });
         did(`the desk ${T.status || 'ended'} after ${Date.now() - began} ms`, why);
         // It has nothing to say then: said, or the voice only repeats that it's on it.
         if (T.status === 'failed') { log('Voice: the desk failed:', why); tell('I couldn’t get that just now. Please ask me again.'); }
@@ -179,7 +184,6 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   async function stop(reason) {
     const id = threadId;
     const going = turnId;
-    clearTimeout(slow);
     threadId = ''; turnId = '';
     turn++;
     if (answerFor) answerFor.rej(new Error('Voice was stopped.'));
