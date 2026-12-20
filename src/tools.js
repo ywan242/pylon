@@ -195,26 +195,59 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   const docFor = (t, a) => a.doc || (a.ref ? docRead(t, a.ref) : docNow(t));
   const sigOf = (t, ref) => page(t, `__cb.sig(${JSON.stringify(ref)})`);
   // Throws when it's no longer that page, or (sig) the control isn't what it was when it was asked about.
-  async function same(t, a, doc, done, p, sig) {
-    if (await docNow(t, a.ref) !== doc) throw new ToolError(`The page changed before ${done}. Read it again: what you meant may be elsewhere now.`);
-    if (!a.ref || !sig) return;
-    const now = await sigOf(t, a.ref).catch(() => null);
-    if (now === sig) return;
-    // Drawn anew meanwhile (as some pages do under the pointer): fine when the same control is there.
-    if (now === null && p && !frameOfRef(a.ref) && await page(t, `__cb.sameAt(${JSON.stringify(sig)}, ${p.x}, ${p.y})`).catch(() => false)) return;
-    throw new ToolError(`${p ? p.desc : a.ref} changed on the page before ${done}. Read it again: it may be something else now.`);
+  const changed = (what, done) => new ToolError(`${what} changed on the page before ${done}. Read it again: it may be something else now.`);
+  async function same(t, a, doc, done, sig, own) {
+    for (let i = 0; ; i++) {
+      if (await docNow(t, a.ref) !== doc) throw new ToolError(`The page changed before ${done}. Read it again: what you meant may be elsewhere now.`);
+      if (!a.ref || !sig) return;
+      const r = await page(t, `__cb.still(${JSON.stringify(a.ref)}, ${JSON.stringify(sig)}, ${!!own})`).catch(() => 'gone');
+      if (!r) return;
+      if (r !== 'ticks' || i) throw changed(a.ref, done);
+      await sleep(1300); // a number by it changed: does it change by itself?
+    }
   }
-  // What Enter (or Space) presses can change too: a.mayPress says whether it's still what was asked about.
+  // Clicks the control a.ref, with the pointer brought to p by aim: the page itself stops a press that would land on
+  // anything else (page-lib's arm), so nothing can slip in between the look and the press. → p, where it was clicked.
+  async function press(t, a, doc, done, p, sig, o) {
+    if (!a.ref) { await clickAt(t, p.x, p.y, Object.assign({ check: () => same(t, a, doc, done) }, o)); return p; }
+    const no = frameOfRef(a.ref), stopped = () => new ToolError(`Something else came where ${p.desc} was, before ${done}. Read the page again.`);
+    for (let i = 0; ; i++) {
+      await mouse(t, 'mouseMoved', p.x, p.y, { modifiers: (o || {}).modifiers || 0 });
+      await same(t, a, doc, done);
+      let x = p.x, y = p.y;
+      if (no) { const fs = await framesOf(t), f = fs.find((q) => q.no === no); if (!f || await overFrames(t, fs, f, x, y)) throw stopped(); const at = await frameAt(t, fs, f); x -= at.x; y -= at.y; }
+      const r = await page(t, `__cb.arm(${JSON.stringify(a.ref)}, ${JSON.stringify(sig)}, ${x}, ${y}, ${!!p.covered})`).catch(() => 'gone');
+      if (!r) break;
+      if (r === 'covered') throw new ToolError(`${p.covered || 'Something'} covers ${p.desc}, so nothing was clicked. Close or move that first, then click again.`);
+      if (i > 2 || !['ticks', 'moved'].includes(r)) throw r === 'moved' ? stopped() : changed(p.desc, done);
+      if (r === 'ticks') await sleep(1300);
+      else p = await aim(t, a, await target(t, a)); // the page moved it: there
+    }
+    const inner = no; // (in a frame from another site, the page around it must not get the press)
+    if (inner) await pageMain(t, '__cb.armFrame()').catch(() => {});
+    let off = false;
+    try { await clickAt(t, p.x, p.y, Object.assign({ there: true }, o)); } finally {
+      if (!t.wc.isDestroyed()) { off = await page(t, `__cb.disarm(${JSON.stringify(a.ref)})`).catch(() => false); if (inner) off = await pageMain(t, '__cb.disarm()').catch(() => false) || off; }
+    }
+    if (off) throw stopped();
+    return p;
+  }
+  // What Enter (or Space) presses can change too: the control asked about (a.asked), or one a.mayPress lets through.
   async function presses(t, a, moved) {
     if (!a.mayPress) return;
-    const now = await page(t, `__cb.enter(${JSON.stringify(a.ref || '')})`).catch(() => null);
-    if (!a.mayPress(now, moved)) throw new ToolError(`It would press “${now.name}” now, which isn't what was asked about, so it wasn’t pressed. Read the page, then press that by itself.`);
+    for (let i = 0; ; i++) {
+      const now = await page(t, `__cb.enter(${JSON.stringify(a.ref || '')})`).catch(() => null);
+      const r = now && a.asked && now.ref === a.asked.ref ? await page(t, `__cb.still(${JSON.stringify(now.ref)}, ${JSON.stringify(a.asked.sig)}, ${!!now.form})`).catch(() => 'gone') : 'other';
+      if (!now || !r || ((moved || !a.asked) && a.mayPress(now))) return;
+      if (r !== 'ticks' || i) throw new ToolError(`${a.submit ? 'The text is in the field, but Enter' : 'It'} would press “${now.name}” now, which isn't what was asked about, so it wasn’t pressed. Read the page, then press that by itself.`);
+      await sleep(1300);
+    }
   }
   async function clickAt(t, x, y, o) {
     const button = o.button || 'left';
     const buttons = { left: 1, right: 2, middle: 4 }[button] || 1;
     const modifiers = o.modifiers || 0;
-    await mouse(t, 'mouseMoved', x, y, { modifiers });
+    if (!o.there) await mouse(t, 'mouseMoved', x, y, { modifiers });
     if (o.check) await o.check();
     for (let i = 1; i <= (o.count || 1); i++) {
       await mouse(t, 'mousePressed', x, y, { button, buttons, clickCount: i, modifiers });
@@ -516,13 +549,13 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     t.stayed = false;
     const was = a.ref ? await page(t, `__cb.state(${JSON.stringify(a.ref)})`) : {};
     if (was.off) throw new ToolError(`${p.desc} is disabled, so clicking it does nothing. Something else on the page has to be done first (a field to fill in, a box to tick).`);
+    await same(t, a, doc, not, sig);
     const glide = POINTER.move(t, p.x, p.y, c.who);
     p = await aim(t, a, p); await glide;
-    await same(t, a, doc, not, p, sig);
     POINTER.click(t, p.x, p.y);
     // A file picker it opens is the user's Mac's, which an agent can't use: caught, and said.
     const chooser = await t.catchChooser(a.ref && await sessionOf(t, a.ref)).catch(() => null), began = Date.now();
-    try { await clickAt(t, p.x, p.y, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers), check: () => same(t, a, doc, not, p, sig) }); }
+    try { p = await press(t, a, doc, not, p, sig, { button: a.button, count: a.double ? 2 : 1, modifiers: modsOf(a.modifiers) }); }
     catch (e) { if (!t.wc.isDestroyed()) { if (chooser) await chooser.end().catch(() => {}); throw e; } }
     // It closed its own tab (a popup's Close): the click worked.
     const moved = await settle(t, before).catch((e) => { if (t.wc.isDestroyed()) return ''; throw e; });
@@ -555,13 +588,13 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const sig = a.sig || await sigOf(t, a.ref);
       const kind = await page(t, `__cb.typable(${JSON.stringify(a.ref)})`);
       // A date, a time, a colour: the whole value at once, as its picker would put it.
-      if (kind.set) await same(t, a, doc, not, null, sig);
+      if (kind.set) await same(t, a, doc, not, sig);
       if (kind.set) return txt(await page(t, `__cb.setValue(${JSON.stringify(a.ref)}, ${JSON.stringify(text.trim())})`) + '.');
       let p = await target(t, a);
       const glide = POINTER.move(t, p.x, p.y, c.who);
       p = await aim(t, a, p); await glide;
       POINTER.click(t, p.x, p.y);
-      await clickAt(t, p.x, p.y, { check: () => same(t, a, doc, not, p, sig) });
+      p = await press(t, a, doc, not, p, sig, {});
       desc = p.desc;
       // Selected by the page and then by the keys themselves: code editors (Ace, Monaco, CodeMirror)
       // keep their text outside the field that has focus, so only ⌘A and Delete empty them.
@@ -582,7 +615,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const before = t.url;
     let moved = '';
     const took = a.ref ? await page(t, `__cb.typed(${JSON.stringify(a.ref)}, ${JSON.stringify(held)}, ${JSON.stringify(text.slice(0, 20000))})`).catch(() => '') : '';
-    if (a.submit) { await same(t, a, doc, 'Enter was pressed, so it wasn’t'); await presses(t, a, false); await pressKey(t, 'Enter'); moved = await settle(t, before); }
+    if (a.submit) { await same(t, a, doc, 'Enter was pressed, so it wasn’t'); await presses(t, a, true); await pressKey(t, 'Enter'); moved = await settle(t, before); }
     return txt(`Typed ${JSON.stringify(String(a.text).slice(0, 80))} into ${desc}${a.submit ? ' and pressed Enter' : ''}.${took}${moved}`);
   });
 
@@ -633,7 +666,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     value: { type: 'string', description: 'Option text or value for a select; "true" or "false" for a checkbox; text for anything else.' },
   }, TAB), ['ref', 'value'], async (a) => {
     const t = pick(a); tabs.touch(t);
-    await same(t, a, await docFor(t, a), 'it was set, so nothing was', null, a.sig);
+    await same(t, a, await docFor(t, a), 'it was set, so nothing was', a.sig);
     return txt(await page(t, `__cb.setValue(${JSON.stringify(a.ref)}, ${JSON.stringify(a.value)})`) + '.');
   });
 
@@ -658,7 +691,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const f = session && (await framesOf(t)).find((x) => x.no === frameOfRef(a.ref)), before = t.url;
       const desc = await page(t, `__cb.describe(${JSON.stringify(a.ref)})`);
       const { result } = await t.cdp('Runtime.evaluate', { expression: `window.__cb.el(${JSON.stringify(a.ref)})`, contextId: f ? t.fworlds[f.frameId + '|pylon-tools'] : t.worlds['pylon-tools'] }, session);
-      await same(t, a, doc, not, null, sig);
+      await same(t, a, doc, not, sig);
       await t.cdp('DOM.setFileInputFiles', { files, objectId: result.objectId }, session);
       return txt(`Put ${names} in ${desc}.${await settle(t, before)}`);
     }
@@ -666,7 +699,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     await POINTER.move(t, p.x, p.y, c.who);
     const chooser = await t.catchChooser(session);
     let got = null;
-    try { POINTER.click(t, p.x, p.y); await clickAt(t, p.x, p.y, { check: () => same(t, a, doc, not, p, sig) }); got = await chooser.wait(4000); } finally { if (!got) await chooser.end(); }
+    try { POINTER.click(t, p.x, p.y); await press(t, a, doc, not, p, sig, {}); got = await chooser.wait(4000); } finally { if (!got) await chooser.end(); }
     if (!got) throw new ToolError(`${p.desc} didn't ask for a file. Read the page: it may have opened a menu or a box with the upload button in it.`);
     if (files.length > 1 && got.mode !== 'selectMultiple') { await chooser.end(); throw new ToolError('It takes one file at a time.'); }
     await t.cdp('DOM.setFileInputFiles', { files, backendNodeId: got.backendNodeId }, got.session);
@@ -954,7 +987,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
           await show(t);
           try { t.wc.focus(); } catch (e) { /* copying may still work */ }
           const p = await target(t, { ref });
-          await clickAt(t, p.x, p.y, { check: () => same(t, { ref }, doc, not, p, sig) });
+          await press(t, { ref }, doc, not, p, sig, {});
           let got = '';
           for (let i = 0; i < 20 && !got; i++) { await sleep(100); got = String((await clipboard.readText()) || '').trim(); }
           if (/^\S{12,}$/.test(got)) v = got;

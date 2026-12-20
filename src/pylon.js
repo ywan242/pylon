@@ -1532,7 +1532,7 @@ function makePylon(o) {
     if ((action === 'key' && /(^|\s)(enter|return|space)(\s|$)/i.test(args.keys)) || args.submit) {
       press = await tools.enterPresses(tab, args.submit ? args.ref : '');
       const asked = press; // the same one, or (after other keys, or with none before) one that needn't be asked about
-      args.mayPress = (now, moved) => !now || (!!asked && now.sig === asked.sig) || ((moved || !asked) && !risky(now));
+      args.asked = asked; args.mayPress = (now) => !risky(now);
       if (press && risky(press)) cls = 'danger'; else press = null;
     }
     // ⌘Enter sends in many mail and chat apps, whatever has focus.
@@ -1558,7 +1558,7 @@ function makePylon(o) {
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
-      for (let i = 0; i < 2 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
+      for (let i = 0; i < 4 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
       tab.actAt = opened ? 0 : since;
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});

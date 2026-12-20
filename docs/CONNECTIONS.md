@@ -18,7 +18,7 @@ An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl
 - `pyl web <conn> do '<step>' '<step>' …` runs several steps in one command. Each goes the same way as a command of its own (approvals too); it stops at the first that fails.
 - click, type, select and key say what changed on the page, so it needn't be read after.
 - An act is over when the page is: no load, no request it started, no change for a moment (`settle` in src/tools.js), never a fixed sleep.
-- An act is for one control on one page. What it was when asked about (its page or frame, its words, its row's words: `sigOf` in src/page-lib.js) is compared right before the press (`same` in src/tools.js), and what Enter would press too (`presses`). A page can go on, or turn a button into another one, at any moment: then nothing is done, and the agent reads again.
+- An act is for one control on one page. What it was when asked about (its page, its own words, its row's words: `sigOf` in src/page-lib.js) is compared at the press itself: the page stops a press that lands on anything else (`arm`, used by `press` in src/tools.js). Clocks, counts down and numbers that keep changing by themselves don't count as a change, nor what the pointer adds to a row. The same for what Enter would press (`presses`).
 - While the user drives the tab (Manual), nothing of it is read, also not for what changed.
 
 The same for trying Pylon itself: `pyl pylon test do`, `test wait`, `test text` (src/improve.js).

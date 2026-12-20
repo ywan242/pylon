@@ -20,7 +20,7 @@ function lib() {
   const get = (r) => {
     const w = byRef.get(r);
     const el = w && w.deref();
-    if (!el || !el.isConnected) throw new Error(r + ' is no longer on the page. Read the page again for fresh refs.');
+    if (!el || !el.isConnected || !el.ownerDocument.defaultView) throw new Error(r + ' is no longer on the page. Read the page again for fresh refs.');
     return el;
   };
   const clip = (s, max) => {
@@ -460,30 +460,111 @@ function lib() {
   // A control's own words, for asking the user about it. link: it only goes to another page.
   function label(r) {
     const el = get(r), role = roleOf(el, getComputedStyle(el)) || '';
-    return { name: nameOf(el, role) || clip(el.innerText || el.textContent, 60), link: role === 'link' && !!hrefOf(el) && !/^#/.test(el.getAttribute('href')), sig: sigOf(el) };
+    return { name: nameOf(el, role) || clip(el.innerText || el.textContent, 60), link: role === 'link' && !!hrefOf(el) && !/^#/.test(el.getAttribute('href')), sig: sigOf(el), ref: ref(el) };
   }
-  // What a control is, to tell right before it's pressed that it's still that: its page, its words and the
-  // words it goes with (its row's, else those just around it). A page can keep an element and make it another one.
-  function sigOf(el) {
-    const role = roleOf(el, getComputedStyle(el)) || '', tidy = (x) => String(x || '').replace(/\b(\d+|an?|just|few) ?(s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?) ago\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 400);
-    const said = (n) => {
-      let out = '';
-      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
-      while (w.nextNode() && out.length < 1200) { const e = w.currentNode.parentElement; if (e && !e.closest('button, [role=button], script, style, select, textarea, [role=tooltip]')) out += ' ' + w.currentNode.data; }
-      return tidy(out);
+  /* What a control is, to tell right before it's pressed that it's still that: its page, its own words, and the
+     words around it (its row's, else those just by it). A page can keep an element and make it another one. */
+  // As words, with times and counts down in one form (12 seconds → 12s).
+  const wordsOf = (x) => String(x || '').replace(/\bjust now\b/gi, '0m ago').replace(/\b(an?|one) (minute|second) ago\b/gi, '1$2 ago')
+    .replace(/(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/gi, (m, n, u) => n + u[0].toLowerCase()).split(/\s+/).filter(Boolean).slice(0, 80);
+  function said(n, but) {
+    let out = '';
+    const w = n.ownerDocument.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (w.nextNode() && out.length < 1500) {
+      const c = w.currentNode, e = c.nodeType === 1 ? c : c.parentElement;
+      if (!e || e === but || but.contains(e) || vaulted.has(e) || e.closest('script, style, svg, [role=tooltip]')) continue;
+      if (c.nodeType === 3) { if (!e.closest('select, textarea')) out += ' ' + c.data; }
+      else if (e.tagName === 'SELECT') out += ' ' + (e.selectedOptions[0] ? e.selectedOptions[0].text : '');
+      else if (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|file|submit|button|image)$/.test(e.type))) out += ' ' + e.value;
+      else if (e.tagName === 'IMG') out += ' ' + e.alt;
+    }
+    return wordsOf(out);
+  }
+  // Its row: a list's or a table's, or one of several boxes of a kind beside each other.
+  const isRow = (n) => n.matches('li, tr, [role=row], [role=listitem], [role=option], article')
+    || (!!n.parentElement && n.parentElement !== n.ownerDocument.documentElement && Array.from(n.parentElement.children).some((k) => k !== n && k.tagName === n.tagName && k.className === n.className && k.childElementCount > 0));
+  function aroundOf(el) {
+    for (let n = up(el), i = 0; n && n.parentElement && n !== el.ownerDocument.body && i < 12; n = up(n), i++) if (isRow(n)) { const t = said(n, el); if (t.length) return t; }
+    for (let n = up(el), i = 0; n && n !== el.ownerDocument.body && i < 5; n = up(n), i++) { const t = said(n, el); if (t.length) return t.join(' ').length > 200 ? [] : t; }
+    return [];
+  }
+  function ownOf(el) {
+    const role = roleOf(el, getComputedStyle(el)) || '', name = nameOf(el, role) || el.innerText || el.textContent;
+    const hint = el.placeholder && clip(el.placeholder, 120) === name; // a field known by its hint: that may change by itself
+    return { page: el.ownerDocument.defaultView.performance.timeOrigin, role: el.tagName + ' ' + role, name: wordsOf(hint ? 'field ' + (el.name || el.id) : name), href: role === 'link' ? el.getAttribute('href') || '' : '' };
+  }
+  // Some words change by themselves (a price, a count of people): how often those around the control asked about did.
+  let watched = null;
+  function watch(el) {
+    if (watched && watched.el === el) return;
+    if (watched) clearInterval(watched.timer);
+    const w = watched = { el, last: aroundOf(el).join(' '), times: 0, until: Date.now() + 600000 };
+    w.timer = setInterval(() => {
+      if (!el.isConnected || Date.now() > w.until) { clearInterval(w.timer); return; }
+      const now = aroundOf(el).join(' ');
+      if (now !== w.last) { w.last = now; w.times++; }
+    }, 200);
+  }
+  function sigOf(el) { watch(el); return Object.assign(ownOf(el), { around: aroundOf(el), at: Date.now() }); }
+  // A clock or a count down that went on about as long as it has been.
+  function onTime(a, b, secs) {
+    const v = (x) => { const c = /^\(?(?:(\d+):)?(\d+):(\d\d)\)?[.,]?$/.exec(x), u = /^\(?(\d+)([sm]?)\)?[.,]?$/.exec(x); return c ? [(+c[1] || 0) * 3600 + c[2] * 60 + +c[3], 's'] : u && (u[2] || /^\(/.test(x)) ? [+u[1], u[2] || 's'] : null; };
+    const p = v(a), q = v(b);
+    return !!p && !!q && p[1] === q[1] && Math.abs(p[0] - q[0]) <= (p[1] === 'm' ? secs / 60 + 1 : secs + 2);
+  }
+  // '' the same (but for time going by), 'ticks' only numbers differ, 'other'.
+  function differs(was, now, secs) {
+    if (was.length !== now.length) return 'other';
+    const bare = (x) => x.replace(/\d[\d.,]*/g, '#');
+    let r = '';
+    for (let i = 0; i < was.length; i++) if (was[i] !== now[i] && !onTime(was[i], now[i], secs)) { if (bare(was[i]) !== bare(now[i])) return 'other'; r = 'ticks'; }
+    return r;
+  }
+  // Is el still what sig says? '' yes, 'ticks' (a number by it changed: maybe by itself, look again), 'other' no.
+  // under: with the pointer on it, which can add to its row and change where a link says it goes. own: its own words only.
+  function stillIs(el, sig, under, own) {
+    const now = ownOf(el), secs = (Date.now() - sig.at) / 1000;
+    if (now.page !== sig.page || now.role !== sig.role || (now.href !== sig.href && !under) || differs(sig.name, now.name, secs)) return 'other';
+    if (own || !sig.around.length) return '';
+    const by = aroundOf(el);
+    let d = differs(sig.around, by, secs);
+    if (d === 'other' && under) { let i = 0; for (const x of by) if (i < sig.around.length && (x === sig.around[i] || onTime(sig.around[i], x, secs))) i++; if (i === sig.around.length) d = ''; }
+    return d === 'ticks' && watched && watched.el === el && watched.times > 1 ? '' : d;
+  }
+  /* The press itself: until disarm, one that lands on anything but this control is stopped before the page sees it.
+     → '' ready, or why not: 'ticks', 'other', 'gone', 'moved' (something else is at that point), 'covered' by another control. */
+  const CONTROL = 'a[href], button, input, select, textarea, summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=option], [role=checkbox], [role=radio], [role=switch], [onclick]';
+  let armed = null;
+  function disarm() { if (!armed) return false; const a = armed; armed = null; clearTimeout(a.timer); for (const [w, f] of a.on) for (const k of PRESS) try { w.removeEventListener(k, f, true); } catch (e) { /* gone */ } return a.stopped; }
+  const PRESS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu'];
+  function hold(pairs) { disarm(); const a = armed = { on: pairs, stopped: false, timer: setTimeout(disarm, 5000) }; for (const [w, f] of pairs) for (const k of PRESS) w.addEventListener(k, f, true); return a; }
+  const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); if (armed) armed.stopped = true; };
+  function arm(r, sig, x, y, covered) {
+    let el = null;
+    try { el = get(r); } catch (e) { /* drawn anew: the very same one at this point will do */
+      let n = document.elementFromPoint(x, y);
+      if (n) n = topAt(n, x, y) || n;
+      for (let i = 0; n && i < 8 && !el; i++, n = up(n)) { const now = ownOf(n); if (now.role === sig.role && now.page === sig.page && now.href === sig.href && now.name.join(' ') === sig.name.join(' ') && aroundOf(n).join(' ') === sig.around.join(' ')) el = n; }
+      if (!el) return 'gone';
+    }
+    const is = stillIs(el, sig, true);
+    if (is) return is;
+    const h = handle(el), o = offset(el), win = el.ownerDocument.defaultView;
+    let over = null;
+    if (!ownAt(h, x - o.x, y - o.y) || overAt(h, x - o.x, y - o.y)) {
+      if (!covered) return 'moved';
+      over = win === window ? topAt(h, x, y) : null;
+      if (!over) return 'covered';
+      for (let n = over; n && !within(n, el); n = up(n)) if (n.matches(CONTROL) && !Array.from(el.labels || []).some((l) => within(l, n))) return 'covered';
+    }
+    let down = false; // it was on it when pressed: what the page does from there on is its own
+    const f = (e) => {
+      if (down && armed && !armed.stopped) return;
+      const hit = e.composedPath()[0], on = hit && hit.nodeType === 1 && (over ? within(over, hit) : within(h, hit) && !apart(h, hit));
+      if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
-    let around = '', row = null;
-    for (let n = up(el); n && !row; n = up(n)) if (n.matches('li, tr, [role=row], [role=listitem], [role=option], article')) row = n;
-    if (row) around = said(row);
-    else for (let n = up(el), i = 0; n && n !== document.body && i < 5 && !around; n = up(n), i++) { around = said(n); if (around.length > 200) { around = ''; break; } }
-    return [performance.timeOrigin, el.tagName, role, tidy(nameOf(el, role) || el.innerText || el.textContent), role === 'link' ? el.getAttribute('href') || '' : '', around].join('\n');
-  }
-  // Drawn anew: is that same control at this point now?
-  function sameAt(sig, x, y) {
-    let el = document.elementFromPoint(x, y);
-    if (el) el = topAt(el, x, y) || el;
-    for (let i = 0; el && i < 8; i++, el = up(el)) if (sigOf(el) === sig) return true;
-    return false;
+    hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);
+    return '';
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).
@@ -496,7 +577,7 @@ function lib() {
     const b = Array.from(el.form.elements).find((x) => /^(submit|image)$/.test(x.type) && !x.disabled);
     if (!b) return null;
     const l = label(ref(b));
-    return Object.assign(l, { sig: l.name }); // (what's said around it can change with what's typed)
+    return Object.assign(l, { form: true }); // (what's said around it can change with what's typed)
   }
 
   function at(x, y) {
@@ -752,7 +833,7 @@ function lib() {
     if (el) { const b = el.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
     return !!el;
   }
-  window.__cb = { frameBox, overFrame, frameShow, tree, find, point, spotsOf, stillOn, at, sameAt, sig: (r) => sigOf(get(r)), state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
+  window.__cb = { frameBox, overFrame, frameShow, tree, find, point, spotsOf, stillOn, at, arm, disarm: () => disarm(), armFrame: () => { hold([[window, stop]]); return ''; }, sig: (r) => sigOf(get(r)), still: (r, sig, own) => { let el; try { el = get(r); } catch (e) { return 'gone'; } return stillIs(el, sig, false, own); }, state, label, enter, select, setValue, typable, ready, typed, scrollMark, scrollSaid, left, scrollTo, text, present, viewport, inputs, fill, values, secret, describe: (r) => describe(get(r)), el: get };
 }
 
 module.exports = { PAGE_LIB: '(' + lib.toString() + ')();' };
