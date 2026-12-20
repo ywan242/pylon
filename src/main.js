@@ -5267,7 +5267,7 @@ function showBuild(id, tab) {
 function buildCommand(cmd, a) {
   const B = bundle(wsNow());
   if (cmd === 'builds-list') return { list: B.builds.list().map((b) => buildRow(B, b)), conn: buildersConn() };
-  if (cmd === 'build-new' && buildElsewhere()) return null;
+  if ((cmd === 'build-new' || cmd === 'build-app') && buildElsewhere()) return null;
   if (cmd === 'build-new') { const b = B.builds.add({}); openBuild(b.id); return b; }
   if (cmd === 'build-open') { openBuild(String(a.id || a)); return true; }
   // Building a live app that isn't in App Builder yet: a draft from it, and a build for it.
@@ -7006,7 +7006,10 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
         if (c.task && payWaits.drop(c.task, id)) sendPages('tasks', null);
         if (choice !== 'pay') { resolve({ choice: choice === null || choice === undefined ? 'none' : 'stop' }); return; }
         const v = values || {};
-        const item = ok.find((i) => i.id === v.card) || ok[0];
+        // Never another card than the one picked; asked again, that one stays picked, on every screen.
+        const item = ok.find((i) => i.id === v.card);
+        if (!item) { show('Pick a card first.'); return; }
+        pf[0].value = item.id;
         const cvc = String(v.cvc || '').replace(/\D/g, '');
         if (needCvc && (cards.rules(item.id).askCvc || !item.fields.cvc) && !/^\d{3,4}$/.test(cvc)) { show('Type the card’s security code first.'); return; }
         resolve({ choice: 'pay', item, cvc });
