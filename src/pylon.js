@@ -2065,16 +2065,22 @@ function makePylon(o) {
   async function paced(conn, fn) {
     const lim = paceOf(conn);
     let p = pacers.get(conn.id);
-    if (!p) pacers.set(conn.id, (p = { active: 0, q: [], next: 0, until: 0 }));
+    if (!p) pacers.set(conn.id, (p = { active: 0, q: [], next: 0, until: 0, at: [] }));
     while (p.until > Date.now()) await sleep(p.until - Date.now());
     if (lim.off) return fn();
     while (p.active >= lim.parallel) await new Promise((r) => p.q.push(r));
     p.active++;
     try {
       const now = Date.now();
-      const at = Math.max(now, p.next, p.until);
-      // A website's calls a little irregular, as a person's would be.
-      p.next = at + (60000 / lim.perMin) * (conn.kind === 'web' ? 0.7 + Math.random() * 0.6 : 1);
+      // Never more than it says in any minute.
+      p.at = p.at.filter((x) => x > now - 60000);
+      const full = p.at.length >= lim.perMin ? p.at[p.at.length - lim.perMin] + 60000 : 0;
+      const at = Math.max(now, p.next, p.until, full);
+      // The first half of them quickly, as a page itself makes its calls (a short job needn't wait for a long one's
+      // pace), then evenly. A website's a little irregular, as a person's would be.
+      const quick = conn.kind === 'web' && lim.name !== 'careful' && p.at.length < lim.perMin / 2;
+      p.at.push(at);
+      p.next = at + (quick ? 200 : 60000 / lim.perMin) * (conn.kind === 'web' ? 0.7 + Math.random() * 0.6 : 1);
       if (at > now) await sleep(at - now);
       return await fn();
     } finally { p.active--; const w = p.q.shift(); if (w) w(); }

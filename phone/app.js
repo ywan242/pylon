@@ -828,7 +828,8 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }
   if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }
   if ((b = q('[data-tab]'))) { seePart(Number(b.dataset.tab)); return; }
-  if ((b = q('[data-pic]'))) showBig(b.dataset.pic);
+  if ((b = q('[data-pic]'))) { showBig(b.dataset.pic); return; }
+  if (q('.box') && !q('textarea')) $('#text').focus(); // the box's edge is the box too
 });
 app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
@@ -846,13 +847,37 @@ function fit() {
   const kb = window.innerHeight - vv.height > 120;
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
   app.classList.toggle('kb', kb);
+  if (vv.width !== wide) { wide = vv.width; tall = 0; }
+  tall = Math.max(tall, vv.height);
+  // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
+  if (up && !keys()) letGo();
+  up = keys();
 }
+let wide = 0, tall = 0, up = false;
+const keys = () => !!vv && tall - vv.height > 120; // the keyboard is on screen
+const inBox = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a : null; };
+function letGo() { const a = inBox(); if (a) a.blur(); window.scrollTo(0, 0); }
+// A tap on a box that has the focus without a keyboard (back from another app, after a call): let go first, so the
+// tap takes it anew. None still, on an iPhone: a new box in its place, as opening the conversation again gives.
+let boxT = 0;
+app.addEventListener('touchstart', (e) => { const a = inBox(); if (a && a === e.target && !keys()) a.blur(); }, { passive: true });
+app.addEventListener('touchend', (e) => {
+  if (e.target.id !== 'text' || name !== 'iPhone' || keys()) return;
+  clearTimeout(boxT);
+  boxT = setTimeout(() => {
+    const t = $('#text');
+    if (!t || t !== e.target || keys() || document.hidden) return;
+    const n = t.cloneNode(); n.value = t.value; const on = document.activeElement === t; t.replaceWith(n); if (on) n.focus(); grow(); drawSend();
+  }, 900);
+}, { passive: true });
+fit();
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 // Back in front: what was open may have died in the phone's sleep without a word.
 let hid = 0;
 function wake(hard) { if (!S.link) return; if (hard && !S.link.room.up && S.link.room.stop) S.link.room.stop.abort(); S.link.now(); }
 document.addEventListener('visibilitychange', () => {
   if (!S.link) return;
+  if (document.hidden) letGo();
   if (document.hidden) { voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
   if (Date.now() - hid > 8000 && S.link.room.stop) S.link.room.stop.abort();
   S.link.now();
