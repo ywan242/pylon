@@ -52,6 +52,8 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   also what the voice could answer itself; "back to Pylon" ends that. The bar says who. Something new goes to
   Assistant, or is a task of its own without one. An agent told something in the call has its answer read out
   (`voiceWords`, up to 480 letters), wherever it is.
+  Everything goes through `voiceSay`: words answer an agent's question, never an approval, sign-in, key or
+  payment, and go to nobody else when the agent was archived.
 - What the user would do with the mouse, the desk does itself (not as tasks): `stop_task`,
   `continue_task`, `beside` (a task's page in the panel beside it; `on_screen` lists them),
   `panel` (hide or show the side panel, or the one beside a task), `workspace`, `close_tab`.

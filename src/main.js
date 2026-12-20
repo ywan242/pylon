@@ -4781,13 +4781,14 @@ const forPhones = () => ({
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.
 let voiceSeen = new Map();
 // Who the user talks to: one of their agents (its id), which gets what they say, or Pylon ('').
-let voiceTo = '', voiceGave = new Set(); // (and whom it gave something in this call: their answers are told, wherever they are)
+let voiceTo = '', voiceToName = '', voiceGave = new Set(), voiceSent = {}, voiceHeard = 0; // (and whom it gave something in this call: their answers are told, wherever they are)
 const voiceMay = (id) => { const t = voicePhone ? phoneMay(id) : conns.task(id); return t && !t.hidden && !t.archived ? t : null; };
 const voiceTalks = () => voiceMay(voiceTo);
 const voiceToLine = (t) => (t ? `The user is talking to the agent ${taskName(t)} now (id ${t.id}): every question and request is for it: pass it on with reply_task and never answer it yourself, however easy it is.` : 'The user is talking to Pylon now, not to one agent.');
-const voiceSide = (t) => (t ? `From now on the user talks to their agent ${taskName(t)}, through you. Hand off everything they ask or say, word for word, even small questions you know the answer to: only ${taskName(t)} answers. Until its answer comes, say only that you passed it on. Wanting another agent, or Pylon, isn't for it: hand that off as a switch; then you passed nothing on.` : 'The user talks to you, Pylon, again.');
+const voiceSide = (t) => (t ? `From now on the user talks to their agent ${taskName(t)}, through you. Hand off everything they ask or say, word for word, even small questions you know the answer to: only ${taskName(t)} answers. As you hand off, say at most “One moment”: never that it was passed on, sent or approved before the desk reports it, as it may not have been. Wanting another agent, or Pylon, isn't for it: hand that off as a switch.` : 'The user talks to you, Pylon, again.');
 function voiceTurn(id) {
   voiceTo = id;
+  if (voiceTalks()) voiceToName = taskName(voiceTalks());
   const t = voiceTalks(), e = { type: 'to', task: t ? { id: t.id, name: taskName(t) } : null };
   if (voicePhone) voicePhone.send(e); else voiceAt.run(() => sendVbar('voice', e));
   voice.note(voiceSide(t)); // (no call yet: it's told as it starts)
@@ -4800,7 +4801,68 @@ function voiceAgent(who) {
   if (l.length === 1) return { t: l[0] };
   return { why: `${l.length ? `${l.length} agents fit “${w}”: ask which` : `No agent called “${w}”. The agents`}: ${(l.length ? l : all).map((t) => `${taskName(t)} in ${workspaces.of(wsOfTask(t)).name} (${t.id})`).join('; ')}.` };
 }
+// Whether the agent they talked to was archived meanwhile: they talk to Pylon again, and what they said for it goes nowhere else.
+function voiceLeft() {
+  if (!voiceTo || voiceTalks()) return '';
+  voiceTurn('');
+  return `${voiceToName} was archived. You’re talking to Pylon again.`;
+}
+// What the user said for an agent, given to it as if typed at its page, but never past a card that only they may answer:
+// words would turn it down. A question is answered with them. instead: they clearly turn it down, or want something else.
+function voiceSay(a) {
+  const left = voiceLeft(), id = String(a.id || '') || voiceTo, text = String(a.text || '').trim(), t = voiceMay(id), was = conns.task(id);
+  if (left && (!a.id || !t)) return `${left} Nothing was sent: tell the user so, and don't give it to another.`;
+  if (!t) return was ? `${taskName(was)} was archived. Nothing was sent: tell the user so, and don't give it to another.` : id ? 'No such conversation. Nothing was sent.' : 'Nothing was sent: say which one (its id).';
+  a.id = t.id;
+  if (!text) return 'Say what to tell it.';
+  // The same words twice, said once: the second time they'd answer what it asked since, unheard.
+  const now = Date.now(), twice = voiceSent.id === t.id && voiceSent.text === text && voiceHeard < voiceSent.at + 1500;
+  if (twice) return `${taskName(t)} has that already. Nothing more was sent: wait for the user to say something new.`;
+  const sent = () => { voiceSent = { id: t.id, text, at: now }; };
+  const q = asks.get(t.id), n = taskName(t);
+  if (q && q.type === 'question') {
+    sent();
+    const o = (q.options || []).find((x) => x.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase());
+    answerTask({ id: t.id, q: q.id, choice: 'answer', picked: o ? [o.label] : [], text: o ? '' : text }, voicePhone ? 'the phone' : undefined);
+    return `That answered ${n}'s question.`;
+  }
+  const what = voiceCard(t);
+  if (what && !a.instead) {
+    const e = { type: 'about', task: { id: t.id, name: n }, open: true };
+    setImmediate(() => { if (voicePhone) voicePhone.send(e); else voiceAt.run(() => sendVbar('voice', e)); });
+    return `NOT SENT. ${n} waits for ${what}. Only the user can do that, with a tap on its card: saying yes doesn't. Tell them so, and offer to open it (show). Only if they clearly turn it down or want something else instead, send it again with instead: true.`;
+  }
+  sent();
+  replyTask(t, text);
+  return what ? `Told ${n}; what it waited for was turned down.` : `Told ${n}.`;
+}
+// What an agent waits for that only a tap or a sign-in settles ('': nothing).
+function voiceCard(t) {
+  const q = asks.get(t.id);
+  if (q && q.type !== 'question') return `the user's approval (“${String(q.ask || q.title || '').slice(0, 200)}”)`;
+  if (payWaits.get(t.id)) return 'a payment';
+  if (keyWaits.get(t.id)) return 'a key';
+  if (signWaits.get(t.id)) return 'a sign-in';
+  if (pylon.guideOf(t.id)) return 'a step the user does on the page';
+  return t.status === 'needs' && !q ? 'the user on its page' : '';
+}
+// Something new, for Assistant: it never answers, or turns down, what Assistant waits for.
+function voiceNew(t, text) {
+  if (asks.get(t.id) || voiceCard(t)) {
+    if (!(taskRunners.get(t.id) || {}).busy) return `NOT SENT. ${taskName(t)} waits for the user. Tell them to open it and answer first.`;
+    queueReply(t, text, []);
+    return `${taskName(t)} gets it after what it waits for now: the user has to answer that first. Tell them so.`;
+  }
+  replyTask(t, text);
+  return `Given to ${taskName(t)} (${t.id}).`;
+}
+// A question, read out with its answers: what they say then answers it.
+function voiceAsks(t) {
+  const q = asks.get(t.id);
+  return q && q.type === 'question' ? `${taskName(t)} asks: ${voiceWords(q.ask || q.title, 300)} ${(q.options || []).map((o) => o.label).join(', or ')}`.trim() : '';
+}
 function voiceTalkTo(who) {
+  if (/^\W*pylon\W*$/i.test(who) && !agentsLive().some((t) => voiceMay(t.id) && taskName(t).toLowerCase() === 'pylon')) who = '';
   if (!String(who || '').trim()) { voiceTurn(''); if (voicePhone) voicePhone.send({ type: 'go', task: null }); return voiceToLine(null); }
   const { t, why } = voiceAgent(who);
   if (!t) return why;
@@ -4817,7 +4879,8 @@ function voiceWords(text, max) {
 }
 function voiceTasks() {
   if (!voice || voice.state() !== 'live') return;
-  const ph = voicePhone;
+  const ph = voicePhone, left = voiceLeft();
+  if (left) voice.tell(left);
   for (const t of conns.tasks) {
     const was = voiceSeen.get(t.id);
     voiceSeen.set(t.id, t.status);
@@ -4826,7 +4889,8 @@ function voiceTasks() {
     if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') { const e = { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }; if (ph) ph.send(e); else voiceAt.run(() => sendVbar('voice', e)); }
     if (t.status === 'done' && was && (t.id === voiceTo || voiceGave.has(t.id)) && String(t.answer || '').trim()) voice.tell(`${name} says: ${voiceWords(t.answer, 480)}`);
     else if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
-    else if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval.` : `${name} has a question for you.`);
+    // (What it asks is there a moment after it says it waits.)
+    else if (t.status === 'needs') setTimeout(() => { if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval. Open it to answer.` : voiceAsks(t) || `${name} needs you. Open it to see.`); }, 150);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
   }
 }
@@ -4864,30 +4928,28 @@ const frontTask = () => { const a = tabs && tabs.active; return a && isTask(a) ?
 const taskTab = (id) => tabs.all().find((x) => isTask(x) && param(x, 'id') === id && !x.wc.isDestroyed());
 const VOICE_ACTS = {
   talk_to: (a) => voiceTalkTo(a.who),
-  reply_task: (a) => { if (!a.id && voiceTalks()) a.id = voiceTo; return a.id ? undefined : 'Say which task.'; },
+  reply_task: voiceSay,
   // Something new goes to Assistant, as from the phone; without one, it's a task of its own.
   new_task: (a) => {
     const t = assistant(), text = String(a.prompt || '').trim(), c = conns.get(String(a.conn || ''));
     if (!t || !text) return undefined;
-    replyTask(t, c ? `${text}\n\n(With ${c.name}.)` : text);
-    return `Given to ${taskName(t)} (${t.id}).`;
+    return voiceNew(t, c ? `${text}\n\n(With ${c.name}.)` : text);
   },
   on_screen: () => onScreen(true),
   show: (a) => voiceShow(a.what),
   stop_task: (a) => {
-    const task = conns.task(String(a.id || '')) || frontTask();
-    if (!task) return 'No such task.';
+    const task = a.id || voiceTo ? voiceMay(String(a.id || voiceTo)) : frontTask();
+    if (!task) return 'No such task, or it was archived. Nothing was done.';
     if (task.status !== 'running' && task.status !== 'needs') return `${taskName(task)} isn't running (${task.status}).`;
     const r = taskRunners.get(task.id);
     if (r && r.busy) r.stop(); else conns.updateTask(task.id, { status: 'stopped' });
     return `Stopped ${taskName(task)}.`;
   },
   continue_task: (a) => {
-    const task = conns.task(String(a.id || '')) || frontTask();
-    if (!task) return 'No such task.';
+    const task = a.id || voiceTo ? voiceMay(String(a.id || voiceTo)) : frontTask();
+    if (!task) return 'No such task, or it was archived. Nothing was done.';
     if (task.status === 'running') return `${taskName(task)} is already running.`;
-    replyTask(task, String(a.text || '').trim() || 'Continue where you left off.');
-    return `${taskName(task)} is going again.`;
+    return voiceSay({ id: task.id, text: String(a.text || '').trim() || 'Continue where you left off.' });
   },
   // One of a task's pages, in the panel beside it (the task comes to the front first).
   beside: (a) => {
@@ -4923,7 +4985,7 @@ const VOICE_ACTS = {
 let voicePhone = null; // { id, talk() the conversation open on it, send(event) }
 const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${t.status === 'needs' ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
-const phoneOne = (a) => phoneMay(String(a.id || '')) || (!a.id && (voiceTalks() || phoneMay(voicePhone.talk()))) || null;
+const phoneOne = (a) => (a.id || voiceTo ? phoneMay(String(a.id || voiceTo)) : phoneMay(voicePhone.talk()));
 const NOT_HERE = 'That can only be done on the Mac. From the phone: the conversations, what they say, and telling an agent something.';
 const PHONE_ACTS = {
   talk_to: (a) => voiceTalkTo(a.who),
@@ -4945,16 +5007,14 @@ const PHONE_ACTS = {
     const t = assistant(), text = String(a.prompt || '').trim();
     if (!text) return 'Say what it should do.';
     if (!t || !phoneMay(t.id)) return 'There is no Assistant to give it to. Ask the user which agent should do it, then use reply_task.';
-    replyTask(t, text);
-    voicePhone.send({ type: 'about', task: { id: t.id, name: taskName(t) }, sent: true });
-    return `Given to ${taskName(t)} (${t.id}).`;
+    const r = voiceNew(t, text);
+    voicePhone.send({ type: 'about', task: { id: t.id, name: taskName(t) }, sent: !/^NOT/.test(r), open: /^NOT/.test(r) });
+    return r;
   },
   reply_task: (a) => {
-    const t = phoneOne(a), text = String(a.text || '').trim();
-    if (!t || !text) return t ? 'Say what to tell it.' : 'No such conversation.';
-    replyTask(t, text);
-    voicePhone.send({ type: 'about', task: { id: t.id, name: taskName(t) }, sent: true });
-    return `Told ${taskName(t)}.`;
+    const r = voiceSay(a);
+    if (/^(Told|That answered)/.test(r)) voicePhone.send({ type: 'about', task: { id: a.id, name: taskName(conns.task(a.id)) }, sent: true });
+    return r;
   },
   on_screen: () => { const t = phoneMay(voicePhone.talk()); return t ? `On the user's phone, the conversation ${PHONE_ACTS.task_show({ id: t.id })}` : `On the user's phone, the list of agents:\n${PHONE_ACTS.tasks_status()}`; },
   show: (a) => {
@@ -4964,7 +5024,7 @@ const PHONE_ACTS = {
     return `Showing ${taskName(t)}.`;
   },
   stop_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (!['running', 'needs'].includes(t.status)) return `${taskName(t)} isn't working.`; stopTask(t.id); return `Stopped ${taskName(t)}.`; },
-  continue_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (t.status === 'running') return `${taskName(t)} is already working.`; replyTask(t, String(a.text || '').trim() || 'Continue where you left off.'); return `${taskName(t)} is going again.`; },
+  continue_task: (a) => { const t = phoneOne(a); if (!t) return 'No such conversation.'; if (t.status === 'running') return `${taskName(t)} is already working.`; return voiceSay({ id: t.id, text: String(a.text || '').trim() || 'Continue where you left off.' }); },
   beside: () => NOT_HERE, panel: () => NOT_HERE, workspace: () => 'The phone shows every workspace already.', close_tab: () => NOT_HERE, connections: () => NOT_HERE,
 };
 const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k, (a) => (voicePhone ? PHONE_ACTS[k](a) : VOICE_ACTS[k] ? voiceAt.run(() => VOICE_ACTS[k](a)) : undefined)]));
@@ -4974,7 +5034,7 @@ async function phoneVoice(who, a) {
   if (a.does === 'heard') { if (mine) voiceLast = Date.now(); return !!mine; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
-  voicePhone = who; voiceGave.clear();
+  voicePhone = who; voiceGave.clear(); voiceSent = {};
   voiceTurn(phoneMay(a.to) ? a.to : '');
   voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
   voiceView = phoneView1();
@@ -5000,6 +5060,7 @@ let voiceLast = 0, voiceIdle = null;
 let voiceAt = SCR.here; // the screen it was started on: what it shows and does is there
 function voiceEvent(e) {
   voiceLast = Date.now();
+  if (e.type === 'said' && e.role === 'user') voiceHeard = voiceLast;
   if (e.type === 'tool') {
     const a = e.args || {};
     const t = a.id ? conns.task(String(a.id)) : null;
@@ -8752,7 +8813,7 @@ async function command(cmd, arg) {
       // On one Mac at a time: started here, it ends there.
       if (voicePhone) { await voice.stop('taken'); voicePhone = null; }
       if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
-      voiceAt = SCR.now(); voiceGave.clear();
+      voiceAt = SCR.now(); voiceGave.clear(); voiceSent = {};
       // Started at an agent's conversation, it's that agent they talk to.
       { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : ''); }
       const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
