@@ -20,7 +20,9 @@ const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else 
 const kept = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 // Messages waiting to go, with their pictures: too big for the above.
 const DB = new Promise((yes) => { try { const r = indexedDB.open('pylon', 1); r.onupgradeneeded = () => r.result.createObjectStore('out', { keyPath: 'mid' }); r.onsuccess = () => yes(r.result); r.onerror = () => yes(null); } catch (e) { yes(null); } });
-const db = async (how, fn) => { const d = await DB; if (!d) return undefined; return new Promise((yes) => { const x = fn(d.transaction('out', how).objectStore('out')); x.onsuccess = () => yes(x.result); x.onerror = () => yes(undefined); }); };
+const db = async (how, fn) => { const d = await DB; if (!d) return undefined; return new Promise((yes) => { try { const t = d.transaction('out', how), x = fn(t.objectStore('out')); t.oncomplete = () => yes(x.result); t.onerror = t.onabort = () => yes(undefined); } catch (e) { yes(undefined); } }); };
+// Only for this time Pylon is open, through a reload of the page.
+const brief = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* not allowed */ } return null; };
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /* ---------- Drawing ---------- */
@@ -200,7 +202,13 @@ async function clearNotes() {
   if (reg) for (const n of await reg.getNotifications()) n.close();
   if (S.home && navigator.setAppBadge) (S.home.needs.length ? navigator.setAppBadge(S.home.needs.length) : navigator.clearAppBadge()).catch(() => {});
 }
-if (canPush) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go && S.dev && e.data.go !== at()) { if (at()) { history.replaceState({ talk: e.data.go }, '', location.href); moved(); } else go(e.data.go); } });
+// (Said again until it's answered: the page may be on its way to a newer one.)
+let goN = '';
+if (canPush) navigator.serviceWorker.addEventListener('message', (e) => {
+  if (!e.data || !e.data.go || !S.dev) return;
+  if (e.data.n) { if (e.source) e.source.postMessage({ got: e.data.n }); if (e.data.n === goN) return; goN = e.data.n; }
+  if (e.data.go !== at()) { if (at()) { history.replaceState({ talk: e.data.go }, '', location.href); moved(); } else go(e.data.go); }
+});
 
 /* ---------- Where it is: the list, or a conversation (the phone's own way back works) ---------- */
 const at = () => (history.state && history.state.talk) || '';
@@ -215,7 +223,7 @@ function visit(id) {
   if (!id) leave(); else if (at()) { const see = history.state.see; history.replaceState({ talk: id }, '', location.href); if (see) closeSee(); moved(); } else go(id);
 }
 const leave = () => history.go(history.state && history.state.see ? -2 : -1);
-let homeTop = Number(sessionStorage.getItem('pylon-top')) || 0; sessionStorage.removeItem('pylon-top');
+let homeTop = Number(brief('pylon-top')) || 0; brief('pylon-top', null);
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
   if (!S.dev) return;
@@ -436,7 +444,7 @@ function send() {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
   delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
   $('#text').value = ''; grow(); drawPics();
-  S.out.push(m); db('readwrite', (s) => s.put(m));
+  S.out.push(m); db('readwrite', (s) => s.put(m)).then((k) => { m.safe = k === m.mid; });
   S.end = true; drawTail();
   pump();
 }
@@ -796,7 +804,7 @@ const DO = {
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
   back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = true; $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   voice: () => {
     if (voice.V.state !== 'off') { voice.stop(); return; }
@@ -838,7 +846,7 @@ app.addEventListener('input', (e) => {
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
 app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
-app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = false; attach(l).finally(() => { adding--; }); } });
+app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l).finally(() => { adding--; }); } });
 
 /* ---------- The phone itself ---------- */
 // The keyboard covers the page instead of making it smaller: the page gets as high as what's left.
@@ -897,10 +905,12 @@ if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit)
 // the same conversation, and never under their hands: while something would be lost or cut off, it waits.
 const here = (document.querySelector('meta[name="pylon-version"]') || { content: '' }).content;
 const LONG = 10 * 60000; // it has waited a while: the list says so, with a button
-let newer = '', newAt = 0, picking = false, adding = 0, front = 0, touched = 0;
-app.addEventListener('touchstart', () => { touched = Date.now(); picking = false; }, { passive: true, capture: true });
-app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = false; }, true);
-const busyNow = () => voice.V.state !== 'off' || picking || adding > 0 || !!S.pumping || !!S.busy || Object.values(S.files).some((l) => l.length);
+let newer = '', newAt = 0, picking = 0, adding = 0, front = 0, touched = 0;
+for (const k of ['touchstart', 'pointerdown']) app.addEventListener(k, () => { touched = Date.now(); }, { passive: true, capture: true });
+app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = 0; }, true);
+// What's written, and not kept on this phone (it's full): only this page has it.
+const unkept = () => S.out.some((m) => !m.gone && !m.safe) || JSON.stringify(kept('pylon-drafts') || {}) !== JSON.stringify(S.drafts);
+const busyNow = () => voice.V.state !== 'off' || Date.now() - picking < 5 * 60000 || unkept() || adding > 0 || !!S.pumping || !!S.busy || Object.values(S.files).some((l) => l.length);
 const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || busyNow() || S.picked.size > 0 || !!S.see || !!$('.sh, .view')
   || (S.page === 'talk' && (!S.end || (S.talk && S.talk.card && S.talk.card.k === 'code')));
 async function newest() {
@@ -909,15 +919,15 @@ async function newest() {
 }
 const drawNew = () => { const b = $('.upd'); if (b) b.hidden = !newer || Date.now() - newAt < LONG || busyNow(); };
 function renew() {
-  if (S.page === 'home' && $('.scroll')) sessionStorage.setItem('pylon-top', $('.scroll').scrollTop);
-  sessionStorage.setItem('pylon-renewed', newer); location.reload();
+  if (S.page === 'home' && $('.scroll')) brief('pylon-top', $('.scroll').scrollTop);
+  brief('pylon-open', [...S.open].join('\n')); brief('pylon-renewed', newer); location.reload();
 }
 async function cameBack() {
   const t = front = Date.now();
   // (A notification that was tapped says first which conversation to open.)
   await Promise.all([newest(), new Promise((r) => setTimeout(r, 800))]);
   // Once for each new one: a phone that still gets the old one mustn't go round in circles.
-  if (newer && front === t && !document.hidden && touched < t && Date.now() - t < 5000 && sessionStorage.getItem('pylon-renewed') !== newer && !inUse()) renew();
+  if (newer && front === t && !document.hidden && touched < t && Date.now() - t < 5000 && brief('pylon-renewed') !== newer && !inUse()) renew();
 }
 setInterval(() => { if (!document.hidden) newest(); }, 20 * 60000);
 setInterval(() => { if (!document.hidden) drawNew(); }, 5000);
@@ -945,7 +955,7 @@ window.addEventListener('popstate', () => { if (S.dev) moved(); });
   else if (history.state && history.state.see) history.replaceState({ talk: history.state.talk }, '', location.href);
   const L = scanned(), to = /^#go=([\w-]+)$/.exec(location.hash);
   if (to) { history.replaceState(null, '', '/phone/'); if (S.dev) history.pushState({ talk: to[1] }, '', location.href); } // a notification, tapped
-  if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); start(); }
+  if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); for (const m of S.out) m.safe = true; S.open = new Set((brief('pylon-open') || '').split('\n').filter(Boolean)); brief('pylon-open', null); start(); }
   else if (apple && !alone && L) addToHome();
   else if (L) askConnect(L);
   else if (alone || !apple) typeCode('Open Settings, Devices on your Mac and choose Show QR code. The code is under it.');

@@ -12,7 +12,7 @@ const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { APPS_API } = require('./apps');
-const { hashOf, keepCopy } = require('./builds');
+const { hashOf, keepCopy } = require('./app-files');
 
 const MAX_BUNDLE = 5 * 1024 * 1024;
 const FRESH = 24 * 3600 * 1000;         // look for new versions once a day

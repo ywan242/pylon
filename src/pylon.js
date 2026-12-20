@@ -298,8 +298,8 @@ More:
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
-  pyl tasks message improve "<what and why>" ask for a change to Pylon itself (Improve Pylon answers)
-  pyl pylon …                                Improve Pylon's own commands (in Improve Pylon only)
+  pyl tasks message pylon "<what and why>"   ask for a change to Pylon itself (its agent answers)
+  pyl pylon …                                changing Pylon itself (only for its agents)
 
 Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
 you learn into the connection's memo as you go, so the next task starts from it.`;
@@ -2928,8 +2928,8 @@ function makePylon(o) {
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   async function tasksCmd(argv, who, ctx) {
     const ws = wsOf(ctx);
-    // Improve Pylon's agent (and an agent that changes Pylon, in Overlord) sees every task, in every workspace.
-    const all = !!(ctx.task && conns.task(ctx.task) && (conns.task(ctx.task).improve || (o.buildsPylon && o.buildsPylon(conns.task(ctx.task))) || (o.seesEvery && o.seesEvery(ctx) && !ctx.ws)));
+    // An agent that changes Pylon sees every task, in every workspace.
+    const all = !!(ctx.task && conns.task(ctx.task) && ((o.buildsPylon && o.buildsPylon(conns.task(ctx.task))) || (o.seesEvery && o.seesEvery(ctx) && !ctx.ws)));
     const inOne = (t) => (all ? ` · ${wsName(t.ws || 'personal')}` : '');
     const where = all ? '' : ' in this workspace';
     // The list leaves out the task asking; show finds it too, so an agent can read its own record.
@@ -2976,13 +2976,14 @@ function makePylon(o) {
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl tasks message). reply: the old name.
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
-      // Improve Pylon, from any workspace: by "improve" (or its id, to answer it).
-      const imp = conns.tasks.find((x) => x.improve);
+      // The agent that changes Pylon, from any workspace: by "pylon" ("improve", or the id Improve Pylon had, before).
+      const old = conns.tasks.find((x) => x.improve), toPylon = /^(improve|pylon)$/i.test(argv[1] || '') || !!(old && argv[1] === old.id);
+      if (toPylon && !(o.pylonAgent && o.pylonAgent())) return { out: 'No agent here changes Pylon. The user can turn it on for a workspace: its ⋯ › Can change Pylon.', code: 3 };
       // From another workspace: an agent, or a task that wrote to this one, so it gets its answer.
       // Only to write to; its record (show) stays its workspace's.
       const me = ctx.task && conns.task(ctx.task);
       const wroteMe = (id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id);
-      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? imp : seen.find((x) => x.id === argv[1]) || (imp && imp.id === argv[1] ? imp : null)
+      const t = toPylon ? o.pylonAgent() : seen.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || null;
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
@@ -3497,7 +3498,7 @@ function makePylon(o) {
       const files = changed(sh.store.dir, 2, (r) => /\.(xlsx|xlsm|csv|tsv)$/i.test(r)).map((r) => path.join(sh.store.dir, r));
       for (const f of files.slice(0, 10)) { try { await sh.store.get(f); } catch (e) { problems.push(`Sheet ${path.basename(f)}: it can't be read (${e.message}).`); } }
     }
-    // Pylon apps' data (live apps and App Builder's drafts): the files this agent changed, checked
+    // Pylon apps' data : the files this agent changed, checked
     // against app.json's "data", then the app's own checkData (all its files), until they're right.
     for (const { store: ap, sp } of (o.appsStores ? o.appsStores(ctx) : [])) {
       if (!ap) continue;
@@ -4402,6 +4403,6 @@ function commandList() {
   return parts;
 }
 
-// App Builder's help is pyl apps'.
+// The Apps page's help is pyl apps'.
 APP_HELP.builder = AREA_HELP.apps;
 module.exports = { makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

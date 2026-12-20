@@ -14,31 +14,22 @@ const LOG_MAX = 400;
 
 function setupApps(M) {
   // M: bundle(ws), wsNow(), wsFor(ctx), tabs(), conns(), pylon(), me(), pushState(), PAGES, ROOT,
-  //    taskDir(id), toast(text), views() → extra webContents showing apps (the builder's)
+  //    taskDir(id), toast(text)
   const logs = new Map(); // ws:cmd → [{ at, level, text }]
-  // Where an app runs: its workspace (the live app), or its workspace + DRAFT (its draft in App
-  // Builder, at app://<cmd>.draft/, with data of its own). Functions, logs and pages are kept apart.
-  const DRAFT = '#draft';
-  const wsOf = (sp) => String(sp).replace(/#draft$/, '');
-  const isDraft = (sp) => String(sp).endsWith(DRAFT);
-  const store = (sp) => (isDraft(sp) ? M.bundle(wsOf(sp)).drafts : M.bundle(sp).apps);
+  // sp: where an app runs, its workspace.
+  const store = (sp) => M.bundle(sp).apps;
   const S = () => store(M.wsNow());
-  // The build a task was in App Builder (now gone: no task is one any more), and so the draft its
-  // pyl commands work on.
-  // A change's run (hidden under the build's task) works on the build's draft too.
-  const buildOf = (ctx) => { try { if (!ctx || !ctx.task) return null; const t = M.conns().task(ctx.task); const home = t && t.under ? M.conns().task(t.under) : t; return home && home.build ? M.bundle(M.wsFor(ctx)).builds.byTask(home.id) : null; } catch (e) { return null; } };
-  const spaceFor = (ctx, cmd) => { const b = buildOf(ctx); return b && b.cmd === cmd ? M.wsFor(ctx) + DRAFT : M.wsFor(ctx); };
-  const urlOf = (sp, cmd) => `app://${cmd}${isDraft(sp) ? '.draft' : ''}/`;
+  const urlOf = (cmd) => `app://${cmd}/`;
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {
     if (wc.jobPage) return;
     wc.on('console-message', (ev, level, text, line, src) => {
       if (level < 2 || wc.jobPage) return;
-      const m = /^app:\/\/([a-z0-9-]+)(\.draft)?\//.exec(String(wc.getURL() || ''));
+      const m = /^app:\/\/([a-z0-9-]+)\//.exec(String(wc.getURL() || ''));
       if (!m) return;
       const ws = M.wsNow();
-      log(m[2] ? ws + DRAFT : ws, m[1], { level: 'error', text: `page: ${String(text).slice(0, 1500)}${src ? ` (${String(src).replace(/^app:\/\/[^/]+\//, '')}:${line})` : ''}` });
+      log(ws, m[1], { level: 'error', text: `page: ${String(text).slice(0, 1500)}${src ? ` (${String(src).replace(/^app:\/\/[^/]+\//, '')}:${line})` : ''}` });
     });
   });
   function log(ws, cmd, e) {
@@ -97,23 +88,19 @@ function setupApps(M) {
   }
 
   // What a page of the app shows: every tab and view on app://<cmd>/.
-  function appViews(cmd, draft) {
-    const host = draft ? cmd + '.draft' : cmd;
+  function appViews(cmd) {
     const out = [];
-    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostIn(t.wc.getURL()) === host) out.push(t.wc);
-    for (const wc of M.views()) if (wc && !wc.isDestroyed() && hostIn(wc.getURL()) === host) out.push(wc);
+    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostIn(t.wc.getURL()) === cmd) out.push(t.wc);
     return out;
   }
   const hostIn = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
-  // The live app a page is (not a draft's page).
-  const hostOf = (u) => { const h = hostIn(u); return /\.draft$/.test(h) ? '' : h; };
+  const hostOf = hostIn;
   // A page's app and where it runs.
-  const pageOf = (u, ws) => { const h = hostIn(u); return /\.draft$/.test(h) ? { cmd: h.slice(0, -6), sp: ws + DRAFT } : { cmd: h, sp: ws }; };
-  function toPages(sp, cmd, msg) { for (const wc of appViews(cmd, isDraft(sp))) wc.send('app:event', msg); }
+  const pageOf = (u, ws) => ({ cmd: hostIn(u), sp: ws });
+  function toPages(cmd, msg) { for (const wc of appViews(cmd)) wc.send('app:event', msg); }
 
   function emit(sp, app, event, values, caller) {
-    if (wsOf(sp) === M.wsNow()) toPages(sp, app.cmd, { event, values });
-    if (isDraft(sp)) return; // a draft's events don't start anything
+    if (sp === M.wsNow()) toPages(app.cmd, { event, values });
     // The task that caused it, so a trigger's own task doesn't set it off again.
     const data = Object.assign({}, values || {}, caller && caller.task ? { task: caller.task } : {});
     try { M.bundle(sp).triggers.event('app:' + app.cmd, event, data); } catch (e) { /* no triggers for it */ }
@@ -121,8 +108,8 @@ function setupApps(M) {
   function notify(sp, app, title, body, item) {
     if (store(sp).local(app.cmd).quiet) return;
     try {
-      const n = (M.note || ((o) => new Notification(o)))({ title: (title || app.name) + (isDraft(sp) ? ' (draft)' : ''), body: body || '', silent: false });
-      n.on('click', () => (isDraft(sp) ? M.openBuildOf && M.openBuildOf(wsOf(sp), app.cmd) : openApp(app.cmd, { item })));
+      const n = (M.note || ((o) => new Notification(o)))({ title: title || app.name, body: body || '', silent: false });
+      n.on('click', () => openApp(app.cmd, { item }));
       n.show();
     } catch (e) { /* no notifications here */ }
   }
@@ -143,13 +130,13 @@ function setupApps(M) {
     const w = new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } });
     w.webContents.jobPage = true;
     j = { w, idle: null };
-    j.ready = w.loadURL(urlOf(sp, cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
+    j.ready = w.loadURL(urlOf(cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
     j.ready.catch(() => { try { w.destroy(); } catch (e) { /* gone */ } }); // the next job opens it again
     w.on('closed', () => {
       if (jobPages.get(k) === j) jobPages.delete(k);
       for (const [id, x] of jobWaits) if (x.j === j) { jobWaits.delete(id); clearTimeout(x.timer); x.rej(new Error(`Its page closed while it worked on “${x.name}”.`)); }
     });
-    w.webContents.on('console-message', (e, level, text) => { if (level >= 2) log(wsOf(sp), cmd, { level: 'error', text: `page: ${String(text).slice(0, 1500)}` }); });
+    w.webContents.on('console-message', (e, level, text) => { if (level >= 2) log(sp, cmd, { level: 'error', text: `page: ${String(text).slice(0, 1500)}` }); });
     w.webContents.on('render-process-gone', () => { try { w.destroy(); } catch (er) { /* gone */ } });
     jobPages.set(k, j);
     return j;
@@ -184,20 +171,20 @@ function setupApps(M) {
   const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
-  function onItem(sp, ev) { if (wsOf(sp) === M.wsNow()) toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
+  function onItem(sp, ev) { if (sp === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
   // Its files changed: its functions load again and its pages reload (an app being built shows
   // each change as it's made).
   // Its data/ edited from outside (an agent, with any tool): a page that listens for data.changed
   // reads it again itself; any other page reloads (page-preload.js).
   function onData(sp, ev) {
-    if (wsOf(sp) !== M.wsNow()) return;
-    for (const wc of appViews(ev.cmd, isDraft(sp))) wc.send('app:data', { files: ev.files || [ev.file] });
+    if (sp !== M.wsNow()) return;
+    for (const wc of appViews(ev.cmd)) wc.send('app:data', { files: ev.files || [ev.file] });
   }
   const checkData = (sp, cmd, files) => runner.checkData(sp, cmd, files);
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
-    if (wsOf(sp) !== M.wsNow()) return;
-    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd, isDraft(sp))) wc.reloadIgnoringCache();
+    if (sp !== M.wsNow()) return;
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) wc.reloadIgnoringCache();
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd);
     M.pushState();
   }
@@ -274,12 +261,12 @@ function setupApps(M) {
     // A page job's answer: only from the hidden page Pylon opened for jobs.
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
     if (op === 'job-page') return !!e.sender.jobPage;
-    // Comments' pins on its page (ui/pages/comment.js), beside an agent or in App Builder. Nothing is
+    // Comments' pins on its page (ui/pages/comment.js), beside an agent. Nothing is
     // written or sent from here: that's in a view of Pylon's own (commentWrite in main.js).
-    if (op === 'builder') return M.commentOn(e.sender);
+    if (op === 'beside') return M.commentOn(e.sender);
     if (op === 'comments') return M.commentPins(e.sender, a || {});
     // Its changes, for the rings on what's being changed; a click on one shows its card in the task.
-    if (op === 'asks') { M.sendAsks(wsOf(ws), cmd); return true; }
+    if (op === 'asks') { M.sendAsks(ws, cmd); return true; }
     if (op === 'ask-focus') return M.askFocus(cmd, String(a && a.id || ''));
     // pylon.agent.ask: the person hands something to an agent (see M.agentAsk).
     if (op === 'agent-ask') return M.agentAsk(e.sender, ws, cmd, a || {});
@@ -290,7 +277,7 @@ function setupApps(M) {
   // Pictures of its page as it runs: in a hidden window with a tab's session and preload, so it's
   // the page as anyone sees it (its own data, its functions); a screen at a time down the page.
   async function shot(ws, cmd, width, ctx) {
-    if (wsOf(ws) !== M.wsNow()) throw new Error('That app is in another workspace.');
+    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
     const { PARTITION } = require('./tabs');
     const vh = width <= 500 ? 844 : 900;
@@ -299,7 +286,7 @@ function setupApps(M) {
     fs.mkdirSync(dir, { recursive: true });
     const out = [];
     try {
-      await w.loadURL(urlOf(ws, cmd));
+      await w.loadURL(urlOf(cmd));
       await new Promise((r) => setTimeout(r, 700)); // its first calls
       await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
       const full = Math.max(200, await w.webContents.executeJavaScript('Math.ceil(document.documentElement.scrollHeight)').catch(() => vh));
@@ -323,7 +310,7 @@ function setupApps(M) {
   const plays = new Map(); // `${task}:${cmd}` → { w, logs, timer }
   const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace', control: 'Control', ctrl: 'Control', alt: 'Alt', option: 'Alt', cmd: 'Meta', meta: 'Meta', delete: 'Delete' };
   async function play(ws, cmd, steps, o, ctx) {
-    if (wsOf(ws) !== M.wsNow()) throw new Error('That app is in another workspace.');
+    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
     const { PARTITION } = require('./tabs');
     const key = `${ctx.task || ''}:${cmd}`;
@@ -336,7 +323,7 @@ function setupApps(M) {
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
       plays.set(key, p);
-      await w.loadURL(urlOf(ws, cmd));
+      await w.loadURL(urlOf(cmd));
       await new Promise((r) => setTimeout(r, 900));
     }
     clearTimeout(p.timer);
@@ -511,7 +498,7 @@ function setupApps(M) {
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
     else if (!o.quiet) T.select(t.id);
-    // Beside a task (one that builds it): its page can be commented on. A change's run
+    // Beside a task: its page can be commented on. A change's run
     // (hidden under that task) leaves it beside that task.
     if (o.task) { const k = M.conns().task(o.task); if (k && k.under) o = Object.assign({}, o, { task: k.under }); }
     // (A tab another task has keeps it, unless this task opens it itself: pyl apps open|new.)
@@ -559,7 +546,7 @@ function setupApps(M) {
   }
 
   /* ---------- pyl apps, pyl <cmd> ---------- */
-  function isUserApp(verb, ctx) { try { return store(spaceFor(ctx, verb)).exists(verb); } catch (e) { return false; } }
+  function isUserApp(verb, ctx) { try { return store(M.wsFor(ctx)).exists(verb); } catch (e) { return false; } }
   const readFrom = (ctx) => (p) => {
     const f = path.isAbsolute(p) ? p : path.join(ctx.cwd || (ctx.task ? M.taskDir(ctx.task) : process.cwd()), p);
     return fs.readFileSync(f);
@@ -572,7 +559,7 @@ function setupApps(M) {
     return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
-    const ws = spaceFor(ctx, cmd);
+    const ws = M.wsFor(ctx);
     const St = store(ws);
     let app;
     try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
@@ -646,8 +633,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
 
   async function appsCmd(argv, who, ctx, h) {
     const [sub, cmd, ...rest] = argv;
-    const b = buildOf(ctx);
-    const ws = spaceFor(ctx, cmd);
+    const ws = M.wsFor(ctx);
     const St = store(ws);
     const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
     if (!sub || sub === 'list' || sub === 'ls') {
@@ -673,17 +659,6 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }
     if (sub === 'new') {
       if (!cmd) return { out: 'pyl apps new <cmd> [--name "…"] [--about "…"]', code: 64 };
-      // In App Builder: the app's draft, which the person publishes when it's ready.
-      if (b) {
-        if (b.cmd && b.cmd !== cmd) return { out: `This build is the app “${b.cmd}”; its files are in ${store(M.wsFor(ctx) + DRAFT).folder(b.cmd)}.`, code: 1 };
-        const B = M.bundle(M.wsFor(ctx));
-        if (B.apps.exists(cmd)) return { out: `There’s a live app “${cmd}” already. Pick another command.`, code: 1 };
-        const dir = B.drafts.create(cmd, flag('name'), flag('about'));
-        B.builds.edit(b.id, (x) => { x.cmd = cmd; x.name = flag('name') || x.name || cmd; });
-        if (M.showBuild) M.showBuild(b.id, 'app');
-        M.pushState();
-        return { out: `Made the draft: ${dir}\n  app.json, page/index.html, functions.js: a small app that works as it is. Change it into yours, then pyl apps check ${cmd}. It shows in the App tab as it changes; the person publishes it when it's ready.`, code: 0 };
-      }
       const dir = St.create(cmd, flag('name'), flag('about'));
       if (ctx.task && ws === M.wsNow()) openApp(cmd, { quiet: true, task: ctx.task, claim: true });
       M.pushState();
@@ -715,7 +690,6 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     }
     // A tool has no page to open, picture or play.
     if (['open', 'shot', 'screenshot', 'play'].includes(sub)) { try { if (!St.get(cmd).page) return { out: `${cmd} has no page: it's a tool, used through pyl ${cmd} (pyl ${cmd} help).`, code: 1 }; } catch (e) { /* its problems, below */ } }
-    if (sub === 'open' && isDraft(ws)) { if (M.showBuild) M.showBuild(b.id, 'app'); return { out: `Showing the draft of ${cmd} in the App tab.`, code: 0 }; }
     if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
@@ -746,7 +720,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, tools, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, DRAFT, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, sidebar, tools, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

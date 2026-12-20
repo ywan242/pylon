@@ -2,7 +2,7 @@
 
 One look for Pylon and every app in it: the shell (sidebar, tabs, menus, task lines), Pylon's own
 pages (Set up, a task, a connection, Settings), the built-in apps (Calendar, Sheets, Files, Notes,
-Designs, Dashboards, App Builder, Inspiration) and apps people build.
+Designs, Dashboards, Inspiration) and apps people build.
 
 It is ours. We read other systems to learn what works (Apple's HIG, Radix Colors, Vercel Geist,
 GitHub Primer, Atlassian, Material 3 motion, Linear, Raycast) and copied none of their values or
@@ -388,7 +388,7 @@ outlined box (`.msg`) as wide as the conversation, with its gray letter tile (`.
 **App icons.** Their glyphs are in `ui/system/icons.json`; `src/app-icons.js` makes each app's
 icon (a large and a small drawing). Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
 today marked), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded
-corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), App Builder (a
+corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), Apps (a
 cube), Inspiration (a picture in front of another), Cards (a card).
 - Solid and flat: a white glyph on the app's data color, with no gradient or gloss.
 - On a 24px grid with a light line and round ends: the line is about 5% of the glyph (1.2 units at
@@ -490,7 +490,7 @@ matches the app. A value can also be changed by hand in its list; it's checked t
   toasts, focus and motion), so a new app follows your look with no work.
 - `pyl apps new` starts from a template that already uses the `ui-` components, the page header
   and the empty state.
-- App Builder's agent reads `pyl apps guide design`, a short version of this document.
+- An agent that makes an app reads `pyl apps guide design`, a short version of this document.
 - `pyl apps check` flags hard-coded colors, font sizes and radii and names the token to use.
   `pyl apps shot` captures the app in light and dark.
 - An app takes a glyph from the shared set or brings its own `icon.svg`, checked against the icon
@@ -504,7 +504,7 @@ matches the app. A value can also be changed by hand in its list; it's checked t
 3. Pylon’s pages: Set up, a task, a connection, Settings.
 4. The apps, one at a time: page header, search, buttons, menus, empty states, then their own
    parts (Calendar's grid, Sheets' cells, Files' list, Notes' editor, Designs' board, Dashboards'
-   tiles, App Builder, Inspiration).
+   tiles, Inspiration).
 5. Serve all of it to apps as `/_pylon/page.css` and `/_pylon/ui.js`; move the app template onto
    it; add `pyl apps check`, `pyl apps guide design` and `pyl design`.
 6. The Design page.

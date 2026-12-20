@@ -9,7 +9,7 @@
 // list: the messages sent: { id, key, title, to, at, state, items: [a draft, as it was sent],
 //   edits (what the agent changed for it: src/main.js, commentEdits), undone, seen }.
 //   state: waiting (the agent is on something else) | working | needs | done | failed.
-// A page's key: design:<item>, app:<cmd>, app:<cmd>#draft, dash:<item>.
+// A page's key: design:<item>, app:<cmd>, dash:<item>.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

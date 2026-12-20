@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Apps, APPS_API } = require('../src/apps');
-const { appFiles } = require('../src/builds');
+const { appFiles } = require('../src/app-files');
 
 const CONFIG = path.join(__dirname, '..', 'src', 'catalog-config.json');
 const MAX_BUNDLE = 5 * 1024 * 1024;

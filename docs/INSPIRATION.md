@@ -23,7 +23,7 @@ Library holds what the person saved. Live pages and
 - **Pylon is a browser with agents in it.** Agents can open real sites, scroll, watch what
   moves, take pictures and judge them. They can use sources the person is signed in to.
 - **It isn't only for web pages.** App screens, dashboards, slides, a logo or a loader all
-  start the same way. Designs, App Builder and Dashboards can all start a search.
+  start the same way. Designs and Dashboards can both start a search.
 
 ## How a search runs
 
@@ -245,7 +245,7 @@ pictures with almost no text, so the work carries the colour. The mockup's five 
   from these into Designs.
 - The Sources page and `pyl inspiration sources`.
 
-Later: the other kinds, starting from App Builder and Dashboards, sharing a search, and
+Later: the other kinds, starting from Dashboards, sharing a search, and
 a person's taste learned across searches.
 
 ## Open questions

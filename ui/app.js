@@ -1075,16 +1075,6 @@ function render() {
   document.body.classList.toggle('large', S.prefs.uiText === 'large');
   document.body.classList.toggle('sidehid', !!S.prefs.panelHidden);
   $('setBtn').classList.toggle('on', S.src === 'settings');
-  // Improve Pylon beside Settings, with the cue its task row had.
-  const im = S.improve, ib = $('impBtn');
-  ib.hidden = !im;
-  if (im) {
-    const k = im.status === 'needs' ? 'needs' : im.status === 'running' ? 'run' : im.unseen && im.status === 'done' ? 'new' : im.unseen && im.status === 'failed' ? 'bad' : '';
-    const said = { needs: `Needs you${im.waiting ? ': ' + im.waiting : ''}`, run: 'Working', new: 'Done, not opened', bad: 'Failed, not opened' }[k];
-    ib.classList.toggle('on', !!im.on);
-    $('impCue').className = 'cue' + (k ? ' ' + k : '');
-    ib.title = 'Improve Pylon' + (said ? ' · ' + said : '');
-  }
   renderSide();
   renderTabs();
   renderBar();
@@ -1284,7 +1274,6 @@ document.addEventListener('click', async (e) => {
   if (q('#addApp')) { api.invoke('show-src', 'allapps'); return; }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
-  if (q('#impBtn')) { api.invoke('improve-open'); return; }
   if (q('#micRow')) { talk(); return; }
   if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }

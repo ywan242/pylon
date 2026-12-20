@@ -8,10 +8,6 @@ const T = {
   id: params.get('id'), connId: params.get('conn') || '', task: null, conns: [], ready: null, menu: null,
   picked: new Set(), recent: [], expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
-  build: params.get('build') === '1', // Build an app: the agent builds one with the person
-  improve: params.get('improve') === '1', // Improve Pylon's first message: the agent changes Pylon itself
-  b: params.get('b') || '', // in App Builder: the app being built
-  solo: params.get('solo') === '1', // in App Builder's window: the conversation alone (the window shows the rest)
   msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
   openChanges: new Set(), att: [], attWait: 0, plusOpen: false, thumbs: {}, // files for the message being written, and their thumbnails
 };
@@ -77,7 +73,7 @@ const MARK = (st) => (st === 'running' ? '<span class="ui-caret"></span>' : st =
 
 /* ---------- A new task ---------- */
 function buildNew() {
-  document.title = T.build ? 'New app' : T.improve ? 'Improve Pylon' : 'New task';
+  document.title = 'New task';
   document.body.className = 'taskpage';
   const R = T.ready || {};
   const agent = R.agent || 'claude';
@@ -473,15 +469,13 @@ function firstHtml(a) {
 }
 function renderPick() {
   let h = '';
-  const st = !T.build && !T.improve && !T.connId ? T.start : null;
-  $('pickHead').textContent = st ? `${st.name} is ready` : T.build ? 'What should the app do?' : T.improve ? 'What should Pylon do better?' : `New task${T.here ? ` in ${T.here.name}` : ''}`;
+  const st = !T.connId ? T.start : null;
+  $('pickHead').textContent = st ? `${st.name} is ready` : `New task${T.here ? ` in ${T.here.name}` : ''}`;
   $('pickHead').parentNode.classList.toggle('start', !!st);
   document.querySelector('.nt .dock').hidden = !!st; // (with no agent there's nobody to write to)
   if (st) document.title = st.name;
-  if (!st && !T.build && !T.improve) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
+  if (!st) h += '<p class="say one">A one-off, in a conversation of its own.</p>';
   if (st) h += startRows(st);
-  else if (T.build) h += '<div class="pfoot say">Say what the app is for. The agent asks a few questions, draws a design, then builds it.</div>';
-  else if (T.improve) h += '<div class="pfoot say">A bug, an idea, a page that\'s hard to use. An agent changes Pylon in a copy and tests it there. Nothing changes until you say Update.</div>';
   else if (T.recent.length) {
     h += '<div class="pfoot">Recent</div>';
     h += `<div class="rlist">${T.recent.map((r) => `<button class="rrow" data-open="${esc(r.id)}" title="${esc(r.prompt)}"><span class="ruses">${(r.uses || []).map((c) => chipOf(small(c))).join('') || TASKI}</span><span class="nm">${esc(r.title)}</span>${WHEN(r)}</button>`).join('')}</div>`;
@@ -492,7 +486,7 @@ function renderPick() {
   }
   put($('pick'), h);
   const sel = T.conns.filter((x) => isOn(x.id));
-  $('prompt').placeholder = T.build ? 'Describe the app' : T.improve ? 'Describe the change' : sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
+  $('prompt').placeholder = sel.length ? `Describe a task for ${sel.length <= 2 ? sel.map((x) => x.name).join(' and ') : `${sel[0].name} and ${sel.length - 1} more`}` : 'Describe a task';
 }
 // The @ menu: connections whose name has what's typed after @. It opens above the box.
 function mentionMenu() {
@@ -570,10 +564,10 @@ async function run() {
   if (T.attWait) { toast('Still adding files.'); return; }
   $('run').disabled = true;
   try {
-    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '', build: T.build, b: T.b, improve: T.improve });
+    const t = await call('task-run', { connId: T.connId, picked: Array.from(T.picked).filter((id) => { const c = T.conns.find((x) => x.id === id); return c && text.includes(`@${c.name}`); }), prompt: text, files: T.att.map((f) => f.path), agent: $('agent').value, mode: T.mode, model: T.model || '', effort: T.effort || '' });
     T.att = [];
     T.id = t.id;
-    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}${T.solo ? '&solo=1' : ''}`);
+    history.replaceState(null, '', `?id=${encodeURIComponent(t.id)}`);
     await loadTask();
   } catch (e) { $('run').disabled = false; }
 }
@@ -581,7 +575,7 @@ async function run() {
 /* ---------- A task ---------- */
 function buildTask() {
   document.body.className = 'taskpage';
-  $('main').innerHTML = `<div class="tp${T.solo ? ' solo' : ''}">
+  $('main').innerHTML = `<div class="tp">
     <div class="left" id="left" data-tips>
       <div class="thead on"><span class="twho" id="twho"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span><button class="ui-button ui-icon-button" id="tmore" data-act="amenu" data-align="end" aria-haspopup="menu" aria-expanded="false" aria-label="More" hidden>${ICONS.dots}</button></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>

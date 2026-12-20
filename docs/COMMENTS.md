@@ -15,7 +15,7 @@ and sends. All of it goes as one message to the agent that made it, in its own c
 - **To:** the agent that made it. With none (archived, gone), the one picked for
   this page before, else the agent it's open beside; else you pick. Picking another while there's a maker is for that
   message only. Only agents of the page's own workspace: an agent can't change another's things.
-- On an app's page the button is in the bar over it, beside a conversation or in App Builder, with no
+- On an app's page the button is in the bar over it, beside a conversation, with no
   key (C may be one of the app's own).
 - Over an app's page the box, the outlines, the picker and Send are in a view of Pylon's own, laid
   over the app's while Comment is on. An app can type and press keys in its own page, so nothing that

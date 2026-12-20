@@ -557,7 +557,7 @@ button.phead:hover { background: var(--hover); }
 .thead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
 .thead.on { border-bottom: 1px solid var(--line); } /* one line with the panel's tabs beside it */
 /* The panel's switch sits at the window's right: room for it only when it's there and over this row. */
-.side2 .thead, .tp.solo .thead, .tp:has(> .ptoggle[hidden]) .thead { padding-right: var(--s-2); }
+.side2 .thead, .tp:has(> .ptoggle[hidden]) .thead { padding-right: var(--s-2); }
 .twho { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 0 1 auto; -webkit-app-region: drag; }
 .twho .ui-mark { width: 20px; height: 20px; border-radius: 5px; font-size: var(--t-xs); }
 .thead .ttl { margin: 0; font-size: var(--t-base); line-height: 20px; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -597,9 +597,6 @@ body.float .bar2 textarea { font-size: var(--t-sm); line-height: 20px; height: 2
 body.float .send, body.float .stopb, body.float .bar2 .ic { width: var(--h-sm); height: var(--h-sm); }
 .fpill { display: inline-flex; align-items: center; gap: var(--s-2); height: 34px; padding: 0 14px; border: 0; border-radius: var(--r-full); box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--bg); color: var(--text-dim); white-space: nowrap; font-size: var(--t-sm); transition: color var(--d-fast) var(--ease-out); }
 .fpill:hover { color: var(--text); }
-/* In App Builder's window: the conversation alone. */
-.tp.solo .pane, .tp.solo .resizer, .tp.solo .ptoggle { display: none !important; }
-.tp.solo .left { flex: 1 1 auto; width: auto !important; max-width: none; }
 
 /* Files attached to a message: above the text in the box, and above the message once sent. */
 .attwrap { order: -1; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 2px 2px var(--s-1); }

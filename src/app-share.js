@@ -8,7 +8,7 @@ const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
-const { appFiles, hashOf, keepCopy } = require('./builds');
+const { appFiles, hashOf, keepCopy } = require('./app-files');
 const { CMD_RE, RESERVED, APPS_API } = require('./apps');
 
 const MAX_BYTES = 700 * 1024; // what fits in one change on the relay, sealed
@@ -35,9 +35,7 @@ function makeAppShare(M) {
     const B = M.bundle(ws);
     const dir = B.apps.folder(cmd);
     const app = B.apps.get(cmd);
-    const b = B.builds && B.builds.byCmd(cmd);
-    const last = b && b.versions.length ? b.versions[b.versions.length - 1] : null;
-    const out = { meta: { cmd, name: app.name, about: app.about, uses: app.uses, v: last ? last.v : 0, notes: last ? last.notes : '', api: APPS_API, pylon: M.version() } };
+    const out = { meta: { cmd, name: app.name, about: app.about, uses: app.uses, v: 0, notes: '', api: APPS_API, pylon: M.version() } };
     let size = 0;
     for (const r of appFiles(dir)) {
       const buf = fs.readFileSync(path.join(dir, r));

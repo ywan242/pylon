@@ -377,9 +377,9 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 - **Dense and plain.** Copy follows Pylon's: clear, short, sentence case, verbs on buttons, no line
   that isn't needed.
 
-## Building one (the app builder)
+## Building one
 
-The builder is an agent. Before it designs anything, it reads this file and a template app.
+An agent builds it. Before it designs anything, it reads this file and a template app.
 
 **Agents do the work; people look and decide.** In Pylon, a person asks an agent in a task, and
 the agent does it with `pyl` and the app's files. So an app's page is for seeing the result,

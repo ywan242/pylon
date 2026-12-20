@@ -111,10 +111,11 @@ const PHONE_V = PHONE.size ? crypto.createHash('sha256').update([...PHONE.keys()
 if (PHONE.has('index.html')) PHONE.set('index.html', Buffer.from(String(PHONE.get('index.html')).replace('name="pylon-version" content=""', `name="pylon-version" content="${PHONE_V}"`)));
 const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 function phoneFile(req, res, name) {
-  if (name === 'version' && PHONE_V) return send(res, 200, { v: PHONE_V });
+  const ver = name === 'version' && PHONE_V;
   const f = name ? (path.extname(name) ? name : name + '.html') : 'index.html', b = PHONE.get(f);
-  if (!b) return send(res, 404, { error: 'Not here' });
+  if (!b && !ver) return send(res, 404, { error: 'Not here' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });
+  if (ver) return send(res, 200, { v: PHONE_V });
   res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'content-length': b.length, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': PHONE_CSP });
   return res.end(req.method === 'HEAD' ? undefined : b);
 }

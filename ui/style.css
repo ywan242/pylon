@@ -33,11 +33,6 @@ button, .tabw { transition: background-color var(--d-fast) var(--ease-out), colo
 .lights { height: 52px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 10px; }
 .topb { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--side-ico); -webkit-app-region: no-drag; flex: none; }
 .topb:hover, .topb.on { background: var(--side-hover); color: var(--side-text); }
-/* Improve Pylon's cue: a dot on the button's corner (blinking ember while it works). */
-.topb { position: relative; }
-.topb .cue { position: absolute; top: 4px; right: 4px; margin: 0; display: none; box-shadow: 0 0 0 2px var(--side); }
-.topb .cue.needs, .topb .cue.new, .topb .cue.bad, .topb .cue.run { display: block; }
-.topb .cue.run { width: 7px; height: 7px; border-radius: 50%; margin: 0; }
 #sideShow { display: none; margin-right: 6px; }
 /* Hidden: the page (main.js, setSideHidden) and the tab row slide over it; it goes once covered. */
 body.sidehid { --sidew: 0px; }

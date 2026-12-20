@@ -50,9 +50,9 @@ const { Designs } = require('./designs');
 const DB = require('./dashboards');
 const { Apps } = require('./apps');
 const { makeImprove } = require('./improve');
-let improve = null; // src/improve.js: Improve Pylon, where an agent changes Pylon itself
+let improve = null; // src/improve.js: how an agent of a workspace that changes Pylon does it (its copy, the test copy, an update)
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
-// What went wrong in Pylon lately (the errors it printed), for Improve Pylon: pyl pylon errors.
+// What went wrong in Pylon lately (the errors it printed): pyl pylon errors.
 const RECENT_ERRORS = [];
 {
   const orig = console.error.bind(console);
@@ -67,7 +67,6 @@ const TRACE = [];
 function trace(what, ...a) {
   try { TRACE.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  [${what}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 2000)); if (TRACE.length > 500) TRACE.shift(); } catch (e) { /* */ }
 }
-const { Builds } = require('./builds');
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
 const { makeRunner } = require('./dash-run');
@@ -85,7 +84,7 @@ const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'cards']);
 const { makePylon, stepWords, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const VOICE = require('./voice');
 const { serveFile, mediaType } = require('./serve-file');
@@ -513,7 +512,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'builder', 'cards']);
+const PINNED = new Set(['home', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'cards']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -540,7 +539,7 @@ function srcOf(t) {
   return 'loose';
 }
 function srcTabs(src) {
-  const list = tabs.all().filter((t) => !t.build && !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && !String(param(t, 'id') || '').startsWith('local:') && srcOf(t) === src);
+  const list = tabs.all().filter((t) => !isTask(t) && kindOf(t) !== 'file' && !param(t, 'for') && !String(param(t, 'id') || '').startsWith('local:') && srcOf(t) === src);
   return list.filter((t) => PINNED.has(kindOf(t))).concat(list.filter((t) => !PINNED.has(kindOf(t))));
 }
 // The page just opened gets the keyboard, so typing goes into it (a new task's box) without a click
@@ -582,10 +581,10 @@ function srcDefault(src, not) {
   return list.find((x) => !PINNED.has(kindOf(x))) || list[0] || null;
 }
 function showSource(src) {
-  // Apps (once App Builder) is the Apps page, and Cards a section of Settings.
+  // Apps (builder: its old name) is the Apps page, and Cards a section of Settings.
   const ac = conns.get(src);
   if (ac && ac.kind === 'app' && ac.app === 'cards') { openSettings('cards'); return; }
-  if (ac && ac.kind === 'app' && ac.app === 'builder') { const h = tabs.all().find((x) => /^browser:\/\/home\/?\?view=apps/.test(x.wc.getURL())); if (h) tabs.select(h.id); else openPage(HOME + '?view=apps'); return; }
+  if (ac && ac.kind === 'app' && ac.app === 'builder') { openPage(HOME + '?view=apps'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
   else if (src === 'home') { if (!agentOk || (setupNeeds && !wsAgents(wsNow()).length)) openPage(HOME); else openHome(); }
@@ -667,35 +666,35 @@ function newTab() {
 // task uses its own workspace's, whichever is shown.
 let workspaces = null;
 const WS = new Map(); // workspace id → its apps' stores
-// Improve Pylon's place (a workspace not in the list, in ~/Pylon/.Improve Pylon). It was in the
-// first workspace before: its conversation's folder, and the designs and notes it made there, move.
+// Improve Pylon, the one conversation Pylon was changed in before agents did (gone since): its place, a workspace not in
+// the list, in ~/Pylon/.Improve Pylon. Nothing of it is deleted: its conversation is archived and keeps its files there.
 const IMPROVE_WS = 'improve';
-// Workspaces whose agents change Pylon as Improve Pylon does (the user turns it on, ⋯ › Can change Pylon): each agent there gets its
+// Workspaces whose agents change Pylon itself (the user turns it on, ⋯ › Can change Pylon): each agent there gets its
 // own copy of the source (a branch agent/<id>), its own test copy and pyl pylon (not Assistant,
 // which works for every workspace: it hands such a job to one of them). Which ones is kept
 // in Pylon's settings, never in the workspace's folder, where agents write.
 const pylonWsIds = () => new Set((settings.get('pylonWs') || []).filter((id) => workspaces.get(id) && !workspaces.isHidden(id)));
-const buildsPylon = (t) => !!t && (!!t.improve || (t.kind === 'agent' && !t.assistant && !t.archived && pylonWsIds().has(wsOfTask(t))));
+const buildsPylon = (t) => !!t && t.kind === 'agent' && !t.assistant && !t.archived && pylonWsIds().has(wsOfTask(t));
+// Who a wish for Pylon goes to (pyl tasks message pylon): the first agent in such a workspace that's under no other.
+const pylonAgent = () => conns.tasks.filter((t) => buildsPylon(t) && !(t.parent && buildsPylon(conns.task(t.parent)))).sort((a, b) => (a.created || 0) - (b.created || 0))[0] || null;
 const builders = new Map(); // agent id → its own (src/improve.js)
 function improverOf(t) {
   if (!t || !improve || !improve.available()) return null;
-  if (t.improve) return improve;
   if (!buildsPylon(t)) return null;
   if (!builders.has(t.id)) builders.set(t.id, makeImprove(Object.assign({}, improveOpts, { base: path.join(pylon.filesRoot, '.Builders', t.id), branch: `agent/${t.id}`, label: `the agent ${t.name}`, key: t.id })));
   return builders.get(t.id);
 }
 // Pylon's source, where only the agent changing it writes, and only in its own copy: the Pylon in
 // use (each thing in it but .git, which copies share and one that changes Pylon commits to: a deny
-// of the whole folder wins over a narrower allow inside it), Improve
-// Pylon's place and the other agents' copies. Else an agent anywhere could plant code there for
+// of the whole folder wins over a narrower allow inside it), the old copy
+// Improve Pylon had and the other agents' copies. Else an agent anywhere could plant code there for
 // one that changes Pylon to put in.
 function sourcesShut(im) {
   if (!improve || !improve.available()) return [];
   const R = improve.root, B = path.join(pylon.filesRoot, '.Builders');
   const kids = (d, but) => { try { return fs.readdirSync(d).filter((n) => !but.includes(n)).map((n) => path.join(d, n)); } catch (e) { return []; } };
   if (!im) return [R, improve.base, B];
-  const mineB = im === improve ? '' : path.basename(im.base);
-  return kids(R, ['.git']).concat(im === improve ? [] : [improve.base], im === improve ? [B] : kids(B, [mineB]));
+  return kids(R, ['.git']).concat([improve.base], kids(B, [path.basename(im.base)]));
 }
 // The user's own click (a workspace's ⋯ › Can change Pylon), never an agent's: pages can't reach it.
 function setPylonWs(id, on) {
@@ -707,32 +706,6 @@ function setPylonWs(id, on) {
   seesAll([...pylonWsIds()]);
   pushState();
   return true;
-}
-function moveImprove() {
-  if (!workspaces.get(IMPROVE_WS)) return;
-  const to = workspaces.dir(IMPROVE_WS);
-  for (const t of conns.tasks.filter((x) => x.improve && x.ws !== IMPROVE_WS)) {
-    const from = workspaces.dir(wsOfTask(t));
-    const mv = (a, b) => { try { if (fs.existsSync(a) && !fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b); return true; } } catch (e) { console.error('Improve Pylon: move', a, e.message); } return false; };
-    mv(path.join(from, 'Tasks', t.id), path.join(to, 'Tasks', t.id));
-    // Designs it made (each says its task).
-    let names = [];
-    try { names = fs.readdirSync(path.join(from, 'Designs')); } catch (e) { /* none */ }
-    for (const n of names) {
-      let m = null;
-      try { m = JSON.parse(fs.readFileSync(path.join(from, 'Designs', n, 'design.json'), 'utf8')); } catch (e) { continue; }
-      if (m && m.task === t.id) mv(path.join(from, 'Designs', n), path.join(to, 'Designs', n));
-    }
-    // Notes it made or wrote (named in its pyl notes commands).
-    for (const st of t.steps || []) {
-      if (st.kind !== 'cmd') continue;
-      for (const x of String(st.cmd).matchAll(/pyl notes (?:new|add|edit|append)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g)) {
-        const n = String(x[1] || x[2] || x[3]).replace(/\.md$/i, '') + '.md';
-        if (!/[\\/]/.test(n)) mv(path.join(from, 'Notes', n), path.join(to, 'Notes', n));
-      }
-    }
-    conns.updateTask(t.id, { ws: IMPROVE_WS });
-  }
 }
 const wsNow = () => { const s = SCR.now(); return s !== SCR.here && s.ws && workspaces.get(s.ws) && !workspaces.isHidden(s.ws) ? s.ws : workspaces.current; };
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
@@ -746,6 +719,7 @@ const seesEvery = (t) => !!t && !!t.assistant && t.reach === AS.ALL;
 // Where a command of a task works when it doesn't say (only Assistant's can: --ws).
 const wsHome = (t) => (t.assistant && reachWs(t)) || wsOfTask(t);
 // What a workspace's folder has, or may get while a turn goes on.
+// ('App Builder': what App Builder left, gone since.)
 const WS_PARTS = ['Notes', 'Sheets', 'Files', 'Calendar', 'Designs', 'Dashboards', 'Apps', 'App Builder', 'Triggers', 'Tasks', 'Downloads', 'Memory.md'];
 // The folders closed to it this turn (shut), and those it may only read (readOnly): the agents' own
 // folders in a workspace that changes Pylon, as what they go by ends up in Pylon itself.
@@ -1169,20 +1143,12 @@ function openBundle(w) {
   B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
   B.apps.on('item', (ev) => { if (apps) apps.onItem(B.id, ev); });
   B.apps.on('data', (ev) => { if (apps) apps.onData(B.id, ev); });
-  // App Builder: drafts of the apps being built, and what's known of each build.
-  B.drafts = new Apps(path.join(dir, 'App Builder'));
-  B.drafts.watch();
-  B.drafts.on('files', (ev) => { if (apps) apps.onFiles(B.id + '#draft', ev); if (here()) sendPages('builds', { cmd: ev.cmd }); });
-  B.drafts.on('item', (ev) => { if (apps) apps.onItem(B.id + '#draft', ev); });
-  B.drafts.on('data', (ev) => { if (apps) apps.onData(B.id + '#draft', ev); });
-  B.builds = new Builds(path.join(dir, 'App Builder'), B.drafts, B.apps);
   // Changes asked on apps' pages, in Pylon's data folder (src/asks.js).
   B.appAsks = new Asks(path.join(app.getPath('userData'), 'app-asks', B.id + '.json'));
   B.appAsks.on('change', (x) => { if (here()) sendPages('asks', { item: 'app:' + x.app.cmd, id: x.id, home: x.home }); sendAsks(B.id, x.app.cmd); });
   // Comments on designs, dashboards and apps, in Pylon's data folder too (src/comments.js).
   B.comments = new COMMENTS.Comments(path.join(app.getPath('userData'), 'comments', B.id + '.json'));
   B.comments.on('change', (key) => sendComments(B, key));
-  B.builds.on('change', () => { if (here()) sendPages('builds', null); });
   B.triggers.start();
   return B;
 }
@@ -1195,7 +1161,7 @@ function useWs(id) { SCR.now().apps = bundle(id); }
 const wsq = (ws) => (ws && ws !== wsNow() ? `&ws=${encodeURIComponent(ws)}` : '');
 const pageWs = (t) => { const w = t && param(t, 'ws'); return w && workspaces.get(w) ? w : ''; };
 const sameWs = (t, ws) => (pageWs(t) || wsNow()) === (ws || wsNow());
-const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'builder']);
+const WS_PAGES = new Set(['home', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app']);
 function switchWs(id) {
   if (!workspaces.get(id) || workspaces.isHidden(id) || id === wsNow()) return false;
   if (SCR.now() === SCR.here) workspaces.setCurrent(id); else SCR.now().ws = id;
@@ -1203,8 +1169,6 @@ function switchWs(id) {
   pagesHere('ws', null);
   watchDesign();
   designChanged();
-  // A build window belongs to its workspace, and is this Mac's: a device that changes workspace leaves it.
-  if (SCR.now() === SCR.here) for (const W of [...buildWins.values()]) if (!W.w.isDestroyed()) W.w.close();
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
   // One with no agent yet says how to start, even while Set up has something open.
@@ -1357,7 +1321,6 @@ function awayThings(task, own) {
 function taskPages(task) {
   // Its workspace's notes, sheets, designs and dashboards, whichever workspace is shown.
   const TB = bundle(wsOfTask(task)), tw = TB.id;
-  if (task.build && buildOfTask(task.id)) return { pages: [], focus: '' }; // its window shows them
   const order = [];
   let last = null;
   // Pages the user closed in the panel stay closed, until the task uses them again.
@@ -1569,20 +1532,11 @@ function taskList(keep) {
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
   const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
-  // Improve Pylon's task has its own button beside Settings, with its cue there.
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
     .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
       ...(t.kind === 'agent' ? { agent: true, ...(t.assistant ? { assistant: true } : {}), parent: t.parent || '', about: t.about || '' } : {}) }));
-}
-// Improve Pylon's button beside Settings: shown when this Pylon can change itself, with the same
-// cue a task row has (working, needs you, done or failed and not opened).
-function improveView(activeTask) {
-  if (!improve || !improve.available()) return null;
-  const t = conns.task(settings.get('improveTask') || '');
-  if (!t) return { on: false, status: '', unseen: false };
-  return { on: activeTask === t.id, status: t.status, unseen: !!t.unseen, waiting: t.waiting || '' };
 }
 function tabView(t) {
   const k = kindOf(t);
@@ -1615,7 +1569,7 @@ function tabView(t) {
   else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Set up';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
-    v.title = task ? taskName(task) : 'New task';
+    v.title = task ? taskName(task) : wsEmpty(wsNow()) && !param(t, 'conn') ? workspaces.of(wsNow()).name : 'New task';
     v.task = task ? task.id : '';
     v.status = task ? task.status : 'new';
   }
@@ -1626,7 +1580,7 @@ function siteOf(c) {
   if (c.kind === 'ssh') return '';
   try { return new URL(c.kind === 'api' ? c.baseUrl : c.url).hostname.toLowerCase(); } catch (e) { return ''; }
 }
-// Pylon's apps that live elsewhere now: Apps (once App Builder) is the Apps page, Cards is in
+// Pylon's apps that live elsewhere now: Apps (builder) is the Apps page, Cards is in
 // Settings. Both still answer pyl and open when asked; they're just not listed as apps.
 const OFF_SIDE = new Set(['builder', 'cards']);
 // The connections a working task is in now: what its running command uses, or one that began a moment ago.
@@ -1663,7 +1617,6 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
-    improve: improveView(activeTask),
     files: shelfSide(act),
     tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
@@ -2109,18 +2062,18 @@ function startSharing() {
   appShare = makeAppShare({
     bundle, conns: () => conns, share: () => share, prompt, wsNow, switchWs, version: () => app.getVersion(),
     workspaces: () => workspaces.list(), openApp: (cmd) => apps && apps.openApp(cmd),
-    changed: () => { pushState(); sendPages('builds', null); },
+    changed: () => pushState(),
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   share.register('apps', appShare.adapter);
   catalog = makeCatalog({
     dataDir: app.getPath('userData'), bundle, wsNow, switchWs, prompt, workspaces: () => workspaces.list(),
     openApp: (cmd) => apps && apps.openApp(cmd), appShare: () => appShare,
-    changed: () => { pushState(); sendPages('builds', null); },
+    changed: () => pushState(),
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   catalog.start();
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); sendPages('builds', null); });
+  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
   share.on('gone', (v) => {
     if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
     prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
@@ -3615,7 +3568,7 @@ const TASK_SYSTEM = [
   'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
   'Only pyl tasks reaches another task: never SendMessage to another session (its inbox is never delivered); SendMessage is only for your own subagents.',
   'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
-  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message improve "<what and why>"` (Improve Pylon, where the user changes Pylon). Its answer comes back the same way.',
+  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message pylon "<what and why>"` (the agent that changes Pylon with the user). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
   'work on them at once; a few lookups you just do yourself. A subagent starts knowing nothing and doesn\'t see these instructions:',
   'save what it should know with `pyl tasks brief > .brief.md` (in your task\'s folder) and tell it to read that file first, to use `pyl`',
@@ -3724,21 +3677,21 @@ function taskSystem(task) {
   return [TASK_SYSTEM, mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
 }
 // A conversation keeps the instructions it began with: a resumed one never sees them again (Claude
-// Code drops a new --append-system-prompt on --resume; Codex and Antigravity alike). So an agent, or
-// Improve Pylon, that lives for months is told with each turn what changed since: Pylon's own
+// Code drops a new --append-system-prompt on --resume; Codex and Antigravity alike). So an agent,
+// which lives for months, is told with each turn what changed since: Pylon's own
 // instructions after an update, a memory's lines, its team. What it was told is kept beside its
 // steps (agents/<id>.sys.txt in Pylon's data folder); a new conversation starts from the new ones.
 const sysUnits = (x) => String(x || '').split(/\n+|(?<=[.!?])\s+(?=[A-Z`(\[“"*-])/).map((u) => u.trim()).filter((u) => u.length > 1);
 const sysFile = (t) => path.join(conns.stepsDir, t.id + '.sys.txt');
 function sysSeen(t) {
-  if ((t.kind !== 'agent' && !t.improve) || !t.session) return;
+  if (t.kind !== 'agent' || !t.session) return;
   try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t), taskSystem(t), { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); }
 }
 function sysChanges(task, r, first) {
   const t = conns.task(task.id) || task;
   const now = taskSystem(t);
   if (r.pyl) r.pyl.system = now; // a new conversation begins with them as they are
-  if (t.kind !== 'agent' && !t.improve) return '';
+  if (t.kind !== 'agent') return '';
   const f = sysFile(t);
   let was = null;
   try { was = fs.readFileSync(f, 'utf8'); } catch (e) { /* none yet */ }
@@ -3966,15 +3919,15 @@ function newRunner(agent, task) {
   const as = task.assistant ? placesFor(conns.task(task.id) || task) : null;
   const others = as ? as.shut : workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
   const reads = as ? as.readOnly : [];
-  // Improve Pylon (a place of its own) reads every workspace, to see what tasks did; writes in none.
+  // One that changes Pylon reads every workspace, to see what tasks did; writes in its own.
   const readAll = buildsPylon(conns.task(task.id) || task);
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
-  // Improve Pylon: the agent works in its copy of Pylon's source, and may write there (and in the
+  // One that changes Pylon works in its copy of Pylon's source, and may write there (and in the
   // git folder the copy shares with the Pylon in use). That Pylon's own files stay read-only.
   let imp = false, wdir = dir;
   const im = improverOf(conns.task(task.id) || task);
-  if (im) { try { wdir = im.ensureSync(); imp = true; } catch (e) { console.error('Improve Pylon: no copy', e); } }
+  if (im) { try { wdir = im.ensureSync(); imp = true; } catch (e) { console.error('A copy of the source:', e); } }
   // What a coding agent uses day to day: files anywhere but Pylon's own data, scripts in any
   // of the usual languages, git, the package managers, the web. Not: shells that run any string
   // (bash -c), ssh (servers go through pyl), the Keychain, or anything naming Pylon's data
@@ -4145,11 +4098,9 @@ function shownFiles(task) {
   const names = new Set((task.steps || []).filter((s) => s.kind === 'files' && s.shown).flatMap((s) => s.names));
   return [...names].map((n) => { const p = taskFilePath(task.id, n); if (!p || !KEEP.within(KEEP.real(p), KEEP.real(pylon.taskDir(task.id)))) return null; const st = fs.statSync(p); return { name: n, size: st.size, at: st.mtimeMs }; }).filter(Boolean);
 }
-// Improve Pylon (its button beside Settings, src/improve.js): one task that goes on, where an agent
-// changes Pylon itself with the person. Its first message carries this.
+// What an agent that changes Pylon is told (src/improve.js).
 function improvePrompt(im) {
-  const own = im && im !== improve;
-  return `[${own ? 'You change Pylon itself with the user, as Improve Pylon does (fixes, improvements, new things), on your topic. Other agents in this workspace do too, each in a copy of its own: before you update, pyl pylon sync, so you build on what they put in.' : 'This is Improve Pylon: the conversation where you change Pylon itself with the user (fixes, improvements, new things). It goes on: each message is the next thing to do, so keep what you learn in mind.'} Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${im ? im.branch : require('./improve').BRANCH}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
+  return `[You change Pylon itself with the user (fixes, improvements, new things), on your topic. Other agents in this workspace do too, each in a copy of its own: before you update, pyl pylon sync, so you build on what they put in. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${im.branch}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
@@ -4160,7 +4111,7 @@ function improvePrompt(im) {
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
 }
 // After a restart: the update Pylon reopened with (or the one boot.js took back), told to the
-// Improve Pylon task so its agent checks it.
+// agent that asked for it, so it checks it.
 function improveAfterStart() {
   const ok = global.pylonStarted ? global.pylonStarted() : null;
   const bad = improve ? improve.afterStart() : null;
@@ -4175,13 +4126,13 @@ function improveAfterStart() {
   // The task may be at work already (the user wrote first): the note goes when that's done.
   const tell = (left) => {
     if ((taskRunners.get(t.id) || {}).busy) { if (left) setTimeout(() => tell(left - 1), 5000); return; }
-    try { runTask(conns.task(t.id) || t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.`, by: 'pylon', ...(bad ? { fresh: true } : {}) }); } catch (e) { console.error('Improve Pylon: note', e); }
+    try { runTask(conns.task(t.id) || t, note, false, { text: bad ? `Pylon went back: “${m.summary}” didn't start.` : `Pylon reopened with “${m.summary}”.`, by: 'pylon', ...(bad ? { fresh: true } : {}) }); } catch (e) { console.error('Update note', e); }
   };
   tell(2000);
 }
 // After a restart: tasks that were working when Pylon closed (an update, a quit) go on by
 // themselves, told what was cut off, so it's checked before it's done again. One waiting on the
-// user runs its command again, so the question shows again. Improve Pylon gets its own note
+// user runs its command again, so the question shows again. The agent that updated Pylon gets its own note
 // (above). A task cut off by three restarts within the hour waits for the user (Continue).
 function resumeInterrupted(told) {
   const now = Date.now();
@@ -4202,8 +4153,8 @@ function resumeInterrupted(told) {
     try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.', by: 'pylon' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
   }, 3000 + i * 2000));
 }
-// pyl pylon: Improve Pylon's own commands. Other tasks ask it for changes with pyl tasks message improve.
-const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, in Improve Pylon.
+// pyl pylon: for the agents that change Pylon. Others ask for a change with pyl tasks message pylon.
+const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a workspace that may (⋯ › Can change Pylon).
 
   pyl pylon state                            the status of everything
   pyl pylon errors [--n 80]                  what Pylon printed as errors lately
@@ -4290,9 +4241,9 @@ async function pylonCmd(argv, who, ctx) {
   const words = (skip) => rest.filter((a, i) => !a.startsWith('--') && !skip.includes(rest[i - 1])).join(' ').trim();
   const t = ctx.task && conns.task(ctx.task);
   const im = improverOf(t);
-  if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for Improve Pylon (its button beside Settings) and the agents of a workspace that changes Pylon (Overlord). To ask for a change to Pylon: pyl tasks message improve "<what and why>"', code: 3 };
+  if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for the agents of a workspace that changes Pylon (its ⋯ › Can change Pylon). To ask for a change to Pylon: pyl tasks message pylon "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
-  if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the Improve Pylon agent itself asks to update.', code: 3 };
+  if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the agent itself asks to update.', code: 3 };
   if (!im) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
   try {
     if (sub === 'state' || sub === 'status') return { out: pylonState(im), code: 0 };
@@ -4307,13 +4258,6 @@ async function pylonCmd(argv, who, ctx) {
   return { out: IMPROVE_USAGE, code: 64 };
 }
 
-// A task that builds an app made for Pylon with the person ("Build an app").
-const BUILD_PROMPT = `[This task builds something made for Pylon with the user (Build one, on the Apps page): a window with this conversation and, beside it, its Design, App and Files tabs. It can be whatever they ask for, and you pick its shape: an app with a page and functions; a tool, with functions and no page (agents use it through pyl; it isn't in the sidebar); a web page or small site, a page with no functions; a game. Each is an app's folder, so it gets a draft, versions and Update the same way. This window is only where it's made: it's used in Pylon (in the sidebar, beside tasks, or by agents through pyl). Read the guide first: pyl apps guide (Building one, and Its data). Then, leaving out steps that don't fit what it is (a tool has no screens to design):
-1. Ask what you need to know, a few questions at most, with pyl ask (options where you can).
-2. Design it in Designs: pyl designs new "<app name>". Agents do the work in Pylon; the person looks and decides. So the page is for seeing results, picking, approving and asking for a change, not controls for making things by hand. Write one spec artboard (what it's for, what agents do, what the person decides, each kind of file in data/, its functions, its connections, and the first version if the app is big), then one artboard per screen, shown in Pylon: write only the app's own page and add --frame window (opened from the sidebar) or --frame task (beside a task, with --bar-title/--bar-meta/--bar-actions for Pylon's bar), and Pylon draws its window around it. Start with its home screen (--frame window), what opens from the sidebar: usually a list of its projects or files with each one's state and what needs the person, how a new one starts, and how it looks empty. Don't skip it. Then the main screens, and the ones used while an agent works (--frame task). Never draw Pylon's sidebar, bar, a task's conversation or App Builder's window yourself. Where the app shows photos or illustrations (a recipe's dish, a product, a cover), draw them as real pictures: pyl designs picture, not shapes in their place. Ask with pyl ask "<one line on the design>. Build it?" --option "Build it" and no other option: they type what to change instead, in the same answer.
-3. Build it: pyl apps new <cmd> makes its draft (a folder of its own; pyl apps, pyl <cmd> and the App tab work on the draft from this task). Make its files into this app, and pyl apps check <cmd> until it's right. Keep all its state as plain files in data/, each kind declared in app.json's "data" with its schema, so any agent can change anything by editing them; its functions are shortcuts on top. Build the first version first. Pictures: ones the app ships with (an empty state's illustration, sample content) are made once with pyl image make --out <draft>/page/img/<name>.png and kept small (sips -Z 800 -s format jpeg, a JPEG under 150 KB: a shared app's files stay under 700 KB in all); ones the app makes for people as it's used (a cover for each book, a card's picture) come from its functions, with "image" in its needs and ctx.image.make (pyl apps guide, Heavy apps), shown at the url it gives, never made without the person asking. Keep icon.svg a flat glyph. Where the person asks for something on the page (a change, a new one, approval to go on), hand it to an agent with pylon.agent.ask, naming its files, and show it as pyl apps guide says under Asking an agent: a thin ring turning around that part while its change is made (pylon.on('asks')), clicking it calls pylon.agent.show; no Working or Sent labels, no Resolve or check marks, no thread on the page (Reply is in the task).
-4. Try every function with pyl <cmd> <function> …. Look at the page with pyl apps shot <cmd> (and --width 1200), and check pyl apps logs <cmd> for errors; fix what fails. Edit a data/ file directly too, as another agent would: the page should show it. The draft has data of its own: try things freely.
-Change only files in the draft's folder. You don't publish it: the user does, with Update in the window, when they're happy. The user can comment on parts of the App tab: their comments come here as one message, with each part's element and picture.`;
 // Files the person attaches to a task's message: copied (so the originals can go anywhere) to a
 // folder of Pylon's while the message is written, then moved into the task's folder, Attached/,
 // where its agent can read them (Pylon's own data is closed to it). The agent gets their paths.
@@ -4430,8 +4374,6 @@ function taskPrompt(task, text, first) {
   if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
-  if (task.build) return BUILD_PROMPT + '\n\n' + text;
-  if (task.improve) return improvePrompt(improve) + '\n\n' + text;
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
   const picked = [task.connId].concat(task.mentions).filter((id, i, all) => id && all.indexOf(id) === i).map((id) => conns.get(id)).filter(Boolean);
   const lines = [];
@@ -5558,192 +5500,11 @@ function openSettings(section) {
   if (existing) { tabs.select(existing.id); if (section) existing.wc.send('page:focus', { section }); return; }
   tabs.open('browser://settings/' + (section ? '#' + section : ''));
 }
-// Views showing apps outside the tabs (the app builder's).
-const appViewsExtra = () => [];
-/* ---------- App Builder ---------- */
-// An app being built has a window of its own: the conversation with the agent building it, and
-// beside it the app's design (the Designs page), its draft running as it will in Pylon, and its
-// files. Its pages are Pylon tabs, kept in that window (as with Open in new window).
-const BUILD_TABS = ['design', 'app', 'files', 'publish'];
-const buildWins = new Map(); // build id → { w, ws, tab, views: { chat, head, design, app } }
-const buildersConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'builder') || null;
-const buildsOf = (ws) => bundle(ws || wsNow()).builds;
-function buildOfTask(taskId) { if (!taskId) return null; const t = conns.task(taskId); return t && t.build ? buildsOf(wsOfTask(t)).byTask(taskId) : null; }
-// The design a build's agent made: the newest in Designs from its task.
-function buildDesign(B, b) {
-  if (b.design && B.designs.exists(b.design)) return b.design;
-  if (!b.task) return '';
-  const d = B.designs.list().filter((x) => x.task === b.task).sort((x, y) => (y.at || 0) - (x.at || 0))[0];
-  if (d) { try { B.builds.edit(b.id, (x) => { x.design = d.item; }); } catch (e) { /* gone */ } }
-  return d ? d.item : '';
-}
-// What App Builder's list shows of one.
-function buildRow(B, b) {
-  const t = b.task && conns.task(b.task);
-  const state = B.builds.state(b);
-  const live = b.versions.length ? b.versions[b.versions.length - 1].v : 0;
-  const status = t && t.status === 'running' ? 'building' : t && t.status === 'needs' ? 'needs' : live && state === 'same' ? 'live' : live ? 'changed' : t && (t.status === 'failed' || t.status === 'stopped') ? 'stopped' : 'draft';
-  // The latest words in its conversation: the person's or the agent's.
-  let latest = null;
-  if (t) for (let i = t.steps.length - 1; i >= 0 && !latest; i--) { const st = t.steps[i]; if (st.sub) continue; if (st.kind === 'you') latest = { by: me(), text: st.text, at: st.at }; else if (st.kind === 'text') latest = st.note ? { by: '', text: st.text, at: st.at } : { by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: st.text, at: st.at }; }
-  if (t && t.status === 'needs') { const q = asks.get(t.id); if (q && q.type === 'question') latest = { by: AGENT_LABEL[t.agent] || 'Agent', agent: true, text: q.ask, at: Date.now(), asks: true }; }
-  let name = b.name || '';
-  try { if (b.cmd) name = B.drafts.get(b.cmd).name; } catch (e) { /* has problems */ }
-  return { id: b.id, cmd: b.cmd, name: name || (t ? taskName(t) : 'New app'), live, state, status, latest: latest ? Object.assign({}, latest, { text: String(latest.text || '').replace(/\s+/g, ' ').slice(0, 200) }) : null,
-    shared: live && share ? share.badge('apps', B.id, b.cmd) : null,
-    updated: Math.max(b.updated || 0, t ? t.updated || 0 : 0), task: b.task, agent: t ? AGENT_LABEL[t.agent] || '' : '', versions: b.versions.map((v) => ({ v: v.v, at: v.at, notes: v.notes })), design: buildDesign(B, b) };
-}
-// A build's tab in its window: a Pylon tab, moved there.
-function buildTabOf(id, url) {
-  const t = tabs.open(url, { activate: false });
-  t.build = id;
-  t.away = true;
-  try { win.contentView.removeChildView(t.view); } catch (e) { /* not there */ }
-  round(t, 0);
-  return t;
-}
-// Its window is on the Mac that has everything; asked for from another one, a line there says so.
-function buildElsewhere() { if (!usedThere()) return false; toast(`App Builder opens on ${devices.name()} only.`); return true; }
-function openBuild(id, tab) {
-  if (buildElsewhere()) return null;
-  const B = bundle(wsNow());
-  const b = B.builds.get(id);
-  if (!b) throw new Error('No such app being built.');
-  let W = buildWins.get(id);
-  if (W && !W.w.isDestroyed()) { if (tab) W.tab = tab; syncBuild(id); W.w.show(); W.w.focus(); return W; }
-  const w = new BaseWindow({ width: 1360, height: 880, minWidth: 900, minHeight: 560, title: 'App Builder', backgroundColor: pageBg(), show: false });
-  W = { w, ws: B.id, tab: tab || (b.cmd ? 'app' : 'design'), views: {} };
-  buildWins.set(id, W);
-  const chatUrl = b.task ? `browser://task/?id=${encodeURIComponent(b.task)}&solo=1` : `browser://task/?build=1&b=${encodeURIComponent(id)}&solo=1`;
-  W.views.chat = buildTabOf(id, chatUrl);
-  W.views.head = buildTabOf(id, `browser://build/?id=${encodeURIComponent(id)}`);
-  for (const k of ['chat', 'head']) { w.contentView.addChildView(W.views[k].view); W.views[k].view.setVisible(true); awayWins.set(W.views[k].id, w); }
-  w.on('resize', () => layoutBuild(id));
-  w.on('closed', () => {
-    buildWins.delete(id);
-    for (const t of Object.values(W.views)) { awayWins.delete(t.id); if (tabs.get(t.id)) tabs.close(t.id); }
-    pushState();
-  });
-  syncBuild(id);
-  w.show();
-  return W;
-}
-// Its views follow the build: the design once there is one, the draft once it's made.
-function syncBuild(id) {
-  const W = buildWins.get(id);
-  if (!W || W.w.isDestroyed()) return;
-  const B = bundle(W.ws);
-  const b = B.builds.get(id);
-  if (!b) { W.w.close(); return; }
-  const add = (k, url) => {
-    const cur = W.views[k];
-    if (cur && tabs.get(cur.id) && (cur.wc.getURL() || cur.wanted) === url) return;
-    if (cur && tabs.get(cur.id)) { cur.wc.loadURL(url).catch(() => {}); return; }
-    const t = buildTabOf(id, url);
-    if (k === 'app') t.taskOf = b.task; // comments on it go to its conversation
-    W.views[k] = t;
-    W.w.contentView.addChildView(t.view);
-    awayWins.set(t.id, W.w);
-  };
-  const d = buildDesign(B, b);
-  if (d) add('design', designUrl(d));
-  if (b.cmd && B.drafts.exists(b.cmd)) add('app', `app://${b.cmd}.draft/`);
-  if (W.views.app && W.views.app.taskOf !== b.task) { W.views.app.taskOf = b.task; if (!W.views.app.wc.isLoading()) commentOn(W.views.app.wc); } // its conversation began
-  // The chat moves from the new-task page to its task once it starts.
-  if (b.task && W.views.chat && !/[?&]id=/.test(W.views.chat.wc.getURL() || '')) W.views.chat.wc.loadURL(`browser://task/?id=${encodeURIComponent(b.task)}&solo=1`).catch(() => {});
-  let name = b.name || 'New app';
-  try { if (b.cmd) name = B.drafts.get(b.cmd).name; } catch (e) { /* has problems */ }
-  W.w.setTitle(`${name} · App Builder`);
-  layoutBuild(id);
-}
-const BUILD_HEAD = 48;
-function layoutBuild(id) {
-  const W = buildWins.get(id);
-  if (!W || W.w.isDestroyed()) return;
-  const [cw, ch] = W.w.getContentSize();
-  const lw = Math.round(Math.min(480, Math.max(360, cw * 0.36)));
-  const V = W.views;
-  if (V.chat) setBounds(V.chat.view, { x: 0, y: 0, width: lw, height: ch });
-  const body = W.tab !== 'files' && V[W.tab] && tabs.get(V[W.tab].id) ? V[W.tab] : null;
-  if (V.head) setBounds(V.head.view, { x: lw, y: 0, width: cw - lw, height: body ? BUILD_HEAD : ch });
-  for (const k of ['design', 'app']) {
-    const t = V[k];
-    if (!t || !tabs.get(t.id)) continue;
-    const on = t === body;
-    if (on) setBounds(t.view, { x: lw, y: BUILD_HEAD, width: cw - lw, height: ch - BUILD_HEAD });
-    t.view.setVisible(on);
-  }
-}
-function showBuild(id, tab) {
-  const W = buildWins.get(id);
-  if (W && BUILD_TABS.includes(tab)) W.tab = tab;
-  if (W) { syncBuild(id); sendPages('builds', { id }); }
-}
-// The list and the window's header ask for these (pageCommand).
-function buildCommand(cmd, a) {
-  const B = bundle(wsNow());
-  if (cmd === 'builds-list') return { list: B.builds.list().map((b) => buildRow(B, b)), conn: buildersConn() };
-  if ((cmd === 'build-new' || cmd === 'build-app') && buildElsewhere()) return null;
-  if (cmd === 'build-new') { const b = B.builds.add({}); openBuild(b.id); return b; }
-  if (cmd === 'build-open') { openBuild(String(a.id || a)); return true; }
-  // Building a live app that isn't in App Builder yet: a draft from it, and a build for it.
-  if (cmd === 'build-app') {
-    const c = String(a.cmd || '');
-    let b = B.builds.byCmd(c);
-    if (!b) { B.builds.startFrom(c); b = B.builds.add({ cmd: c, name: (() => { try { return B.apps.get(c).name; } catch (e) { return c; } })() }); }
-    openBuild(b.id, 'app');
-    return true;
-  }
-  // An App Builder window stays with its build's workspace while another one is shown.
-  const bid = String(a.id || '');
-  const W0 = buildWins.get(bid);
-  const Bb = W0 && W0.ws ? bundle(W0.ws) : B;
-  const b = Bb.builds.get(bid);
-  if (!b) throw new Error('No such app being built.');
-  return buildIn(Bb, b, cmd, a);
-}
-function buildIn(B, b, cmd, a) {
-  if (cmd === 'build-get') {
-    const W = buildWins.get(b.id);
-    const row = buildRow(B, b);
-    const files = b.cmd && B.drafts.exists(b.cmd) ? require('./builds').appFiles(B.drafts.folder(b.cmd)) : [];
-    let problems = [];
-    if (b.cmd) problems = B.drafts.problems(b.cmd);
-    const x = W && W.views.app && tabs.get(W.views.app.id);
-    return Object.assign(row, { tab: W ? W.tab : 'design', comment: (x && x.commentBar) || null, files, dir: b.cmd ? B.drafts.folder(b.cmd) : '', problems, designTitle: row.design ? (() => { try { return B.designs.meta(row.design).title; } catch (e) { return ''; } })() : '' });
-  }
-  if (cmd === 'build-tab') { showBuild(b.id, String(a.tab)); return true; }
-  if (cmd === 'build-publish') {
-    const t = b.task && conns.task(b.task);
-    if (t && t.status === 'running') throw new Error('Wait until the agent is done.');
-    const was = b.versions.length;
-    const x = B.builds.publish(b.id, a.notes, me());
-    if (share) share.changed('apps', B.id, b.cmd, me()); // to everyone it's shared with
-    const v = x.versions[x.versions.length - 1].v;
-    if (t) conns.updateTask(t.id, { steps: conns.task(t.id).steps.concat([{ kind: 'text', text: was ? `${me()} updated the app to v${v}.` : `${me()} published the app (v${v}). It's under Pylon's apps now.`, at: Date.now(), note: true }]) });
-    pushState();
-    sendPages('builds', { id: b.id });
-    return { v };
-  }
-  if (cmd === 'build-comment') { const W = buildWins.get(b.id), x = W && W.views.app; if (x && tabs.get(x.id)) commentToggle(x); return true; }
-  if (cmd === 'build-file') { if (b.cmd) shell.showItemInFolder(path.join(B.drafts.folder(b.cmd), String(a.file || ''))); return true; }
-  if (cmd === 'build-folder') { if (b.cmd) openOwn(B.drafts.folder(b.cmd)); return true; }
-  if (cmd === 'build-live') { if (b.cmd && B.apps.exists(b.cmd)) { apps.openApp(b.cmd); win.focus(); } return true; }
-  if (cmd === 'build-remove') {
-    const W = buildWins.get(b.id);
-    if (W && !W.w.isDestroyed()) W.w.close();
-    if (b.cmd && B.drafts.exists(b.cmd)) shell.trashItem(B.drafts.folder(b.cmd)).catch(() => {});
-    B.builds.remove(b.id);
-    return true;
-  }
-  throw new Error('Unknown command');
-}
-setInterval(() => { for (const id of buildWins.keys()) syncBuild(id); }, 2000);
 // pylon.agent.ask, on an app's page: each runs as a task of its own, hidden under the app's task
 // (several at once), and shows there as a one-line card; the part it's about has a ring while it
 // runs. The store: src/asks.js. (Pylon's own comments on a page go to its agent: commentCommand.)
 const askRuns = new Map(); // run's task id → { ws, id }
-function builderOf(wc) {
+function agentBeside(wc) {
   const t = tabs && tabs.all().find((x) => x.wc === wc);
   const task = t && t.taskOf && conns.task(t.taskOf);
   return task ? { on: true, agent: AGENT_LABEL[task.agent] || 'The agent' } : { on: false };
@@ -5755,11 +5516,10 @@ function askHome(id) {
   return t || null;
 }
 function appOfSpace(sp, cmd) {
-  const draft = String(sp).endsWith('#draft'), ws = String(sp).replace(/#draft$/, '');
-  const B = bundle(ws), St = draft ? B.drafts : B.apps;
+  const B = bundle(sp), St = B.apps;
   let name = cmd, dir = '';
   try { dir = St.folder(cmd); name = St.get(cmd).name; } catch (e) { /* has problems */ }
-  return { B, ws, draft, St, name, dir };
+  return { B, ws: sp, St, name, dir };
 }
 // A picture for the agent (a file in its task's folder) and a small one for the card.
 async function askPictures(wc, r, dirTask) {
@@ -5783,7 +5543,7 @@ async function askPictures(wc, r, dirTask) {
 }
 // pylon.agent.ask on any app's page: what the person asks becomes a change, shown in the task that
 // works on the app (the one the page is beside; else the one that last worked on the files it names,
-// or on the app: Apps.workerOf; else the build's, for a draft). With none, it starts a task of its own.
+// or on the app: Apps.workerOf). With none, it starts a task of its own.
 async function agentAsk(wc, sp, cmd, a) {
   const A = appOfSpace(sp, cmd);
   const text = String(a.text || '').trim().slice(0, 4000);
@@ -5794,7 +5554,6 @@ async function agentAsk(wc, sp, cmd, a) {
   const tab = tabs.all().find((x) => x.wc === wc);
   let home = tab && tab.taskOf && alive(tab.taskOf) ? askHome(tab.taskOf) : null;
   if (!home) { const id = A.St.workerOf(cmd, files, alive); if (id) home = askHome(id); }
-  if (!home && A.draft) { const b = A.B.builds.byCmd(cmd); if (b && b.task && alive(b.task)) home = conns.task(b.task); }
   const num = (v) => Math.max(0, Math.round(Number(v) || 0));
   const p = a.picture && typeof a.picture === 'object' ? { x: num(a.picture.x), y: num(a.picture.y), w: num(a.picture.w), h: num(a.picture.h) } : null;
   // A ring that follows a part the page moves (a 3D part as it turns): a selector of the page's own.
@@ -5802,9 +5561,9 @@ async function agentAsk(wc, sp, cmd, a) {
   const dirTask = home ? home.id : `ask-${Date.now().toString(36)}`;
   const { pic, thumb } = a.picture || p ? await askPictures(wc, p, dirTask) : { pic: '', thumb: '' };
   const dataDir = path.join(A.dir, 'data');
-  const extra = `${me()} asked this on the page of the app “${A.name}”${title ? `, about “${title}”` : ''}${A.draft ? ' (the draft being built)' : ''}. ` +
+  const extra = `${me()} asked this on the page of the app “${A.name}”${title ? `, about “${title}”` : ''}. ` +
     (files.length ? `Its files: ${files.map((x) => path.join(dataDir, x)).join(', ')}.` : `Its data: ${dataDir}.`) + (pic ? ` Picture of the page: ${pic}` : '');
-  const x = A.B.appAsks.add({ app: { cmd, draft: A.draft }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra, fast: !!a.fast,
+  const x = A.B.appAsks.add({ app: { cmd }, home: home ? home.id : '', on: title || A.name, title, files, text, by: me(), thumb, extra, fast: !!a.fast,
     anchor: ring ? Object.assign({ kind: 'area' }, p || { x: 0, y: 0, w: 0, h: 0 }, { path: ring, follow: true }) : p ? Object.assign({ kind: 'area' }, p) : null });
   A.St.worked(cmd, files, home ? home.id : '');
   pumpAsks(A.ws);
@@ -5825,7 +5584,7 @@ function askPrompt(B, x, first) {
     const last = [...x.msgs].reverse().find((m) => !m.agent && !m.note) || x.msgs[0];
     return first ? x.extra : `${last.by} replied on that tile's change:\n${last.text}\n\nWhat was asked first:\n${x.extra}`;
   }
-  const St = x.app.draft ? B.drafts : B.apps;
+  const St = B.apps;
   let name = x.app.cmd, dir = '';
   try { dir = St.folder(x.app.cmd); name = St.get(x.app.cmd).name; } catch (e) { /* has problems */ }
   const home = x.home && x.home !== x.task ? conns.task(x.home) : null;
@@ -5837,7 +5596,7 @@ function askPrompt(B, x, first) {
       `Don't change the app's own files, and don't check it or take screenshots of it. End with one short sentence on what you did.`;
     return `${x.msgs[0].by} asked on the app “${name}”:\n${x.msgs[x.msgs.length - 1].text}\n\n${job}`;
   }
-  const how = `The app “${name}” (${cmd}${x.app.draft ? ', the draft being built' : ''}): its folder is ${dir}; pyl ${cmd} help has its commands and files. ` +
+  const how = `The app “${name}” (${cmd}): its folder is ${dir}; pyl ${cmd} help has its commands and files. ` +
     (home ? `It's worked on in task ${home.id}: pyl tasks show ${home.id} says what was asked and decided there. ` : '') +
     `Make the change, touching only what this asks (its data files directly where that's simpler), then pyl apps check ${cmd}, and look at it with pyl apps shot ${cmd}. ` +
     `End with one or two short sentences saying what you changed: the person sees that as your reply. If you need them to decide something first, ask: ` +
@@ -5946,10 +5705,10 @@ function sendAsks(ws, cmd, point) {
   for (const t of tabs.all()) {
     if (t.wc.isDestroyed()) continue;
     const h = apps.hostIn(t.wc.getURL() || '');
-    if (h === cmd || h === cmd + '.draft') t.wc.send('app:asks', { list, point: point || '' });
+    if (h === cmd) t.wc.send('app:asks', { list, point: point || '' });
   }
 }
-const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); if (c && c.kind === 'app' && c.app === 'files') return openFiles(); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
+const openConn = (id) => { if (/^app:/.test(String(id)) && apps) return apps.openApp(String(id).slice(4)); const c = conns.get(id); if (c && c.kind === 'app' && c.app === 'files') return openFiles(); if (c && c.kind === 'app' && c.app === 'builder') return openPage(HOME + '?view=apps'); return openPage(c && c.kind === 'app' ? `browser://${c.app}/?id=${encodeURIComponent(id)}` : `browser://connection/?id=${encodeURIComponent(id)}`); };
 
 
 
@@ -6327,8 +6086,6 @@ function openDesign(item, o) {
   // A change's run (hidden under the design's task) writing to it: it stays beside that task.
   const under = o.task && (conns.task(o.task) || {}).under;
   if (under) { const t = designTab(item, o.ws); if (t) { t.taskOf = under; goTo(t); pushState(); return t; } o = Object.assign({}, o, { task: under }); }
-  const bd = o.task && buildOfTask(o.task);
-  if (bd) { try { bundle(wsNow()).builds.edit(bd.id, (x) => { x.design = item; }); } catch (e) { /* gone */ } showBuild(bd.id, 'design'); const W = buildWins.get(bd.id); if (W && W.views.design) return W.views.design; }
   let t = designTab(item, o.ws);
   if (!t) t = tabs.open(designUrl(item, o.ws), { activate: !o.quiet && !o.task });
   else if (!o.quiet && !o.task) tabs.select(t.id);
@@ -6759,13 +6516,11 @@ function commentPage(t) {
     return { key: 'dash:' + item, kind: 'dash', item, B, t, title: m.title, m, maker: alive(m.task) || alive((m.tiles.find((x) => alive(x.task)) || {}).task) };
   }
   if (k === 'app' && apps) {
-    const h = apps.hostIn(t.wc.getURL() || t.wanted || ''), draft = /\.draft$/.test(h), cmd = h.replace(/\.draft$/, '');
-    const B = bundle(t.build && buildWins.get(t.build) ? buildWins.get(t.build).ws : wsNow()), St = draft ? B.drafts : B.apps;
+    const cmd = apps.hostIn(t.wc.getURL() || t.wanted || ''), B = bundle(wsNow()), St = B.apps;
     if (!cmd || !St.exists(cmd)) return null;
     let title = cmd;
     try { title = St.get(cmd).name; } catch (e) { /* has problems */ }
-    const b = draft && B.builds.byCmd(cmd);
-    return { key: 'app:' + cmd + (draft ? '#draft' : ''), kind: 'app', item: cmd, draft, B, t, title, dir: St.folder(cmd), maker: alive(b && b.task) || alive(St.workerOf(cmd, [], (id) => !!alive(id))) };
+    return { key: 'app:' + cmd, kind: 'app', item: cmd, B, t, title, dir: St.folder(cmd), maker: alive(St.workerOf(cmd, [], (id) => !!alive(id))) };
   }
   return null;
 }
@@ -6832,17 +6587,17 @@ function commentFull(P, items, pics, to) {
   const how = P.kind === 'design'
     ? `pyl designs read "${P.title}" "<artboard>" gives an artboard's HTML (the element is a CSS selector in it), pyl designs shot "${P.title}" "<artboard>" shows it, and pyl designs write puts it back. To change what a picture shows: pyl designs picture "${P.title}" --edit pictures/<name> "<the change>". Look at each changed artboard with a shot.`
     : P.kind === 'dash' ? `pyl dashboards read "${P.title}" <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile "${P.title}" "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
-      : `The app is ${P.item}${P.draft ? ' (the draft being built)' : ''}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
+      : `The app is ${P.item}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
   return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
 }
-// On an app's page beside an agent (or in App Builder): the pins (comment.js, in the world its preload
-// has). Its button is in the bar over the page (the panel's, or App Builder's); writing is in a view
+// On an app's page beside an agent: the pins (comment.js, in the world its preload
+// has). Its button is in the bar over the page (the panel's); writing is in a view
 // of Pylon's own, laid over the app's while it's on: the app could press keys in its own page, but
 // never in this one.
 let commentCode = '';
 const commentOver = new Map(); // app's tab → { t, view, wc }
 function commentOn(wc) {
-  if (!wc || wc.isDestroyed() || !builderOf(wc).on) return false;
+  if (!wc || wc.isDestroyed() || !agentBeside(wc).on) return false;
   if (!commentCode) commentCode = `(() => {${fs.readFileSync(path.join(__dirname, '..', 'ui', 'pages', 'comment.js'), 'utf8')}\n})()`;
   wc.executeJavaScriptInIsolatedWorld(999, [{ code: commentCode }]).catch(() => {});
   const t = tabs.all().find((x) => x.wc === wc);
@@ -6851,7 +6606,7 @@ function commentOn(wc) {
 }
 function commentWrite(t, id) {
   const P = commentPage(t);
-  if (!P || P.kind !== 'app' || !builderOf(t.wc).on) return false;
+  if (!P || P.kind !== 'app' || !agentBeside(t.wc).on) return false;
   const on = commentOver.get(t.id);
   if (on) { on.wc.focus(); return true; }
   const view = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
@@ -6938,7 +6693,6 @@ function commentBar(wc, b) {
   b = b && typeof b === 'object' ? b : {};
   // No key for it: C may be one of the app's own.
   t.commentBar = { label: String(b.label || 'Comment').slice(0, 40), on: !!b.on, key: b.on ? 'Esc' : '' };
-  if (t.build) { sendPages('builds', { id: t.build }); return true; }
   t.frame = cleanFrame({ title: P.title, meta: 'App', actions: [Object.assign({ id: 'comment', icon: 'comment' }, t.commentBar)] });
   const owner = pane && tabs.get(pane.owner);
   if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
@@ -6956,8 +6710,8 @@ function showBeside(t, task, key) {
   for (const ms of [300, 1200]) setTimeout(go, ms);
 }
 const paneKey = (P) => (P.kind === 'design' ? 'design:' : P.kind === 'dash' ? 'dashboard:' : 'app:') + P.item;
-const talkingTo = (task) => { const a = tabs && tabs.active, b = buildOfTask(task.id); return !!(b && buildWins.get(b.id)) || (!!a && isTask(a) && param(a, 'id') === task.id); };
-const beingBeside = (t) => !!t.build || (!!inPane && inPane.id === t.id);
+const talkingTo = (task) => { const a = tabs && tabs.active; return !!a && isTask(a) && param(a, 'id') === task.id; };
+const beingBeside = (t) => !!inPane && inPane.id === t.id;
 // on: the page it's for, when that's not the one the tab shows now (a draft saved as its app goes).
 async function commentCommand(t, a, on) {
   const op = String((a && a.op) || ''), P = on || commentPage(t);
@@ -7061,7 +6815,7 @@ function commentStart(B, b) {
     b.kept = true; b.root = root;
   } catch (e) { if (e.code === 'TOOBIG') { try { b.big = COMMENTS.markOf(commentApp(B, b).dir); } catch (er) { /* gone */ } } }
 }
-function commentApp(B, b) { const [cmd, draft] = b.key.slice(4).split('#'), St = draft ? B.drafts : B.apps; return { cmd, St, dir: St.folder(cmd) }; }
+function commentApp(B, b) { const cmd = b.key.slice(4), St = B.apps; return { cmd, St, dir: St.folder(cmd) }; }
 function commentEnd(B, b, t) {
   let names = [], also = [], why = ''; // also: changed, and not to be put back
   const done = B.comments.edit(b.id, (x) => {
@@ -7165,7 +6919,6 @@ function commentShow(task, id) {
   if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
   if (kind === 'design') { if (!B.designs.exists(item)) throw new Error('That design isn’t there any more.'); tab = openDesign(item, { task: task.id, ws: B.id, go: x.board && B.designs.boardOf(item, x.board) ? x.board : '' }); }
   else if (kind === 'dash') { if (!B.dashboards.exists(item)) throw new Error('That dashboard isn’t there any more.'); tab = openDashboard(item, { task: task.id, ws: B.id }); }
-  else if (item.endsWith('#draft')) { const y = B.builds.byCmd(item.slice(0, -6)); if (y) showBuild(y.id, 'app'); return {}; }
   else { if (!B.apps.exists(item)) throw new Error('That app isn’t there any more.'); tab = apps.openApp(item, { task: task.id, quiet: true, claim: true }); }
   return { tab: tab ? tab.id : '' };
 }
@@ -7284,31 +7037,7 @@ async function shotNote(rel, store) {
   return f;
 }
 const openMemo = (id) => openPage(`browser://memo/?id=${encodeURIComponent(id)}`);
-const openTask = (id) => { const b = buildOfTask(id); if (b) return openBuild(b.id); return openPage(`browser://task/?id=${encodeURIComponent(id)}`); };
-// Improve Pylon's task (one, kept going), or its first message's page. With a picture of a page
-// (Suggest a change to Pylon), it comes attached to the message being written.
-function improveOpen(attach) {
-  const t = conns.task(settings.get('improveTask') || '');
-  const tab = t ? openTask(t.id) : openPage('browser://task/?improve=1');
-  if (attach && tab && tab.wc) {
-    const go = () => { if (!tab.wc.isDestroyed()) tab.wc.send('page:focus', { attach }); };
-    if (tab.wc.isLoading()) tab.wc.once('did-finish-load', () => setTimeout(go, 300)); else go();
-  }
-}
-async function suggestChange() {
-  const a = tabs.active;
-  let attach = null;
-  try {
-    if (a && !a.wc.isDestroyed()) {
-      if (a.vaultFilled) throw new Error('filled from the vault');
-      const img = await a.wc.capturePage();
-      const f = path.join(os.tmpdir(), `pylon-page-${Date.now().toString(36)}.png`);
-      fs.writeFileSync(f, img.toPNG());
-      attach = { path: f, text: `On ${a.wc.getTitle() || 'this page'} (${String(a.wc.getURL()).replace(/\?.*$/, '')}): ` };
-    }
-  } catch (e) { /* no picture */ }
-  improveOpen(attach);
-}
+const openTask = (id) => openPage(`browser://task/?id=${encodeURIComponent(id)}`);
 const newTask = (connId) => openPage(`browser://task/?conn=${encodeURIComponent(connId || '')}`);
 
 async function connCheck(c) {
@@ -7706,7 +7435,6 @@ function connView(id) {
 
 async function pageCommand(t, cmd, arg) {
   const a = arg || {};
-  if (/^builds?-/.test(cmd)) return buildCommand(cmd, a);
   switch (cmd) {
     case 'prefs': return Object.assign(prefs(), { bare: bare(t) });
     case 'side-hidden': return setSideHidden(a && a.hidden);
@@ -7922,12 +7650,6 @@ async function pageCommand(t, cmd, arg) {
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
     case 'task-new': newTask(String(a || '')); return true;
-    case 'improve-open': improveOpen(); return true;
-    case 'improve-suggest': suggestChange(); return true;
-    case 'improve-info': {
-      const t = conns.task(settings.get('improveTask') || '');
-      return { available: !!(improve && improve.available()), root: improve ? improve.root.replace(os.homedir(), '~') : '', status: t ? t.status : '', updated: t ? t.updated : 0 };
-    }
     case 'task-run': {
       const hasFiles = (Array.isArray(a.files) ? a.files : []).some(staged);
       const text = String(a.prompt || '').trim() || (hasFiles ? 'See the attached files.' : '');
@@ -7939,17 +7661,11 @@ async function pageCommand(t, cmd, arg) {
       const picked = (Array.isArray(a.picked) ? a.picked : []).map(String).filter((id) => id !== connId && conns.get(id) && inNow(conns.get(id)));
       const mode = MODES[a.mode] ? a.mode : settings.get('mode');
       const how = taskHow(a);
-      // App Builder's new app: the task is its conversation, kept out of the task list.
-      const bd = a.b && bundle(wsNow()).builds.get(String(a.b));
-      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow(), build: !!(a.build || bd) });
+      const task = conns.addTask({ connId, prompt: text, mentions: Array.from(new Set(picked.concat(mentionsIn(text)))), agent, mode, ws: wsNow() });
       if (how.model || how.effort) conns.updateTask(task.id, how);
-      // Improve Pylon: there's one, and this is it from now on.
-      if (a.improve) { conns.updateTask(task.id, Object.assign({ improve: true, name: 'Improve Pylon' }, workspaces.get(IMPROVE_WS) ? { ws: IMPROVE_WS } : {})); settings.set('improveTask', task.id); }
-      if (bd) { conns.updateTask(task.id, { hidden: true }); bundle(wsNow()).builds.edit(bd.id, (x) => { x.task = task.id; }); }
       const files = attachMove(task, a.files);
       if (files.length) conns.updateTask(task.id, { attached: files });
       runTask(task, files.length ? text + '\n\n' + attachLines(files) : text, true);
-      if (bd) syncBuild(bd.id);
       return task;
     }
     // A task's mode, changed from its reply box: the next action it takes goes by it.
@@ -8446,7 +8162,7 @@ async function pageCommand(t, cmd, arg) {
     case 'trigger-remove': triggers.remove(String(a)); return true;
     case 'trigger-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
     // The Design page (look.html): the tokens, a change waiting, the history.
-    case 'look-show': return Object.assign(design.show(designDir()), { defaults: design.defaults(), icons: Object.fromEntries(['calendar', 'files', 'sheets', 'notes', 'designs', 'dashboards', 'builder', 'cards'].map((id) => [id, appIconUri(id)])) });
+    case 'look-show': return Object.assign(design.show(designDir()), { defaults: design.defaults(), icons: Object.fromEntries(['calendar', 'files', 'sheets', 'notes', 'designs', 'dashboards', 'cards'].map((id) => [id, appIconUri(id)])) });
     case 'look-open': showDesignPage(); return true;
     case 'look-apply': return design.applyProposal(designDir());
     case 'look-discard': design.dropProposal(designDir()); designChanged(); return true;
@@ -8582,7 +8298,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (/^(pylonWs|improveTask)$/.test(String(a.key))) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (a.key === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
@@ -8688,7 +8404,7 @@ async function noteCommand(cmd, arg) {
   }
 }
 
-// Only in a test copy (Improve Pylon's, started with a DevTools port, which can do all this and
+// Only in a test copy (one that changes Pylon starts it with a DevTools port, which can do all this and
 // more already): what its agent needs to see the whole window and use it as a person does
 // (pyl pylon test shot window, click, key).
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
@@ -8865,7 +8581,6 @@ async function command(cmd, arg) {
     case 'strip-plus': stripPlus(); return true;
     case 'task-new': newTask(conns.get(String(arg || '')) ? String(arg) : ''); return true;
     case 'show-src': showSource(String(arg)); return true;
-    case 'improve-open': improveOpen(); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
     case 'conns-ws': return connsWs(arg || {});
     case 'tab-manual': return tabManual(arg);
@@ -8969,7 +8684,6 @@ function buildMenu() {
     { label: app.name, submenu: [
       { role: 'about' }, { type: 'separator' },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings('') },
-      { label: 'Suggest a Change to Pylon…', click: () => suggestChange() },
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] },
     { label: 'File', submenu: [
@@ -9332,8 +9046,7 @@ function saveSession() {
   if (SCR.now() !== SCR.here) return; // a device's tabs last as long as Pylon runs
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    // An App Builder window's pages (its header, design, app) are its own: not the main window's tabs.
-    const list = tabs.all().filter((t) => !t.build).map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
+    const list = tabs.all().map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
       .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file)\//.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
     writeJson('session.json', { v: 2, tabs: list, active });
@@ -9397,7 +9110,7 @@ const mineViews = (s) => s.run(viewsHere);
 function viewsHere() {
   if (!ui) return [];
   const out = [ui, note, vbar].filter((v) => v && !v.webContents.isDestroyed()).map((v) => ({ wc: v.webContents, view: v, kind: 'shell', file: shellFile(v.webContents) }));
-  if (tabs) for (const t of [...tabs.all(), ...tabs.leaving]) if (!t.away && !t.build && !t.wc.isDestroyed() && kindOf(t) !== 'web') out.push({ wc: t.wc, view: t.view, kind: 'page' });
+  if (tabs) for (const t of [...tabs.all(), ...tabs.leaving]) if (!t.away && !t.wc.isDestroyed() && kindOf(t) !== 'web') out.push({ wc: t.wc, view: t.view, kind: 'page' });
   if (floatView && !floatView.webContents.isDestroyed()) out.push({ wc: floatView.webContents, view: floatView, kind: 'page' });
   for (const O of commentOver.values()) if (!O.wc.isDestroyed() && tabs && tabs.get(O.t.id)) out.push({ wc: O.wc, view: O.view, kind: 'page' });
   return out;
@@ -9660,12 +9373,12 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improveOpts = { app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running' && !t.improve).length,
+  improveOpts = { app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running').length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) };
   improve = makeImprove(improveOpts);
   setTimeout(improveAfterStart, 20000);
-  // Improve Pylon is told of its update by a note of its own; closed for any other reason, it goes on as the others do.
+  // The agent that updated Pylon is told by a note of its own; closed for any other reason, it goes on as the others do.
   const noted = ['MARK', 'FAILED'].map((k) => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), require('./improve')[k]), 'utf8')) || {}).task; } catch (e) { return ''; } }).find(Boolean) || '';
   setTimeout(() => resumeInterrupted(noted), 8000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
@@ -9675,8 +9388,9 @@ async function start() {
   if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
-  // Improve Pylon's own place, beside its copy of the source: its task, mockups and notes.
-  if (improve.available()) { workspaces.addHidden({ id: IMPROVE_WS, name: 'Improve Pylon', folder: '.Improve Pylon' }); try { moveImprove(); } catch (e) { console.error('Improve Pylon: move', e); } }
+  // Where Improve Pylon's conversation keeps its files; itself, it's archived.
+  if (improve.available()) workspaces.addHidden({ id: IMPROVE_WS, name: 'Improve Pylon', folder: '.Improve Pylon' });
+  for (const t of conns.tasks) if (t.improve && !t.archived) conns.updateTask(t.id, { archived: Date.now() });
   seesAll([...pylonWsIds()]);
   // A workspace's .pylon/workspace.json edited (its name), or a workspace's folder gone.
   workspaces.on('change', () => { if (tabs) { pushState(); sendPages('ws', null); } });
@@ -9698,7 +9412,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, buildsPylon: (t) => buildsPylon(t),
+    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, buildsPylon: (t) => buildsPylon(t), pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.
@@ -9718,8 +9432,8 @@ async function start() {
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx) }), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
-    // Live apps and App Builder's drafts, for pyl check-edits; and an app's own check of its data.
-    appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }, { store: B.drafts, sp: B.id + '#draft' }]; },
+    // A workspace's apps, for pyl check-edits; and an app's own check of its data.
+    appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
     appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
@@ -9784,7 +9498,7 @@ async function start() {
   apps = setupApps({
     note: (o) => devices.home.note(o),
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
-    taskDir: (id) => pylon.taskDir(id), views: () => appViewsExtra(), builderOf, commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot, showBuild, openBuildOf: (ws, cmd) => { const b = bundle(ws).builds.byCmd(cmd); if (b) openBuild(b.id, 'app'); },
+    taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
     onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
@@ -9793,7 +9507,7 @@ async function start() {
     image: (prompt, out, o) => images.make(prompt, out, o),
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
-  setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); if (B.drafts) B.drafts.watch(); } }, 4000);
+  setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); } }, 4000);
   // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
   // pylon's data folder is closed to them). Ones from before move there.
   const dlDir = path.join(workspaces.dir(FIRST), 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
@@ -9908,7 +9622,7 @@ async function start() {
     // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
     // closes (passing through one and back is fine):
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/build\//.test(y.url) && !signInUrl(y.url))) {
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/builder?\//.test(y.url) && !signInUrl(y.url))) {
       const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
       if (!/^https?:/.test(x.url)) continue;

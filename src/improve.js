@@ -1,9 +1,8 @@
 'use strict';
-// Improve Pylon (its button beside Settings): one task, a conversation that goes on, where an agent
-// changes Pylon itself. It works in a copy of Pylon's source of its own (a git worktree on the
-// branch pylon-improve, in ~/Pylon/.Improve Pylon/source), runs that copy as a test Pylon with its
-// own data and looks at it through its debug port. Only the user puts a change into the Pylon
-// they use: Update (a question in the task) merges it, pushes it to GitHub and reopens Pylon.
+// Changing Pylon itself, by the agents of a workspace that may (⋯ › Can change Pylon). Each works in a copy of
+// Pylon's source of its own (a git worktree on a branch agent/<id>, in ~/Pylon/.Builders/<id>/source), runs that
+// copy as a test Pylon with its own data and looks at it through its debug port. Only the user puts a change into
+// the Pylon they use: Update (a question in the conversation) merges it, pushes it to GitHub and reopens Pylon.
 // src/boot.js brings the version before back if the new one doesn't start.
 const fs = require('fs');
 const path = require('path');
@@ -25,8 +24,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeImprove(o) {
   // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, busyWith(task) → the others that are, in words, agentName }
-  // Improve Pylon's, or (o.base, o.branch) an agent's of its own in a workspace that changes Pylon
-  // (Overlord): each its own copy, branch and test copy, so several work at once.
+  // o.base, o.branch: an agent's own copy, branch and test copy, so several work at once. Without them, the place
+  // Improve Pylon had (gone since): only what every copy shares is asked of that one.
   const base = o.base || path.join(o.filesRoot, '.Improve Pylon');
   const BRANCH = o.branch || DEFAULT_BRANCH;
   const src = path.join(base, 'source');
@@ -385,7 +384,7 @@ function makeImprove(o) {
     // Everything in the copy goes in, as one change.
     await git(['add', '-A'], src);
     if ((await git(['diff', '--cached', '--quiet'], src)).code) {
-      const c = await git(['commit', '-q', '-m', `${summary}\n\nMade in ${o.label || 'Improve Pylon'}.`], src);
+      const c = await git(['commit', '-q', '-m', `${summary}\n\nMade in ${o.label || 'Pylon'}.`], src);
       if (c.code) throw new Error(`Couldn't save the change in the copy: ${c.err || c.out}`);
     }
     const from = await head();

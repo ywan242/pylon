@@ -4,7 +4,7 @@
 // there as a one-line card, like a design's changes (docs/APPS.md, Asking an agent). A dashboard
 // tile's changes too (kind 'dash', app.cmd 'dash:<item>'). Kept per workspace in Pylon's own data folder.
 //
-// An ask: { id, n (per app), app: { cmd, draft }, home (the app's task), task (its run), on (what it
+// An ask: { id, n (per app), app: { cmd }, home (the app's task), task (its run), on (what it
 // was asked about), title, anchor ({ kind: 'el'|'area', x, y, w, h, path, label } in the page's
 // viewport when asked), files (the app's data files it's about), thumb, msgs: [{ by, text, at,
 // agent, note }], state: queued | working | needs | done | stopped | failed, at }.
@@ -36,7 +36,7 @@ class Asks extends EventEmitter {
     const a = o.anchor && typeof o.anchor === 'object' ? o.anchor : null;
     const num = (v) => Math.round(Number(v) || 0);
     const x = {
-      id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n, app: { cmd: String(o.app.cmd), draft: !!o.app.draft },
+      id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, n, app: { cmd: String(o.app.cmd) },
       home: o.home || '', task: '', on: String(o.on || '').slice(0, 120), title: String(o.title || '').slice(0, 80),
       anchor: a ? { kind: a.kind === 'area' ? 'area' : 'el', x: num(a.x), y: num(a.y), w: num(a.w), h: num(a.h), path: String(a.path || '').slice(0, 600), label: String(a.label || '').slice(0, 120), ...(a.follow ? { follow: true } : {}) } : null,
       files: (o.files || []).slice(0, 20), thumb: o.thumb || '', extra: String(o.extra || '').slice(0, 6000),

@@ -7,7 +7,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'builds', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setupstate', 'setup', 'ws', 'design', 'devices', 'answered'];
+  const EVENTS = ['cards', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'memo', 'term', 'activity', 'gate', 'pane', 'notes', 'triggers', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'share', 'frame', 'tasklive', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setupstate', 'setup', 'ws', 'design', 'devices', 'answered'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
@@ -100,8 +100,8 @@ if (location.protocol === 'browser:') {
   const heard = [];
   globalThis.pylonPart = { invoke: (a) => ipcRenderer.invoke('app', 'comments', a), hear: (fn) => heard.push(fn) };
   ipcRenderer.on('app:comments', (e, m) => { for (const fn of heard) fn(m); });
-  const builder = () => ipcRenderer.invoke('app', 'builder', {}).catch(() => {});
-  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', builder); else builder();
+  const pins = () => ipcRenderer.invoke('app', 'beside', {}).catch(() => {});
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', pins); else pins();
 }
 
 // Rings on the parts of an app's page being changed (asked with pylon.agent.ask),
