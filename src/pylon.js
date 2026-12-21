@@ -812,7 +812,7 @@ function makePylon(o) {
     const ids = (cs) => cs.map((c) => c.id);
     if (!name) {
       const of = kind ? mine.filter((c) => c.kind === kind) : mine;
-      return `Say which connection${form ? `: ${form}` : ''}.${of.length ? ` ${kind ? { web: 'Websites', api: 'APIs', ssh: 'Servers' }[kind] : 'Connections'} here: ${ids(of).slice(0, 12).join(', ')}${of.length > 12 ? ', …' : ''}` : ''} (pyl list <words> finds one).`;
+      return `Say which connection${form ? ` (${form})` : ''}.${of.length ? ` ${kind ? { web: 'Websites', api: 'APIs', ssh: 'Servers' }[kind] : 'Connections'} here: ${ids(of).slice(0, 12).join(', ')}${of.length > 12 ? ', …' : ''}` : ''} (pyl list <words> finds one).`;
     }
     const near = CC.nearest(name, [...ids(mine), ...mine.map((c) => c.name)], 8)
       .map((w) => conns.find(w)).filter(Boolean).map((c) => c.id).filter((x, i, a) => a.indexOf(x) === i).slice(0, 5);
@@ -4176,7 +4176,7 @@ function makePylon(o) {
     // A failure always says something (an agent that gets only an exit code guesses).
     if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
-    if (ctx.task && r && !r.run && r.code !== 77) {
+    if (ctx.task && r && !r.run && r.code !== 77 && r.code !== 64) { // (not with a slip: the guide would bury its one line)
       const k = skillFind(ctx, argv[0]);
       const key = k && `${ctx.task}|${ctx.crew || ''}|${k.id}`;
       // pyl <app> help doesn't count (it's only the commands); pyl <app> guide is the skill itself.

@@ -36,7 +36,7 @@ const optionsIn = (text) => [...new Set([...String(text || '').matchAll(/--([a-z
 function subOptions(help, verbs, sub) {
   if (!sub || sub.startsWith('-')) return [];
   const lines = String(help || '').split('\n');
-  const re = new RegExp(`^\\s*pyl (?:${verbs.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) (?:<[^>]+> )?${sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+  const re = new RegExp(`^\\s*pyl (?:${verbs.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) (?:<[^>]+> )?\\[?${sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
   const out = new Set();
   for (let i = 0; i < lines.length; i++) {
     if (!re.test(lines[i])) continue;
