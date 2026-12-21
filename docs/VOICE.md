@@ -67,6 +67,13 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   connected again; cut off for 10 seconds, the call ends too.
 - `pyl pylon log --grep voice` has what each call did: tools and how long they took, how the desk's turns ended. Never what was said.
 
+## Which voice
+
+`thread/realtime/start` asks for `gpt-live-1.2` (its `model`); codex-cli 0.179's own is `gpt-live-1.1-codex`. If the
+start fails with it, Pylon starts again with Codex's own and doesn't ask again until it restarts. (21 Dec, ChatGPT Plus:
+the server took gpt-live-1.2 and also a made-up name without a word, and no event names the model, so whether 1.2 is
+the one speaking isn't confirmed.)
+
 ## What it needs
 
 - Codex installed and signed in with ChatGPT **Plus or more**. On ChatGPT Go, ChatGPT's server

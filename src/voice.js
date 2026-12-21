@@ -31,6 +31,9 @@ const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fr
 function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const did = trace || (() => {}); // for pyl pylon log: what was used and how long it took, never what was said
   let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, sent = new Map();
+  // The voice: GPT-Live 1.2 where ChatGPT's server gives it to this sign-in, else Codex's own (1.1 in
+  // codex-cli 0.179). A refusal is remembered until Pylon restarts. trying: errors then aren't the user's.
+  let liveModel = 'gpt-live-1.2', trying = false;
   const waits = new Map();
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; say(Object.assign({ type: 'state', state: s }, extra || {})); };
@@ -122,6 +125,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       case 'thread/realtime/error':
         if (answerFor) answerFor.rej(new Error(p.message));
         log('Voice:', p.message);
+        if (trying) break; // asked for GPT-Live 1.2: start tries again with Codex's own
         setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
         break;
       case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
@@ -165,15 +169,29 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: to ? `${DESK} ${to}` : DESK, dynamicTools: TOOLS });
       still();
       threadId = th.thread.id;
-      answer = new Promise((res, rej) => {
-        const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
-        const done = (fn) => (v) => { clearTimeout(timer); if (answerFor === a) answerFor = null; fn(v); };
-        const a = answerFor = { res: done(res), rej: done(rej) };
-      });
-      answer.catch(() => {}); // said below
-      await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE, includeStartupContext: false, delegationAckFiller: false, // (Codex's own: other conversations on this Mac, nothing of Pylon's)
-        initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null });
-      const sdp = await answer;
+      const once = async (model) => {
+        answer = new Promise((res, rej) => {
+          const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
+          const done = (fn) => (v) => { clearTimeout(timer); if (answerFor === a) answerFor = null; fn(v); };
+          const a = answerFor = { res: done(res), rej: done(rej) };
+        });
+        answer.catch(() => {}); // said below
+        await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE, includeStartupContext: false, delegationAckFiller: false, // (Codex's own: other conversations on this Mac, nothing of Pylon's)
+          initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null, ...(model ? { model } : {}) });
+        return answer;
+      };
+      let sdp = null;
+      if (liveModel) {
+        trying = true;
+        try { sdp = await once(liveModel); did(`voice on ${liveModel}`); log(`Voice: on ${liveModel}`); } catch (e) {
+          if (e.stopped || mine !== turn) throw e;
+          log(`Voice: ${liveModel} not given (${e.message}); Codex's own voice instead`);
+          liveModel = '';
+          try { await call('thread/realtime/stop', { threadId }); } catch (er) { /* not started */ }
+        } finally { trying = false; }
+        still();
+      }
+      if (!sdp) sdp = await once(null);
       still();
       return sdp;
     } catch (e) {
