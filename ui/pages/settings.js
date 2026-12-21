@@ -133,10 +133,10 @@ function renderAgents() {
   const st = S.status;
   let h = head('AI');
   if (!st) { $('ai').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; renderDevAI(); return; }
-  const ids = ['claude', 'codex'].concat(S.s.agent === 'antigravity' ? ['antigravity'] : []);
+  const ids = ['claude', 'codex', 'antigravity'];
   const pick = `<select class="ui-field" data-set-select="agent" aria-label="Agents think with">${ids.map((id) => `<option value="${id}"${id === S.s.agent ? ' selected' : ''}>${esc(AI_NAME[id])}</option>`).join('')}</select>`;
-  h += '<div class="group">' + row('Agents think with', '', pick) + aiRow('claude') + aiRow('codex') + '</div>'
-    + note('Agents work on their own. They come to you only for sign-ins, codes, the vault and servers marked production. Pictures need ChatGPT.');
+  h += '<div class="group">' + row('Agents think with', '', pick) + ids.map(aiRow).join('') + '</div>'
+    + note('Agents work on their own. They come to you only for sign-ins, codes, the vault and servers marked production. Pictures need ChatGPT or Gemini.');
   $('ai').innerHTML = h;
   renderDevAI();
 }
@@ -543,7 +543,7 @@ document.addEventListener('click', async (e) => {
       try {
         const r = await call('ai-connect', d.id);
         if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message || 'It didn’t install.' };
-        else if (!r.signedIn && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting' };
+        else if (!r.signedIn && !r.installing && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting' };
       } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
       await loadStatus();
       break;

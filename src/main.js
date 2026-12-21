@@ -5518,8 +5518,12 @@ function wireTask(id, r) {
       conns.updateTask(id, { error: it.text });
     }
     else if (it.kind === 'note' && it.text === 'Stopped.') conns.updateTask(id, { status: 'stopped' });
-    else if (it.kind === 'done' && r.aiHit) return; // said at its end
+    // Ended in error after the AI's trouble: said at its end, and the task waits. A turn that finished
+    // well wins: what came on the way ("Reconnecting…" from Codex) was no trouble, and redoing the
+    // turn would do whatever it did again.
+    else if (it.kind === 'done' && r.aiHit && it.isError) return;
     else if (it.kind === 'done') {
+      r.aiHit = null;
       conns.updateTask(id, Object.assign({ status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost }, it.isError ? {} : { error: '' })); // finished: a warning on the way (Codex reconnecting) was no failure
       // Its AI answered: whatever it had is over, and what waited on it goes on.
       if (aiTrouble.has(aiKey(t))) aiClear(aiKey(t));
@@ -7866,7 +7870,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
@@ -8471,6 +8475,7 @@ async function pageCommand(t, cmd, arg) {
       if (!(await find(true)).ok) {
         const r = await setup.install(id);
         if (!r.ok) return r;
+        if (r.started) return { ok: true, installing: true }; // already installing: the first press signs in after
         if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
       }
       if (testAuth) delete testAuth[id];

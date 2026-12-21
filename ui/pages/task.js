@@ -95,7 +95,8 @@ function howDefault(agent) {
   return { model: m ? named(m) : o.modelName || 'Default', effort: e ? EFFORT_NAME[e] || e : EFFORT_NAME[o.effortName] || 'Default',
     modelNote: m ? '' : o.modelNote || '', effortNote: e ? '' : o.effortName === 'auto' ? (agent === 'claude' ? 'Claude picks per step' : 'The agent picks') : '' };
 }
-const AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']];
+// By the AI's name people know (Settings › AI says the same); the tool's own name is for developers.
+const AGENTS = [['claude', 'Claude'], ['codex', 'ChatGPT'], ['antigravity', 'Gemini']];
 const AGENT_NAME = Object.fromEntries(AGENTS);
 function howPicker(agent, model, effort) {
   if (!T.ready || !T.ready.options) return ''; // until the agents are found (seconds, when Pylon opens)
