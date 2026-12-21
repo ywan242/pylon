@@ -5,7 +5,7 @@
 // (done: Keep going). What it does is always a message into that agent's conversation. The rest is
 // here: time, the filter, catching up after Pylon was closed, one at a time, bundling bursts of
 // events, and never firing on a change the agent itself made.
-// A hook is a file in <workspace>/Hooks/<id>.json, readable by people and agents.
+// A hook is a file in Pylon's data folder (hooks/<workspace>/<id>.json), out of agents' reach.
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
@@ -135,7 +135,8 @@ class Hooks extends EventEmitter {
     this.save(t);
     return t;
   }
-  // patch: { on, why: what turned it off, said in the conversation; text, goal }
+  // patch: { on, by: 'user' for the user's switch, why: what turned it off, said in the conversation; text, goal }.
+  // Turned off by the user, it stays off until they turn it on (userOff).
   set(id, patch) {
     const t = this.get(id);
     if (!t) return null;
@@ -143,6 +144,7 @@ class Hooks extends EventEmitter {
     if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;
+      t.userOff = !t.on && patch.by === 'user';
       if (!t.on) { t.waiting = null; this.drop(t.id); }
       if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now());
       this.emit(t.on ? 'started' : 'stopped', t, patch.why || '');

@@ -2622,7 +2622,7 @@ function makePylon(o) {
   }
   const hookLine = (t, name) => {
     const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : ' · never yet';
-    return `${t.id}  ${t.on ? 'on ' : 'off'}  ${name}${t.if ? ` (if ${HK.ifWords(t.if)})` : ''} → ${t.when.event === 'done' ? `Keep going toward: ${t.do.goal}${t.on ? ` (round ${t.rounds || 0} of ${HK.ROUNDS})` : ''}` : HK.doWords(t.do)}${last}`;
+    return `${t.id}  ${t.on ? 'on ' : t.userOff ? 'off (by the user)' : 'off'}  ${name}${t.if ? ` (if ${HK.ifWords(t.if)})` : ''} → ${t.when.event === 'done' ? `Keep going toward: ${t.do.goal}${t.on ? ` (round ${t.rounds || 0} of ${HK.ROUNDS})` : ''}` : HK.doWords(t.do)}${last}`;
   };
   /* ---------- Dashboards: pyl dashboards ---------- */
   const DASH_USAGE = 'pyl dashboards list | files <dashboard> | check <dashboard> | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
@@ -2809,6 +2809,7 @@ function makePylon(o) {
     }
     return { when: HK.parseWhen(text, []), src: null };
   }
+  const USER_OFF = (t) => `The user turned ${t.id} off, so it stays off. If you think it should be on, ask them: they turn it on beside your conversation, under Hooks.`;
   const HOOKS_USAGE = 'pyl hooks [list] | add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"] | keep-going "<goal>" | on | off | remove <hook> | change <hook> --tell "…" | events [<conn>]';
   async function hooksCmd(argv, who, ctx) {
     const store = o.hooks && o.hooks(ctx);
@@ -2851,6 +2852,7 @@ function makePylon(o) {
         if (!goal) return { out: 'Say the goal: pyl hooks keep-going "<goal>"', code: 64 };
         const had = store.list(owner).find((h) => h.when.event === 'done');
         const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who });
+        if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
         if (had) { store.set(t.id, { goal }); if (!t.on) store.set(t.id, { on: true }); }
         return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
       }
@@ -2865,6 +2867,7 @@ function makePylon(o) {
           return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
         }
         if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };
+        if (t.userOff) return { out: USER_OFF(t), code: 2 };
         store.set(t.id, { on: true });
         return { out: `Turned on ${t.id} (${nameOf(t)}).`, code: 0 };
       }

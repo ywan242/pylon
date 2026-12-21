@@ -1,7 +1,7 @@
 'use strict';
 // Workspaces: separate places for separate work (personal, a shop, a client). Each has its own
 // folder in ~/Pylon with what its apps and tasks make (Files, Notes, Sheets, Calendar, Tasks,
-// Triggers, Downloads). Connections are shared: there is one of each (one sign-in, one memo, in
+// Downloads). Connections are shared: there is one of each (one sign-in, one memo, in
 // ~/Pylon/Connections), and a workspace lists the ones it uses. Pylon's apps are in every one.
 const EventEmitter = require('events');
 const fs = require('fs');
@@ -10,7 +10,7 @@ const path = require('path');
 
 const FIRST = 'personal';
 // What lives in a workspace's folder; before workspaces, these were in ~/Pylon itself.
-const PARTS = ['Files', 'Notes', 'Sheets', 'Calendar', 'Tasks', 'Triggers', 'Downloads'];
+const PARTS = ['Files', 'Notes', 'Sheets', 'Calendar', 'Tasks', 'Downloads'];
 const TAKEN = new Set(['connections', ...PARTS.map((p) => p.toLowerCase())]);
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'workspace';

@@ -1120,9 +1120,11 @@ function openBundle(w) {
   // Hooks: an agent's own "when this happens, or at this time, tell me …" (hooks.js); what sets them
   // off comes from apps, connections and agents (Notes' notes, a watch's new mail, a website signing
   // out, an agent finishing), and what they do is a message into the agent's conversation.
-  B.hooks = new HK.Hooks(path.join(dir, 'Hooks'), {
+  // Kept in Pylon's data folder, where agents can't write: only pyl hooks makes one, for the agent
+  // running it.
+  B.hooks = new HK.Hooks(path.join(app.getPath('userData'), 'hooks', B.id), {
     // On its own, not as part of the command whose change set it off.
-    run: (t, events, why) => outside(() => runHook(t, events, why)),
+    run: (t, events, why) => outside(() => runHook(t, events, why, B.id)),
     cause: () => cmdScope.getStore(),
     // The hooks behind the turn an agent is in, so what it changes doesn't set them off again.
     startedBy: (id) => (conns.task(id) || {}).hookBy || [],
@@ -4107,9 +4109,15 @@ function eventsWords(events) {
 }
 // The agent gets what happened (each event's own data) and what its hook tells it; the conversation
 // shows the hook's name with what happened in a line or two.
-async function runHook(t, events, why) {
+async function runHook(t, events, why, ws) {
   const agent = conns.task(hookAgent(t));
   if (!agent || agent.archived) return { ok: false, result: 'Its agent is archived.' };
+  // Checked each time it comes, not only when it was added: the agent is in this workspace, and
+  // what it listens to is still one this workspace may use.
+  if (agent.kind !== 'agent' || wsOfTask(agent) !== ws) return { ok: false, result: 'Its agent isn’t in this workspace.' };
+  const from = String(t.when.from || '');
+  if (from && !/^agent:|^app:/.test(from) && !(conns.get(from) && inWs(conns.get(from), ws))) return { ok: false, result: 'What it listens to isn’t in this workspace.' };
+  if (/^agent:/.test(from) && from !== t.owner) return { ok: false, result: 'It listens to another agent.' };
   const name = hookName(t), loop = t.when.event === 'done';
   const kind = loop ? 'loop' : t.when.kind === 'time' ? 'time' : 'event';
   let text, said;
@@ -4126,11 +4134,11 @@ async function runHook(t, events, why) {
     const data = events.slice(0, 50).map((e) => { const o = Object.assign({}, e); delete o.behind; delete o.trigger; if (!o.task) delete o.task; return JSON.stringify(o); }).join('\n');
     said = `[Your hook “${name}” (${t.id}): not the user. ${n ? `What happened (${n}):` : why === 'time' ? 'It is time.' : why + '.'}]${data ? '\n' + data : ''}\n\nYour hook says: ${t.do.text}\n\n[Do what it says. The user isn't told unless you tell them. pyl hooks lists your hooks; pyl hooks off ${t.id} turns this one off.]`;
   }
-  const from = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 };
+  const who = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 };
   const behind = [...new Set([t.id].concat(events.flatMap((e) => e.behind || [])))];
   conns.updateTask(agent.id, { hookBy: behind });
-  if ((taskRunners.get(agent.id) || {}).busy) toQueue(agent.id, { text, full: said, from });
-  else runTask(conns.task(agent.id), said, false, { text, from });
+  if ((taskRunners.get(agent.id) || {}).busy) toQueue(agent.id, { text, full: said, from: who });
+  else runTask(conns.task(agent.id), said, false, { text, from: who });
   return { ok: true, result: n0(events) };
 }
 const n0 = (events) => (events.length ? `${events.length} event${events.length === 1 ? '' : 's'}` : 'Sent');
@@ -4169,7 +4177,7 @@ function hooksOf(id) {
 }
 // The switch on a hook, the user's: its agent finds it as they left it.
 function hookSet(id, on) {
-  for (const B of WS.values()) { const t = B.hooks.get(id); if (t) { if (on && t.when.once && t.when.once <= Date.now()) throw new Error('Its time has passed.'); B.hooks.set(id, { on }); return; } }
+  for (const B of WS.values()) { const t = B.hooks.get(id); if (t) { if (on && t.when.once && t.when.once <= Date.now()) throw new Error('Its time has passed.'); B.hooks.set(id, { on, by: 'user' }); return; } }
 }
 // A connection's page: its watch, the events it sends, and the agents' hooks that listen.
 function connHooks(id) {

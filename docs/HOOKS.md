@@ -14,8 +14,10 @@ and apps used to have (src/hooks.js; the design "Hooks").
 - **If** (`--if key=value`, `key~words`): only events whose data holds.
 - **Tell me**: the words the agent gets with what happened (each event's own data, as JSON lines).
 
-A file each, `<workspace>/Hooks/hk_<id>.json`. Removed ones are archived there (`archived`), never
-deleted.
+A file each, in Pylon's data folder (`hooks/<workspace>/hk_<id>.json`), where agents can't write:
+only `pyl hooks` makes one, for the agent running it. Each time a hook comes, Pylon checks again that
+its agent is in that workspace and that what it listens to is one the workspace may use. Removed ones
+are archived there (`archived`), never deleted.
 
 ## How it comes
 
@@ -64,4 +66,5 @@ Kept on the connection (`watch: { fn, every, event, on, by, seen, lately, last }
 - **The Calendar's Agents calendar**: timer hooks, named by the agent; a click shows the hook and
   opens the agent. You add entries only to your own calendars.
 
-The switch is the user's; the agent finds the hook as they left it.
+The switch is the user's: a hook they turned off says so in `pyl hooks` (off (by the user)), and the
+agent can't turn it on again (`pyl hooks on`, `keep-going`); it asks them.
