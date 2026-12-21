@@ -11,7 +11,8 @@ const box = $('text');
 
 function status(s) { $('st').textContent = s; }
 async function load() {
-  const d = AGENT ? await call('mem-get', AGENT).catch(() => null) : await call('memo-get', ID);
+  const d = AGENT ? await api.invoke('mem-get', AGENT).catch((e) => ({ error: String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, '') })) : await call('memo-get', ID);
+  if (d && d.error) { box.value = ''; box.disabled = true; status(d.error); return; }
   if (!d) { box.value = ''; box.disabled = true; status(AGENT ? 'This agent was removed.' : 'This connection was removed.'); return; }
   document.title = AGENT ? 'Memory' : `${d.name} · Memo`;
   $('name').textContent = document.title;
@@ -39,12 +40,15 @@ async function save() {
   const text = box.value;
   status('Saving…');
   // An agent's: with the text it began from, so what the agent wrote meanwhile is kept too.
-  if (AGENT) { const full = M.head + text; await call('mem-save', { id: AGENT, text: full, base: M.full }); M.full = full; }
+  let merged = false;
+  if (AGENT) { const full = M.head + text; const r = await call('mem-save', { id: AGENT, text: full, base: M.full }); M.full = full; merged = !!(r && r.merged); }
   else await call('memo-set', { id: ID, text: M.head + text + (M.blank && !/^## /m.test(text) ? '\n\n' + M.blank + '\n' : '') });
   M.saved = text;
   M.at = Date.now();
   if (box.value === text) call('unsaved', false).catch(() => {});
   status('Saved');
+  // The agent's lines written meanwhile went in too: shown, unless you've typed on since.
+  if (merged && box.value === text) { box.blur(); load(); }
 }
 box.addEventListener('input', () => { status('Editing…'); call('unsaved', true).catch(() => {}); clearTimeout(M.timer); M.timer = setTimeout(save, 700); });
 box.addEventListener('blur', save);

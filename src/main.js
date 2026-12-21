@@ -971,6 +971,20 @@ function ownBeside(x, what, open) {
   setTimeout(() => beside(t, x.id), 300);
   return t;
 }
+// An agent's memory is in its folder, where it can write: a plain file in plain folders from the
+// workspace down, read and written without following a link (O_NOFOLLOW).
+function memPlain(p) {
+  const w = workspaces.list().map((x) => workspaces.dir(x.id)).find((d) => p.startsWith(d + path.sep));
+  if (!w) return false;
+  try {
+    let at = w;
+    for (const step of path.relative(w, p).split(path.sep)) { at = path.join(at, step); if (fs.lstatSync(at).isSymbolicLink()) return false; }
+    return fs.lstatSync(p).isFile();
+  } catch (e) { return false; }
+}
+const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
+function memRead(p) { const fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW); try { return fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); } }
+function memWrite(p, text) { const fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_TRUNC | NOFOLLOW); try { fs.writeFileSync(fd, text); } finally { fs.closeSync(fd); } }
 // An agent's memory changes on disk (it writes it itself): its page beside is told.
 const memOurs = new Map(), memWatched = new Set();
 function memWatch(p, id) {
@@ -3866,7 +3880,9 @@ function agentSystem(task) {
   if (t.kind !== 'agent') return '';
   let body = '';
   const f = agentMemPath(t);
-  try { if (!fs.existsSync(f)) fs.writeFileSync(f, AGENT_HEAD(t.name)); body = fs.readFileSync(f, 'utf8').trim().slice(0, 12000); } catch (e) { /* without */ }
+  // Made only where nothing is ('wx' won't follow a link the agent put there); read only if it's a plain file.
+  try { if (!fs.existsSync(f)) fs.writeFileSync(f, AGENT_HEAD(t.name), { flag: 'wx' }); } catch (e) { /* there already, or a link */ }
+  try { body = memRead(f).trim().slice(0, 12000); } catch (e) { /* without */ }
   const up = t.parent && conns.task(t.parent), im = improverOf(t);
   const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
@@ -8103,18 +8119,20 @@ async function pageCommand(t, cmd, arg) {
       agentSystem(x);
       const p = agentMemPath(x);
       memWatch(p, x.id);
-      try { const st = fs.statSync(p); return { rel: 'Memory.md', title: 'Memory', text: fs.readFileSync(p, 'utf8'), at: st.mtimeMs, by: memOurs.get(p) === st.mtimeMs ? 'You' : taskName(x), ws: wsOfTask(x), locked: '' }; } catch (e) { return null; }
+      if (!memPlain(p)) throw new Error('Memory isn’t a plain file.');
+      try { const st = fs.lstatSync(p); return { rel: 'Memory.md', title: 'Memory', text: memRead(p), at: st.mtimeMs, by: memOurs.get(p) === st.mtimeMs ? 'You' : taskName(x), ws: wsOfTask(x), locked: '' }; } catch (e) { return null; }
     }
     case 'mem-save': {
       const x = conns.task(String(a.id || ''));
       if (!x || x.kind !== 'agent') throw new Error('That agent isn’t there any more.');
       const p = agentMemPath(x), text = String(a.text || ''), base = a.base === undefined ? null : String(a.base);
-      let now = null;
-      try { now = fs.readFileSync(p, 'utf8'); } catch (e) { /* new */ }
+      // The agent can write where it is: only a plain file, in plain folders, is read or written, never through a link.
+      if (!memPlain(p)) throw new Error('Memory isn’t a plain file.');
+      const now = memRead(p);
       // What its agent wrote meanwhile is kept: the two are put together, as a note's are.
-      const out = base === null || now === null || now === base || now === text ? text : mergeText(base, text, now).text;
-      if (out !== now) { fs.writeFileSync(p, out); memOurs.set(p, fs.statSync(p).mtimeMs); }
-      return { at: Date.now() };
+      const out = now === base || now === text || base === null ? text : mergeText(base, text, now).text;
+      if (out !== now) { memWrite(p, out); memOurs.set(p, fs.lstatSync(p).mtimeMs); }
+      return { at: Date.now(), merged: out !== text };
     }
     // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
     // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
