@@ -1,9 +1,7 @@
 'use strict';
 // Notes, the app's own page: every note in one list. A note opens in a tab of its own.
-const N = { notes: [], dir: '', conn: null, filter: 'all', q: '', trig: null };
+const N = { notes: [], dir: '', conn: null, q: '' };
 const short = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : s < 172800 ? 'yesterday' : Math.round(s / 86400) + ' days ago'; };
-const theirs = (n) => !!(n.share && n.share.owner);
-const mine = (n) => !n.agent && !theirs(n);
 const svg = (d, fill) => `<svg width="16" height="16" viewBox="0 0 16 16" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true">${d}</svg>`;
 const ICON = {
   search: svg('<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/>'),
@@ -13,37 +11,33 @@ const ICON = {
   folder: svg('<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
 };
 
+// A list to look at: rows with the first line, who and when, folders as small heads. Search only
+// once it's long. Notes are written by agents (and typed into on their page); nothing to operate here.
+const LONG = 20;
 function render() {
-  const c = N.conn;
-  const counts = { all: N.notes.length, mine: N.notes.filter(mine).length, agents: N.notes.filter((n) => n.agent && !theirs(n)).length, shared: N.notes.filter(theirs).length };
-  const q = N.q.trim().toLowerCase();
-  const shown = N.notes.filter((n) => (N.filter === 'all' || (N.filter === 'mine' ? mine(n) : N.filter === 'shared' ? theirs(n) : n.agent && !theirs(n))) && (!q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q) || (N.hitsFor === q && N.hits.has(n.rel))));
-  const has = N.notes.length > 0;
-  let h = `<header class="ui-page-head"><h1>Notes</h1>${has ? `<span class="ui-count">${counts.all}</span>` : ''}<span class="ui-spacer"></span>
-    ${has ? `<label class="ui-search">${ICON.search}<input id="q" class="ui-field" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>` : ''}
-    <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button>
-    ${has ? `<button class="ui-button primary" data-act="new">${ICON.plus}New note</button>` : ''}</header><div class="nbody">`;
-  if (!has) {
-    h += `<div class="ui-empty page">${ICON.note}<h2>No notes yet</h2><p>Write one, or ask an agent in a task to take notes.</p><button class="ui-button primary" data-act="new">${ICON.plus}New note</button></div>`;
-  } else {
-    h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['mine', 'Mine'], ['agents', 'By agents']].concat(counts.shared ? [['shared', 'Shared']] : []).map(([k, l]) => `<button class="${N.filter === k ? 'on' : ''}" aria-pressed="${N.filter === k}" data-filter="${k}">${l}<span class="ui-count">${counts[k]}</span></button>`).join('')}</div>`;
-    h += `<table class="ui-table ntable"><thead><tr><th>Title</th><th class="w-f">Folder</th><th class="w-e">Last edit</th><th class="w-w">Words</th></tr></thead><tbody>`;
-    h += shown.map((n) => `<tr data-rel="${esc(n.rel)}" tabindex="0"><td><div class="t">${esc(n.title)}${shareBadge(n.share)}</div><div class="s">${esc((q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet) || 'Empty'}</div></td>
-      <td>${esc(n.folder) || '<span class="faint">—</span>'}</td><td>${esc(n.by)} · ${esc(short(n.at))}</td><td class="num">${n.words.toLocaleString()}</td></tr>`).join('');
-    if (!shown.length) h += `<tr class="none"><td colspan="4">No matches</td></tr>`;
-    h += '</tbody></table>';
+  const q = N.q.trim().toLowerCase(), long = N.notes.length > LONG;
+  if (!long) N.q = '';
+  const shown = N.notes.filter((n) => !q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q) || (N.hitsFor === q && N.hits.has(n.rel)));
+  const row = (n) => `<div class="irow" data-rel="${esc(n.rel)}" data-part="${esc(n.rel)}" data-label="${esc(n.title)}" role="button" tabindex="0">${ICON.note}<span class="nm"><b>${esc(n.title)}${shareBadge(n.share)}</b><small>${esc((q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet) || 'Empty'}</small></span><span class="st">${esc(n.by)} · ${esc(short(n.at))}</span></div>`;
+  const folders = [...new Set(shown.map((n) => n.folder))].sort((x, y) => x.localeCompare(y));
+  let h = pageBar({ title: 'Notes', count: N.notes.length || '' }) + '<div class="icol">';
+  if (!N.notes.length) h += '<p class="iempty">No notes yet. Ask any agent to write one.</p>';
+  else {
+    if (long) h += `<label class="ui-search">${ICON.search}<input id="q" class="ui-field" type="search" placeholder="Search notes" value="${esc(N.q)}" aria-label="Search notes"></label>`;
+    for (const f of folders.filter((x) => x === '').concat(folders.filter((x) => x !== ''))) h += (f ? `<div class="ihead">${esc(f)}</div>` : '') + `<div class="irows">${shown.filter((n) => n.folder === f).map(row).join('')}</div>`;
+    if (!shown.length) h += `<p class="inone">No note matches “${esc(N.q.trim())}”.</p>`;
   }
-  h += triggersSection(N.trig) + '</div>';
+  h += '</div>';
   const had = document.activeElement && document.activeElement.id === 'q';
   const pos = had ? document.activeElement.selectionStart : 0;
   $('main').innerHTML = h;
   if (had) { const i = $('q'); i.focus(); i.setSelectionRange(pos, pos); }
+  if (C) C.get();
 }
 async function load() {
   const r = await call('notes-list');
   N.hitsFor = ''; if (N.q) look();
   Object.assign(N, { notes: r.notes || [], dir: r.dir || '', conn: r.conn });
-  N.trig = r.conn ? await call('triggers-list', r.conn.id) : null;
   render();
 }
 // What's in the notes themselves is looked up as you type; titles match at once.
@@ -62,17 +56,15 @@ document.addEventListener('input', (e) => {
   clearTimeout(looking); looking = setTimeout(look, 150);
 });
 document.addEventListener('click', (e) => {
-  const f = e.target.closest('[data-filter]');
-  if (f) { N.filter = f.dataset.filter; render(); return; }
-  const a = e.target.closest('[data-act]');
-  if (a && a.dataset.act === 'new') { call('note-new', {}); return; }
-  if (a && a.dataset.act === 'more') { window.ui.menu(a, [{ label: 'Show in Finder', icon: ICON.folder, run: () => call('notes-folder') }]); return; }
-  const r = e.target.closest('tr[data-rel]');
+  if (C && C.mode) return;
+  if (e.target.closest('#pbMore')) { window.ui.menu(e.target.closest('#pbMore'), [{ label: 'Show in Finder', icon: ICON.folder, run: () => call('notes-folder') }]); return; }
+  const r = e.target.closest('[data-rel]');
   if (r) call('note-open', r.dataset.rel);
 });
-document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('tr[data-rel]'); if (r && e.key === 'Enter') call('note-open', r.dataset.rel); });
+document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('[data-rel]'); if (r && e.key === 'Enter') call('note-open', r.dataset.rel); });
 let soon = null;
 api.on('notes', () => { clearTimeout(soon); soon = setTimeout(load, 150); });
-api.on('triggers', () => { clearTimeout(soon); soon = setTimeout(load, 150); });
 setInterval(() => { if (document.visibilityState === 'visible') render(); }, 60000); // "5 min ago" stays true
+// Comment: to Assistant (or the workspace's first agent), on a note's row or the list.
+const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'notes:' }) : null;
 load();

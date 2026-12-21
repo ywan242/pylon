@@ -101,3 +101,15 @@
 .se-mark span { position: absolute; left: -2px; bottom: 100%; padding: 1px 6px 2px; border-radius: var(--r-sm) var(--r-sm) var(--r-sm) 0; background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); line-height: 14px; white-space: nowrap; }
 @keyframes semark { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .se-mark { animation: none; } }
+
+/* Plain (the Sheets app): no toolbar, formula box or "+"; the picked cell's formula in one line at the
+   foot, the sheet's tabs at its right. */
+.se.plain .se-tool, .se.plain .se-fx, .se.plain .se-add { display: none; }
+.se-fline { display: none; }
+.se.plain .se-fline { display: flex; align-items: baseline; gap: var(--s-3); flex: 1; min-width: 0; padding-left: var(--s-2); font: var(--t-sm) var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden; }
+.se.plain .se-fref { font-weight: 500; color: var(--text-faint); flex: none; }
+.se.plain .se-fval { overflow: hidden; text-overflow: ellipsis; }
+.se.plain .se-foot > .grow { display: none; }
+.se.plain .se-stat { order: 2; }
+.se.plain .se-tabs { order: 3; }
+.se-pin { position: absolute; pointer-events: none; }

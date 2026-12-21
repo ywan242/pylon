@@ -9,28 +9,20 @@
 <link rel="stylesheet" href="notes.css">
 </head>
 <body class="notepage">
-<div class="ntool">
-  <div class="fmt" role="toolbar" aria-label="Formatting">
-    <button class="ui-button ui-icon-button" data-fmt="heading" aria-label="Heading"><b>H</b></button>
-    <button class="ui-button ui-icon-button" data-fmt="bold" aria-label="Bold" data-tip="Bold ⌘B"><b>B</b></button>
-    <button class="ui-button ui-icon-button" data-fmt="italic" aria-label="Italic" data-tip="Italic ⌘I"><i class="serif">I</i></button>
-    <button class="ui-button ui-icon-button" data-fmt="code" aria-label="Code"><span class="mono">&lt;/&gt;</span></button>
-    <span class="sep"></span>
-    <button class="ui-button ui-icon-button" data-fmt="ul" aria-label="Bulleted list"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3" cy="4.5" r="1" fill="currentColor" stroke="none"/><circle cx="3" cy="11.5" r="1" fill="currentColor" stroke="none"/><path d="M6.5 4.5H14M6.5 11.5H14"/></svg></button>
-    <button class="ui-button ui-icon-button" data-fmt="ol" aria-label="Numbered list"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5H14M6.5 11.5H14"/><path d="M2.5 3l1-.5V6M2.3 9.5c.3-.5 1.7-.6 1.7.4 0 .8-1.7 1.4-1.7 2.1H4" stroke-width="1.1"/></svg></button>
-    <button class="ui-button ui-icon-button" data-fmt="check" aria-label="Checklist"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="4" height="4" rx="1"/><path d="M8.5 4.5H14M8.5 11.5H14"/><rect x="2" y="9.5" width="4" height="4" rx="1"/></svg></button>
-  </div>
+<header class="ui-page-head pgbar ntop">
+  <button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="All notes"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+  <h1 id="pbName"></h1>
   <span class="meta" id="meta"></span>
   <span class="nwho" id="who" hidden></span>
-  <span class="grow"></span>
-  <button class="ui-button" id="share" aria-haspopup="dialog" aria-expanded="false">Share</button>
-  <button class="ui-button" data-act="export" data-align="end" aria-haspopup="menu" aria-expanded="false">Export <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
-  <button class="ui-button ui-icon-button" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
-</div>
+  <span class="ui-spacer"></span>
+  <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
+  <button class="ui-button ui-icon-button quiet" id="pbMore" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
+</header>
 <div class="nscroll" id="scroll"><article class="doc" id="doc" contenteditable="true" spellcheck="true" aria-label="Note"></article></div>
 <script src="ui.js"></script>
 <script src="md.js"></script>
 <script src="common.js"></script>
+<script src="comment.js"></script>
 <script type="module" src="note.js"></script>
 </body>
 </html>

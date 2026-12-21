@@ -38,14 +38,6 @@
 
 /* A note */
 .notepage { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-.ntool { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); border-bottom: 1px solid var(--line); }
-.ntool .fmt { display: flex; align-items: center; gap: 2px; }
-.ntool .fmt .ui-icon-button { font-size: var(--t-base); }
-.ntool .sep { width: 1px; height: 16px; background: var(--line-strong); margin: 0 var(--s-1); }
-.ntool .serif { font-family: Georgia, serif; }
-.ntool .mono { font-family: var(--mono); font-size: var(--t-sm); }
-.ntool .meta { color: var(--text-faint); margin-left: var(--s-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ntool > .ui-button svg.chev { width: 12px; height: 12px; }
 .nscroll { flex: 1; min-height: 0; overflow: auto; }
 
 /* The note's reading type: larger than the app's, still steps from --fs. */
@@ -73,10 +65,11 @@
 .doc hr { border: 0; height: 1px; background: var(--line-strong); margin: var(--s-5) 0; }
 
 /* Beside a task the panel draws the bar's actions; formatting stays here. */
-body.framed .ntool .meta, body.framed [data-act="export"], body.framed [data-act="more"], body.framed #share { display: none; }
-body.locked .fmt { visibility: hidden; }
+body.framed .ntop { display: none; } /* beside a task the panel's bar has the name, Comment and … */
+
 
 /* Who just changed the note, in their color (whoColor), white text on it. */
 .nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); white-space: nowrap; }
 .nwho.go { animation: ui-rise var(--d-base) var(--ease-out), nwho-out var(--d-fast) var(--ease-in) 4.85s forwards; }
 @keyframes nwho-out { to { opacity: 0; } }
+.ntop { flex: none; position: relative; }

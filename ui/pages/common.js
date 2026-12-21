@@ -209,3 +209,18 @@ function shareBadge(sh) {
   };
   api.invoke('ws-list').then((r) => { W = r; mount(); new MutationObserver(mount).observe(document.body, { childList: true, subtree: true }); }).catch(() => {});
 })();
+
+// The one bar on an app's page (docs/DESIGN-SYSTEM.md, "Page bar"): back (inside an item), the name,
+// one quiet line (who changed it, when; Saved), then Comment (C) and …. … only takes a thing out of
+// Pylon or looks after it (Share, Export, Show in Finder, Archive): what's in it changes by asking.
+const PB_ICON = {
+  back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
+  comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
+  more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
+};
+// o: { back: true, title, count, meta, comment: true, more: true, extra: '<html before Comment>' }
+function pageBar(o) {
+  return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`
+    + (o.comment === false ? '' : `<button class="ui-button quiet cbtn" id="comment" aria-pressed="false">${PB_ICON.comment}Comment${o.kbd === false ? '' : ' <span class="ui-kbd">C</span>'}</button>`)
+    + (o.more === false ? '' : `<button class="ui-button ui-icon-button quiet" id="pbMore" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${PB_ICON.more}</button>`) + '</header>';
+}

@@ -123,7 +123,7 @@ function pylonComments(o) {
         things.set(w.key, T);
       }
     }
-    o.bar({ on: S.mode, label: !S.mode ? 'Comment' : S.cur || S.drafts.length ? 'Click another part' : 'Click a part, or drag', key: S.mode ? 'Esc' : 'C' });
+    o.bar({ on: S.mode, label: 'Comment', key: S.mode ? 'Esc' : 'C' }); // one name everywhere: pressed while on
     $('layer').hidden = !S.mode;
     if (!S.mode) $('hover').innerHTML = '';
     run();
@@ -442,4 +442,51 @@ if (typeof pylonPart !== 'undefined' && pylonPart && !pylonPart.on) {
     }
     return { sx: scrollX, sy: scrollY, rects: (q.rects || []).map(rectOf) };
   };
+}
+// Pylon's own apps' pages (a note, a sheet, the lists, Files, Calendar): Comment in the page bar
+// (#comment, pageBar in common.js) and C, the parts (an element with data-part and data-label, else
+// what's under the pointer), and the pins. o: { key() (the page's, as Pylon names it: ownPage in
+// main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
+// where C is typed into the page, as in a sheet: then only the button turns Comment on) }
+function pylonPageComments(o) {
+  const btn = () => document.getElementById('comment');
+  const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const partOf = (el, x, y) => (o.part ? o.part(el, x, y) : el && (el.closest('[data-part]') || el));
+  const typed = () => !!(o.typed && o.typed());
+  const pathOf = (el) => (el.dataset && el.dataset.part ? `[data-part="${CSS.escape(el.dataset.part)}"]` : partPath(el));
+  let bar = null, barBtn = null;
+  const C = pylonComments({
+    mount: () => document.body,
+    area: o.area || (() => { const h = document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; }),
+    hit: (x, y) => {
+      const at = C.under(x, y), el = at && partOf(at, x, y);
+      if (!el || el === document.body || el === document.documentElement || el.closest('.pgbar')) return null;
+      const r = boxOf(el);
+      return { anchor: Object.assign({ kind: 'el', path: pathOf(el) }, r), rect: r, label: (el.dataset && el.dataset.label) || partName(el) };
+    },
+    drag: () => null,
+    rect: (it) => { let el = null; try { el = document.querySelector(it.anchor.path); } catch (e) { /* not there */ } return el ? boxOf(el) : null; },
+    call: (op, args) => window.browser.invoke('comments', Object.assign({ op }, args)),
+    say: (e) => { if (window.ui) window.ui.toast(String((e && e.message) || e)); },
+    bar: (b) => {
+      if ((JSON.stringify(b) === JSON.stringify(bar) && btn() === barBtn) || !btn()) return;
+      bar = b; barBtn = btn();
+      // Pointing, keys go to the box, never into a note or a cell being typed in.
+      const a = document.activeElement;
+      if (b.on && a && a !== document.body && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName))) a.blur();
+      const icon = btn().querySelector('svg');
+      const kbd = b.on || !typed() ? ` <span class="ui-kbd">${b.key.replace(/[&<>]/g, '')}</span>` : '';
+      btn().innerHTML = `${icon ? icon.outerHTML : ''}${b.label.replace(/[&<>]/g, '')}${kbd}`;
+      btn().setAttribute('aria-pressed', String(b.on));
+    },
+  });
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#comment')) C.toggle(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'c' && e.key !== 'C') || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
+    if (typed()) return;
+    e.preventDefault(); C.toggle();
+  });
+  window.browser.on('comments', (m) => { if (!m || m.key !== o.key()) return; if ('point' in m) C.point(m.point); else C.get(); });
+  return C;
 }

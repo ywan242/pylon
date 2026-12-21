@@ -55,7 +55,14 @@ function mountSheet(root, opt) {
   const E = { file: opt.file, info: null, sheet: opt.sheet || '', cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, maxR: 0, maxC: 0,
     sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 200, cols: 30, cx: [0], flash: new Map(), marks: new Map(),
     drag: null, ro: false, clip: null, ref: null, findHits: [], findAt: -1, version: 0 };
+  // Plain (the Sheets app, Apps redesign): the grid to look at and type in, no toolbar, formula box or
+  // "+ sheet"; the picked cell's formula in a line at the foot; the grid ends a row and a column past
+  // the data and grows as you type there. What's bigger goes by Comment, to an agent.
+  const PLAIN = opt.plain !== false;
+  const pins = new Map(); // Comment's parts (partAt, at the end): part → { el, sheet, r, c }
+  if (PLAIN) { E.rows = 0; E.cols = 0; }
   root.classList.add('se');
+  if (PLAIN) root.classList.add('plain');
   root.innerHTML = `
     <div class="se-ro" hidden></div>
     <div class="se-tool">
@@ -84,7 +91,7 @@ function mountSheet(root, opt) {
         <div class="se-ac" hidden></div>
       </div></div></div>
     </div>
-    <div class="se-foot"><div class="se-tabs ui-tabs" role="tablist"></div><button class="ui-button ui-icon-button se-add" aria-label="Add a sheet">${seSvg('plus')}</button><span class="grow"></span><span class="se-stat"></span></div>`;
+    <div class="se-foot"><span class="se-fline"><b class="se-fref"></b><span class="se-fval"></span></span><div class="se-tabs ui-tabs" role="tablist"></div><button class="ui-button ui-icon-button se-add" aria-label="Add a sheet">${seSvg('plus')}</button><span class="grow"></span><span class="se-stat"></span></div>`;
   const $q = (s) => root.querySelector(s);
   const scroll = $q('.se-scroll'), space = $q('.se-space'), view = $q('.se-view'), ed = $q('.se-ed'), selL = $q('.se-selL');
   const Q = { 11: $q('.q11'), 12: $q('.q12'), 21: $q('.q21'), 22: $q('.q22') };
@@ -110,12 +117,13 @@ function mountSheet(root, opt) {
     return { r: Math.max(0, r), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW };
   }
   function sizeSpace() {
-    const need = Math.max(E.maxR + 60, Math.ceil((scroll.scrollTop + scroll.clientHeight) / SE_RH) + 40, 100);
-    if (need > E.rows) E.rows = need;
-    const needC = Math.max(E.maxC + 8, 26);
+    const need = PLAIN ? Math.max(E.maxR + 2, E.act.r + 1, 2) : Math.max(E.maxR + 60, Math.ceil((scroll.scrollTop + scroll.clientHeight) / SE_RH) + 40, 100);
+    if (need > E.rows || PLAIN) E.rows = need;
+    const needC = PLAIN ? Math.max(E.maxC + 2, E.act.c + 1, 2) : Math.max(E.maxC + 8, 26);
+    if (PLAIN) E.cols = needC;
     while (E.cols < needC) { E.cols += 10; }
     buildCx();
-    while (E.cx[E.cols] < scroll.scrollLeft + scroll.clientWidth + 200) { E.cols += 10; buildCx(); }
+    while (!PLAIN && E.cx[E.cols] < scroll.scrollLeft + scroll.clientWidth + 200) { E.cols += 10; buildCx(); }
     RW = Math.max(46, 18 + String(E.rows).length * 8);
     space.style.width = RW + E.cx[E.cols] + 'px';
     space.style.height = SE_HH + E.rows * SE_RH + 'px';
@@ -264,9 +272,10 @@ function mountSheet(root, opt) {
         setTimeout(() => { if (E.marks.get(flashBy) === m) { E.marks.delete(flashBy); drawSel(); } }, 4600);
       }
     }
-    E.cols = Math.max(E.cols, E.maxC + 8);
+    E.cols = Math.max(E.cols, E.maxC + (PLAIN ? 2 : 8));
     buildCx();
     draw();
+    placePins();
     showBar();
     status();
   }
@@ -318,6 +327,8 @@ function mountSheet(root, opt) {
     } else barIn.placeholder = '';
     barIn.value = t;
     barIn.readOnly = E.ro;
+    $q('.se-fref').textContent = nameIn.value;
+    $q('.se-fval').textContent = t || barIn.placeholder;
     // The toolbar shows the active cell's look.
     const s = (cell && cell.s) || {};
     for (const k of ['b', 'i', 'x', 'wrap']) root.querySelector(`[data-a="${k}"]`).classList.toggle('on', !!s[k]);
@@ -918,5 +929,38 @@ function mountSheet(root, opt) {
     const why = String(e.message || e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
     root.innerHTML = `<div class="ui-empty"><h2>Can’t open this sheet</h2><p>${esc(/zip|central dir|unsupported|corrupt|password|encrypt|CFB|ECMA/i.test(why) ? (/password|encrypt/i.test(why) ? 'It has a password. Take it off in Excel or Numbers first.' : 'The file is damaged, or isn’t really a spreadsheet.') : why)}</p></div>`;
   });
-  return { focus: focusGrid, leave, reload: () => open(), get file() { return E.file; }, get sheet() { return E.sheet; } };
+  // Comment's parts: a cell has an element only while it shows something, so the one pointed at gets
+  // a clear box of its own over it ([data-part="C5"], or "Sheet2!C5" on another sheet), kept in place
+  // as the grid scrolls, for its outline and pin.
+  function placePins() {
+    for (const p of pins.values()) {
+      if (p.sheet !== E.sheet) { p.el.hidden = true; continue; }
+      const b = box(p.r, p.c);
+      p.el.hidden = false;
+      p.el.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+    }
+  }
+  function partAt(x, y) {
+    const v = view.getBoundingClientRect();
+    if (x < v.left || y < v.top || x > v.right || y > v.bottom) return null;
+    const h = hit(x - v.left, y - v.top);
+    if (h.inCh || h.inRh) return null;
+    const first = E.info && E.info.sheets && E.info.sheets[0] && E.info.sheets[0].name;
+    const id = (E.sheet && E.sheet !== first ? E.sheet + '!' : '') + seAddr(h.r, h.c);
+    let p = pins.get(id);
+    if (!p) {
+      const el = document.createElement('div');
+      el.className = 'se-pin';
+      el.dataset.part = id;
+      p = { el, sheet: E.sheet, r: h.r, c: h.c };
+      pins.set(id, p);
+      view.appendChild(el);
+    }
+    const cell = cellOf(h.r, h.c);
+    p.el.dataset.label = `Cell ${id}${cell && cell.t !== undefined && cell.t !== '' ? ` “${String(cell.t).slice(0, 30)}”` : ''}`;
+    placePins();
+    return p.el;
+  }
+  scroll.addEventListener('scroll', placePins, { passive: true });
+  return { focus: focusGrid, leave, reload: () => open(), partAt, get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

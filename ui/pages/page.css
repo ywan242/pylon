@@ -115,3 +115,39 @@ body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head > :not(.
 /* Which workspace's notes (sheets, files…): beside the title, a quiet button that picks another. */
 .wspick { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); font: inherit; font-size: var(--t-sm); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+
+/* The page bar (pageBar in common.js): one line over an app's page, 44px like an agent's header. */
+.ui-page-head.pgbar, .ui-page .ui-page-head.pgbar { height: 44px; padding: 0 var(--s-3) 0 var(--s-5); gap: var(--s-2); border-bottom: 1px solid var(--line); }
+.pgbar h1 { font-size: var(--t-md); line-height: 20px; font-weight: 600; }
+.pgbar .ui-count, .pgbar .meta { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pgbar .meta { margin-left: 4px; min-width: 0; }
+.pgbar .back { margin-left: -8px; }
+.pgbar .cbtn { gap: 6px; color: var(--text); }
+.pgbar .cbtn svg { color: var(--text-dim); }
+.pgbar .cbtn[aria-pressed="true"] { background: var(--pressed); }
+.pgbar .cbtn .ui-kbd { margin-left: 2px; }
+/* Beside an agent's conversation the panel's own header names it: here only Comment and …. */
+body.framed .pgbar :is(h1, .meta, .ui-count, .back) { display: none; }
+
+/* An app's list (Notes, Sheets, Designs, Dashboards): rows in a 640px column, folders as small heads. */
+.icol { max-width: calc(640px + 2 * var(--page-pad)); width: 100%; margin: 0 auto; padding: var(--s-6) var(--page-pad) var(--s-12); }
+.icol .ihead { margin: var(--s-6) 0 6px; font-size: var(--t-sm); line-height: 20px; font-weight: var(--w-title); color: var(--text-dim); }
+.icol .ihead:first-child { margin-top: 0; }
+.irows { border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.irow { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 9px 14px; cursor: default; }
+.irow + .irow { border-top: 1px solid var(--line); }
+.irow:hover { background: var(--hover); }
+.irow:focus-visible { outline-offset: -2px; }
+.irow > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+.irow .nm { flex: 1; min-width: 0; }
+.irow .nm b { display: flex; align-items: center; gap: 6px; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow .nm small { display: block; margin-top: 1px; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow .st { flex: none; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
+.icol .ui-search { margin-bottom: var(--s-4); max-width: none; }
+.icol .inone { color: var(--text-faint); padding: var(--s-3) 2px; }
+.icol .iempty { color: var(--text-dim); padding: var(--s-10) 0; text-align: center; }
+/* With the side panel hidden, its button sits at the bar's left (sidehid.js). */
+body.sidehid .ui-page-head.pgbar { padding-left: max(124px, var(--s-5)); }
+body.sidemove .ui-page-head.pgbar { transition: padding-left var(--d-slow) var(--ease-move); }
+body:not(.framed) .pgbar { -webkit-app-region: drag; }
+body:not(.framed) .pgbar > :not(.ui-spacer) { -webkit-app-region: no-drag; }

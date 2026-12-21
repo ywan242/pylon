@@ -6722,7 +6722,43 @@ function commentPage(t) {
     try { title = St.get(cmd).name; } catch (e) { /* has problems */ }
     return { key: 'app:' + cmd, kind: 'app', item: cmd, B, t, title, dir: St.folder(cmd), maker: alive(St.workerOf(cmd, [], (id) => !!alive(id))) };
   }
-  return null;
+  return ownPage(t, k);
+}
+// Pylon's own apps' pages (a note, a sheet, the lists, Files, Calendar): a comment goes to the agent
+// that last changed the thing, else the workspace's first agent (Assistant where it's there).
+const OWN_PAGES = {
+  notes: { what: 'list of notes', title: 'Notes', how: 'pyl notes help has the commands (list, read, new, edit, delete).' },
+  sheets: { what: 'list of sheets', title: 'Sheets', how: 'pyl sheet help has the commands.' },
+  designs: { what: 'list of designs', title: 'Designs', how: 'pyl designs help has the commands.' },
+  dashboards: { what: 'list of dashboards', title: 'Dashboards', how: 'pyl dashboards help has the commands.' },
+  calendar: { what: 'calendar', title: 'Calendar', how: 'pyl calendar help has the commands (list, add, change, remove).' },
+  files: { what: 'files', title: 'Files', how: 'pyl files help has the commands. The element names a folder or a file on the page.' },
+};
+function ownPage(t, k) {
+  const B = bundle(pageWs(t) || wsNow());
+  const first = () => { const a = assistant(); return (a && wsOfTask(a) === B.id ? a : null) || wsAgents(B.id)[0] || null; };
+  const byName = (name) => (name && wsAgents(B.id).find((x) => taskName(x) === name)) || null;
+  if (k === 'note') {
+    const rel = param(t, 'f');
+    if (!rel) return null;
+    try { B.notes.full(rel); } catch (e) { return null; }
+    const title = path.basename(rel, '.md');
+    return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
+      how: `pyl notes read "${title}" gives it as Markdown; pyl notes edit "${title}" (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
+      maker: byName(B.notes.info(rel).by) || first() };
+  }
+  const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
+  if (book) {
+    const f = book, title = path.basename(f).replace(/\.[^.]+$/, '');
+    const m = (B.sheets && B.sheets.meta && B.sheets.meta.books && B.sheets.meta.books[f]) || {};
+    return { key: 'sheet:' + f, kind: 'sheet', item: f, B, t, title, what: 'sheet', where: 'in the sheet',
+      how: `pyl sheet read "${title}" shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
+      maker: byName(m.by) || first() };
+  }
+  const o = OWN_PAGES[k];
+  if (!o) return null;
+  const of = param(t, 'of');
+  return { key: k + ':' + of, kind: k, item: of, B, t, title: o.title + (of ? ` › ${of}` : ''), what: o.what, how: o.how, where: 'on the page', maker: first() };
 }
 // Who a comment goes to: who was picked for it, the maker, the conversation beside it, or the one
 // picked for this page before. An agent changes only its own workspace's things, so only those.
@@ -6773,13 +6809,13 @@ function commentThumb(f) {
   return 'data:image/jpeg;base64,' + img.crop(cut).resize({ width: Math.min(336, cut.width), quality: 'best' }).toJPEG(80).toString('base64');
 }
 function commentWhere(P, x) {
-  const on = P.kind === 'design' ? `on the artboard “${x.boardTitle || x.board}”` : P.kind === 'dash' ? 'on the dashboard' : 'on its page';
+  const on = P.kind === 'design' ? `on the artboard “${x.boardTitle || x.board}”` : P.kind === 'dash' ? 'on the dashboard' : P.where || 'on its page';
   return x.anchor.kind === 'board' ? on.replace(/^on /, 'The whole of ').replace('The whole of its page', 'Its whole page') : `${x.label || 'A part'}, ${on}`;
 }
 // The message as the agent gets it.
 function commentFull(P, items, pics, to) {
-  const what = P.kind === 'design' ? 'design' : P.kind === 'dash' ? 'dashboard' : 'app';
-  const its = P.maker && P.maker.id === to.id ? `the ${what} you made, “${P.title}”` : `the ${what} “${P.title}”`;
+  const what = P.what || (P.kind === 'design' ? 'design' : P.kind === 'dash' ? 'dashboard' : 'app');
+  const its = P.maker && P.maker.id === to.id && !P.how ? `the ${what} you made, “${P.title}”` : `the ${what} “${P.title}”`;
   const lines = items.map((x, i) => {
     const s = COMMENTS.spotOf(x.anchor), tile = P.kind === 'dash' && (x.anchor.path.match(/data-tile="([^"]+)"/) || [])[1];
     return `${x.n}. ${x.text}\n   ${[commentWhere(P, x), tile ? `Tile: ${tile}` : s ? `${x.anchor.kind === 'area' ? 'Area' : 'Element'}: ${s}` : '', pics[i] ? `Picture of it: ${pics[i]}` : ''].filter(Boolean).join('\n   ')}`;
@@ -6787,6 +6823,7 @@ function commentFull(P, items, pics, to) {
   const how = P.kind === 'design'
     ? `pyl designs read "${P.title}" "<artboard>" gives an artboard's HTML (the element is a CSS selector in it), pyl designs shot "${P.title}" "<artboard>" shows it, and pyl designs write puts it back. To change what a picture shows: pyl designs picture "${P.title}" --edit pictures/<name> "<the change>". Look at each changed artboard with a shot.`
     : P.kind === 'dash' ? `pyl dashboards read "${P.title}" <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile "${P.title}" "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
+      : P.how ? P.how
       : `The app is ${P.item}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
   return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
 }
@@ -6909,7 +6946,7 @@ function showBeside(t, task, key) {
   const go = () => { if (tab && tab.wc && !tab.wc.isDestroyed() && tabs.get(t.id)) tab.wc.send('page:pane', { tab: t.id, open: true }); };
   for (const ms of [300, 1200]) setTimeout(go, ms);
 }
-const paneKey = (P) => (P.kind === 'design' ? 'design:' : P.kind === 'dash' ? 'dashboard:' : 'app:') + P.item;
+const paneKey = (P) => (P.kind === 'design' ? 'design:' : P.kind === 'dash' ? 'dashboard:' : P.kind === 'app' ? 'app:' : P.kind + ':') + P.item;
 const talkingTo = (task) => { const a = tabs && tabs.active; return !!a && isTask(a) && param(a, 'id') === task.id; };
 const beingBeside = (t) => !!inPane && inPane.id === t.id;
 // on: the page it's for, when that's not the one the tab shows now (a draft saved as its app goes).

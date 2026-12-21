@@ -138,17 +138,20 @@ function into(page) {
 function chrome() {
   const n = S.note;
   document.title = n.title || 'Note';
+  $('pbName').textContent = document.title;
   const folder = n.rel.includes('/') ? n.rel.split('/').slice(0, -1).join('/') + ' · ' : '';
-  $('meta').textContent = n.locked ? `${folder}${n.locked.replace(/ Make a copy.*$/, '')}` : `${folder}${S.saving ? 'Saving…' : S.dirty ? 'Edited' : `Saved · ${n.by === 'You' ? 'edited' : 'edited by ' + n.by} ${ago(n.at)}`}`;
+  $('meta').textContent = n.locked ? `${folder}${n.locked.replace(/ Make a copy.*$/, '')}` : `${folder}${S.saving ? 'Saving…' : S.dirty ? 'Edited' : `Saved · ${n.by === 'You' ? 'edited' : n.by === 'Outside Pylon' ? 'edited outside Pylon' : 'edited by ' + n.by} ${ago(n.at)}`}`;
   // Beside a task its name, this and the menus are the panel's bar (docs/PANEL.md); formatting stays here.
   Frame.set({ title: document.title, meta: $('meta').textContent, actions: [
-    { id: 'export', label: 'Export', menu: [{ id: 'x:pdf', label: 'PDF' }, { id: 'x:docx', label: 'Word' }, { id: 'x:md', label: 'Markdown' }, { id: 'x:html', label: 'Web page' }, { sep: true }, { id: 'x:copy', label: 'Copy as Markdown' }] },
-    { id: 'more', icon: 'more', title: 'More', menu: [{ id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…' }] },
-    { id: 'share', label: 'Share' },
+    { id: 'comment', icon: 'comment', label: 'Comment', on: !!(C && C.mode) },
+    { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
 }
+// … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
+const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, { id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
 Frame.on(async (id) => {
-  if (id === 'share') { sharePop($('share'), 'notes', REL, document.title); return; }
+  if (id === 'comment') { if (C) C.toggle(); return; }
+  if (id === 'share') { sharePop($('pbMore'), 'notes', REL, document.title); return; }
   if (id.startsWith('x:')) {
     exportAs(id.slice(2));
   } else if (id === 'reveal') call('note-reveal', REL);
@@ -249,7 +252,6 @@ doc.addEventListener('input', edited);
 doc.addEventListener('click', (e) => {
   const c = e.target.closest('input[type=checkbox]');
   if (c) { c.toggleAttribute('checked', c.checked); edited(); return; }
-  if (e.target.closest('#share')) { sharePop($('share'), 'notes', REL, document.title); return; }
   const a = e.target.closest('a[data-href]');
   if (a && (e.metaKey || e.ctrlKey)) { e.preventDefault(); call('open', { url: a.dataset.href }).catch(() => {}); }
 });
@@ -305,32 +307,23 @@ function check() {
   sel.addRange(r);
 }
 
-// The toolbar.
-document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-fmt]')) e.preventDefault(); }); // keep the selection in the note
+// The bar: back to the list, and … (Comment is pylonPageComments').
 document.addEventListener('click', async (e) => {
-  const f = e.target.closest('[data-fmt]');
-  if (f) {
-    doc.focus();
-    const k = f.dataset.fmt;
-    if (k === 'heading') {
-      const cur = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
-      document.execCommand('formatBlock', false, { h1: 'h2', h2: 'h3', h3: 'p' }[cur] || 'h1');
-    } else if (k === 'bold' || k === 'italic') document.execCommand(k);
-    else if (k === 'code') { const t = String(getSelection()); document.execCommand('insertHTML', false, `<code>${esc(t || 'code')}</code>`); }
-    else if (k === 'ul') document.execCommand('insertUnorderedList');
-    else if (k === 'ol') document.execCommand('insertOrderedList');
-    else if (k === 'check') check();
-    edited();
-    return;
-  }
-  const b = e.target.closest('[data-act]');
-  if (!b) return;
-  if (b.dataset.act === 'export') {
-    popMenu(b, [{ id: 'pdf', label: 'PDF', hint: '.pdf' }, { id: 'docx', label: 'Word', hint: '.docx' }, { id: 'md', label: 'Markdown', hint: '.md' }, { id: 'html', label: 'Web page', hint: '.html' }, { sep: true }, { id: 'copy', label: 'Copy as Markdown' }], exportAs);
-  } else if (b.dataset.act === 'more') {
-    pinChoice('note', REL).then((p) => popMenu(b, [p, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }], (id) => { if (id === 'pin') p.run(); else if (id === 'reveal') call('note-reveal', REL); else askDelete(); }));
-  }
+  if (e.target.closest('#pbBack')) { call('open-conn', 'notes'); return; }
+  const m = e.target.closest('#pbMore');
+  if (!m) return;
+  const items = MORE(), p = await pinChoice('note', REL);
+  items.splice(items.findIndex((x) => x.id === 'pin'), 1, p);
+  popMenu(m, items, (id) => {
+    if (id === 'share') sharePop(m, 'notes', REL, document.title);
+    else if (id.startsWith('x:')) exportAs(id.slice(2));
+    else if (id === 'pin') p.run();
+    else if (id === 'reveal') call('note-reveal', REL);
+    else if (id === 'delete') askDelete();
+  });
 });
+// Comment: on a paragraph, a heading, a list item or a row of a table in the note.
+const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'note:' + REL, part: (el) => (el.closest('#doc') ? el.closest('li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, tr') || null : null) }) : null;
 
 // Someone else changed it (an agent, another editor): shown at once, unless you're mid-sentence.
 let soon = null;
