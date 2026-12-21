@@ -127,7 +127,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         log('Voice:', p.message);
         if (trying) break; // asked for GPT-Live 1.2: start tries again with Codex's own
         // Refused after the call began: the next call goes with Codex's own.
-        if (liveModel && new RegExp(liveModel.replace(/\./g, '\\.') + '|model', 'i').test(String(p.message || ''))) { liveModel = ''; setState('error', { message: 'That voice isn’t available. Start Talk again.' }); break; }
+        if (liveModel && (String(p.message || '').includes(liveModel) || /(unknown|unsupported|invalid|not (found|available|supported))\W+(\w+\W+){0,2}model|model\W+(\w+\W+){0,3}(unknown|unsupported|invalid|not (found|available|supported))/i.test(String(p.message || '')))) { liveModel = ''; setState('error', { message: 'That voice isn’t available. Start Talk again.' }); break; }
         setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
         break;
       case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
