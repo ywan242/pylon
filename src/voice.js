@@ -162,8 +162,10 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     const mine = ++turn;
     const still = () => { if (mine !== turn) throw Object.assign(new Error('Voice was stopped.'), { stopped: true }); };
     let answer = null;
+    const t0 = Date.now(), at = (w) => did(`${w} at ${Date.now() - t0} ms`);
     try {
       await ensure();
+      at('codex ready');
       still();
       const ml = await call('model/list', {}).catch(() => ({}));
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
@@ -175,6 +177,9 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         threadId = th.thread.id;
       };
       await desk();
+      at('desk made');
+      now = await now; // (the context, gathered meanwhile)
+      at('context in');
       const once = async (model) => {
         answer = new Promise((res, rej) => {
           const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
@@ -205,6 +210,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         still();
       }
       if (!sdp) sdp = await once(null);
+      at('call answered');
       still();
       return sdp;
     } catch (e) {

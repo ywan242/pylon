@@ -26,7 +26,7 @@
     if (V.ctx) { V.ctx.close().catch(() => {}); }
     if (V.audio) { V.audio.srcObject = null; V.audio.remove(); }
     if (V.meter) { clearInterval(V.meter.timer); V.meter.ctx.close().catch(() => {}); }
-    Object.assign(V, { pc: null, mic: null, ctx: null, audio: null, meter: null });
+    Object.assign(V, { pc: null, mic: null, ctx: null, audio: null, meter: null, heard: null });
   };
   async function input(o) {
     if (!o || !o.wav) {
@@ -45,22 +45,36 @@
   async function start(o) {
     if (V.pc) await stop();
     V.said = [];
-    const pc = V.pc = new RTCPeerConnection();
-    const stream = await input(o);
-    // Stopped while macOS asked about the microphone: let go of it.
-    if (V.pc !== pc) { for (const t of stream.getTracks()) t.stop(); return false; }
-    pc.addTrack(stream.getAudioTracks()[0], stream);
-    V.meter = meter(stream);
+    const pc = V.pc = new RTCPeerConnection(), t0 = performance.now(), ms = {};
+    // The microphone opens (a second or more with Bluetooth headphones) while Pylon starts the call: the
+    // offer has an audio line without it, and the microphone goes on it once it's open.
+    const micP = input(o);
+    micP.catch(() => {}); // (taken below)
+    const tr = pc.addTransceiver('audio', { direction: 'sendrecv' });
     pc.createDataChannel('oai-events');
-    pc.ontrack = (e) => { V.audio = document.createElement('audio'); V.audio.autoplay = true; V.audio.srcObject = e.streams[0]; document.body.appendChild(V.audio); V.audio.hidden = true; if (V.meter) V.meter.listen(e.streams[0]); };
+    pc.ontrack = (e) => { V.audio = document.createElement('audio'); V.audio.autoplay = true; V.audio.srcObject = e.streams[0]; document.body.appendChild(V.audio); V.audio.hidden = true; V.heard = e.streams[0]; if (V.meter) V.meter.listen(e.streams[0]); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && V.pc === pc) stop(); };
     await pc.setLocalDescription(await pc.createOffer());
-    const through = new Promise((y) => { pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') y(true); }); setTimeout(() => y(false), 10000); });
-    const sdp = await api.invoke('voice-start', { sdp: pc.localDescription.sdp, test: !!(o && o.wav) });
+    const through = new Promise((y) => { pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') { ms.connected = Math.round(performance.now() - t0); y(true); } }); setTimeout(() => y(false), 10000); });
+    const sdpP = api.invoke('voice-start', { sdp: pc.localDescription.sdp, test: !!(o && o.wav) });
+    sdpP.catch(() => {}); // (taken below)
+    let stream;
+    // Not allowed yet: Pylon asks macOS for it as the call starts; then once more.
+    try { stream = await micP; } catch (e) { await sdpP.catch(() => {}); if (V.pc !== pc) return false; stream = await input(o); }
+    ms.mic = Math.round(performance.now() - t0);
+    // Stopped while macOS asked about the microphone: let go of it.
+    if (V.pc !== pc) { for (const t of stream.getTracks()) t.stop(); return false; }
+    await tr.sender.replaceTrack(stream.getAudioTracks()[0]);
+    V.meter = meter(stream);
+    if (V.heard) V.meter.listen(V.heard);
+    const sdp = await sdpP;
+    ms.answer = Math.round(performance.now() - t0);
     if (!sdp || V.pc !== pc) return false;
     await pc.setRemoteDescription({ type: 'answer', sdp });
     // It hears them from here on: two rising notes say so, as on the phone (phone/voice.js).
     if (await through && V.pc === pc) await cue(stream);
+    ms.ready = Math.round(performance.now() - t0);
+    api.invoke('voice-times', ms).catch(() => {}); // for pyl pylon log: how long each part took
     return true;
   }
   // The two notes, with the microphone off meanwhile, or the call would hear them.

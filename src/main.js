@@ -9010,12 +9010,22 @@ async function command(cmd, arg) {
       voiceAt = SCR.now(); voiceGave.clear(); voiceSent = {};
       // Started at an agent's conversation, it's that agent they talk to.
       { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : ''); }
-      const r = await pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' }));
       voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
-      voiceView = await onScreen(false);
-      return voice.start(String((arg || {}).sdp || ''), `Where the user's tasks are now:\n${r.out}\n\nTheir agents: ${agentsLive().map((x) => `${taskName(x)} (${workspaces.of(wsOfTask(x)).name}, ${x.id})`).join('; ')}.\n\nWhat they are looking at in Pylon:\n${voiceView}\n${voiceSide(voiceTalks())}`, voiceToLine(voiceTalks()));
+      // What the voice knows from the start, gathered while Codex starts the call (it's needed only at the end).
+      const t0 = Date.now();
+      const now = Promise.all([
+        pylon.command(['tasks', 'status'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' })),
+        onScreen(false).catch(() => ''),
+      ]).then(([r, view]) => {
+        voiceView = view;
+        trace('voice', `context gathered in ${Date.now() - t0} ms`);
+        return `Where the user's tasks are now:\n${r.out}\n\nTheir agents: ${agentsLive().map((x) => `${taskName(x)} (${workspaces.of(wsOfTask(x)).name}, ${x.id})`).join('; ')}.\n\nWhat they are looking at in Pylon:\n${view}\n${voiceSide(voiceTalks())}`;
+      });
+      return voice.start(String((arg || {}).sdp || ''), now, voiceToLine(voiceTalks()));
     }
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
+    // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
+    case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
     case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
