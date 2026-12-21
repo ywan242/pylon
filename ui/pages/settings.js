@@ -29,7 +29,7 @@ const seg = (key, options, value) => `<div class="ui-seg" role="radiogroup">${op
   `<button role="radio" aria-checked="${String(v) === String(value)}" class="${String(v) === String(value) ? 'on' : ''}" data-set="${esc(key)}" data-value="${esc(JSON.stringify(v))}">${esc(label)}</button>`).join('')}</div>`;
 const toggle = (key, on) => `<button class="ui-switch ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-set="${esc(key)}" data-value="${esc(JSON.stringify(!on))}"></button>`;
 const row = (t, d, r, cls) => `<div class="row ${cls || ''}"><div class="l"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${r !== undefined ? `<div class="r">${r}</div>` : ''}</div>`;
-const btn = (label, act, data, cls) => `<button class="ui-button ${(cls || '').replace(/\bsmall\b/, '').trim()}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(label)}</button>`;
+const btn = (label, act, data, cls) => `<button class="ui-button ${(cls || '').replace(/\bsmall\b/, 'sm').trim()}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(label)}</button>`;
 const DOT = { ok: 'ok', warn: 'agent', off: 'off' };
 const state = (cls, text) => `<span class="state"><span class="ui-dot ${DOT[cls] || ''}"></span>${esc(text)}</span>`;
 const head = (title, act) => `<div class="ui-section-head"><h2>${esc(title)}</h2>${act || ''}</div>`;
@@ -102,7 +102,7 @@ function aiState(id) {
   const inst = (S.setup || []).find((t) => t.id === id) || {};
   if (!a) return { words: '…' };
   if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { words: 'Installing…' };
-  if (!a.found) return { words: 'Not installed', act: btn('Install', 'setup-install', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
+  if (!a.found) return { words: 'Not installed', act: btn('Connect', 'connect', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
   if (!a.auth.signedIn) return { words: 'Not signed in', act: btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
   return { words: 'Signed in', ok: true };
 }
@@ -110,7 +110,7 @@ function aiRow(id) {
   const x = aiState(id);
   const L = S.login[id];
   const busy = L && (L.state === 'starting' || L.state === 'waiting') || ((S.status || {})[id] || {}).signingIn;
-  let h = `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${word(x.words, x.ok)}${busy ? '' : x.act || ''}</div></div>`;
+  let h = `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${busy ? '' : x.act || word(x.words, x.ok)}</div></div>`;
   if (x.failed) h += `<div class="sub"><div class="msg bad">${esc(x.failed)}</div></div>`;
   return h + signInBlock(id, (S.status || {})[id] || {});
 }
@@ -120,7 +120,7 @@ function aiRow(id) {
 function renderNeeds() {
   const id = S.s.agent, x = S.status ? aiState(id) : {}, u = S.about && S.about.update;
   let h = '';
-  if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Install', 'setup-install', { id }, 'primary small')}</div></div>`;
+  if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Connect', 'connect', { id }, 'primary small')}</div></div>`;
   if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">Agents wait until you sign in again.</div></div><div class="r">${btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
   if (u && u.ready) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', {}, 'small')}</div></div>`;
   $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
@@ -152,8 +152,10 @@ if (WELCOME) { document.body.classList.add('welcome'); $('welcome').hidden = fal
 function welcomeRow(id) {
   const x = aiState(id), L = S.login[id];
   const busy = (L && (L.state === 'starting' || L.state === 'waiting')) || ((S.status || {})[id] || {}).signingIn;
-  const act = busy ? '' : String(x.act || '').replace('class="ui-button ', 'class="ui-button primary ');
-  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${x.ok ? word('Connected', true) : word(x.words) + act}</div></div>` + signInBlock(id, (S.status || {})[id] || {});
+  // Small and outlined, the button alone (it says what's missing): the one black button is Start.
+  // Connect, whether it's missing or signed out (ai-connect does what's needed); "Installing…" while it is.
+  const r = x.ok ? word('Connected', true) : busy ? '' : x.act ? btn('Connect', 'connect', { id }, 'small') : word(x.words);
+  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${r}</div></div>` + signInBlock(id, (S.status || {})[id] || {});
 }
 function renderWelcome() {
   if (!S.s) return;
@@ -196,7 +198,7 @@ function renderDevAI() {
   const g = st.antigravity;
   if (g) {
     const x = aiState('antigravity');
-    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Gemini (Antigravity)</div><div class="d">Signs in with your Google account.</div></div><div class="r">${word(x.words, x.ok)}${x.act || ''}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
+    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Gemini (Antigravity)</div><div class="d">Signs in with your Google account.</div></div><div class="r">${x.act || word(x.words, x.ok)}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
   }
   h += row('Pictures made with', '', seg('imageWith', [['auto', 'Automatic'], ['openai', 'ChatGPT'], ['nanobanana', 'Google']], S.s.imageWith));
   h += '</div>';
@@ -534,6 +536,16 @@ document.addEventListener('click', async (e) => {
         else if (S.login[d.id].state === 'starting') S.login[d.id] = { state: 'waiting' };
       } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
       renderAgents();
+      break;
+    case 'connect':
+      // Install, then sign in (ai-connect). "Installing…" comes from the setup list meanwhile.
+      b.disabled = true; b.textContent = 'Installing…';
+      try {
+        const r = await call('ai-connect', d.id);
+        if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message || 'It didn’t install.' };
+        else if (!r.signedIn && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting' };
+      } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
+      await loadStatus();
       break;
     case 'login-code': {
       const v = ($('code-' + d.id) || {}).value || '';

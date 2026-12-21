@@ -2882,6 +2882,8 @@ async function agentStatus() {
   const codexOther = others.find((a) => a.id === 'codex') || {};
   // The test copy may say an AI is signed out (test-fake-ai), to try Welcome and the AI's trouble.
   if (testAuth) for (const [id, a] of [['claude', auth], ['codex', xauth], ['antigravity', gauth]]) if (testAuth[id] === false) a.signedIn = false;
+  // …or not installed (test-fake-ai {codex: 'missing'}).
+  if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x),
     claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
@@ -8461,6 +8463,22 @@ async function pageCommand(t, cmd, arg) {
     case 'settings-set': { if (String(a.key).split('.')[0] === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
+    // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
+    // needed), then opens its sign-in, unless it's signed in already.
+    case 'ai-connect': {
+      const id = String(a), find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
+      if (!find || !signIns[id]) throw new Error('No agent ' + a);
+      if (!(await find(true)).ok) {
+        const r = await setup.install(id);
+        if (!r.ok) return r;
+        if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
+      }
+      if (testAuth) delete testAuth[id];
+      const st = await agentStatus();
+      sendPages('status', st); checkSetup();
+      if (st[id].auth.signedIn) return { ok: true, signedIn: true };
+      return signIns[id].start();
+    }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
     case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
