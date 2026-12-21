@@ -190,6 +190,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
 
 (async () => {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'agent' || argv[0] === 'task') argv[0] += 's'; // as pyl agents, pyl tasks
   // pyl check-edits --hook: run by Claude Code's hooks, which say on stdin what the agent just did
   // (the tool, and the file it edited). Passed on as flags, so Pylon checks only that agent's edits.
   // pyl tasks inbox --hook: the same, to tell a subagent's step from the agent's own.

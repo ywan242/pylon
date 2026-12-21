@@ -13,6 +13,7 @@ const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
+const CC = require('./cli-check');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
@@ -37,7 +38,7 @@ const APP_HELP = {
 A design has artboards; each artboard is one whole HTML page with its own CSS, at a set width. In a task,
 the design shows beside it. The user comments on parts of it: their comments come to you as one message
 in your conversation, each with the part's element, artboard and picture.
-  pyl designs list                           every design: its artboards, version, changes in progress
+  pyl designs list [--json]                  every design: its artboards, version, changes in progress
   pyl designs new "<title>"                  a new design (then add artboards with write)
   pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>]
                                              add an artboard, or replace it all (the old one is kept
@@ -151,7 +152,7 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
                                              .md file (folders are subfolders; its title is its first
                                              # heading). Write them with any tool; Pylon shows each change
 
-  pyl notes list [--folder <f>]              every note: title, folder, last edit, its path
+  pyl notes list [--folder <f>] [--json]     every note: title, folder, last edit, its path
   pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path)
   pyl notes search "<words>"
   pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]
@@ -190,7 +191,7 @@ for what they don't do (restructure tabs, rewrite many cells by a rule), edit th
 pyl sheet files <sheet> gives its path (asks the user once), then pyl sheet check <sheet> after your
 edit reads it again, shows it live and lists formula errors. Put totals and anything worked out in formulas, so the user's edits
 flow through; each change prints what its formulas now say and any formula errors: check them.
-  pyl sheet list                             sheets, newest first
+  pyl sheet list [--json]                    sheets, newest first
   pyl sheet new "<name>" [--file <rows>]     a new sheet (rows: .csv, .tsv, .json [[…]] or [{…}], .xlsx)
   pyl sheet info <sheet>                     tabs, used ranges, each column's header and kind, errors
   pyl sheet read <sheet> [<range>] [--formulas] [--csv|--json] [--tab <tab>]
@@ -259,11 +260,10 @@ const SKILLS = [
 ];
 
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
-Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (or pyl help <command>), for web, api, ssh, run,
-memo, ask, browse, add, vault, tasks, hooks and each app (pyl help all: everything).
+Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (pyl help all: everything).
 
 Connections:
-  pyl list [<words>]                         connections and apps, with what each is for
+  pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
                                              (add tip | where | function | pitfall "<text>")
   pyl add web | api | ssh <address>          add one (the user approves); pyl remove <conn> takes it back
@@ -301,8 +301,9 @@ More:
   pyl tasks message pylon "<what and why>"   ask for a change to Pylon itself (its agent answers)
   pyl pylon …                                changing Pylon itself (only for its agents)
 
-Some commands wait for the user's approval or a sign-in, then carry on by themselves. Write what
-you learn into the connection's memo as you go, so the next task starts from it.`;
+Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
+the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3
+needs something first · 4 the page changed · 6 no answer yet · 64 wrong command or option · 77 not allowed.`;
 
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
@@ -621,7 +622,7 @@ task the user started.
 memory and folder, in a workspace; some sit under another agent, as its team. Any agent can write to
 any other, in any workspace.
 
-  pyl agents [list]                          every agent: its name, workspace, who it sits under, what
+  pyl agents [list] [--json]                 every agent: its name, workspace, who it sits under, what
                                              it's for, and whether it's working
   pyl agents message <agent> "<text>" [--attach "<name>"|<path>]
                                              write to an agent (its name or id). It gets the message
@@ -659,7 +660,7 @@ by another agent, it works only in that agent's workspace.`,
 
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
-  pyl tasks [list] [<words>]                 newest first: id, when, status, name, its answer's first line;
+  pyl tasks [list] [<words>] [--json]        newest first: id, when, status, name, its answer's first line;
                                              with words, the ones whose prompt or answer has them
   pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
@@ -684,7 +685,7 @@ by another agent, it works only in that agent's workspace.`,
 a message in your conversation (the user sees it folded, under the hook's name); the user sees your
 hooks beside it, under Hooks, with a switch each. What you change yourself never sets off your own.
 
-  pyl hooks [list]                           your hooks
+  pyl hooks [list] [--json]                  your hooks
   pyl hooks add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"]
                                              <when>: a time ("every weekday 8:00", "every monday
                                              9:00", "every day 18:30", "every hour", "every 30
@@ -709,7 +710,7 @@ each item with an "id" that stays the same (and a "title"; its other keys come w
   pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
 // Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
-const AREA_OF = { watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+const AREA_OF = { agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -764,6 +765,32 @@ function classifyApi(method, p) {
 
 // A step in do, as its words: click "Sign in" → click, Sign in.
 const stepWords = (s) => [...String(s).matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(["\\])/g, '$1') : m[2] !== undefined ? m[2] : m[3]));
+// pyl add's options that take a value (--name x).
+const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of', 'token-url', 'scope']);
+// An option the command doesn't take is refused, with the ones it does (an agent that gets no word
+// believes it worked). Known: what its help names, and these it takes without saying (kept short).
+const QUIET_OPTS = {
+  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
+  sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
+  browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header'],
+  api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'],
+};
+// Not checked: scripts' own words (run, call), Pylon's own (pylon, check-edits), and apps made here.
+const UNCHECKED = new Set(['run', 'call', 'run-start', 'call-start', 'run-end', 'limit', 'pylon', 'check-edits', 'ping', 'skills', 'skill', 'on', 'triggers', 'trigger']);
+function optionSlip(argv) {
+  const appOf = (w) => Object.keys(APPS).find((k) => APPS[k].cmd && (APPS[k].cmd === w || k === w || (w === 'cal' && k === 'calendar')));
+  const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
+  const verb = argv[0];
+  if (!verb || UNCHECKED.has(verb)) return '';
+  const key = appOf(verb) || areaOf(verb) || (verb === 'list' || verb === 'ls' ? 'list' : '');
+  if (!key) return '';
+  const help = key === 'list' ? '' : APP_HELP[key] || AREA_HELP[key] || '';
+  const known = [...CC.optionsIn(help), ...(QUIET_OPTS[key] || []), ...(key === 'list' ? ['json'] : []), 'help', 'ws'];
+  const conned = ['memo', 'setup', 'web', 'api', 'ssh', 'about'].includes(verb);
+  const words = argv.slice(0, conned ? 3 : 2).filter((w, i) => i === 0 || /^\w[\w.-]*$/.test(w));
+  const verbs = [verb, ...new Set([key, (APPS[key] || {}).cmd].filter(Boolean))];
+  return CC.unknownOption({ argv: conned ? argv.slice(1) : argv, known, said: 'pyl ' + words.join(' '), help, verbs });
+}
 function makePylon(o) {
   const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
@@ -778,6 +805,19 @@ function makePylon(o) {
   const wsName = (ws) => (o.wsName ? o.wsName(ws) : ws);
   // Which connections a command may use: its workspace's (Assistant's may use every one).
   const usable = (c, ctx) => (o.usable ? o.usable(c, ctx || {}) : inWs(c, wsOf(ctx)));
+  // A connection name that isn't one: the nearest ones here, not the whole list. kind: web, api or
+  // ssh, for the ones of that kind first; with no name, the command's own form.
+  function noConn(name, ctx, kind, form) {
+    const mine = conns.list().filter((c) => c.kind !== 'app' && usable(c, ctx)).sort((a, b) => (kind ? (b.kind === kind) - (a.kind === kind) : 0));
+    const ids = (cs) => cs.map((c) => c.id);
+    if (!name) {
+      const of = kind ? mine.filter((c) => c.kind === kind) : mine;
+      return `Say which connection${form ? `: ${form}` : ''}.${of.length ? ` ${kind ? { web: 'Websites', api: 'APIs', ssh: 'Servers' }[kind] : 'Connections'} here: ${ids(of).slice(0, 12).join(', ')}${of.length > 12 ? ', …' : ''}` : ''} (pyl list <words> finds one).`;
+    }
+    const near = CC.nearest(name, [...ids(mine), ...mine.map((c) => c.name)], 8)
+      .map((w) => conns.find(w)).filter(Boolean).map((c) => c.id).filter((x, i, a) => a.indexOf(x) === i).slice(0, 5);
+    return `No connection “${name}”.${near.length ? ` Did you mean ${near[0]}?${near.length > 1 ? ` Close: ${near.slice(1).join(', ')}.` : ''}` : ''} pyl list <words> finds one.`;
+  }
   // A task works only with the connections in its workspace: what it's told, and the log line.
   function notHere(c, ctx, cmd, who) {
     const ws = wsOf(ctx);
@@ -1923,7 +1963,7 @@ function makePylon(o) {
     const cs = [];
     for (const name of String(names || '').split(',').map((x) => x.trim()).filter(Boolean)) {
       const c = conns.find(name);
-      if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
+      if (!c) return { out: noConn(name, ctx), code: 64 };
       // Each one, not only the first: pyl run here,elsewhere is checked as a whole name, which matches none.
       if (!usable(c, ctx)) return notHere(c, ctx, `pyl run ${names}`, who);
       if (!cs.includes(c)) cs.push(c);
@@ -1981,7 +2021,7 @@ function makePylon(o) {
   }
   async function callCmd(name, fn, who, ctx, start) {
     const conn = conns.find(name);
-    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
+    if (!conn) return { out: noConn(name, ctx, '', 'pyl run <conn> <function>'), code: 64 };
     const fns = fnList(conn);
     const listing = fns.length ? fns.map((f) => `  pyl run ${conn.id} ${f.name.padEnd(22)} ${f.about}`).join('\n') : `  (none yet: save one as ${fnDir(conn.id)}/<name>.py)`;
     if (!fn) return { out: `${conn.name}'s functions, kept as code in ${fnDir(conn.id)}:\n${listing}`, code: 0 };
@@ -2303,6 +2343,7 @@ function makePylon(o) {
         if (!(await read())) return no;
         const folder = valueOf(rest, '--folder');
         const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).toLowerCase());
+        if (rest.includes('--json')) return { out: JSON.stringify(all.map((n) => ({ title: n.title, folder: n.folder || undefined, path: n.rel, by: n.by, at: new Date(n.at).toISOString(), words: n.words })), null, 2), code: 0 };
         if (!all.length) return { out: `No notes yet${folder ? ` in ${folder}` : ''}. Folder: ${store.dir}`, code: 0 };
         return { out: `${all.length} note${all.length === 1 ? '' : 's'}, newest first (in ${store.dir}):\n` + all.map((n) => `${n.title}${n.folder ? `  [${n.folder}]` : ''}  · ${n.by}, ${ago(n.at)} · ${n.words} words\n    ${n.rel}`).join('\n'), code: 0 };
       }
@@ -2436,6 +2477,7 @@ function makePylon(o) {
       if (sub === 'list' || sub === 'ls') {
         if (!(await read())) return no;
         const all = store.list();
+        if (argv.includes('--json')) return { out: JSON.stringify(all.map((d) => ({ title: d.title, version: d.version, by: d.by || 'You', at: new Date(d.at).toISOString(), artboards: d.boards.length, changing: d.working + d.queued || undefined })), null, 2), code: 0 };
         if (!all.length) return { out: `No designs yet. Folder: ${store.dir}`, code: 0 };
         return { out: `${all.length} design${all.length === 1 ? '' : 's'}, newest first:\n` + all.map((d) => `${d.title}  · v${d.version}, ${d.by || 'You'}, ${ago(d.at)} · ${d.boards.length} artboard${d.boards.length === 1 ? '' : 's'}${d.working + d.queued ? ` · ${d.working + d.queued} change${d.working + d.queued === 1 ? '' : 's'} in progress` : ''}`).join('\n'), code: 0 };
       }
@@ -2734,7 +2776,7 @@ function makePylon(o) {
           const cs = [];
           for (const n of ids) {
             const c = conns.find(n);
-            if (!c) return { out: `No connection “${n}”. These exist:\n${list('', ctx).out}`, code: 64 };
+            if (!c) return { out: noConn(n, ctx), code: 64 };
             if (c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: for a sheet use --sheet; tiles read websites, APIs and SSH hosts.`, code: 64 };
             if (!usable(c, ctx)) return notHere(c, ctx, ['pyl', ...argv].join(' '), who);
             cs.push(c.id);
@@ -2837,6 +2879,7 @@ function makePylon(o) {
     try {
       if (sub === 'list' || sub === 'ls') {
         const l = store.list(owner);
+        if (rest.includes('--json') || argv.includes('--json')) return { out: JSON.stringify(l.map((t) => ({ id: t.id, name: nameOf(t), line: hookLine(t, nameOf(t)).trim(), on: !t.off && !t.userOff, next: t.next ? new Date(t.next).toISOString() : undefined })), null, 2), code: 0 };
         return { out: (l.length ? l.map((t) => hookLine(t, nameOf(t))).join('\n') : 'No hooks yet.') + `\n\n${HOOKS_USAGE}`, code: 0 };
       }
       if (sub === 'add') {
@@ -2929,6 +2972,7 @@ function makePylon(o) {
     let sub = argv[0];
     if (!sub || sub === 'list' || sub === 'ls') {
       const live = agentsAll().filter((t) => !t.archived);
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
@@ -3114,6 +3158,7 @@ function makePylon(o) {
     const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
     const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
       .sort((a, b) => (b.created || 0) - (a.created || 0));
+    if (argv.includes('--json')) return { out: JSON.stringify(hits.slice(0, 100).map((t) => ({ id: t.id, name: t.name || firstLine(t.prompt).slice(0, 80), created: t.created ? new Date(t.created).toISOString() : undefined, status: t.status, workspace: all ? wsName(t.ws || 'personal') : undefined, at: atNow(t) || undefined })), null, 2), code: 0 };
     if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
     const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
@@ -3206,6 +3251,7 @@ function makePylon(o) {
       if (sub === 'list' || sub === 'ls') {
         if (!(await readOk())) return no;
         const l = store.list();
+        if (argv.includes('--json')) return { out: JSON.stringify(l.map((x) => ({ name: x.here ? x.name : x.file, file: x.file, ext: x.ext, at: new Date(x.at).toISOString(), by: x.by || undefined })), null, 2), code: 0 };
         return { out: l.length ? l.map((x) => `${x.here ? x.name : x.file}  (.${x.ext}, ${new Date(x.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}${x.by ? ', last by ' + x.by : ''})`).join('\n') : 'No sheets yet. pyl sheet new "<name>" makes one.', code: 0 };
       }
       if (sub === 'new') {
@@ -3785,7 +3831,7 @@ function makePylon(o) {
   // a search. With words, the connections they fit best: by name and what it's for, then its memo.
   const LIST_ALL = 30, LIST_SOME = 20;
   const LIST_STOP = new Set('the and for with from into that this what which who how all any my our your their its to of on in at by an or be is are it me us them get list show find use do make'.split(' '));
-  function list(words, ctx) {
+  function list(words, ctx, json) {
     const ws = wsOf(ctx);
     const every = !!(o.seesEvery && o.seesEvery(ctx) && !ctx.ws); // Assistant: each says where it is
     const all = conns.list().filter((c) => usable(c, ctx));
@@ -3811,11 +3857,23 @@ function makePylon(o) {
       const best = scored.length ? scored[0][1] : 0;
       shown = scored.filter((x) => x[1] * 3 >= best).map((x) => x[0]);
       note = shown.length ? `${shown.length} of ${others.length} connections fit “${words}”.` : `No connection fits “${words}”. Every one: pyl list`;
-    } else if (others.length > LIST_ALL) {
+    } else if (others.length > LIST_ALL && !json) {
       shown = others.slice().sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)).slice(0, LIST_SOME);
       note = `${others.length - LIST_SOME} more connections aren't shown (these are the most used). Find the ones a task needs by what they're for: pyl list <words>`;
     }
     let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
+    if (json) {
+      const svcsJ = SV.services(others, o.settings && o.settings.get('svcNames'));
+      const one = (c) => {
+        const g = svcsJ.get(SV.serviceOf(c, others));
+        return { id: c.id, name: c.name, kind: c.kind, state: c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked',
+          address: c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : c.kind === 'ssh' ? target(c) : undefined, about: connFor(c) || undefined,
+          service: g ? g.name : undefined, workspaces: every ? CWS(c).map(wsName) : undefined };
+      };
+      return { out: JSON.stringify({ apps: apps.map((c) => ({ id: c.id, name: c.name, cmd: (APPS[c.app] && APPS[c.app].cmd) || c.app })),
+        installed: mine.map((a) => ({ cmd: a.cmd, name: a.name, about: a.about || undefined, ok: !!a.ok })),
+        connections: shown.map(one), ...(note && q.length ? { note } : {}) }, null, 2), code: 0 };
+    }
     // A website and its APIs are one service, listed together with the APIs first: an agent uses an
     // API for what it covers and the website for the rest. A service shows whole when any of it fits.
     const svcs = SV.services(others, o.settings && o.settings.get('svcNames'));
@@ -3854,7 +3912,6 @@ function makePylon(o) {
   // the user's approval, every time: no rule turns this off. It never carries a secret: an API's
   // token is added by the user on the connection's page, and an SSH key is only a path.
   const ADD_USAGE = 'pyl add web <address> | pyl add api <base-url> [--auth …] | pyl add ssh [user@]<host> [--port n] [--key path] [--production]  (all take --name and --about "<what it\'s for>")';
-  const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of', 'token-url', 'scope']);
   function flags(argv) {
     const pos = []; const f = {};
     for (let i = 0; i < argv.length; i++) {
@@ -4012,7 +4069,7 @@ function makePylon(o) {
   async function removeCmd(name, rest, who, ctx) {
     if (!name) return { out: 'Say which: pyl remove <conn>', code: 64 };
     const c = conns.find(name);
-    if (!c) return { out: `No connection “${name}”. These exist:\n${list('', ctx).out}`, code: 64 };
+    if (!c) return { out: noConn(name, ctx), code: 64 };
     if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
     const where = c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`;
     if (ctx.onWait) ctx.onWait('approval');
@@ -4097,6 +4154,10 @@ function makePylon(o) {
 
   async function command(argv, ctx) {
     // A command said to be Assistant's, but not from the turn it's in.
+    // pyl agent, pyl task: as pyl agents, pyl tasks (pyl note works like pyl notes).
+    if (argv[0] === 'agent' || argv[0] === 'task') argv = [argv[0] + 's', ...argv.slice(1)];
+    // pyl agents --json: the list, as JSON.
+    if (argv[1] === '--json' && /^(agents|tasks|hooks|hook|notes?|designs?|sheets?)$/.test(argv[0] || '')) argv = [argv[0], 'list', ...argv.slice(1)];
     if (ctx.stray) return { out: 'This command isn’t from Assistant’s own turn, so it isn’t run. An agent uses its own pyl, as it was given it.', code: 77 };
     // --ws "<workspace>": where it works, for Assistant, which works in all of them. A script's own
     // words (pyl run, pyl call) are left as they are.
@@ -4112,6 +4173,8 @@ function makePylon(o) {
     // app's own check is of its own edits, so not then).
     if (ctx.task && o.madeLook && /^(notes?|designs?)$/.test(argv[0] || '') && argv[1] !== 'check') o.madeLook(ctx);
     let r = await runCommand(argv, ctx);
+    // A failure always says something (an agent that gets only an exit code guesses).
+    if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
     if (ctx.task && r && !r.run && r.code !== 77) {
       const k = skillFind(ctx, argv[0]);
@@ -4155,10 +4218,12 @@ function makePylon(o) {
     if (appOf(verb) && isHelp(name)) return { out: APP_HELP[appOf(verb)], code: 0 };
     if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
     if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
-    if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).', code: 0 };
+    if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).\n--json: the same as JSON, with every connection (not only the most used).', code: 0 };
     // pyl <app> guide: how to use one of Pylon's own apps (an app of the user's has its own guide).
     if (name === 'guide' && !rest.length && verb !== 'apps') { const k = skillFind(ctx, verb); if (k && !k.app) return { out: await skillBody(k, ctx), code: 0 }; }
-    if (verb === 'list' || verb === 'ls') return list([name, ...rest].filter(Boolean).join(' '), ctx);
+    const slip = optionSlip(argv);
+    if (slip) return { out: slip, code: 64 };
+    if (verb === 'list' || verb === 'ls') { const a = [name, ...rest].filter(Boolean); return list(a.filter((x) => x !== '--json').join(' '), ctx, a.includes('--json')); }
     // A crew member: apps, pictures, public pages and earlier tasks, not the user's connections,
     // keys, schedules or the user (those go through the moderator, the task's own agent).
     if (ctx.crew && CREW_OFF.has(verb)) {
@@ -4277,7 +4342,7 @@ function makePylon(o) {
     }
     if (verb === 'limit') {
       const c = conns.find(name);
-      if (!c) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
+      if (!c) return { out: noConn(name, ctx, '', 'pyl limit <conn> …'), code: 64 };
       let r;
       try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
       log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
@@ -4327,9 +4392,14 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: 'app:' + verb, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
-    if (!['memo', 'web', 'api', 'ssh'].includes(verb)) return { out: `No command “${verb}”.\n\n${HELP}`, code: 64 };
+    if (!['memo', 'web', 'api', 'ssh'].includes(verb)) {
+      // One letter off a command (pyl webb): say which; else the map.
+      const all = [...HELP.matchAll(/\bpyl ([a-z]+)/g)].map((m) => m[1]).concat(Object.values(APPS).map((x) => x.cmd).filter(Boolean), Object.keys(AREA_HELP), mine().map((a) => a.cmd));
+      const near = CC.nearest(verb, all.filter((w) => w !== verb), 3);
+      return { out: near.length ? `No command “${verb}”. Did you mean ${near.map((w) => 'pyl ' + w).join(' or ')}? (pyl help: all of them)` : `No command “${verb}”.\n\n${helpMap()}`, code: 64 };
+    }
     const conn = conns.find(name);
-    if (!conn) return { out: `No connection “${name || ''}”. These exist:\n${list('', ctx).out}`, code: 64 };
+    if (!conn) return { out: noConn(name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
     if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${(APPS[conn.app] || {}).cmd || conn.app} … (pyl ${(APPS[conn.app] || {}).cmd || conn.app} help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
     let r;
@@ -4464,4 +4534,4 @@ function commandList() {
 
 // The Apps page's help is pyl apps'.
 APP_HELP.builder = AREA_HELP.apps;
-module.exports = { makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };
+module.exports = { optionSlip, makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };
