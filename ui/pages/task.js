@@ -1064,10 +1064,13 @@ function renderTask() {
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
+  // Under the last message: how long ago it was sent (kept fresh by tickAgo).
+  const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
+  const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
   if ((t.status === 'done' || t.status === 'failed') && !fresh) {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
-    h += `<div class="cline meta">${esc(bits.join(' · '))}</div>`;
-  }
+    h += `<div class="cline meta"><span>${esc(bits.join(' · '))}${agoHtml ? ' · ' + agoHtml : ''}</span></div>`; // one span: the line's gap isn't between its words
+  } else if (agoHtml && !working && t.status !== 'running') h += `<div class="cline meta">${agoHtml}</div>`;
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
@@ -1643,3 +1646,6 @@ document.addEventListener('contextmenu', (e) => {
   if ((T.task || {}).kind !== 'agent') { reveal.run(); return; }
   pinChoice('shown', `${id}/${name}`).then((p) => window.ui.menu(at, [p, reveal]));
 });
+
+// "3 min ago" under the last message stays true while the conversation is open.
+setInterval(() => { for (const e of document.querySelectorAll('#convo [data-ago]')) { const w = ago(Number(e.dataset.ago)); if (e.textContent !== w) e.textContent = w; } }, 30000);
