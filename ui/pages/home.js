@@ -5,7 +5,6 @@
 let S = null, X = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
-const short = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd'; };
 
 const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
 const H = { tab: 'yours', cat: '', q: '' };
@@ -31,7 +30,7 @@ function card(a, action) {
 function render() {
   if (!S) return;
   if (VIEW === 'apps') return renderApps();
-  if (VIEW === 'conns') return renderConns();
+  if (VIEW === 'conns') return DRAG ? undefined : renderConns();
   renderSetup();
 }
 // Set up: what Pylon needs on this Mac, each with its state and one button. The side panel shows
@@ -119,14 +118,13 @@ function stateOf(c) {
 }
 const factsOf = (c) => (X ? X.rows.find((x) => x.id === c.id) : null);
 const whereOf = (c) => { const r = factsOf(c); return r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : ''; };
-const lastOf = (list) => Math.max(0, ...list.map((c) => (factsOf(c) || {}).lastAt || 0));
-const agoWord = (t) => { const w = short(t); return !w || w === 'now' ? w : w + ' ago'; };
-// One row: its name and kind, where it is, when it was last used, its state, and its workspaces.
-const rowHtml = (cls, attrs, box, icon, name, kind, where, at, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="used" title="Last used">${esc(agoWord(at))}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.words)}">${esc(st.words)}</span>${st.btn}</span>${ws}</div>`;
+// One row: its name and kind, where it is, its state, and its workspaces. Picked rows can be dragged
+// onto a workspace.
+const rowHtml = (cls, attrs, box, icon, name, kind, where, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0" draggable="${wsList().length > 1}">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.words)}">${esc(st.words)}</span>${st.btn}</span>${ws}</div>`;
 const kindHtml = (k) => `<span class="ckind">${esc(k)}</span>`;
 const inUse = (m) => (m.some((x) => x.working && !(x.setup && x.setup.state === 'running')) ? '<span class="ui-caret" title="In use by a task"></span>' : '');
 function connRowHtml(c, sub) {
-  return rowHtml(`${sub ? ' csub' : ''}${SEL.has(c.id) ? ' picked' : ''}`, `data-conn="${esc(c.id)}"`, pickBox([c.id], c.name), iconOf(c, 18), esc(c.name), kindHtml(KIND_WORD[c.kind] || c.kind) + inUse([c]), whereOf(c), lastOf([c]), stateOf(c), wsNames([c]));
+  return rowHtml(`${sub ? ' csub' : ''}${SEL.has(c.id) ? ' picked' : ''}${FLASH.has(c.id) ? ' flash' : ''}`, `data-conn="${esc(c.id)}"`, pickBox([c.id], c.name), iconOf(c, 18), esc(c.name), kindHtml(KIND_WORD[c.kind] || c.kind) + inUse([c]), whereOf(c), stateOf(c), wsNames([c]));
 }
 function kindsOf(m) {
   const n = {};
@@ -141,8 +139,8 @@ function unitHtml(u) {
   const lead = m.find((x) => x.kind === 'web') || m[0];
   const busy = m.find((x) => x.need) || m.find((x) => x.setup && x.setup.state === 'running');
   const st = busy ? stateOf(busy) : m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => !fine(x)));
-  return rowHtml(` svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}`, `data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" aria-expanded="${open}"`, pickBox(ids, u.name), iconOf(lead, 18), esc(u.name),
-    kindHtml(kindsOf(m)) + CHEV + inUse(m), open ? '' : whereOf(lead), lastOf(m), st, wsNames(m))
+  return rowHtml(` svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}${ids.some((id) => FLASH.has(id)) ? ' flash' : ''}`, `data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" aria-expanded="${open}"`, pickBox(ids, u.name), iconOf(lead, 18), esc(u.name),
+    kindHtml(kindsOf(m)) + CHEV + inUse(m), open ? '' : whereOf(lead), st, wsNames(m))
     + (open ? m.map((x) => connRowHtml(x, true)).join('') : '');
 }
 function renderConns() {
@@ -163,22 +161,24 @@ function renderConns() {
   const shown = units.filter(hit), need = shown.filter((u) => (u.members || [u]).some((x) => x.need)), rest = shown.filter((u) => !need.includes(u));
   ORDER = need.concat(rest).flatMap((u) => (u.members || [u]).map((x) => x.id));
   for (const id of [...SEL]) if (!ORDER.includes(id)) SEL.delete(id);
-  const bar = SEL.size ? `<div class="pickbar"><b>${SEL.size} selected</b><button class="ui-button sm" data-act="pick-add" data-align="start" aria-haspopup="menu" aria-expanded="false">Add to${CHEVRON}</button>${F ? `<button class="ui-button sm" data-act="pick-move" data-align="start" aria-haspopup="menu" aria-expanded="false">Move to${CHEVRON}</button>` : ''}<span class="ui-spacer"></span>${SEL.size < ORDER.length ? '<button class="ui-button sm quiet" data-act="pick-all">Select all</button>' : ''}<button class="ui-button sm quiet" data-act="pick-clear">Clear</button></div>` : '';
   const rows = (l) => `<div class="ui-rows conns${SEL.size ? ' picking' : ''}">${l.map(unitHtml).join('')}</div>`;
   const section = (title, n, l) => (l.length ? `<section class="ui-section">${title ? `<div class="ui-section-head"><h2>${title}</h2>${n ? `<span class="ui-count">${n}</span>` : ''}</div>` : ''}${rows(l)}</section>` : '');
-  const picker = wsList().length > 1 ? `<button class="ui-button quiet ui-ws" data-act="ws-filter" data-align="start" aria-haspopup="menu" aria-expanded="false" aria-label="Workspace shown">${esc(F ? wsName(F) : 'All workspaces')}${CHEVRON}</button>` : '';
   const none = q ? `No connection matches “${esc(H.q.trim())}”.` : F && all.length ? `None in ${esc(wsName(F))} yet.` : 'No connections yet. Add a website, an API or a server for your agents to use.';
-  paint(`<header class="ui-page-head hhead chh"><h1>Connections</h1>${c.length ? `<span class="ui-count">${c.length}</span>` : ''}${picker}<span class="ui-spacer"></span><label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="cq" type="search" placeholder="Search connections" aria-label="Search connections" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label><button class="ui-button primary" data-act="add">${PLUS}Add</button></header>`
-    + `<div class="hbody cbody${wsList().length > 1 ? '' : ' onews'}">${bar}`
+  paint(`<header class="ui-page-head hhead chh"><h1>Connections</h1>${c.length && wsList().length < 2 ? `<span class="ui-count">${c.length}</span>` : ''}<span class="ui-spacer"></span><label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="cq" type="search" placeholder="Search connections" aria-label="Search connections" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label><button class="ui-button primary" data-act="add">${PLUS}Add</button></header>`
+    + `<div class="hbody cbody${wsList().length > 1 ? '' : ' onews'}">${wsRow(all, F)}`
     + (shown.length ? section('Needs you', need.length, need) + section(need.length ? 'Everything else' : '', 0, rest) : `<p class="ui-hint">${none}</p>`)
     // Tabs on sites with no connection: one row, below the connections, that opens them.
     + (S.looseCount && !q ? `<section class="ui-section"><div class="ui-rows conns"><div class="crow loose" data-act="loose" role="button" tabindex="0"><span class="lico">${LOOSE}</span><span class="cn"><span class="nm">Not connected</span><span class="ckind">Pages on sites with no connection</span></span><span class="ccount">${S.looseCount}</span></div></div></section>` : '')
     + '</div>');
 }
-function filterMenu(b) {
-  const all = S.conns.filter((x) => x.kind !== 'app'), F = S.connsWs || '';
-  popMenu(b, [['', 'All workspaces', all.length]].concat(wsList().map((w) => [w.id, w.name, all.filter((x) => (x.ws || []).includes(w.id)).length])).map(([id, label, n]) => ({ id, label, hint: `${n}${id === F ? ' ✓' : ''}` })),
-    (id) => { SEL.clear(); call('conns-filter', id); });
+// Every workspace in one row, with how many connections each has: a click shows that one's, and
+// picked rows dropped on one are added to it. Picking says what it's for, at the row's end.
+function wsRow(all, F) {
+  const many = wsList().length > 1;
+  const n = SEL.size, hint = `<span class="cwhint">${n ? `<b>${n} selected.</b> ${many ? `Drag ${n === 1 ? 'it' : 'them'} onto a workspace to add ${n === 1 ? 'it' : 'them'}.` : 'Right-click for more.'} <span class="ui-kbd">Esc</span> clears` : ''}</span>`;
+  if (!many) return n ? `<nav class="cwsr">${hint}</nav>` : '';
+  const chip = (id, name, k) => `<button class="${id === F ? 'on' : ''}${GREW.has(id) ? ' grew' : ''}" data-wsf="${esc(id)}" aria-pressed="${id === F}">${esc(name)}<span class="n">${k}</span></button>`;
+  return `<nav class="cwsr" aria-label="Workspaces"><div class="ui-tabs cwtabs">${chip('', 'All', all.length)}${wsList().map((w) => chip(w.id, w.name, all.filter((x) => (x.ws || []).includes(w.id)).length)).join('')}</div>${hint}</nav>`;
 }
 // Picking connections (a box on each row, ⌘- and ⇧-click, or right-click) to add or move them to
 // another workspace, as the side panel did.
@@ -207,13 +207,23 @@ function wsItems(add) {
     return { id: w.id, label: w.name, hint: there ? 'Already there' : '', disabled: there };
   }).concat(add ? [{ sep: true }, fresh] : []);
 }
+// Just added: those rows and the workspace's count light up for a moment.
+const FLASH = new Set(), GREW = new Set();
+let lit = null;
+function lightUp(ids, ws) {
+  FLASH.clear(); GREW.clear();
+  ids.forEach((id) => FLASH.add(id));
+  if (ids.length) GREW.add(ws);
+  render();
+  clearTimeout(lit); lit = setTimeout(() => { FLASH.clear(); GREW.clear(); render(); }, 1600);
+}
 // A new workspace with the picked ones checked; they stay picked until it's made.
 let wsWas = 0;
 const newWs = () => { wsWas = S.ws.list.length; call('new-ws', { conns: [...SEL] }); };
 async function addTo(to) {
   const ids = [...SEL];
   const r = await call('conns-ws', { ids, add: [to] });
-  SEL.clear(); render();
+  lightUp(r.added, to);
   if (!r.added.length) { toast(`${ids.length === 1 ? pickedLabel(ids) + ' is' : 'They’re'} already in ${wsName(to)}.`); return; }
   toast(`Added ${pickedLabel(r.added)} to ${wsName(to)}`, { action: 'Undo', run: () => call('conns-ws', { ids: r.added, remove: [to] }) });
 }
@@ -225,9 +235,6 @@ async function moveTo(to) {
   const r = await call('conns-ws', { ids, add: [to], remove: [from] });
   SEL.clear(); render();
   toast(`Moved ${label} to ${wsName(to)}`, { action: 'Undo', run: async () => { await call('conns-ws', { ids: r.removed, add: [from] }); await call('conns-ws', { ids: r.added, remove: [to] }); } });
-}
-function wsMenu(anchorEl, add) {
-  popMenu(anchorEl, wsItems(add), (id) => { if (id === 'new') newWs(); else if (add) addTo(id); else moveTo(id); });
 }
 const rowIds = (row) => (row.dataset.ids ? row.dataset.ids.split(' ') : [row.dataset.conn]);
 document.addEventListener('contextmenu', (e) => {
@@ -243,6 +250,64 @@ document.addEventListener('contextmenu', (e) => {
     (id) => { const [k, w] = id.split(':'); if (k === 'new' || w === 'new') newWs(); else if (k === 'add') addTo(w); else moveTo(w); });
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SEL.size && VIEW === 'conns') { SEL.clear(); render(); } });
+document.addEventListener('keydown', (e) => {
+  if (VIEW !== 'conns' || !(e.metaKey || e.ctrlKey) || e.key !== 'a' || (e.target.matches && e.target.matches('input, textarea'))) return;
+  e.preventDefault(); ORDER.forEach((id) => SEL.add(id)); render();
+});
+// Dragging rows onto a workspace adds them to it; a row that isn't picked is picked as it goes. The
+// page isn't drawn again while dragging (the row dragged would go), so this changes it in place.
+let DRAG = null;
+const fresh = (w) => DRAG.filter((id) => !((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w));
+function dragCard(row, n) {
+  const d = document.createElement('div');
+  d.className = 'cdrag' + (n > 1 ? ' many' : '');
+  const icon = row.querySelector('.cpick + *');
+  d.innerHTML = `<div class="cdc">${icon ? icon.outerHTML : ''}<span>${esc(row.querySelector('.nm').textContent)}</span>${n > 1 ? `<small>and ${n - 1} more</small><span class="cdn">${n}</span>` : ''}</div>`;
+  document.body.appendChild(d);
+  return d;
+}
+function overChip(ch) {
+  for (const b of document.querySelectorAll('[data-wsf].over')) if (b !== ch) { b.classList.remove('over'); b.querySelector('.n').textContent = b.dataset.n; }
+  const hint = document.querySelector('.cwhint');
+  if (!ch) { if (hint && hint.dataset.was !== undefined) hint.innerHTML = hint.dataset.was; return; }
+  const k = fresh(ch.dataset.wsf).length, name = wsName(ch.dataset.wsf);
+  if (!ch.classList.contains('over')) { ch.classList.add('over'); ch.dataset.n = ch.querySelector('.n').textContent; ch.querySelector('.n').textContent = k ? `+${k}` : '✓'; }
+  if (hint) { if (hint.dataset.was === undefined) hint.dataset.was = hint.innerHTML; hint.textContent = k ? `Add ${k === 1 ? pickedLabel(fresh(ch.dataset.wsf)) : k} to ${name}` : `${DRAG.length === 1 ? 'Already' : 'All already'} in ${name}`; }
+}
+document.addEventListener('dragstart', (e) => {
+  const row = VIEW === 'conns' && wsList().length > 1 && e.target.closest && e.target.closest('.conns [data-conn], .conns [data-ids]');
+  if (!row) return;
+  const ids = rowIds(row);
+  if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); anchor = ids[0]; }
+  DRAG = [...SEL];
+  const card = dragCard(row, DRAG.length);
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData('text/plain', DRAG.map((id) => (S.conns.find((c) => c.id === id) || { name: id }).name).join('\n'));
+  e.dataTransfer.setDragImage(card, 16, 17);
+  setTimeout(() => card.remove());
+  for (const r of document.querySelectorAll('.conns [data-conn], .conns [data-ids]')) { const on = rowIds(r).every((id) => SEL.has(id)); r.classList.toggle('picked', on); r.classList.toggle('lift', on); const box = r.querySelector('.cpick'); if (box) box.checked = on; }
+  for (const l of document.querySelectorAll('.conns')) l.classList.add('picking', 'dragging');
+  for (const b of document.querySelectorAll('[data-wsf]')) if (b.dataset.wsf) b.classList.add('can');
+  const hint = document.querySelector('.cwhint');
+  if (hint) hint.textContent = 'Drop on a workspace to add them there';
+});
+document.addEventListener('dragover', (e) => {
+  if (!DRAG) return;
+  const ch = e.target.closest && e.target.closest('[data-wsf]');
+  const to = ch && ch.dataset.wsf ? ch : null;
+  overChip(to);
+  if (to) { e.preventDefault(); e.dataTransfer.dropEffect = fresh(to.dataset.wsf).length ? 'copy' : 'none'; }
+});
+document.addEventListener('dragleave', (e) => { if (DRAG && !e.relatedTarget) overChip(null); });
+document.addEventListener('drop', (e) => {
+  const ch = DRAG && e.target.closest && e.target.closest('[data-wsf]');
+  if (!ch || !ch.dataset.wsf) return;
+  e.preventDefault();
+  const to = ch.dataset.wsf;
+  DRAG = null; painted = '';
+  addTo(to).catch(() => render());
+});
+document.addEventListener('dragend', () => { if (!DRAG) return; DRAG = null; painted = ''; render(); });
 
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
 const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
@@ -299,16 +364,8 @@ document.addEventListener('click', (e) => {
   // While picking (or with ⌘ or ⇧), a click on a row picks it rather than opening it.
   const pr = VIEW === 'conns' && (SEL.size || e.metaKey || e.shiftKey) && e.target.closest('.conns [data-conn], .conns [data-ids]');
   if (pr) { pick(rowIds(pr), e); return; }
-  if (VIEW === 'conns') {
-    const pa = e.target.closest('[data-act^="pick-"]');
-    if (pa) {
-      const a = pa.dataset.act;
-      if (a === 'pick-add' || a === 'pick-move') wsMenu(pa, a === 'pick-add');
-      else if (a === 'pick-all') { ORDER.forEach((id) => SEL.add(id)); render(); }
-      else { SEL.clear(); render(); }
-      return;
-    }
-  }
+  const wf = VIEW === 'conns' && e.target.closest('[data-wsf]');
+  if (wf) { SEL.clear(); call('conns-filter', wf.dataset.wsf); return; }
   const sv = e.target.closest('[data-svc]');
   if (sv) { call('svc-open', { svc: sv.dataset.svc, open: sv.getAttribute('aria-expanded') !== 'true' }).then((pr) => { S.prefs = pr; render(); }); return; }
   const c = e.target.closest('[data-conn]');
@@ -317,7 +374,6 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
-  if (act === 'ws-filter') filterMenu(b);
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
   if (act === 'agent') call('settings', 'agents');
   if (act === 'terminal') { if (U && U.terminal.taken && !U.terminal.other) call('settings', 'cli'); else { b.disabled = true; call('cli-install', { replace: !!(U && U.terminal.other) }).then((i) => { if (!i || !i.onPath) call('settings', 'cli'); }).catch(() => call('settings', 'cli')); } }
