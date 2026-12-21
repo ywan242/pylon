@@ -30,9 +30,10 @@ async function load() {
     M.blank = !AGENT && /^(\s*## [^\n]*\s*)*$/.test(body) ? body.trim() : '';
     M.full = d.text;
     const shown = M.blank ? '' : body;
-    // The cursor stays after what was before it (lines merged in above it move it along), else where it was.
+    // The cursor stays after what was before it: the nearest match from where it was (lines merged in
+    // above only move it later), else by what's after it, else where it was.
     let to = -1;
-    for (const n of [40, 16, 6]) { const tail = box.value.slice(Math.max(0, pos - n), pos), at = tail ? shown.lastIndexOf(tail) : -1; if (at >= 0) { to = at + tail.length; break; } }
+    for (const n of [40, 16, 6]) { const tail = box.value.slice(Math.max(0, pos - n), pos), at = tail ? shown.indexOf(tail, Math.max(0, pos - tail.length)) : -1; if (at >= 0) { to = at + tail.length; break; } }
     const after = box.value.slice(pos);
     if (to < 0) to = after && shown.endsWith(after) ? shown.length - after.length : Math.min(pos, shown.length);
     box.value = shown; M.saved = shown;
