@@ -17,7 +17,9 @@ async function load() {
   document.title = AGENT ? 'Memory' : `${d.name} · Memo`;
   $('name').textContent = document.title;
   $('chip').innerHTML = AGENT ? '' : chipOf(d.look, 24);
+  box.disabled = false; // there again (it may have been a link a moment ago)
   M.at = d.at;
+  // Typed since the last save: left alone. Otherwise shown, the cursor where it was.
   const typing = document.activeElement === box && box.value !== M.saved;
   if (!typing) {
     const pos = box.selectionStart;
@@ -48,7 +50,7 @@ async function save() {
   if (box.value === text) call('unsaved', false).catch(() => {});
   status('Saved');
   // The agent's lines written meanwhile went in too: shown, unless you've typed on since.
-  if (merged && box.value === text) { box.blur(); load(); }
+  if (merged && box.value === text) load();
 }
 box.addEventListener('input', () => { status('Editing…'); call('unsaved', true).catch(() => {}); clearTimeout(M.timer); M.timer = setTimeout(save, 700); });
 box.addEventListener('blur', save);
