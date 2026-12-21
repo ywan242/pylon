@@ -13,6 +13,7 @@ const DEFAULTS = {
   pageZoom: 100,          // default zoom for web pages, in percent
   pylonWs: [],            // workspaces whose agents change Pylon itself (the user's ⋯ › Can change Pylon): here, where no agent writes
   assistantMade: false,   // Assistant, the agent Pylon comes with, was made (once: the user may archive it)
+  welcomed: false,        // Welcome was done (an AI connected, Start pressed): it never shows again
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
   tabs: 'names',          // names | icons: the tab column
   newTab: 'start',        // start | blank

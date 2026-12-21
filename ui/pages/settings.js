@@ -89,8 +89,8 @@ function modelSelects(id) {
 }
 
 // The AIs agents think with, by the name people know them by (the tool's own name is under For
-// developers). Google's Antigravity signs in only in Terminal, so it's under For developers too.
-const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Google' };
+// developers). Gemini is Google's Antigravity (agy), which signs in like the others.
+const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
 const AI_MARK = { claude: '#D97757', codex: '#10A37F', antigravity: '#4285F4' };
 const mark = (id) => `<span class="aimark" style="background:${AI_MARK[id]}">${esc(AI_NAME[id][0])}</span>`;
 const TICK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
@@ -103,7 +103,7 @@ function aiState(id) {
   if (!a) return { words: '…' };
   if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { words: 'Installing…' };
   if (!a.found) return { words: 'Not installed', act: btn('Install', 'setup-install', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
-  if (!a.auth.signedIn) return { words: 'Not signed in', act: id === 'antigravity' ? btn('Copy agy', 'copy', { text: 'agy' }, 'small') : btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
+  if (!a.auth.signedIn) return { words: 'Not signed in', act: btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
   return { words: 'Signed in', ok: true };
 }
 function aiRow(id) {
@@ -121,13 +121,14 @@ function renderNeeds() {
   const id = S.s.agent, x = S.status ? aiState(id) : {}, u = S.about && S.about.update;
   let h = '';
   if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Install', 'setup-install', { id }, 'primary small')}</div></div>`;
-  if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">${id === 'antigravity' ? 'Run agy in Terminal to sign in.' : 'Agents wait until you sign in again.'}</div></div><div class="r">${id === 'antigravity' ? btn('Copy agy', 'copy', { text: 'agy' }, 'primary small') : btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
+  if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">Agents wait until you sign in again.</div></div><div class="r">${btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
   if (u && u.ready) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', {}, 'small')}</div></div>`;
   $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
   $('flagAi').hidden = !x.need;
   $('flagAbout').hidden = !(u && u.ready);
 }
 function renderAgents() {
+  if (WELCOME) renderWelcome();
   renderNeeds();
   const st = S.status;
   let h = head('AI');
@@ -143,8 +144,29 @@ function renderAgents() {
 function renderImages() { renderDevAI(); }
 async function loadImages() { S.images = await call('images-ready'); renderImages(); }
 
+/* ---------- Welcome: a fresh Pylon's first page (src/main.js openWelcome) ----------
+   The whole window: connect an AI right here (install and sign in, as in AI above), keep the Mac
+   awake, and Start once one is connected. */
+const WELCOME = new URLSearchParams(location.search).has('welcome');
+if (WELCOME) { document.body.classList.add('welcome'); $('welcome').hidden = false; api.invoke('welcome-icon').then((svg) => { S.icon = svg; renderWelcome(); }).catch(() => {}); }
+function welcomeRow(id) {
+  const x = aiState(id), L = S.login[id];
+  const busy = (L && (L.state === 'starting' || L.state === 'waiting')) || ((S.status || {})[id] || {}).signingIn;
+  const act = busy ? '' : String(x.act || '').replace('class="ui-button ', 'class="ui-button primary ');
+  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${x.ok ? word('Connected', true) : word(x.words) + act}</div></div>` + signInBlock(id, (S.status || {})[id] || {});
+}
+function renderWelcome() {
+  if (!S.s) return;
+  const st = S.status, ready = !!st && ['claude', 'codex', 'antigravity'].some((id) => aiState(id).ok);
+  $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
+    + head('Connect your AI') + `<div class="group">${st ? welcomeRow('claude') + welcomeRow('codex') + welcomeRow('antigravity') : '<div class="empty">Checking…</div>'}</div>`
+    + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
+    + (ready ? `<div class="go">${btn('Start', 'welcome-start', {}, 'primary')}</div>` : '') + '</div>';
+}
+
 /* ---------- This Mac ---------- */
 function renderMac() {
+  if (WELCOME) renderWelcome();
   $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>' + note('The screen still sleeps.');
 }
 
@@ -174,7 +196,7 @@ function renderDevAI() {
   const g = st.antigravity;
   if (g) {
     const x = aiState('antigravity');
-    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Google (Antigravity)</div><div class="d">Signs in only in Terminal: run <code>agy</code>.</div></div><div class="r">${word(x.words, x.ok)}${x.act || ''}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
+    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Gemini (Antigravity)</div><div class="d">Signs in with your Google account.</div></div><div class="r">${word(x.words, x.ok)}${x.act || ''}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
   }
   h += row('Pictures made with', '', seg('imageWith', [['auto', 'Automatic'], ['openai', 'ChatGPT'], ['nanobanana', 'Google']], S.s.imageWith));
   h += '</div>';
@@ -502,6 +524,7 @@ document.addEventListener('click', async (e) => {
       if (r && !r.ok) toast(r.message || 'Pylon is up to date');
       break;
     }
+    case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
     case 'check': S.status = null; renderAgents(); await loadStatus(); break;
     case 'login':
       S.login[d.id] = { state: 'starting' }; renderAgents();

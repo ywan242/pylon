@@ -43,14 +43,14 @@ async function findAgy(force) {
   return found;
 }
 
-// Signed in? agy has no status command; listing its models needs a signed-in session.
+// Signed in? `agy login --status` says (exit 0); then its models, which need a signed-in session.
 async function agyAuth() {
   const c = await findAgy();
   if (!c.ok) return { signedIn: false };
+  const st = await sh(c.path, ['login', '--status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
+  if (st.code !== 0) return { signedIn: false, detail: (st.stdout + st.stderr).trim().split('\n').pop() };
   const r = await sh(c.path, ['models'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
-  const out = (r.stdout + r.stderr).trim();
-  const signedIn = r.code === 0 && !/auth|sign in|log ?in/i.test(r.stderr || '');
-  return { signedIn, method: signedIn ? 'Google' : '', detail: out.split('\n').pop(), models: signedIn ? modelsFrom(r.stdout) : [] };
+  return { signedIn: true, method: 'Google', models: r.code === 0 ? modelsFrom(r.stdout) : [] };
 }
 // agy models: one per line, "<slug><tab><name>" ("gemini-4-neon-high	Gemini 4 Neon (High)").
 function modelsFrom(text) {

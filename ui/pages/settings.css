@@ -117,3 +117,14 @@ h3 .aside { font-weight: 400; color: var(--text-faint); }
 .row .t .wsname { margin-left: -10px; width: 240px; max-width: 100%; border-color: transparent; background: none; font-weight: var(--w-label); }
 .row .t .wsname:hover { border-color: var(--line-strong); }
 .row .t .wsname:focus { border-color: var(--accent); }
+
+/* Welcome (?welcome=1): only the welcome, centered in the whole window. */
+body.welcome #nav, body.welcome main > section:not(#welcome), body.welcome .pyl-side-show { display: none !important; }
+body.welcome { display: block; } body.welcome main { margin: 0 auto; padding: 0 var(--page-side); }
+.ob { width: 420px; margin: 0 auto; padding: 176px 0 64px; }
+.ob .ic { display: block; width: 44px; height: 44px; margin-bottom: 20px; }
+.ob h1 { margin: 0; font-size: var(--t-xl, 20px); line-height: 28px; font-weight: 600; }
+.ob .lead { margin: 2px 0 32px; color: var(--text-dim); }
+.ob .group + .ui-section-head { margin-top: 24px; }
+.ob .go { margin-top: 32px; }
+.ob .go .ui-button { width: 100%; height: 36px; justify-content: center; }

@@ -616,6 +616,8 @@ function closeTab(id) {
   if (/^pin:/.test(String(id))) { if (id !== 'pin:home') showSource('home'); return; } // a stand-in for a page not open
   const t = tabs.get(id);
   if (!t || kindOf(t) === 'home') return;
+  // Welcome stays until an AI is connected; closed after, it's Start.
+  if (welcoming && t === welcomeTab()) { welcomeStart().catch(() => {}); return; }
   if (pinned(t)) {
     const back = isTask(t) && prevSrc && prevSrc !== srcOf(t) ? prevSrc : 'home';
     if (tabs.active !== t) { tabs.close(id); return; }
@@ -820,10 +822,54 @@ function ensureAssistant() {
   conns.updateTask(t.id, { assistant: true });
   settings.set('assistantMade', true);
 }
+/* ---------- Welcome: a fresh Pylon's first page ----------
+   Before anything else, the whole window (no left panel): connect an AI (Claude or ChatGPT, installed
+   and signed in right there), keep the Mac awake, and Start, which makes Assistant and opens it.
+   Only a Pylon that has never had an agent: someone who used Pylon before never sees it. It can't
+   be closed until an AI is connected; closed after, it's Start. The page: Settings in its welcome
+   mode (ui/pages/settings.js renderWelcome), so installing and signing in work as they do there. */
+let welcoming = false;
+const welcomeDue = () => !settings.get('welcomed') && !settings.get('assistantMade') && !conns.tasks.some((t) => t.kind === 'agent');
+const WELCOME_URL = 'browser://settings/?welcome=1';
+// By where it is or, not loaded yet (a tab brought back at start), where it's going.
+const welcomeTab = () => tabs.all().find((t) => !t.wc.isDestroyed() && /^browser:\/\/settings\/\?welcome=1/.test(t.wc.getURL() || t.wanted || ''));
+function openWelcome() {
+  welcoming = true;
+  const t = welcomeTab();
+  if (t) tabs.select(t.id); else tabs.open(WELCOME_URL);
+  layout(); pushState(); send('prefs', prefs());
+}
+// Which AI is ready (installed and signed in): the default one first.
+async function welcomeReady() {
+  const st = await agentStatus(), ok = (id) => !!(st[id] && st[id].found && st[id].auth && st[id].auth.signedIn);
+  return [settings.get('agent'), 'claude', 'codex', 'antigravity'].find(ok) || '';
+}
+// Start: that AI thinks for agents, Assistant is made and opened, and says hello first.
+async function welcomeStart() {
+  if (!welcoming) return { ok: true };
+  const agent = await welcomeReady();
+  if (!agent) throw new Error('Connect your AI first.');
+  settings.set('agent', agent);
+  settings.set('welcomed', true);
+  welcoming = false;
+  checkSetup();
+  ensureAssistant();
+  const a = assistant();
+  if (a && !(a.steps || []).length) {
+    const name = AI_NAME[agent] || 'your AI';
+    const hi = `Hi, I'm Assistant. I work on this Mac for you, with ${name}. I can:\n\n- Look things up on websites you sign in to, and do things there\n- Write notes, fill in sheets, keep your calendar\n- Sort through your files and documents\n\nWhat would you like to start with?`;
+    conns.updateTask(a.id, { agent, steps: [{ kind: 'text', text: hi, at: Date.now(), hello: true }], answer: hi, status: 'done' });
+  }
+  const ws = tabs.all().filter((t) => /^browser:\/\/settings\/\?welcome=1/.test(t.wc.getURL() || t.wanted || t.url || ''));
+  if (a) openTask(a.id); else openHome();
+  for (const w of ws) tabs.close(w.id);
+  layout(); pushState(); send('prefs', prefs());
+  return { ok: true };
+}
 // With nothing else open: Assistant, in the workspace it's in; in the others the agent looked at last there (else the
 // first in the list); with no agent yet, the page that says how to start.
 const wsAgents = (id) => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived && wsOfTask(t) === id).sort((x, y) => (y.openedAt || 0) - (x.openedAt || 0) || !!x.parent - !!y.parent || (x.created || 0) - (y.created || 0));
-function openHome() { const a = assistant(), t = a && wsOfTask(a) === wsNow() ? a : wsAgents(wsNow())[0]; if (t) openTask(t.id); else startPage(); }
+function openHome() { if (welcoming) { openWelcome(); return; } const a = assistant(), t = a && wsOfTask(a) === wsNow() ? a : wsAgents(wsNow())[0]; if (t) openTask(t.id); else startPage(); }
 const inNow = (c) => inWs(c, wsNow());
 let madeList = null;
 const madeBy = () => madeList || (madeList = new (require('./made').Made)(path.join(app.getPath('userData'), 'made.json')));
@@ -1651,7 +1697,7 @@ function pushState() {
 }
 
 /* ---------- Layout ---------- */
-const sideHidden = () => (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
+const sideHidden = () => welcoming || (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
 // Hidden or shown, the page slides over the side panel (which stays where it is, under it).
 const SLIDE_MS = 240; // --d-slow
 // --ease-move, cubic-bezier(0.4, 0, 0.2, 1), as the tab row beside it moves.
@@ -1665,6 +1711,7 @@ function sideX() {
   return Math.round(slide.from + (slide.to - slide.from) * easeMove(Math.min(1, (Date.now() - slide.at) / SLIDE_MS)));
 }
 function setSideHidden(on) {
+  if (welcoming) return prefs(); // Welcome fills the window
   if (!!on !== sideHidden()) {
     const from = sideX();
     if (slide) clearInterval(slide.timer);
@@ -2820,6 +2867,7 @@ async function agentOptions(c, x) {
   return { claude, codex, antigravity };
 }
 let agyModels = null;
+let testAuth = null; // the test copy only: { claude: false } = shown signed out
 async function agentStatus() {
   const [c, x, g] = await Promise.all([findClaude(true), findCodex(true), findAgy(true)]);
   const url = `http://127.0.0.1:${mcp.port}/mcp`;
@@ -2832,11 +2880,13 @@ async function agentStatus() {
   ]);
   if (gauth.models && gauth.models.length) agyModels = gauth.models;
   const codexOther = others.find((a) => a.id === 'codex') || {};
+  // The test copy may say an AI is signed out (test-fake-ai), to try Welcome and the AI's trouble.
+  if (testAuth) for (const [id, a] of [['claude', auth], ['codex', xauth], ['antigravity', gauth]]) if (testAuth[id] === false) a.signedIn = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x),
     claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
     codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
-    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, app: fs.existsSync('/Applications/Antigravity.app') },
+    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.busy ? { url: signIns.antigravity.url } : null, app: fs.existsSync('/Applications/Antigravity.app') },
     others: others.filter((a) => a.id !== 'codex'),
     bridge: bridgePath(), url, port: mcp.port, movedPort: mcp.port !== conf.port,
     httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
@@ -5105,7 +5155,7 @@ const lastTurn = new Map(); // task id → what its agent was told this turn, to
    sign-in or install is done (looked at every 20 s), or Try now. One task goes first; when its turn
    works, the rest follow. A crash is tried again once by itself before it's shown. */
 const TROUBLE = require('./trouble');
-const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Google' };
+const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
 const aiTrouble = new Map(); // agent → { kind, until, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
 const aiShown = (t) => !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000));
 function aiView() {
@@ -7578,6 +7628,9 @@ async function pageCommand(t, cmd, arg) {
     case 'side-hidden': return setSideHidden(a && a.hidden);
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
+    case 'welcome-start': return welcomeStart();
+    case 'welcome-ready': return welcomeReady();
+    case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
     // The AI's line: Try now, or Start again after a crash.
     case 'ai-try': return aiTry(String(a || 'claude'));
     case 'copy': clipboard.writeText(String(a || '')); return true;
@@ -8524,6 +8577,14 @@ const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !==
 const shownWin = () => (devices && devices.there ? devices.there.win : win);
 const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
+  if (cmd === 'test-fake-ai') {
+    // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
+    testAuth = arg || null;
+    const st = await agentStatus();
+    sendPages('status', st);
+    checkSetup();
+    return { claude: st.claude.auth.signedIn, codex: st.codex.auth.signedIn, antigravity: st.antigravity.auth.signedIn };
+  }
   if (cmd === 'test-ai') {
     // The AI's trouble, faked: a turn of the task that ends on this error, as its runner would say it
     // (pyl pylon test eval index "api.invoke('command', 'test-ai', {task, text})"). {clear: agent} ends it.
@@ -9673,7 +9734,8 @@ async function start() {
   // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, triggers.
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
-  try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
+  if (welcomeDue()) welcoming = true;
+  else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
   // A website signing out can set off triggers in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   updater = UPD.setUp({ prompt, changed: () => pushState() });
@@ -9714,6 +9776,7 @@ async function start() {
   const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');
   signIns.claude = new SignIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude, openScript });
   signIns.codex = new SignIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex, openScript });
+  signIns.antigravity = new SignIn({ id: 'antigravity', name: 'Antigravity', args: ['login'], find: findAgy, openScript });
   for (const [id, s] of Object.entries(signIns)) {
     s.on('open', (url) => onSignInOpen(id, url));
     s.on('note', (n) => sendPages('login', { id, state: 'waiting', url: s.url, note: n }));
@@ -9744,7 +9807,8 @@ async function start() {
     // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
     // closes (passing through one and back is fine):
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=))/.test(y.url) && !signInUrl(y.url))) {
+    // Welcome isn't brought back: it opens again by itself while it's still needed.
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1)/.test(y.url) && !signInUrl(y.url))) {
       const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
       if (!/^https?:/.test(x.url)) continue;
