@@ -2046,6 +2046,35 @@ async function vbarCommand(cmd, arg) {
     default: return null;
   }
 }
+// Moving the window by a header. A drag region (-webkit-app-region: drag) in a page's own view
+// doesn't always move the window on macOS, so Pylon's pages say when one is pressed (page-preload)
+// and the window follows the pointer until it's let go. A double-click does what macOS is set to.
+let winDragging = null;
+function winDrag(wc, what) {
+  if (!win || win.isDestroyed() || !/^browser:/.test(wc.getURL())) return;
+  if (what === 'stop') { if (winDragging) { clearInterval(winDragging.timer); winDragging = null; } return; }
+  if (win.isFullScreen()) return;
+  if (what === 'double') {
+    let act = 'Maximize';
+    try { act = systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string') || 'Maximize'; } catch (e) { /* the usual */ }
+    if (act === 'Minimize') win.minimize();
+    else if (act !== 'None') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+    return;
+  }
+  if (what !== 'start') return;
+  if (winDragging) clearInterval(winDragging.timer);
+  const { screen } = require('electron');
+  const c = screen.getCursorScreenPoint(), [x, y] = win.getPosition();
+  const d = { dx: c.x - x, dy: c.y - y, at: Date.now(), timer: null };
+  d.timer = setInterval(() => {
+    // Let go outside any page (the mouseup never came): stop after a minute regardless.
+    if (!win || win.isDestroyed() || Date.now() - d.at > 60000) { clearInterval(d.timer); winDragging = null; return; }
+    const p = screen.getCursorScreenPoint();
+    const [nx, ny] = [p.x - d.dx, p.y - d.dy], [ox, oy] = win.getPosition();
+    if (nx !== ox || ny !== oy) win.setPosition(nx, ny);
+  }, 8);
+  winDragging = d;
+}
 // The window's own layer sits under the page, except while something is open over it (adding a
 // connection). The note, when it shows, is always on top.
 function stack() {
@@ -9942,6 +9971,7 @@ async function start() {
   ipcMain.handle('page', (e, cmd, arg) => asked('page', e, cmd, arg));
   // A file dropped on another Mac's Pylon is on this Mac (there.js).
   ipcMain.on('dropped', (e, p) => { if (devices && devices.there) devices.there.dropped(e.sender, p); });
+  ipcMain.on('win-drag', (e, what) => winDrag(e.sender, String(what || '')));
   settings.on('change', (key) => {
     if (['theme', 'uiText'].includes(key)) applyAppearance();
     else sendPages('settings', settings.all);

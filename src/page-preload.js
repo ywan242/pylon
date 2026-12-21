@@ -14,6 +14,29 @@ if (location.protocol === 'browser:') {
     pathOf: (f) => { try { const p = webUtils.getPathForFile(f) || ''; ipcRenderer.send('dropped', p); return p; } catch (e) { return ''; } },
     on: (ch, fn) => { if (EVENTS.includes(ch)) ipcRenderer.on('page:' + ch, (e, d) => fn(d)); },
   });
+  // A header marked -webkit-app-region: drag moves the window. macOS doesn't always do it for a
+  // page in a view of its own; when the press reaches the page, Pylon moves the window itself
+  // (winDrag in main). Where macOS does it, the press never gets here.
+  const region = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n.matches('button, a, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return '';
+      const r = getComputedStyle(n).getPropertyValue('-webkit-app-region');
+      if (r === 'drag' || r === 'no-drag') return r;
+    }
+    return '';
+  };
+  let dragging = false;
+  const stop = () => { if (dragging) { dragging = false; ipcRenderer.send('win-drag', 'stop'); } };
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.defaultPrevented || region(e.target) !== 'drag') return;
+    e.preventDefault(); // no text selection while moving
+    if (e.detail === 2) { stop(); ipcRenderer.send('win-drag', 'double'); return; }
+    dragging = true;
+    ipcRenderer.send('win-drag', 'start');
+  }, true);
+  window.addEventListener('mouseup', stop, true);
+  window.addEventListener('blur', stop);
+  document.addEventListener('visibilitychange', stop);
 } else if (location.protocol === 'app:') {
   // An app made for Pylon (docs/APPS.md): its page gets one object, pylon, and nothing else of
   // Pylon's. Calls go to its own functions only (main checks the page is the app's own).
