@@ -5644,8 +5644,8 @@ function wireTask(id, r) {
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
-      // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again.
-      if (now && !sendNowAt.has(id) && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
+      // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again (told once).
+      if (now && !sendNowAt.has(id) && !now.planTold && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // What its memory says now, it wrote or saw this turn: not told it again as a change.
       if (now) sysSeen(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.
