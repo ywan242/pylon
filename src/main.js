@@ -8475,7 +8475,15 @@ async function pageCommand(t, cmd, arg) {
       if (!(await find(true)).ok) {
         const r = await setup.install(id);
         if (!r.ok) return r;
-        if (r.started) return { ok: true, installing: true }; // already installing: the first press signs in after
+        if (r.started) {
+          // Already installing (another press, or For developers › Install): wait for it here too,
+          // so the sign-in opens after. A second press that waits finds the first one signing in.
+          const until = Date.now() + 20 * 60000;
+          while (!(await find(true)).ok && Date.now() < until && ((setup.list().find((x) => x.id === id) || {}).state || '').match(/^(installing|waiting)$/)) await new Promise((ok) => setTimeout(ok, 3000));
+          if (signIns[id].busy) return { ok: true, installing: true };
+          const was = setup.list().find((x) => x.id === id) || {};
+          if (was.state === 'failed') return { ok: false, message: was.message || 'It didn’t install.' };
+        }
         if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
       }
       if (testAuth) delete testAuth[id];
