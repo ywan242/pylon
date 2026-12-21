@@ -4176,7 +4176,8 @@ function makePylon(o) {
     // A failure always says something (an agent that gets only an exit code guesses).
     if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
-    if (ctx.task && r && !r.run && r.code !== 77 && r.code !== 64) { // (not with a slip: the guide would bury its one line)
+    // (Not with a slip, where it would bury the one line, nor --json, which a script reads as it is.)
+    if (ctx.task && r && !r.run && r.code !== 77 && r.code !== 64 && !argv.includes('--json')) {
       const k = skillFind(ctx, argv[0]);
       const key = k && `${ctx.task}|${ctx.crew || ''}|${k.id}`;
       // pyl <app> help doesn't count (it's only the commands); pyl <app> guide is the skill itself.
@@ -4399,7 +4400,9 @@ function makePylon(o) {
       return { out: near.length ? `No command “${verb}”. Did you mean ${near.map((w) => 'pyl ' + w).join(' or ')}? (pyl help: all of them)` : `No command “${verb}”.\n\n${helpMap()}`, code: 64 };
     }
     const conn = conns.find(name);
-    if (!conn) return { out: noConn(name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
+    // pyl web text: a command of web's own where the connection goes, so no connection was named.
+    const own = verb === 'web' && /^(open|read|text|find|click|type|select|key|scroll|screenshot|shot|wait|requests|request|fetch|guide|download|do|dialog|pay|save-secret)$/.test(name || '');
+    if (!conn) return { out: noConn(own ? '' : name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
     if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${(APPS[conn.app] || {}).cmd || conn.app} … (pyl ${(APPS[conn.app] || {}).cmd || conn.app} help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
     let r;
