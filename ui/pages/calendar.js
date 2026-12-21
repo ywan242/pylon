@@ -60,9 +60,8 @@ function header() {
   // Beside a task this header is the panel's bar (docs/PANEL.md); its buttons press the same ones here.
   Frame.set({ title: $('ttl').textContent, meta: $('yr').textContent, actions: [
     { id: 'nav:-1', icon: 'back', title: 'Back', group: 'nav' }, { id: 'nav:0', label: 'Today', group: 'nav' }, { id: 'nav:1', icon: 'fwd', title: 'Forward', group: 'nav' },
-    ...['week', 'month', 'year'].map((v) => ({ id: 'view:' + v, label: v[0].toUpperCase() + v.slice(1), group: 'view', on: C.view === v })),
-    { id: 'export', label: 'Export', menu: calExports().map((x) => ({ id: 'x:' + x.id, label: x.label + (x.hint ? ` (${x.hint})` : '') })) },
-    { id: 'new', label: 'New', primary: true },
+    ...['week', 'month'].map((v) => ({ id: 'view:' + v, label: v[0].toUpperCase() + v.slice(1), group: 'view', on: C.view === v })),
+    { id: 'comment', icon: 'comment', label: 'Comment', on: !!(CM && CM.mode) },
   ] });
 }
 // Export: all your calendars, or one, as an .ics file (the Agents calendar is what runs, not entries).
@@ -75,7 +74,7 @@ async function calExport(id) {
   if (r && r.saved) toast('Exported');
 }
 Frame.on((id) => {
-  if (id.startsWith('x:')) { calExport(id.slice(2)); return; }
+  if (id === 'comment') { if (CM) CM.toggle(); return; }
   const [k, v] = id.split(':');
   const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : k === 'new' ? document.querySelector('.chd [data-act="new"]') : null;
   if (b) b.click();
@@ -83,8 +82,7 @@ Frame.on((id) => {
 function calsRow() {
   if (!C.data) return;
   $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
-    + (C.newCal ? '<input class="ui-field newcal" id="newcal" placeholder="Calendar name" aria-label="Calendar name">' : `<button class="add" data-act="newcal" title="Add a calendar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Add</button>`);
-  if (C.newCal) setTimeout(() => $('newcal') && $('newcal').focus(), 0);
+;
 }
 
 /* ---------- An entry, as a block or a line ---------- */
@@ -315,6 +313,7 @@ function findItem(key) {
   for (const p of pools) { const it = p && p.items.find((x) => x.key === key); if (it) return it; }
   return null;
 }
+const POP_COMMENT = '<button class="ui-button quiet" data-pact="comment"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment</button>';
 function openPop(it, el) {
   C.sel = it.key;
   const c = cal(it.cal);
@@ -330,12 +329,12 @@ function openPop(it, el) {
       ${it.says && it.says !== it.title ? `<p>${esc(it.says)}</p>` : ''}
       <div class="rows"><div><span class="k">Runs</span><span>${esc(it.every.charAt(0).toUpperCase() + it.every.slice(1))}</span></div><div><span class="k">When</span><span>${esc(when)}</span></div>
       ${it.done ? `<div><span class="k">Result</span><span>${it.done.ok ? 'Done' : 'Failed'}${it.done.task ? ` · <a href="#" data-task="${esc(it.done.task)}">Open task</a>` : it.done.result ? ` · ${esc(it.done.result.slice(0, 80))}` : ''}</span></div>` : it.past ? '<div><span class="k">Result</span><span class="ui-hint">Didn’t run</span></div>' : ''}</div>
-      <div class="acts"><button class="ui-button quiet" data-pact="run" data-id="${esc(it.id)}">Run now</button><button class="ui-button quiet" data-pact="${it.on ? 'pause' : 'resume'}" data-id="${esc(it.id)}">${it.on ? 'Pause' : 'Resume'}</button><span class="grow"></span>${own ? `<button class="ui-button quiet danger" data-pact="remove" data-id="${esc(it.id)}">Remove</button>` : `<button class="ui-button quiet" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
+      <div class="acts">${POP_COMMENT}<span class="grow"></span>${own ? '' : `<button class="ui-button quiet" data-pact="owner" data-id="${esc(it.owner)}">Open ${esc(it.ownerName)}</button>`}</div>`;
   } else {
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</div><h3>${esc(it.title)}</h3></div>
       <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Reminder</span><span>${it.remind} min before</span></div>` : ''}</div>
       ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
-      <div class="acts"><button class="ui-button quiet" data-pact="edit" data-id="${esc(it.key)}">Edit</button><span class="grow"></span><button class="ui-button quiet danger" data-pact="remove" data-id="${esc(it.id)}">Delete</button></div>`;
+      <div class="acts">${POP_COMMENT}</div>`;
   }
   const p = $('pop');
   clearTimeout(popT); p.classList.remove('leaving');
@@ -445,6 +444,7 @@ async function saveSheet() {
 
 /* ---------- Clicks and keys ---------- */
 document.addEventListener('click', async (e) => {
+  if (CM && CM.mode) return;
   const el = (s) => e.target.closest(s);
   let b;
   if ((b = el('[data-scal]'))) { const f = fields(); S.cal = b.dataset.scal; S.touchedCal = true; drawSheet(f); return; }
@@ -452,6 +452,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-task]'))) { e.preventDefault(); call('cal-task', b.dataset.task); return; }
   if ((b = el('[data-pact]'))) {
     const a = b.dataset.pact, id = b.dataset.id;
+    if (a === 'comment') { const on = document.querySelector('[data-item].sel'); closePop(); if (CM && on) CM.on(on); return; }
     if (a === 'run') { b.disabled = true; b.textContent = 'Running…'; const r = await call('cal-run', id); toast(r && r.ok ? r.result || 'Started' : (r && r.result) || 'Didn’t run'); closePop(); load(); }
     if (a === 'pause' || a === 'resume') { await call('cal-pause', { id, on: a === 'resume' }); closePop(); load(); }
     if (a === 'remove') {
@@ -492,20 +493,6 @@ document.addEventListener('click', async (e) => {
     return;
   }
 });
-// Double-click an empty slot (week) or day (month): a new entry there.
-document.addEventListener('dblclick', (e) => {
-  if (e.target.closest('[data-item]')) return;
-  const col = e.target.closest('.wgrid .col');
-  if (col) {
-    const r = col.getBoundingClientRect();
-    const mins = Math.max(0, Math.round(((e.clientY - r.top) / HPX) * 2) * 30);
-    const s = parse(col.dataset.day); s.setMinutes(mins);
-    openSheet({ start: st(s), end: st(new Date(s.getTime() + 3600000)) });
-    return;
-  }
-  const c = e.target.closest('.mgrid .c');
-  if (c) { const s = parse(c.dataset.day); s.setHours(9); openSheet({ start: st(s), end: st(new Date(s.getTime() + 3600000)) }); }
-});
 document.addEventListener('keydown', async (e) => {
   if (e.target.id === 'newcal') {
     if (e.key === 'Enter' && e.target.value.trim()) { await call('cal-new-calendar', e.target.value.trim()); C.newCal = false; load(); }
@@ -514,7 +501,6 @@ document.addEventListener('keydown', async (e) => {
   }
   if (e.defaultPrevented || sheetOpen() || document.querySelector('.ui-scrim')) return; // the dialog has its own keys
   if (e.key === 'Escape') closePop();
-  if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.target.closest('input, select, textarea')) { e.preventDefault(); openSheet(); }
 });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'newcal') setTimeout(() => { if (C.newCal && document.activeElement && document.activeElement.id !== 'newcal') { C.newCal = false; calsRow(); } }, 150); });
 
@@ -524,7 +510,10 @@ api.on('calendar', again);
 setInterval(() => { if (C.view === 'week' && !sheetOpen() && $('pop').hidden) render(); }, 60000); // the now line
 // Beside a task (its panel): tighter, and Month by default, to see what it did at a glance.
 if (params.get('for')) { document.body.classList.add('side'); C.view = 'month'; }
-else try { const v = localStorage.getItem('calView'); if (['week', 'month', 'year'].includes(v)) C.view = v; } catch (e) { /* first time */ }
+else try { const v = localStorage.getItem('calView'); if (['week', 'month'].includes(v)) C.view = v; } catch (e) { /* first time */ }
 load();
 // A new size: each week stays a sixth of the view, on the same month.
 window.addEventListener('resize', () => { if (C.view !== 'month' || !$('mscroll')) return; const top = mTop(); mSize(); mTo(top); if (monthRows() !== C.mRows) render(); });
+
+// Comment: on an entry, or a day; it goes to Assistant (ownPage in main.js).
+const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'calendar:', part: (el) => el.closest('[data-item]') || el.closest('.wgrid .col, .mgrid .c') }) : null;

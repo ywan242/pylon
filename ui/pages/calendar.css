@@ -146,11 +146,15 @@
 /* Beside a task (in its panel): less room, so tighter. */
 body.side .chd { height: 48px; padding: 0 var(--s-4); }
 body.side .chd h1, body.side .chd .yr { font-size: var(--t-md); }
-body.side .cals { padding: 0 var(--s-4) var(--s-2) calc(var(--s-4) - 6px); }
 body.side .mhead { margin: 0 var(--s-4); padding-bottom: 6px; }
 body.side .mgrid { margin: 0 var(--s-4); }
 body.side .wdays, body.side .wgrid, body.side .allday { margin-left: var(--s-4); margin-right: var(--s-4); }
 body.side .ygrid { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-6); padding: var(--s-1) var(--s-4) var(--s-8); }
 body.side .ysec h2 { padding-left: var(--s-4); }
-body.framed .chd { display: none; }
-body.framed .cals { padding-top: var(--s-3); }
+body.framed .chd { height: auto; border: 0; padding: var(--s-3) var(--s-4) 0; }
+body.framed .chd > :not(.cals) { display: none; }
+
+/* The redesign: one page bar (page.css .pgbar): the dates, the year, each calendar's colour, ‹ Today ›, Week and Month, Comment. */
+.chd.pgbar .yr { font-size: var(--t-sm); line-height: 20px; }
+.chd .cals { padding: 0; margin-left: var(--s-3); min-height: 0; flex-wrap: nowrap; overflow: hidden; min-width: 0; -webkit-app-region: no-drag; }
+.chd .views { margin-right: var(--s-1); }

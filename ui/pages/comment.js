@@ -455,15 +455,15 @@ function pylonPageComments(o) {
   const typed = () => !!(o.typed && o.typed());
   const pathOf = (el) => (el.dataset && el.dataset.part ? `[data-part="${CSS.escape(el.dataset.part)}"]` : partPath(el));
   let bar = null, barBtn = null;
+  const hitOf = (el) => {
+    if (!el || el === document.body || el === document.documentElement || el.closest('.pgbar')) return null;
+    const r = boxOf(el);
+    return { anchor: Object.assign({ kind: 'el', path: pathOf(el) }, r), rect: r, label: (el.dataset && el.dataset.label) || partName(el) };
+  };
   const C = pylonComments({
     mount: () => document.body,
     area: o.area || (() => { const h = document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; }),
-    hit: (x, y) => {
-      const at = C.under(x, y), el = at && partOf(at, x, y);
-      if (!el || el === document.body || el === document.documentElement || el.closest('.pgbar')) return null;
-      const r = boxOf(el);
-      return { anchor: Object.assign({ kind: 'el', path: pathOf(el) }, r), rect: r, label: (el.dataset && el.dataset.label) || partName(el) };
-    },
+    hit: (x, y) => { const at = C.under(x, y); return hitOf(at && partOf(at, x, y)); },
     drag: () => null,
     rect: (it) => { let el = null; try { el = document.querySelector(it.anchor.path); } catch (e) { /* not there */ } return el ? boxOf(el) : null; },
     call: (op, args) => window.browser.invoke('comments', Object.assign({ op }, args)),
@@ -488,5 +488,6 @@ function pylonPageComments(o) {
     e.preventDefault(); C.toggle();
   });
   window.browser.on('comments', (m) => { if (!m || m.key !== o.key()) return; if ('point' in m) C.point(m.point); else C.get(); });
+  C.on = (el) => { const h = hitOf(el); if (h) C.begin(h); }; // a comment on this part, from the page (an event's Comment)
   return C;
 }
