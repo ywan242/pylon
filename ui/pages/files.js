@@ -83,10 +83,6 @@ function header() {
   ws.firstChild.textContent = who ? 'All workspaces' : cur ? cur.name : '';
   $('ask').placeholder = who ? `Search ${who.name}’s files` : 'Search or ask';
   $('ask').setAttribute('aria-label', $('ask').placeholder);
-  $('hist').classList.toggle('on', F.view === 'history');
-  // While there's nothing, the empty state carries Add files. An agent's files aren't added by you.
-  $('hist').hidden = !!who;
-  $('add').hidden = !!who || (F.view === 'list' && !!d && (F.rel ? !d.folders.length && !d.files.length : !sh.list.length && !sh.folders.length));
   document.title = F.rel && F.view === 'list' ? F.rel.split('/').pop() : who ? `${who.name}’s files` : 'Files';
   // Beside a task the same, in the panel's bar (docs/PANEL.md); asking stays in the page, a row
   // that shows when Search is pressed (or an answer is up).
@@ -96,13 +92,12 @@ function header() {
   if (F.view === 'history') crumbs.push({ id: 'history', text: 'History' });
   if (F.view === 'ask') crumbs.splice(1, crumbs.length, { id: 'ask', text: 'Ask' });
   const actions = [{ id: 'search', icon: 'search', title: $('ask').placeholder, on: F.searching || F.view === 'ask' }];
-  if (!who) actions.push({ id: 'history', icon: 'history', title: 'History', on: F.view === 'history' });
-  actions.push({ id: 'more', icon: 'more', title: 'More', menu: moreItems().map((x) => (x === 'sep' ? { sep: true } : { id: 'm:' + x.id, label: x.label + (x.detail ? ' ' + x.detail : '') })) });
-  if (!who) actions.push({ id: 'add', label: 'Add files', primary: true });
+  actions.push({ id: 'comment', icon: 'comment', label: 'Comment', on: !!(C && C.mode) });
   Frame.set({ back: !$('back').hidden, crumbs, meta: $('count').textContent, actions });
   document.body.classList.toggle('searching', !!F.searching || F.view === 'ask');
 }
 Frame.on(async (id) => {
+  if (id === 'comment') { if (C) C.toggle(); return; }
   if (id === 'back') back();
   else if (id.startsWith('go:')) go(id.slice(3));
   else if (id === 'history') openHistory();
@@ -129,27 +124,27 @@ function render() {
   const was = document.activeElement && document.activeElement.classList.contains('row') ? keyAt(document.activeElement) : '';
   if (!F.rel) { body.innerHTML = shelfHtml(); focusRow(was); return; }
   if (!d.folders.length && !d.files.length) {
-    body.innerHTML = emptyHtml('No files here yet', 'Drop files here, or add them.', 'Add files');
+    body.innerHTML = emptyHtml('No files here yet', 'Drop files on Pylon and they’re sorted here.');
     return;
   }
-  let h = d.about ? `<p class="about">${esc(d.about)}</p>` : '';
-  h += '<div class="rows">';
-  if (d.folders.length) {
-    h += `<div class="rhead"><span>Name</span><span>What’s in it</span><span class="num col-n">Files</span><span class="up col-up">Updated</span></div>`;
-    for (const f of d.folders) {
-      h += `<div class="row" tabindex="0" role="button" data-folder="${esc(f.rel)}" data-kept="${f.pinned ? 1 : ''}"><span class="nm">${FOLDER}<span>${esc(f.name)}</span>${pinned('folder', f.rel) ? PIN : ''}</span>`
-        + `<span class="what" data-about="${esc(f.about || '')}">${esc(f.about || '')}</span><span class="num col-n">${f.count}</span><span class="up col-up">${esc(when(f.updated))}</span></div>`;
-    }
-  }
+  let h = '<div class="icol">' + (d.about ? `<p class="about">${esc(d.about)}</p>` : '');
+  if (d.folders.length) h += `<div class="irows">${d.folders.map(folderRow).join('')}</div>`;
   if (d.files.length) {
-    h += d.folders.length ? `<div class="sect">${plural(d.files.length, 'file')}</div>` : `<div class="rhead"><span>Name</span><span>What it is</span><span class="num col-n">Size</span><span class="up col-up">Added</span></div>`;
+    h += (d.folders.length ? `<div class="ihead">${plural(d.files.length, 'file')}</div>` : '') + '<div class="irows">';
     for (const f of d.files) {
-      h += `<div class="row${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}"><span class="nm">${extTag(f.name)}<span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</span>`
-        + `<span class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</span><span class="num col-n">${esc(size(f.size))}</span><span class="up col-up">${esc(when(f.mtime))}</span></div>`;
+      h += `<div class="row irow${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}" data-label="${esc(f.name)}">${extTag(f.name)}<span class="nm"><b><span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</b>`
+        + `<small class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</small></span><span class="st">${esc(when(f.mtime).toLowerCase())}</span></div>`;
     }
+    h += '</div>';
   }
   body.innerHTML = h + '</div>';
   focusRow(was);
+}
+// A folder: its name, what's in it, how many and when it last changed.
+function folderRow(f) {
+  const rel = f.rel || f.item, n = f.count, at = f.updated || f.at;
+  return `<div class="row irow" tabindex="0" role="button" data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-label="${esc(f.name)}">${FOLDER}<span class="nm"><b><span>${marked(f.name)}</span>${f.pin || pinned('folder', rel) ? PIN : ''}</b>`
+    + `<small class="what" data-about="${esc(f.about || '')}">${marked(f.about || '')}</small></span><span class="st">${esc([n, when(at)].filter((x) => x !== '' && x != null).join(' · ').toLowerCase())}</span></div>`;
 }
 // Drawn again, the row the keyboard is on stays it.
 const keyAt = (r) => r.dataset.key || r.dataset.file || r.dataset.folder || '';
@@ -157,7 +152,6 @@ function focusRow(on) { const r = on && [...document.querySelectorAll('#body .ro
 const pinned = (kind, rel) => !!F.shelf && F.shelf.pins.includes(`${kind}|${F.shelf.ws}|${rel}`);
 
 /* ---------- Everything, by kind ---------- */
-const SHOWS = [['all', 'All', () => true], ['pinned', 'Pinned', (x) => x.pin], ['docs', 'Documents', (x) => x.kind === 'doc' || x.kind === 'shown'], ['notes', 'Notes', (x) => x.kind === 'note'], ['sheets', 'Sheets', (x) => x.kind === 'sheet'], ['designs', 'Designs', (x) => x.kind === 'design']];
 // The words searched for, marked.
 function marked(text) {
   const words = F.q ? F.q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : [];
@@ -171,43 +165,38 @@ function near(text) {
   const from = text.lastIndexOf(' ', at - 12) + 1;
   return from ? '…' + text.slice(from) : text;
 }
+const KIND = { note: 'A note', sheet: 'A sheet', design: 'A design', shown: 'Shown by an agent' };
 function itemRow(x, last) {
+  if (x.kind === 'folder') return folderRow(x);
   const what = x.hit ? `“…${x.hit.trim()}…”` : near(x.about || '');
-  const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : x.kind === 'folder' ? plural(x.count, 'file') : last === 'where' ? esc(x.folder ? crumb(x.folder) : 'Not in a folder')
-    : x.agent ? `<button class="fromw" data-of="${esc(x.maker)}" title="${esc(x.from)}’s files">${esc(x.from)}</button>` : esc(x.from);
-  return `<div class="row${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" ${x.kind === 'folder' ? `data-folder="${esc(x.item)}" data-kept="${x.kept ? 1 : ''}"` : `data-key="${esc(x.key)}"`}><span class="nm">${LOOKS[x.look] || FILE}<span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</span>`
-    + `<span class="what" data-about="${esc(what)}">${marked(what)}</span><span class="from col-f">${from}</span><span class="up col-up">${esc(when(x.at))}</span></div>`;
+  const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : last === 'where' ? esc(x.folder ? crumb(x.folder) : '') : '';
+  const line = [KIND[x.kind] && !x.hit ? KIND[x.kind] : '', what].filter(Boolean);
+  return `<div class="row irow${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" data-key="${esc(x.key)}" data-label="${esc(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}">${LOOKS[x.look] || FILE}<span class="nm"><b><span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</b>`
+    + `<small class="what" data-about="${esc(what)}">${line.map(marked).join(' · ')}</small></span><span class="st">${[from, esc(when(x.at).toLowerCase())].filter(Boolean).join(' · ')}</span></div>`;
 }
 function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }
 function shelfHtml() {
   const sh = F.shelf, of = !!F.of, q = !!F.q;
+  const DROP = '<p class="inone">Drop files on Pylon and they’re sorted here.</p>';
   if (!sh.list.length && !sh.folders.length) {
-    return of ? emptyHtml('No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyHtml('No files yet', 'Drop files here, or add them. Each is named and put in a folder. What your agents make shows here too.', 'Add files');
+    return of ? emptyHtml('No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyHtml('No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
   }
-  const folders = q ? foundFolders() : sh.folders;
-  const all = q ? F.found || [] : sh.list, n = (fn) => all.filter(fn).length + folders.filter((f) => fn === SHOWS[1][2] && f.pin).length;
-  // An agent's: only the kinds it has. The one chosen stays while a search finds none of it.
-  const shows = SHOWS.filter(([id, , fn]) => id === 'all' || !of || id === F.show || n(fn));
-  const show = shows.find(([id]) => id === F.show) || shows[0];
-  let h = `<div class="kinds"><div class="ui-seg" role="group" aria-label="Show">${shows.map(([id, label, fn]) => { const c = id === 'all' ? all.length + (q ? folders.length : 0) : n(fn); return `<button aria-pressed="${id === show[0]}" data-kind="${id}">${label}${c ? ` <span class="ui-count">${c}</span>` : ''}</button>`; }).join('')}</div></div>`;
   const last = of ? (sh.of.all || new Set(sh.list.map((x) => x.ws)).size > 1 ? 'ws' : 'where') : q ? 'where' : 'from';
-  const sect = (t) => `<div class="sect">${t}</div>`, rows = (l) => l.map((x) => itemRow(x, last)).join('');
-  const head = `<div class="rhead"><span>Name</span><span>What it is</span><span class="col-f">${{ ws: 'Workspace', where: 'Where', from: 'From' }[last]}</span><span class="up col-up">Updated</span></div>`;
-  const list = all.filter(show[2]);
-  let body = '';
-  if (q) body = rows(list.concat(show[0] === 'all' || show[0] === 'pinned' ? folders.filter(show[2]) : []));
-  else if (show[0] === 'pinned') body = rows(inOrder(list.concat(folders.filter((f) => f.pin))));
-  else {
-    const top = list.filter((x) => x.pin), rest = list.filter((x) => !x.pin), isAll = show[0] === 'all' && !of;
-    const pins = isAll ? inOrder(top.concat(folders.filter((f) => f.pin))) : top, fs = isAll ? folders.filter((f) => !f.pin) : [];
-    // In All, what's in a folder is in it; the rest is listed here.
-    const loose = isAll ? rest.filter((x) => x.kind !== 'doc' || !x.folder) : rest;
-    body = rows(pins) + (fs.length ? (pins.length ? sect('Folders') : '') + rows(fs) : '') + (loose.length ? (pins.length || fs.length ? sect(isAll ? 'Not in a folder' : 'Newest first') : '') + rows(loose) : '');
+  const group = (t, l) => (l.length ? (t ? `<div class="ihead">${t}</div>` : '') + `<div class="irows">${l.map((x) => itemRow(x, last)).join('')}</div>` : '');
+  let h = '<div class="icol">';
+  if (q) {
+    const l = (F.found || []).concat(foundFolders());
+    h += l.length ? group('', l) : `<p class="inone">Nothing matches “${esc(F.q)}”.</p>`;
+    if (!of) h += `<div class="askq"><button class="ui-button quiet sm" data-act="ask">Ask your files “${esc(F.q)}”<span class="ui-kbd">↩</span></button></div>`;
+    return h + '</div>';
   }
-  if (!body) body = `<div class="none">${q ? `Nothing ${show[0] === 'all' ? '' : 'here '}matches “${esc(F.q)}”.` : 'Nothing here yet.'}</div>`;
-  h += `<div class="rows shelf">${head}${body}</div>`;
-  if (q && !of) h += `<div class="askq"><button class="ui-button quiet sm" data-act="ask">Ask your files “${esc(F.q)}”<span class="ui-kbd">↩</span></button></div>`;
-  return h;
+  if (of) return h + group('', sh.list) + '</div>';
+  // Pinned first; then the folders; then what's in no folder (what agents made, and files dropped loose).
+  const pins = inOrder(sh.list.filter((x) => x.pin).concat(sh.folders.filter((f) => f.pin)));
+  const fs = sh.folders.filter((f) => !f.pin), loose = sh.list.filter((x) => !x.pin && (x.kind !== 'doc' || !x.folder));
+  const made = loose.every((x) => x.kind !== 'doc');
+  h += group(pins.length ? 'Pinned' : '', pins) + group(pins.length ? 'Folders' : '', fs) + group(made ? 'Made by agents' : 'Not in a folder', loose);
+  return h + DROP + '</div>';
 }
 const inOrder = (l) => l.sort((a, b) => F.shelf.pins.indexOf(a.key) - F.shelf.pins.indexOf(b.key));
 // Searching as you type: names and what's inside. Return asks (an answer from the documents).
@@ -478,6 +467,7 @@ document.addEventListener('drop', async (e) => {
 
 /* ---------- Clicks and keys ---------- */
 document.addEventListener('click', async (e) => {
+  if (C && C.mode) return;
   const el = (s) => e.target.closest(s);
   let b;
   if ((b = el('[data-undo]'))) { undo(b.dataset.undo); return; }
@@ -485,7 +475,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cite]'))) { const s = F.ask && F.ask.res && F.ask.res.sources.find((x) => x.n === +b.dataset.cite); if (s) openSide(s.rel, s.loc, s.n); return; }
   if ((b = el('[data-go]'))) { go(b.dataset.go); return; }
   if ((b = el('[data-of]'))) { call('shelf-files', { of: b.dataset.of }); return; }
-  if ((b = el('[data-kind]'))) { F.show = b.dataset.kind; render(); const on = document.querySelector('[data-kind][aria-pressed="true"]'); if (on) on.focus(); return; }
   if ((b = el('[data-key]'))) { openItem(b.dataset.key); return; }
   if ((b = el('#ws'))) { wsMenu(b); return; }
   if ((b = el('[data-folder]'))) { go(b.dataset.folder); return; }
@@ -500,9 +489,6 @@ document.addEventListener('click', async (e) => {
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }
     return;
   }
-  if (el('#add')) { pick(); return; }
-  if (el('#hist')) { openHistory(); return; }
-  if ((b = el('#more'))) { moreMenu(b); return; }
   if (el('#back')) { back(); return; }
   if (el('#sclose')) closeSide();
 });
@@ -527,7 +513,7 @@ function wsMenu(at) {
 }
 // Its name, typed in its row. Return keeps it, Escape doesn't.
 function renameItem(x) {
-  const row = [...document.querySelectorAll('#body .row')].find((r) => keyAt(r) === x.key || `doc|${F.shelf.ws}|${r.dataset.file}` === x.key), at = row && row.querySelector('.nm > span');
+  const row = [...document.querySelectorAll('#body .row')].find((r) => keyAt(r) === x.key || `doc|${F.shelf.ws}|${r.dataset.file}` === x.key), at = row && row.querySelector('.nm > b > span, .nm > span');
   if (!at) return;
   const f = document.createElement('input');
   f.className = 'ui-field rn'; f.value = x.title; f.spellcheck = false; f.setAttribute('aria-label', 'Name');
@@ -611,3 +597,6 @@ api.on('files', (d) => {
 // Back on show (another tab was in front): put the file beside it again.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sent = ''; sendPane(); } });
 load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
+
+// Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).
+const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow') }) : null;

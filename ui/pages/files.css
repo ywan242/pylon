@@ -153,3 +153,14 @@ body.framed.searching .fhd { display: flex; height: auto; padding: var(--s-2) va
 body.framed.searching .fhd > :not(.askbox) { display: none; }
 body.framed.searching .fhd .askbox { flex: 1; width: auto; }
 body.framed .fbody { padding: var(--s-2) var(--s-4) 120px var(--s-5); }
+
+/* The redesign: rows in a 640px column (page.css .icol/.irow); the old grid's look is turned off. */
+.row.irow { display: flex; height: auto; border-bottom: 0; grid-template-columns: none; padding: 9px 14px; }
+.row.irow .nm { display: block; font-weight: normal; }
+.row.irow .nm b { display: flex; }
+.row.irow .ico { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+.fsplit.open .icol { padding-left: var(--s-4); padding-right: var(--s-4); }
+.icol .about { color: var(--text-dim); margin: 0 0 var(--s-4); }
+.icol .askq { padding: var(--s-3) 0; }
+.icol .inone { font-size: var(--t-sm); }
+.fbody:has(.icol) { padding-left: 0; padding-right: 0; }

@@ -11,7 +11,7 @@
 <body class="fpage">
 <div class="fsplit" id="split">
   <main class="fleft" id="left">
-    <header class="fhd ui-page-head">
+    <header class="fhd ui-page-head pgbar">
       <button class="ui-button ui-icon-button back" id="back" aria-label="Back" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
       <h1 id="crumbs"></h1>
       <span class="ui-count count" id="count"></span>
@@ -21,9 +21,7 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/></svg>
         <input class="ui-field" id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Search or ask" aria-label="Search or ask">
       </form>
-      <button class="ui-button ui-icon-button" id="hist" aria-label="History"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg></button>
-      <button class="ui-button ui-icon-button" id="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" data-align="end"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
-      <button class="ui-button primary" id="add"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Add files</button>
+      <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
     </header>
     <section class="fbody" id="body"></section>
   </main>
@@ -46,6 +44,7 @@
 <script src="sidehid.js"></script>
 <script src="md.js"></script>
 <script src="common.js"></script>
+<script src="comment.js"></script>
 <script src="files.js"></script>
 </body>
 </html>
