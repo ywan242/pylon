@@ -23,6 +23,45 @@ const MAX_MSG = 1 << 20; // a message: 1 MB
 const MAX_LOG = 64 << 20; // a share's log: 64 MB
 fs.mkdirSync(DIR, { recursive: true });
 
+// Fair use, per address (Caddy passes the sender's on; only trusted from this machine), so one
+// Pylon, or someone not Pylon, can't take the relay from everyone else. Far above what a Mac and
+// its phone and other Macs use: several Pylons behind one office address must fit too.
+const FAIR = { perSec: 100, burst: 1000, bytesPerMin: 256 << 20, live: 64, sharesPerDay: 500 };
+const users = new Map(); // address → {tokens, at, bytes, minute, live, shares, day}
+function addrOf(req) {
+  const own = req.socket.remoteAddress;
+  const fwd = /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(own || '') && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+  return fwd || own || '?';
+}
+function userOf(req) {
+  const a = addrOf(req);
+  let u = users.get(a);
+  if (!u) users.set(a, u = { tokens: FAIR.burst, at: Date.now(), bytes: 0, minute: 0, live: 0, shares: 0, day: 0 });
+  return u;
+}
+// One request: false when it's over the rate.
+function allow(u) {
+  const now = Date.now();
+  u.tokens = Math.min(FAIR.burst, u.tokens + (now - u.at) / 1000 * FAIR.perSec); u.at = now;
+  if (u.tokens < 1) return false;
+  u.tokens -= 1;
+  return true;
+}
+function allowBytes(u, n) {
+  const m = Math.floor(Date.now() / 60000);
+  if (u.minute !== m) { u.minute = m; u.bytes = 0; }
+  u.bytes += n;
+  return u.bytes <= FAIR.bytesPerMin;
+}
+function allowShare(u) {
+  const d = Math.floor(Date.now() / 86400000);
+  if (u.day !== d) { u.day = d; u.shares = 0; }
+  return ++u.shares <= FAIR.sharesPerDay;
+}
+// Addresses not seen for ten minutes are forgotten.
+setInterval(() => { const old = Date.now() - 600000; for (const [a, u] of users) if (!u.live && u.at < old) users.delete(a); }, 60000).unref();
+const busy = (res, why) => { res.setHeader('retry-after', '5'); send(res, 429, { error: why || 'Too many at once: try again in a moment' }); };
+
 const hash = (s) => crypto.createHash('sha256').update(String(s || '')).digest('hex');
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const shares = new Map(); // id → {meta, log: [{seq, d}], size, live: Set<res>}
@@ -123,6 +162,8 @@ function phoneFile(req, res, name) {
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x');
+    const who = userOf(req);
+    if (!allow(who)) return busy(res);
     const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live))?\/?$/.exec(u.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE', 'access-control-allow-headers': 'content-type,x-write,x-owner' }); return res.end(); }
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
@@ -141,6 +182,7 @@ const server = http.createServer(async (req, res) => {
     if (!api) return req.method === 'GET' ? send(res, 200, PAGE, 'text/html; charset=utf-8') : send(res, 405, { error: 'No' });
     if (req.method === 'PUT' && !what) {
       if (load(id)) return send(res, 409, { error: 'That share is there already' });
+      if (!allowShare(who)) return busy(res, 'Too many new ones today');
       const b = JSON.parse(await body(req) || '{}');
       if (!/^[0-9a-f]{64}$/.test(b.write || '') || !/^[0-9a-f]{64}$/.test(b.owner || '')) return send(res, 400, { error: 'Needs write and owner' });
       const meta = { write: b.write, owner: b.owner, at: Date.now() };
@@ -161,6 +203,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && what === 'm') {
       if (hash(req.headers['x-write']) !== s.meta.write) return send(res, 403, { error: 'This link can only view' });
       const d = await body(req);
+      if (!allowBytes(who, d.length)) return busy(res);
       if (!d || s.size + d.length > MAX_LOG) return send(res, 413, { error: 'Too much' });
       const msg = { seq: (s.log.length ? s.log[s.log.length - 1].seq : 0) + 1, d };
       s.log.push(msg); s.size += d.length;
@@ -170,6 +213,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && what === 'hi') {
       const d = await body(req);
+      if (!allowBytes(who, d.length)) return busy(res);
       fanout(s, { hi: d });
       return send(res, 200, { ok: true });
     }
@@ -177,11 +221,12 @@ const server = http.createServer(async (req, res) => {
       const after = Number(u.searchParams.get('after')) || 0;
       const past = s.log.filter((x) => x.seq > after);
       if (what === 'm') return send(res, 200, { log: past });
+      if (who.live >= FAIR.live) return busy(res, 'Too many open at once');
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
       for (const x of past) event(res, x);
-      s.live.add(res);
+      s.live.add(res); who.live++;
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
-      req.on('close', () => { clearInterval(ping); s.live.delete(res); });
+      req.on('close', () => { clearInterval(ping); s.live.delete(res); who.live--; who.at = Date.now(); });
       return;
     }
     send(res, 405, { error: 'No' });
