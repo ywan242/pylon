@@ -52,7 +52,10 @@ mkdir -p "$DEST"
 rm -rf "$APP"
 mv "$TMP/x/Pylon.app" "$APP"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || fail "Couldn't sign $APP for this Mac."
+# Signed by Pylon's maker (Developer ID): kept as it is. Otherwise signed here, for this Mac.
+if ! codesign -dv --verbose=2 "$APP" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+  codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || fail "Couldn't sign $APP for this Mac."
+fi
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist" 2>/dev/null || echo "")

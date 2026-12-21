@@ -20,6 +20,18 @@ const newer = (a, b) => { // is version a above b?
 };
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 120000 }, (e) => (e ? reject(e) : resolve())));
 
+// The Apple team that signed an app with Developer ID, or ''. whole: its signature checked first.
+function teamOf(bundle, whole) {
+  return new Promise((resolve) => {
+    const read = () => execFile('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { timeout: 60000 }, (e, out, err) => {
+      const t = String(err || '');
+      resolve(!e && /^Authority=Developer ID Application/m.test(t) ? ((/^TeamIdentifier=(\w+)/m.exec(t) || [])[1] || '') : '');
+    });
+    if (!whole) return read();
+    execFile('/usr/bin/codesign', ['--verify', '--deep', bundle], { timeout: 120000 }, (e) => (e ? resolve('') : read()));
+  });
+}
+
 function setUp({ prompt, feed, changed }) {
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
@@ -93,6 +105,9 @@ function setUp({ prompt, feed, changed }) {
       fs.mkdirSync(path.join(dir, 'x'));
       await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
       if (!fs.existsSync(path.join(dir, 'x', 'Pylon.app', 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
+      // A Pylon signed by its maker takes only a build signed by the same maker, whole.
+      const team = await teamOf(bundle);
+      if (team && (await teamOf(path.join(dir, 'x', 'Pylon.app'), true)) !== team) throw new Error('The download isn’t signed by Pylon’s maker, so it wasn’t installed.');
       fs.rmSync(path.join(dir, 'pylon.tar.xz'), { force: true });
     } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; } // the one waiting, if any, stays
     // A newer one takes the place of the one waiting.
@@ -114,7 +129,8 @@ function setUp({ prompt, feed, changed }) {
       `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`,
       `rm -rf ${q(bundle)} && mv ${q(staged)} ${q(bundle)} || exit 1`,
       `xattr -dr com.apple.quarantine ${q(bundle)} 2>/dev/null`,
-      `codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
+      // Signed by Pylon's maker: kept. Otherwise signed for this Mac, as Apple silicon requires.
+      `codesign -dv --verbose=2 ${q(bundle)} 2>&1 | grep -q '^Authority=Developer ID Application' || codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
       `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ${q(bundle)} >/dev/null 2>&1`,
       reopen ? `open ${q(bundle)}` : '',
       `rm -rf ${q(path.dirname(path.dirname(staged)))}`,

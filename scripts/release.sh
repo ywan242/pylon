@@ -6,8 +6,14 @@
 #                                        and Pylon's own updater fetch
 #
 # Bump "version" in package.json first: Pylon updates itself only to a higher version.
-# The app is the committed code (git HEAD), not what's lying around in this folder. It isn't
-# signed by Apple: install.sh signs it on the Mac it's installed on (see install.sh).
+# The app is the committed code (git HEAD), not what's lying around in this folder.
+#
+# Signed by Apple, when this Mac has a "Developer ID Application" certificate in its keychain and
+# the notary's sign-in saved once as "pylon-notary":
+#   xcrun notarytool store-credentials pylon-notary --apple-id <you> --team-id <team>
+# Then the app is signed and notarized, and there's dist/Pylon.dmg to download from a website.
+# Without them it isn't: install.sh signs it on the Mac it's installed on (see install.sh).
+# PYLON_DEVID=<identity> picks the certificate; PYLON_NOTARY=<profile> another saved sign-in.
 set -euo pipefail
 
 ROOT=${0:A:h:h}
@@ -35,14 +41,36 @@ find "$STAGE/node_modules" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts'
 rm -rf "$STAGE/node_modules/pdfjs-dist/"{legacy,types,image_decoders}
 
 mkdir -p dist
-rm -rf dist/Pylon.app "dist/$ASSET"
-PYLON_APP_SRC="$STAGE" PYLON_ADHOC=1 zsh scripts/make-app.sh "$ROOT/dist" >/dev/null
+rm -rf dist/Pylon.app "dist/$ASSET" dist/Pylon.dmg
+DEVID=${PYLON_DEVID:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
+NOTARY=${PYLON_NOTARY:-pylon-notary}
+if [[ -n $DEVID ]]; then
+  echo "Signing with $DEVID"
+  PYLON_APP_SRC="$STAGE" PYLON_DEVID="$DEVID" zsh scripts/make-app.sh "$ROOT/dist" >/dev/null
+  # Apple's check: usually minutes. The ticket is stapled on, so it opens without the internet too.
+  notarize() {
+    xcrun notarytool submit "$1" --keychain-profile "$NOTARY" --wait --timeout 2h | tee "$STAGE/notary.txt"
+    grep -q 'status: Accepted' "$STAGE/notary.txt" || { echo "Apple didn't accept it: xcrun notarytool log <id> --keychain-profile $NOTARY says why." >&2; exit 1; }
+  }
+  ditto -c -k --keepParent dist/Pylon.app "$STAGE/Pylon.zip"
+  notarize "$STAGE/Pylon.zip"
+  xcrun stapler staple dist/Pylon.app
+  # The download for people: a disk image with the app and Applications to drag it to.
+  mkdir "$STAGE/dmg" && ditto dist/Pylon.app "$STAGE/dmg/Pylon.app" && ln -s /Applications "$STAGE/dmg/Applications"
+  hdiutil create -volname Pylon -srcfolder "$STAGE/dmg" -fs HFS+ -format ULFO -ov dist/Pylon.dmg >/dev/null
+  codesign --force --sign "$DEVID" --timestamp dist/Pylon.dmg
+  notarize dist/Pylon.dmg
+  xcrun stapler staple dist/Pylon.dmg
+else
+  echo "No Developer ID certificate in the keychain: built unsigned (install.sh signs it on each Mac)."
+  PYLON_APP_SRC="$STAGE" PYLON_ADHOC=1 zsh scripts/make-app.sh "$ROOT/dist" >/dev/null
+fi
 # xz: about 90 MB against 160 MB zipped (most of it is Electron, which every Electron app carries).
-XZ_OPT="-9 -T0" tar -C dist -cJf "dist/$ASSET" Pylon.app
+COPYFILE_DISABLE=1 XZ_OPT="-9 -T0" tar --no-xattrs -C dist -cJf "dist/$ASSET" Pylon.app
 echo "Built dist/$ASSET ($(du -h "dist/$ASSET" | cut -f1), Pylon $VERSION)"
 
 if [[ $PUBLISH == --publish ]]; then
-  gh release create "$TAG" "dist/$ASSET" --title "Pylon $VERSION" --notes "Install or update:
+  gh release create "$TAG" "dist/$ASSET" $([[ -f dist/Pylon.dmg ]] && echo dist/Pylon.dmg) --title "Pylon $VERSION" --notes "Install or update:
 
 \`\`\`
 curl -fsSL https://raw.githubusercontent.com/ywan242/pylon/main/install.sh | sh

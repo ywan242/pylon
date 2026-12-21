@@ -80,8 +80,38 @@ done
 # group for passkeys. Otherwise ad hoc (changing the bundle breaks Electron's own signature, and
 # macOS on Apple Silicon won't run it unsigned).
 PROFILE=${PYLON_PROFILE:-$ROOT/.signing/Pylon.provisionprofile}
-[[ -n ${PYLON_ADHOC:-} ]] && PROFILE=/nonexistent # a release is signed on the Mac it's installed on
+[[ -n ${PYLON_ADHOC:-} || -n ${PYLON_DEVID:-} ]] && PROFILE=/nonexistent # a release: signed on the Mac it's installed on, or with Developer ID below
 SIGNED=""
+# A release for others (scripts/release.sh): PYLON_DEVID=<a "Developer ID Application" identity in
+# the keychain>. Everything with code in it is signed from the inside out, with the hardened runtime
+# notarization asks for, and what Electron needs under it (its JavaScript engine writes code as it
+# runs; the microphone, for Talk to Pylon). PYLON_DEVID=- tries the same walk signed for this Mac only.
+if [[ -n ${PYLON_DEVID:-} ]]; then
+  plutil -replace CFBundleIdentifier -string "${PYLON_BUNDLE_ID:-dev.pylonapp.pylon}" "$P"
+  plutil -replace NSMicrophoneUsageDescription -string "Pylon listens while you talk to it, and only then." "$P"
+  cat > "$TMP/devid.entitlements" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+</dict></plist>
+ENT
+  TS=--timestamp; [[ $PYLON_DEVID == - ]] && TS=--timestamp=none
+  sign() { codesign --force --sign "$PYLON_DEVID" $TS --options runtime --entitlements "$TMP/devid.entitlements" "$1" || { echo "Couldn't sign $1." >&2; exit 1; }; }
+  # A link to nothing (a package's command whose package isn't in the app) breaks the signature.
+  find "$R/app/" -type l ! -exec test -e {} \; -delete 2>/dev/null || true
+  # Loose code first (native modules, dylibs, helpers' programs), deepest first; then the bundles.
+  find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.node' -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
+    file -b "$f" | grep -q Mach-O && sign "$f"
+  done
+  find "$APP/Contents" -depth \( -name '*.framework' -o -name '*.app' \) -print0 | while IFS= read -r -d '' b; do sign "$b"; done
+  sign "$APP"
+  codesign --verify --deep --strict "$APP" || { echo "The signature doesn't hold." >&2; exit 1; }
+  SIGNED="Developer ID ($PYLON_DEVID), hardened"
+fi
 if [[ -f $PROFILE ]]; then
   security cms -D -i "$PROFILE" > "$TMP/profile.plist" 2>/dev/null || { echo "Can't read $PROFILE." >&2; exit 1; }
   pval() { plutil -extract "$1" raw -o - "$TMP/profile.plist" 2>/dev/null || true; }
