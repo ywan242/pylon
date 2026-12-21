@@ -225,6 +225,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* A line in the conversation that isn't anyone's words: working, waiting, stopped, done. */
 .cline { color: var(--text-dim); display: flex; align-items: center; gap: 10px; }
 .cline b { color: var(--text); font-weight: var(--w-label); }
+.cline.mine { justify-content: flex-end; } /* how long ago, under your own message */
 .cline .ui-button { flex: none; }
 .cline.wait .ui-button { margin-left: var(--s-1); }
 .cline.meta { color: var(--text-faint); font-size: var(--t-sm); }

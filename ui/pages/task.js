@@ -1069,8 +1069,12 @@ function renderTask() {
   const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
   if ((t.status === 'done' || t.status === 'failed') && !fresh) {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
-    h += `<div class="cline meta"><span>${esc(bits.join(' · '))}${agoHtml ? ' · ' + agoHtml : ''}</span></div>`; // one span: the line's gap isn't between its words
-  } else if (agoHtml && !working && t.status !== 'running') h += `<div class="cline meta">${agoHtml}</div>`;
+    h += `<div class="cline meta"><span>${esc(bits.join(' · '))}${agoHtml && !(t.queue || []).length ? ' · ' + agoHtml : ''}</span></div>`; // one span: the line's gap isn't between its words
+  } else if (agoHtml && !working && t.status !== 'running' && !(t.queue || []).length) {
+    // Its own line (stopped, waiting): on the right when the last message is the user's own.
+    const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
+    h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from ? ' mine' : ''}">${agoHtml}</div>`;
+  }
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
