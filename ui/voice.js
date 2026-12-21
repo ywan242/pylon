@@ -55,10 +55,30 @@
     pc.ontrack = (e) => { V.audio = document.createElement('audio'); V.audio.autoplay = true; V.audio.srcObject = e.streams[0]; document.body.appendChild(V.audio); V.audio.hidden = true; if (V.meter) V.meter.listen(e.streams[0]); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && V.pc === pc) stop(); };
     await pc.setLocalDescription(await pc.createOffer());
+    const through = new Promise((y) => { pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') y(true); }); setTimeout(() => y(false), 10000); });
     const sdp = await api.invoke('voice-start', { sdp: pc.localDescription.sdp, test: !!(o && o.wav) });
     if (!sdp || V.pc !== pc) return false;
     await pc.setRemoteDescription({ type: 'answer', sdp });
+    // It hears them from here on: two rising notes say so, as on the phone (phone/voice.js).
+    if (await through && V.pc === pc) await cue(stream);
     return true;
+  }
+  // The two notes, with the microphone off meanwhile, or the call would hear them.
+  async function cue(stream) {
+    const t = stream.getAudioTracks()[0], c = V.meter && V.meter.ctx;
+    if (!t || !c) return;
+    t.enabled = false;
+    try {
+      if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
+      const at0 = c.currentTime + 0.05;
+      [[660, 0], [990, 0.13]].forEach(([hz, at]) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.value = hz;
+        g.gain.setValueAtTime(0, at0 + at); g.gain.linearRampToValueAtTime(0.25, at0 + at + 0.015); g.gain.exponentialRampToValueAtTime(0.001, at0 + at + 0.32);
+        o.connect(g).connect(c.destination); o.start(at0 + at); o.stop(at0 + at + 0.35);
+      });
+      await new Promise((y) => setTimeout(y, 600));
+    } catch (e) { /* no sound: on without it */ } finally { t.enabled = true; }
   }
   async function stop() {
     stopMedia();

@@ -59,6 +59,7 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   `panel` (hide or show the side panel, or the one beside a task), `workspace`, `close_tab`.
   Tested (15 Dec): "Hide the side panel", "Now hide the page on the right", "Bring the GitHub page
   back beside it", in one call.
+- Once the sound is through, two rising notes say it listens (as on the phone), with the microphone off for them.
 - Nobody speaking and nothing said for two minutes: it turns off and the bar says so.
 - The window asks macOS for the microphone the first time.
 - The sound goes between the phone (or the window) and ChatGPT, past Pylon, so a call can outlive the Pylon behind it: the
