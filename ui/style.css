@@ -272,6 +272,15 @@ body.nostrip #strip { visibility: hidden; }
 .snew { margin-left: 2px; }
 
 /* ---------- Toolbar, website tabs only: the top of the card ---------- */
+#abar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
+#abar[hidden] { display: none; }
+#abar b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#abar .abar-by { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#abar .grow { flex: 1; }
+.abar-c { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text); }
+.abar-c svg { color: var(--dim); }
+.abar-c:hover { background: var(--hover); }
+.abar-c[aria-pressed="true"] { background: var(--pressed, var(--hover)); }
 #bar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
 .navs { display: flex; gap: 2px; }
 .navs .ico { width: 28px; height: 28px; border-radius: 7px; color: var(--dim); }

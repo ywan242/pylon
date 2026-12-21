@@ -6,5 +6,3 @@ main { max-width: 640px; margin: 0 auto; padding: var(--s-5) var(--s-6); display
 #notes li { min-height: 36px; padding: 0 var(--s-3); display: flex; align-items: center; gap: var(--s-2); }
 #notes li .by { color: var(--text-faint); margin-left: auto; font-size: var(--t-sm); }
 #notes li.empty { color: var(--text-faint); }
-form { display: flex; gap: var(--s-2); }
-form .ui-field { flex: 1; }

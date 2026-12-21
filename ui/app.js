@@ -966,7 +966,23 @@ function renderTabs() {
 
 /* ---------- Toolbar ---------- */
 let editing = false;
+// An app someone made: Pylon's bar over its page, its name, who made it, and Comment.
+function renderAppBar() {
+  const t = S.cur, on = !!t && t.kind === 'app';
+  $('abar').hidden = !on;
+  if (!on) return;
+  const ch = $('abarChip');
+  if (t.icon && !NOICON.has(t.icon)) { ch.className = 'chip fav'; ch.style.background = ''; ch.innerHTML = `<img src="${esc(t.icon)}" alt="">`; }
+  else { ch.className = 'chip'; ch.style.background = t.color || ''; ch.style.color = t.fg || '#fff'; ch.textContent = t.letter || ''; }
+  $('abarName').textContent = t.title || '';
+  $('abarBy').textContent = t.by ? `Made by ${t.by}` : '';
+  const c = $('abarComment');
+  c.dataset.tab = t.id;
+  c.setAttribute('aria-pressed', String(!!t.commenting));
+  c.lastChild.textContent = t.commenting ? 'Comment · Esc' : 'Comment';
+}
 function renderBar() {
+  renderAppBar();
   const t = S.cur;
   const web = t && t.kind === 'web';
   $('bar').hidden = !web;
@@ -1257,6 +1273,7 @@ document.addEventListener('click', async (e) => {
   if ((el = unitOf(e.target)) && (e.metaKey || e.shiftKey)) { e.preventDefault(); pickUnit(el, e.shiftKey); return; }
   if (SEL.size && !q('#sideToast')) { SEL.clear(); selAnchor = ''; renderSide(); }
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
+  if ((el = q('#abarComment'))) { e.stopPropagation(); api.invoke('app-comment', el.dataset.tab); return; }
   if ((el = q('#modePill'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: el.dataset.manual === '1' }); return; }
   if ((el = q('#handBack'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: false, back: true }); return; }
   if ((el = q('[data-close]'))) { api.invoke('tab-close', el.dataset.close); return; }

@@ -1630,6 +1630,10 @@ function tabView(t) {
     const cm = catalog ? catalog.mark(wsNow(), cmd) : null;
     Object.assign(v, look({ id: 'app:' + cmd, name: v.title, icon: cm && cm.icon }));
     v.frame = t.wc.appFrame || null;
+    // Pylon's bar over it: who made it, and Comment (to that agent).
+    const P = commentPage(t);
+    v.by = P && P.maker ? taskName(P.maker) : '';
+    v.commenting = !!(t.commentBar && t.commentBar.on);
   }
   else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Set up';
   else if (k === 'task') {
@@ -1740,7 +1744,7 @@ function pageBounds(t) {
   // Home and tasks have no tab row: each is one page (tasks are picked in the left panel).
   // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
   // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
-  const top = (bare(t) ? 0 : STRIP) + (t && kindOf(t) === 'web' ? BAR : 0);
+  const top = (bare(t) ? 0 : STRIP) + (t && (kindOf(t) === 'web' || kindOf(t) === 'app') ? BAR : 0);
   // While the side panel slides, a website (or a task with a page beside it) keeps one width and only
   // moves: laying it out again at every step would stutter.
   const x = sideX();
@@ -6834,7 +6838,8 @@ function commentFull(P, items, pics, to) {
 let commentCode = '';
 const commentOver = new Map(); // app's tab → { t, view, wc }
 function commentOn(wc) {
-  if (!wc || wc.isDestroyed() || !agentBeside(wc).on) return false;
+  if (!wc || wc.isDestroyed()) return false;
+  if (!agentBeside(wc).on && !tabs.all().some((x) => x.wc === wc && kindOf(x) === 'app')) return false;
   if (!commentCode) commentCode = `(() => {${fs.readFileSync(path.join(__dirname, '..', 'ui', 'pages', 'comment.js'), 'utf8')}\n})()`;
   wc.executeJavaScriptInIsolatedWorld(999, [{ code: commentCode }]).catch(() => {});
   const t = tabs.all().find((x) => x.wc === wc);
@@ -6843,7 +6848,7 @@ function commentOn(wc) {
 }
 function commentWrite(t, id) {
   const P = commentPage(t);
-  if (!P || P.kind !== 'app' || !agentBeside(t.wc).on) return false;
+  if (!P || P.kind !== 'app') return false;
   const on = commentOver.get(t.id);
   if (on) { on.wc.focus(); return true; }
   const view = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
@@ -6933,6 +6938,7 @@ function commentBar(wc, b) {
   t.frame = cleanFrame({ title: P.title, meta: 'App', actions: [Object.assign({ id: 'comment', icon: 'comment' }, t.commentBar)] });
   const owner = pane && tabs.get(pane.owner);
   if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
+  if (!t.taskOf) pushState(); // its own tab: Pylon's bar over it says Comment is on
   return true;
 }
 // A page beside an agent's conversation, with both in front.
@@ -8857,6 +8863,7 @@ async function command(cmd, arg) {
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
     case 'conns-ws': return connsWs(arg || {});
     case 'tab-manual': return tabManual(arg);
+    case 'app-comment': { const t = tabs.get(String(arg)); if (t && kindOf(t) === 'app') commentToggle(t); return !!t; }
     case 'conns-ws-check': return connsWsCheck(arg || {});
     case 'update-now': return updater ? updater.updateNow() : { ok: false };
     case 'tab-select': selectTab(arg); return true;

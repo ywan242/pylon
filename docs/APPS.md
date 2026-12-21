@@ -371,8 +371,11 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
   - Accent: `--ember` (Pylon's orange), `--ember-soft`; states: `--ok`, `--bad`.
   - Type: `--fs` (13px), `--mono`.
 - **Width.** It works from 480px wide (beside a task) up to the whole window.
-- **The bar.** Beside a task, the page's name, actions and menus go in the bar (`pylon.frame`). It
-  shows no header of its own.
+- **The bar.** Pylon draws it over the page: the app's name, who made it, and Comment (in its own
+  tab, and beside a task, where its actions and menus go too: `pylon.frame`). The page shows no
+  header of its own.
+- **No forms for making things.** People ask an agent, which calls the app's functions; the page
+  shows the result. Keep only what a person must do by hand (pick, approve, draw).
 - **Dense and plain.** Copy follows Pylon's: clear, short, sentence case, verbs on buttons, no line
   that isn't needed.
 
