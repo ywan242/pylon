@@ -1,5 +1,5 @@
-/* Settings: one page, sections down the right, a list of them on the left. Each group is a card of
-   52px rows (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
+/* Settings: one page, short sections down a 560px column, a list of them on the left. Each group is
+   a card of rows under a small dim head (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
 html { overflow-y: scroll; scroll-behavior: smooth; scroll-padding-top: var(--s-5); }
 body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 100vh; }
 
@@ -8,21 +8,40 @@ body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 1
 .navhead { font-size: var(--t-lg); line-height: 24px; font-weight: var(--w-title); padding: 0 var(--s-2) var(--s-3); }
 #nav a { -webkit-app-region: no-drag; justify-content: space-between; }
 .flag { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); flex: none; }
+.flag.new { background: var(--accent); }
+#nav a.dev { margin-top: var(--s-3); color: var(--text-faint); }
 
 /* Centered beside the list; the scroll bar's 10px, on its right, counts as that side's padding. */
-main { --col: max(var(--page-side), calc((100% + 10px - 720px) / 2)); padding: var(--s-5) calc(var(--col) - 10px) 120px var(--col); }
-main > section { display: flex; flex-direction: column; gap: var(--s-3); }
-main > section + section { margin-top: var(--s-8); }
-main > section:empty { display: none; }
-section h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); }
-.headrow { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-.headrow .ui-button svg { width: 12px; height: 12px; }
-.lead { margin: 0; color: var(--text-dim); max-width: 640px; }
+main { --col: max(var(--page-side), calc((100% + 10px - 560px) / 2)); padding: var(--s-5) calc(var(--col) - 10px) 120px var(--col); }
+main > section, #vaultTop, #vaultMore, #vaultList, .devbody > div { display: flex; flex-direction: column; gap: var(--s-2); }
+#vaultMore { margin-top: var(--s-4); gap: var(--s-4); } #vaultMore[hidden] { display: none; }
+#vaultList, .devbody { gap: var(--s-4); } .devbody { display: flex; flex-direction: column; margin-top: var(--s-2); }
+main > section + section { margin-top: var(--s-6); }
+main > section:empty, .devbody > div:empty { display: none; }
+.ui-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 28px; }
+section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height: 20px; font-weight: var(--w-label); color: var(--text-dim); display: flex; align-items: center; gap: 4px; }
+.ui-section-head .st { font-size: var(--t-sm); color: var(--text-faint); }
+.note { margin: 0 2px; font-size: var(--t-sm); color: var(--text-faint); }
+.note a, .row .d a { color: var(--link); }
+/* What only you can do, and a newer Pylon: on top. */
+.needs .group { box-shadow: var(--e-1), inset 0 0 0 1px var(--line-strong); }
+.needs .row > .ui-dot { margin: 0 3px; flex: none; }
+.ui-dot.new { background: var(--accent); }
+/* An AI: its mark, its name, its state in two words. */
+.aimark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; color: #fff; font: 600 10px/1 var(--font); }
+.row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
+.row .st .ok { color: var(--ok); display: grid; }
+.row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }
+/* For developers: folded at the end. */
+.devfold > summary { list-style: none; cursor: default; } .devfold > summary::-webkit-details-marker { display: none; }
+.devfold > summary h2 { color: var(--text-faint); } .devfold > summary:hover h2 { color: var(--text-dim); }
+.devfold[open] > summary .chev { transform: rotate(90deg); }
+.devbody .ui-section-head h2 { color: var(--text-faint); }
 h3 { margin: var(--s-3) 0 0; font-size: var(--t-base); font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }
 h3 .aside { font-weight: 400; color: var(--text-faint); }
 
 .group { background: var(--bg); box-shadow: var(--e-0); border-radius: var(--r-lg); }
-.row { display: flex; align-items: center; gap: var(--s-4); min-height: 52px; padding: var(--s-2) var(--s-4); }
+.row { display: flex; align-items: center; gap: var(--s-3); min-height: 48px; padding: var(--s-2) 14px; }
 .row + .row, .row + .sub, .sub + .row, .row + .fold, .fold + .row, .fold > .row + .row, .sub + .sub { border-top: 1px solid var(--line); }
 .row .l { flex: 1; min-width: 0; }
 .row .t { font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }

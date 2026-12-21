@@ -600,7 +600,7 @@ function showSource(src) {
   if (ac && ac.kind === 'app' && ac.app === 'builder') { openPage(HOME + '?view=apps'); return; }
   const t = srcDefault(src);
   if (t) tabs.select(t.id);
-  else if (src === 'home') { if (!agentOk || (setupNeeds && !wsAgents(wsNow()).length)) openPage(HOME); else openHome(); }
+  else if (src === 'home') openHome();
   else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'allconns') openPage(HOME + '?view=conns');
   else if (src === 'settings') openSettings('');
@@ -1177,8 +1177,8 @@ function switchWs(id) {
   designChanged();
   for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
   curSrc = 'home'; prevSrc = 'home';
-  // One with no agent yet says how to start, even while Set up has something open.
-  if (wsEmpty(id) && agentOk) startPage(); else showSource('home');
+  // One with no agent yet says how to start.
+  if (wsEmpty(id)) startPage(); else showSource('home');
   pushState();
   return true;
 }
@@ -1637,7 +1637,7 @@ function pylState() {
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     files: shelfSide(act),
-    tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -5483,6 +5483,10 @@ async function checkPath() {
 // images, the tools agents use), in one place for the Set up page and the side panel, which shows
 // Set up only while something is missing. 0 until known, so it doesn't flash on.
 let setupNeeds = 0, setupAt = 0, agentOk = true; // agentOk: the coding agent is signed in
+// What blocks agents until you act, for the number on the gear and the rows on top of Settings:
+// the AI they think with, not installed or signed out. Only that: the rest waits in Settings.
+let settingsNeeds = 0;
+const needsOf = (s) => (s.agent.ok ? 0 : 1);
 async function setupState() {
   const [st, img, br, cli] = await Promise.all([agentStatus(), images.ready(), CHROME.pick().catch(() => null), cliInfo()]);
   const tools = (setup ? setup.list() : []).filter((t) => t.kind === 'tool');
@@ -5499,7 +5503,7 @@ async function setupState() {
   };
   s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
   setupAt = Date.now(); agentOk = s.agent.ok;
-  if (s.needs !== setupNeeds) { setupNeeds = s.needs; pushState(); }
+  if (s.needs !== setupNeeds || needsOf(s) !== settingsNeeds) { setupNeeds = s.needs; settingsNeeds = needsOf(s); pushState(); }
   return s;
 }
 // The tools found: looked at again when Pylon opens and, a minute on, when it comes to the front,
@@ -8285,7 +8289,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (String(a.key).split('.')[0] === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); return r; }
+    case 'settings-set': { if (String(a.key).split('.')[0] === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
@@ -8353,6 +8357,9 @@ async function clearData(what) {
   if (what === 'cache') { for (const ses of stores) await ses.clearCache(); return 'Cleared the cache.'; }
   if (what === 'cookies') { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
   if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
+  // Settings › Privacy: two at once.
+  if (what === 'browsing') { await clearData('storage'); await clearData('cache'); return 'Cleared browsing data.'; }
+  if (what === 'seen') { await clearData('shots'); await clearData('activity'); return 'Cleared what agents saw.'; }
   if (what === 'shots') { fs.rmSync(file('screenshots'), { recursive: true, force: true }); return 'Deleted the screenshots agents took.'; }
   if (what === 'activity') { fs.rmSync(file('activity.jsonl'), { force: true }); return 'Cleared the activity log.'; }
   throw new Error('Nothing called ' + what);
@@ -8535,7 +8542,7 @@ async function command(cmd, arg) {
     case 'device-phone': return devices.phoneStart((x) => send('devices', x)).catch((e) => ({ error: e.message }));
     case 'device-answer': return devices.offerAnswer(!!arg);
     case 'device-offer-end': return devices.offerEnd();
-    case 'keep-awake': settings.set('keepAwake', !!arg); return true;
+    case 'keep-awake': settings.set('keepAwake', !!arg); if (devices) devices.awake(); return true;
     case 'device-join': return devices.join(String(arg || ''), () => send('devices', { wait: true }));
     case 'device-join-end': return devices.joinEnd();
     case 'device-link': return devices.link().then((r) => { if (r.made) clipboard.writeText(r.url); return r; }).catch((e) => ({ error: e.message }));
@@ -9631,9 +9638,8 @@ async function start() {
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
   win.on('focus', () => { giveKeys(tabs && tabs.active); shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
-  // No coding agent signed in: Set up, unless something else was opened meanwhile.
-  const opened = tabs.active;
-  setTimeout(() => checkSetup().then((s) => { const a = assistant(); if (s && !s.agent.ok && a && !a.steps.length && tabs.active === opened && isTask(opened) && param(opened, 'id') === a.id) openPage(HOME); }), 3000);
+  // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
+  setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});
   win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());

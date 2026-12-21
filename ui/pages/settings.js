@@ -32,20 +32,20 @@ const row = (t, d, r, cls) => `<div class="row ${cls || ''}"><div class="l"><div
 const btn = (label, act, data, cls) => `<button class="ui-button ${(cls || '').replace(/\bsmall\b/, '').trim()}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(label)}</button>`;
 const DOT = { ok: 'ok', warn: 'agent', off: 'off' };
 const state = (cls, text) => `<span class="state"><span class="ui-dot ${DOT[cls] || ''}"></span>${esc(text)}</span>`;
-const head = (title, lead) => `<h2>${esc(title)}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}`;
+const head = (title, act) => `<div class="ui-section-head"><h2>${esc(title)}</h2>${act || ''}</div>`;
+// A quiet line under a group.
+const note = (t) => `<p class="note">${t}</p>`;
 const msg = (key) => { const m = S.msg[key]; return m ? `<div class="msg ${m.bad ? 'bad' : 'ok'}">${esc(m.text)}</div>` : ''; };
 
 /* ---------- Appearance ---------- */
+// Page zoom, On opening and Search with are gone from here (20 Dec 2026): their prefs stay, at
+// their defaults, and an agent sets them when asked.
 function renderAppearance() {
   const v = S.s;
   $('appearance').innerHTML = head('Appearance')
     + '<div class="group">'
     + row('Theme', '', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']], v.theme))
-    + row('Text size', 'Pylon’s own text, not websites.', seg('uiText', [['small', 'Small'], ['default', 'Default'], ['large', 'Large']], v.uiText))
-    + row('Design', 'Colors, type and corners for every page and app.', btn('Open', 'look-open'))
-    + row('Page zoom', 'For websites. ⌘+ and ⌘− change one site.', seg('pageZoom', [[90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']], v.pageZoom))
-    + row('On opening', '', seg('restoreTabs', [[true, 'Reopen your tabs'], [false, 'Start fresh']], v.restoreTabs))
-    + row('Search with', '', `<select class="ui-field" data-set-select="search" aria-label="Search with">${S.search.map((x) => `<option value="${x.id}" ${x.id === v.search ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)
+    + row('Text size', '', seg('uiText', [['small', 'Small'], ['default', 'Default'], ['large', 'Large']], v.uiText))
     + '</div>';
 }
 
@@ -62,31 +62,6 @@ ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
   if (L && L.state === 'failed') return `<div class="sub"><div class="msg bad">${esc(L.message)}</div></div>`;
   if (L && L.state === 'done-ok') return `<div class="sub"><div class="msg ok">Signed in.</div></div>`;
   return '';
-}
-
-// One row per agent: its state, and its model and effort. Installing or signing in opens below it,
-// only when it needs that.
-function agentRow(id, a) {
-  const name = AGENT[id];
-  const dot = (cls, why) => `<span class="ui-dot ${DOT[cls] || ''}" title="${esc(why)}"></span>`;
-  let st, line;
-  const inst = (S.setup || []).find((t) => t.id === id) || {};
-  if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) { st = dot('warn', 'Installing'); line = 'Installing…'; }
-  else if (!a.found) { st = dot('off', 'Not installed'); line = 'Not installed'; }
-  else if (!a.auth.signedIn) { st = dot('warn', 'Not signed in'); line = `${esc(a.version)} · not signed in`; }
-  else { st = dot('ok', 'Ready'); line = `${esc(a.version)} · signed in${a.auth.method ? ' with ' + esc(a.auth.method.replace('claude.ai', 'claude.ai')) : ''}`; }
-  const ready = a.found && a.auth.signedIn;
-  let out = `<div class="row agent"><div class="l">${st}<div><div class="t">${esc(name)}</div><div class="d" title="${esc(a.path || '')}">${line}</div></div></div>`
-    + `<div class="r">${a.found ? modelSelects(id) : inst.state === 'installing' ? '' : btn('Install', 'setup-install', { id }, 'primary small')}</div></div>`;
-  if (!a.found) {
-    if (inst.state === 'failed') out += `<div class="sub"><div class="msg bad">${esc(inst.message)}</div></div>`;
-    else if (id === 'antigravity' && a.app && !inst.state) out += '<div class="sub"><div class="msg">Tasks need the Antigravity command line (agy).</div></div>';
-  } else if (!ready && id === 'antigravity') {
-    out += `<div class="sub"><div class="msg">Run <code>agy</code> in Terminal to sign in.</div><div class="codebox">${btn('Copy', 'copy', { text: 'agy' }, 'small')}${btn('Check again', 'check', {}, 'small')}</div></div>`;
-  } else if (!ready || S.login[id] || a.signingIn) {
-    out += (ready ? '' : `<div class="sub"><div class="codebox">${btn('Sign in', 'login', { id }, 'primary small')}</div></div>`) + signInBlock(id, a);
-  }
-  return out;
 }
 
 // Model and effort: menus of what the agent offers. "Default" is what its own setup uses (shown).
@@ -113,91 +88,121 @@ function modelSelects(id) {
   return model + effort;
 }
 
+// The AIs agents think with, by the name people know them by (the tool's own name is under For
+// developers). Google's Antigravity signs in only in Terminal, so it's under For developers too.
+const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Google' };
+const AI_MARK = { claude: '#D97757', codex: '#10A37F', antigravity: '#4285F4' };
+const mark = (id) => `<span class="aimark" style="background:${AI_MARK[id]}">${esc(AI_NAME[id][0])}</span>`;
+const TICK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const word = (t, ok) => `<span class="st">${ok ? `<span class="ok">${TICK}</span>` : ''}${esc(t)}</span>`;
+// One AI: its state in two words, and the one thing to do (Install, Sign in). Signing in opens
+// below it while it's going on.
+function aiState(id) {
+  const a = (S.status || {})[id];
+  const inst = (S.setup || []).find((t) => t.id === id) || {};
+  if (!a) return { words: '…' };
+  if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { words: 'Installing…' };
+  if (!a.found) return { words: 'Not installed', act: btn('Install', 'setup-install', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
+  if (!a.auth.signedIn) return { words: 'Not signed in', act: id === 'antigravity' ? btn('Copy agy', 'copy', { text: 'agy' }, 'small') : btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
+  return { words: 'Signed in', ok: true };
+}
+function aiRow(id) {
+  const x = aiState(id);
+  const L = S.login[id];
+  const busy = L && (L.state === 'starting' || L.state === 'waiting') || ((S.status || {})[id] || {}).signingIn;
+  let h = `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${word(x.words, x.ok)}${busy ? '' : x.act || ''}</div></div>`;
+  if (x.failed) h += `<div class="sub"><div class="msg bad">${esc(x.failed)}</div></div>`;
+  return h + signInBlock(id, (S.status || {})[id] || {});
+}
+// What only you can do so agents can work: the AI they think with installed and signed in. And a
+// newer Pylon, ready. They're on top, one row each with its one button; the gear counts the first
+// kind (src/main.js settingsNeeds) and has a blue dot for the second.
+function renderNeeds() {
+  const id = S.s.agent, x = S.status ? aiState(id) : {}, u = S.about && S.about.update;
+  let h = '';
+  if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Install', 'setup-install', { id }, 'primary small')}</div></div>`;
+  if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">${id === 'antigravity' ? 'Run agy in Terminal to sign in.' : 'Agents wait until you sign in again.'}</div></div><div class="r">${id === 'antigravity' ? btn('Copy agy', 'copy', { text: 'agy' }, 'primary small') : btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
+  if (u && u.ready) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', {}, 'small')}</div></div>`;
+  $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
+  $('flagAi').hidden = !x.need;
+  $('flagAbout').hidden = !(u && u.ready);
+}
 function renderAgents() {
+  renderNeeds();
   const st = S.status;
-  let h = head('Agents');
-  if (!st) { $('agents').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
-  h += '<div class="group">' + row('Coding agent', 'What new agents run on.', seg('agent', [['claude', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], S.s.agent))
-    + agentRow('claude', st.claude) + agentRow('codex', st.codex) + (st.antigravity ? agentRow('antigravity', st.antigravity) : '') + '</div>';
-  // Crew members (pyl crew): other agents a task brings in. They run on Claude Code.
-  if (st.claude && st.claude.found) {
-    const o = (S.status.options || {}).claude || { models: [] };
-    const cur = S.s.crewModel || '';
-    const opt = (v, label) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
-    const listed = !cur || o.models.some((m) => m.id === cur);
-    h += '<div class="group">' + row('Crew members', 'The model for agents a task brings in to debate, review or test its work.',
-      `<select class="ui-field" data-set-select="crewModel" aria-label="Crew members' model">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${listed ? '' : opt(cur, cur)}</select>`)
-      // A Claude Code task's own subagents (its side jobs, run at once): a lighter model by default.
-      + (() => {
-        const sub = S.s.subagentModel || '';
-        const sopt = (v, label) => `<option value="${esc(v)}" ${v === sub ? 'selected' : ''}>${esc(label)}</option>`;
-        const known = !sub || sub === 'task' || o.models.some((m) => m.id === sub);
-        return row('Subagents', 'The default for side jobs a Claude Code task hands out, like reading many files at once. The agent can still pick another for one job.',
-          `<select class="ui-field" data-set-select="subagentModel" aria-label="Subagents' model">${sopt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => sopt(m.id, m.name)).join('')}${sopt('task', 'Same as the task')}${known ? '' : sopt(sub, sub)}</select>`);
-      })() + '</div>';
-  }
-  $('agents').innerHTML = h;
-  const needs = !st[S.s.agent].found || !st[S.s.agent].auth.signedIn;
-  $('flagAgents').hidden = !needs;
+  let h = head('AI');
+  if (!st) { $('ai').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; renderDevAI(); return; }
+  const ids = ['claude', 'codex'].concat(S.s.agent === 'antigravity' ? ['antigravity'] : []);
+  const pick = `<select class="ui-field" data-set-select="agent" aria-label="Agents think with">${ids.map((id) => `<option value="${id}"${id === S.s.agent ? ' selected' : ''}>${esc(AI_NAME[id])}</option>`).join('')}</select>`;
+  h += '<div class="group">' + row('Agents think with', '', pick) + aiRow('claude') + aiRow('codex') + '</div>'
+    + note('Agents work on their own. They come to you only for sign-ins, codes, the vault and servers marked production. Pictures need ChatGPT.');
+  $('ai').innerHTML = h;
+  renderDevAI();
 }
-
-/* ---------- Images ---------- */
-// Pictures come from the coding agents' own sign-ins (src/images.js): no keys.
-const IMG = [['openai', 'OpenAI', 'Codex', 'codex', 'ChatGPT'], ['nanobanana', 'Nano Banana', 'Antigravity', 'antigravity', 'Google']];
-function renderImages() {
-  const R = S.images;
-  let h = head('Images', 'What agents use to make pictures. No keys: Pylon uses your coding agents’ sign-ins, so pictures come out of the plans you already have.');
-  if (!R) { $('images').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
-  h += '<div class="group">' + row('Make images with', 'Automatic picks one that’s signed in.', seg('imageWith', [['auto', 'Automatic'], ['openai', 'OpenAI'], ['nanobanana', 'Nano Banana']], S.s.imageWith));
-  for (const [k, name, via, agent, sign] of IMG) {
-    const r = R[k] || {};
-    const inst = (S.setup || []).find((t) => t.id === agent) || {};
-    const busy = inst.state === 'installing' || inst.state === 'waiting';
-    const cls = r.signedIn ? 'ok' : r.installed || busy ? 'warn' : 'off';
-    const line = r.signedIn ? `Through ${via} · signed in with ${sign}` : busy ? `Installing ${via}…` : r.installed ? `${via} isn’t signed in` : `Needs ${via}, signed in with ${sign}`;
-    const act = r.signedIn || busy ? '' : !r.installed ? btn('Install', 'setup-install', { id: agent }, 'primary small') : btn('Sign in', 'img-signin', { id: agent }, 'primary small');
-    h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${name}</div><div class="d">${line}</div></div></div><div class="r">${act}</div></div>`;
-  }
-  $('images').innerHTML = h + '</div>';
-}
+// Images are made through the AIs' own sign-ins (src/images.js): nothing to set here but which.
+function renderImages() { renderDevAI(); }
 async function loadImages() { S.images = await call('images-ready'); renderImages(); }
 
-/* ---------- Setup ---------- */
+/* ---------- This Mac ---------- */
+function renderMac() {
+  $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>' + note('The screen still sleeps.');
+}
+
+/* ---------- For developers: the AIs' tools, models and the rest ---------- */
+function renderDevAI() {
+  const st = S.status;
+  if (!st) { $('devai').innerHTML = ''; return; }
+  let h = head('Models');
+  const tool = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+  h += '<div class="group">';
+  for (const id of ['claude', 'codex']) {
+    const a = st[id];
+    if (!a || !a.found) continue;
+    h += `<div class="row agent"><div class="l"><div><div class="t">${tool[id]}</div><div class="d" title="${esc(a.path || '')}">${esc(a.version)}${a.auth.signedIn && a.auth.method ? ' · ' + esc(a.auth.method) : ''}</div></div></div><div class="r">${modelSelects(id)}</div></div>`;
+  }
+  // Crew members (pyl crew) and a Claude Code task's own subagents: they run on Claude Code.
+  if (st.claude && st.claude.found) {
+    const o = (st.options || {}).claude || { models: [] };
+    const sel = (key, cur, extra, label) => {
+      const opt = (v, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
+      const known = !cur || cur === 'task' || o.models.some((m) => m.id === cur);
+      return `<select class="ui-field" data-set-select="${key}" aria-label="${label}">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${extra ? opt('task', 'Same as the task') : ''}${known ? '' : opt(cur, cur)}</select>`;
+    };
+    h += row('Crew members', 'Agents a task brings in to debate, review or test.', sel('crewModel', S.s.crewModel || '', false, 'Crew members’ model'))
+      + row('Subagents', 'Side jobs a Claude Code task hands out.', sel('subagentModel', S.s.subagentModel || '', true, 'Subagents’ model'));
+  }
+  const g = st.antigravity;
+  if (g) {
+    const x = aiState('antigravity');
+    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Google (Antigravity)</div><div class="d">Signs in only in Terminal: run <code>agy</code>.</div></div><div class="r">${word(x.words, x.ok)}${x.act || ''}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
+  }
+  h += row('Pictures made with', '', seg('imageWith', [['auto', 'Automatic'], ['openai', 'ChatGPT'], ['nanobanana', 'Google']], S.s.imageWith));
+  h += '</div>';
+  $('devai').innerHTML = h;
+}
+
+/* ---------- Tools ---------- */
 // Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
 function renderSetup() {
   const L = S.setup && S.setup.filter((t) => t.kind === 'tool');
-  let h = head('Tools', 'Tools agents use on this Mac. When an agent installs one, it’s added here, so another Mac sets up the same way.');
+  let h = head('Tools');
   if (!L) { $('setup').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; return; }
   const missing = L.filter((t) => !t.ok && !t.onDemand); // on demand: installed when a task needs one
   const busy = L.find((t) => t.state === 'installing' || t.state === 'waiting');
   h += '<div class="group">';
   if (missing.length) h += row(`${missing.length} tool${missing.length === 1 ? '' : 's'} missing`, missing.some((t) => t.id === 'brew') ? 'Homebrew asks for your Mac’s password once. The rest install without it.' : '',
-    busy ? '' : btn('Install all', 'setup-all', {}, 'primary small'));
-  else h += row('Everything’s installed', '', btn('Check again', 'setup-check', {}, 'small quiet'));
-  for (const t of L) {
+    busy ? '' : btn('Install all', 'setup-all', {}, 'small'));
+  else h += row(`${L.filter((t) => t.ok).length} installed`, 'Agents add the ones they install.', btn(S.toolsAll ? 'Hide' : 'Show all', 'tools-all', {}, 'small quiet') + btn('Check again', 'setup-check', {}, 'small quiet'));
+  if (missing.length || S.toolsAll) for (const t of L) {
     const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
     const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>`
       : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when a task needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
     const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
     h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
   }
-  h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
+  if (missing.length || S.toolsAll) h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
   h += '</div>';
   $('setup').innerHTML = h;
-  $('flagSetup').hidden = !missing.length;
-}
-
-/* ---------- Approval ---------- */
-function renderApproval() {
-  const g = S.s.gate;
-  $('approval').innerHTML = head('Approval', 'Risky steps: delete, pay, refund, send, sudo and changes on production servers. A connection can ask before more on its own page.')
-    + '<div class="group">'
-    + row('Mode for new agents', 'You can change it for each agent.', seg('mode', [['auto', 'Auto'], ['risky', 'Careful'], ['changes', 'Ask']], S.s.mode))
-    + row('Signing in, codes, CAPTCHAs', 'Agents never see these.', '<span class="fixed">Always you</span>')
-    + row('Filling in from your vault, adding or removing connections, triggers', '', '<span class="fixed">Always asks</span>')
-    + '</div><div class="group">'
-    + row('How long agents wait', '', seg('gate.wait', [[5, '5 min'], [30, '30 min'], [120, '2 hours'], [0, 'Until I answer']], g.wait))
-    + '</div>';
 }
 
 /* ---------- Workspaces ---------- */
@@ -205,13 +210,13 @@ function renderApproval() {
 const NEWPLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>';
 function renderWorkspaces() {
   const W = S.ws;
-  let h = `<div class="headrow">${head('Workspaces')}<button class="ui-button" data-act="ws-new">${NEWPLUS}New workspace</button></div>`;
+  let h = head('Workspaces', `<button class="ui-button quiet sm" data-act="ws-new">${NEWPLUS}New workspace</button>`);
   if (!W) { $('workspaces').innerHTML = h; return; }
   h += '<div class="group">' + W.list.map((w) => {
     const cur = w.id === W.cur;
     const name = `<input class="ui-field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
-    const what = `<span class="mono">${esc(tilde(w.folder))}</span> · ${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
-    let r = (cur ? '<span class="ui-badge">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
+    const what = `${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
+    let r = (cur ? '<span class="st">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
   }).join('') + '</div>'
@@ -223,13 +228,14 @@ function renderWorkspaces() {
 // it back (a workspace with the agents archived along with it; an agent with its team).
 function renderArchived() {
   const W = S.ws, A = S.archived || [];
-  let h = head('Archived', 'Nothing in Pylon is deleted. What you archive is kept here as it was.');
+  let h = head('Archived');
+  const after = note('Nothing in Pylon is deleted. What you archive is kept here as it was.');
   const ws = (W && W.archived) || [];
-  if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>'; return; }
+  if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>' + after; return; }
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
   if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.agent ? `Agent · ${esc(t.ws)}` : 'Conversation'} · archived ${esc(when(t.at))}`, t.agent ? btn('Restore', 'task-restore', { id: t.id }, 'small quiet') : btn('Open', 'task-read', { id: t.id }, 'small quiet'))).join('') + '</div>';
-  $('archived').innerHTML = h;
+  $('archived').innerHTML = h + after;
 }
 async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
 async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); loadArchived(); }
@@ -259,15 +265,16 @@ const LAPTOP = '<svg class="dvi" width="16" height="16" viewBox="0 0 16 16" fill
 const lastUsed = (t) => { if (!t) return 'Not used yet'; const d = new Date(t); return `Last used ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { day: 'numeric', month: 'long' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 function renderDevices() {
   const D = S.devices;
-  let h = head('Devices', 'Use one Pylon from several devices. Agents, files and sign-ins stay on the Mac they’re on.');
+  let h = head('Devices');
   if (!D) { $('devices').innerHTML = h; return; }
   const one = (x, kind, sub) => (S.unplug === x.id
-    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.` : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'danger'))
-    : `<div class="row dev">${x.phone ? PHONE : LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id })}</div></div>`);
-  if (D.devices.length) h += `<div class="group">${D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')}</div>`;
-  if (D.homes.length) h += `<div class="group">${D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}`)).join('')}</div>`;
-  h += `<div class="group">${row(D.on ? `Use ${esc(D.mac)}’s Pylon on your phone` : 'Use this Pylon on your phone', 'Shows a QR code to scan. Agents, approvals and what they show.', btn('Show QR code', 'dev-phone'))}${row(D.on ? `Use ${esc(D.mac)}’s Pylon on another Mac` : 'Use this Pylon on another Mac', 'Shows a code to type on the other Mac.', btn('Show code', 'dev-code'))}${row('Use another Mac’s Pylon here', 'Type the code the other Mac shows. Nothing is copied.', btn('Type code', 'dev-type'))}</div>`;
-  if (D.devices.length) h += `<div class="group">${row(D.on ? `Keep ${esc(D.mac)} awake` : 'Keep this Mac awake', 'So your devices can always reach it. Only while it’s plugged in.', toggle('keepAwake', D.awake))}</div>`;
+    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.` : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'small quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'small danger'))
+    : `<div class="row dev">${x.phone ? PHONE : LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id }, 'small quiet')}</div></div>`);
+  h += '<div class="group">' + D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')
+    + D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}`)).join('')
+    + row(D.on ? `Use ${esc(D.mac)}’s Pylon on your phone` : 'Use on your phone', '', btn('Show QR code', 'dev-phone', {}, 'small'))
+    + row(D.on ? `Use ${esc(D.mac)}’s Pylon on another Mac` : 'Use on another Mac', 'Or <a href="#" data-act="dev-type">type a code</a> from one', btn('Show code', 'dev-code', {}, 'small'))
+    + '</div>';
   $('devices').innerHTML = h;
 }
 const loadDevices = async () => { const first = !S.devices; S.devices = await call('devices-state'); renderDevices(); if (first && location.hash === '#devices') $('devices').scrollIntoView(); };
@@ -275,6 +282,7 @@ api.on('devices', () => { loadDevices().catch(() => {}); });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act^="dev-"]');
   if (!b) return;
+  e.preventDefault();
   const a = b.dataset.act;
   if (a === 'dev-code' || a === 'dev-phone' || a === 'dev-type') call('devices-open', a.slice(4));
   else if (a === 'dev-off') { S.unplug = ''; await call(b.dataset.kind === 'home' ? 'devices-forget' : 'devices-disconnect', b.dataset.id); loadDevices(); }
@@ -321,7 +329,7 @@ function renderCli() {
   const open = $('cli').querySelector('details.fold[open]');
   $('cli').innerHTML = h;
   if (open) { const d = $('cli').querySelector('details.fold'); if (d) d.open = true; }
-  $('flagCli').hidden = !!C.onPath;
+  $('flagDev').hidden = !!C.onPath;
 }
 /* ---------- Memos ---------- */
 // Memos: one line for them all; each is on its connection's page. "Show all" lists them here.
@@ -329,7 +337,7 @@ function renderMemos() {
   const M = S.memos;
   let h = head('Memos');
   if (!M) { $('memos').innerHTML = h; return; }
-  if (!M.length) { $('memos').innerHTML = h + '<p class="ui-hint lead">No connections yet.</p>'; return; }
+  if (!M.length) { $('memos').innerHTML = h + '<div class="group">' + row('No memos yet', 'What agents learn about each connection.') + '</div>'; return; }
   const sum = (k) => M.reduce((n, m) => n + (m[k] || 0), 0);
   const fn = sum('functions'), pf = sum('pitfalls');
   h += '<div class="group">' + row(`${M.length} memo${M.length === 1 ? '' : 's'}`, `${fn} function${fn === 1 ? '' : 's'} · ${pf} pitfall${pf === 1 ? '' : 's'}`, btn(S.memosAll ? 'Hide' : 'Show all', 'memos-all', {}, 'small quiet'));
@@ -364,84 +372,78 @@ function vaultForm(kind, item) {
   return h;
 }
 
+const CHEVR = '<span class="chev"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg></span>';
+// One section: Open Vault (everything saved, cards among it) and Offer to save. "Sign in with" is
+// gone from here (20 Dec 2026): Automatic stays, and Chrome is used when a site refuses Pylon.
 function renderVault() {
   const V = S.vault;
   let h = head('Vault');
-  if (!V) { $('vault').innerHTML = h + '<div class="group"><div class="empty">Opening…</div></div>'; return; }
-  if (!V.available) { $('vault').innerHTML = h + '<div class="group"><div class="empty">The vault can’t open without your Mac’s Keychain.</div></div>'; return; }
-  h += '<div class="group">' + row('Offer to save what you type', 'Passwords, cards and addresses.', toggle('vaultOffer', S.s.vaultOffer));
-  if (V.never && V.never.length) h += row('Never offer on', `<div class="chips" style="margin-top:6px">${V.never.map((n) => `<span class="pill">${esc(n)}<button class="ui-button ui-icon-button sm" data-act="never-remove" data-host="${esc(n)}" aria-label="Offer on ${esc(n)} again">×</button></span>`).join('')}</div>`);
-  h += row('Sign in with', 'Automatic: Pylon fills in saved passwords. Otherwise you sign in in Chrome, and Pylon brings the sign-in over.',
-    seg('signInWith', [['auto', 'Automatic'], ['chrome', 'Chrome'], ['pylon', 'Pylon itself']], S.s.signInWith));
-  if ((S.s.chromeSites || []).length) h += row('Always in Chrome', `<div class="chips" style="margin-top:6px">${S.s.chromeSites.map((n) => `<span class="pill">${esc(n)}<button class="ui-button ui-icon-button sm" data-act="chrome-site-remove" data-host="${esc(n)}" aria-label="Try ${esc(n)} in Pylon again">×</button></span>`).join('')}</div>`);
-  h += row('Add', '', `<div class="adds">${ADDABLE.map((k) => btn('+ ' + S.kinds[k].name, 'vault-new', { kind: k }, 'small')).join('')}</div>`);
-  if (S.edit && S.edit.kind && !S.edit.id) h += vaultForm(S.edit.kind, null);
-  h += '</div>';
-  if (!V.items.length && !(S.edit && S.edit.kind)) h += '<p class="ui-hint lead">Nothing saved yet.</p>';
+  if (!V) { $('vaultTop').innerHTML = h + '<div class="group"><div class="empty">Opening…</div></div>'; return; }
+  if (!V.available) { $('vaultTop').innerHTML = h + '<div class="group"><div class="empty">The vault can’t open without your Mac’s Keychain.</div></div>'; return; }
+  const n = V.items.length;
+  $('vaultTop').innerHTML = h + '<div class="group">'
+    + `<div class="row open${S.vaultOpen ? ' on' : ''}" data-act="vault-open" role="button" tabindex="0" aria-expanded="${!!S.vaultOpen}"><div class="l"><div class="t">Open Vault</div><div class="d">Passwords, cards, addresses, keys and notes</div></div><div class="r"><span class="st">${n} saved</span>${CHEVR}</div></div>`
+    + row('Offer to save what you type', '', toggle('vaultOffer', S.s.vaultOffer))
+    + '</div>' + note('Agents never see what’s in it. You say yes each time one is used.');
+  $('vaultMore').hidden = !S.vaultOpen;
+  if (!S.vaultOpen) return;
+  let L = '<div class="group">';
+  if (V.never && V.never.length) L += row('Never offer on', `<div class="chips" style="margin-top:6px">${V.never.map((x) => `<span class="pill">${esc(x)}<button class="ui-button ui-icon-button sm" data-act="never-remove" data-host="${esc(x)}" aria-label="Offer on ${esc(x)} again">×</button></span>`).join('')}</div>`);
+  L += row('Add', '', `<div class="adds">${ADDABLE.map((k) => btn('+ ' + S.kinds[k].name, 'vault-new', { kind: k }, 'small')).join('')}</div>`);
+  if (S.edit && S.edit.kind && !S.edit.id) L += vaultForm(S.edit.kind, null);
+  L += '</div>';
   for (const kind of KIND_ORDER) {
     const items = V.items.filter((i) => i.kind === kind);
     if (!items.length) continue;
-    h += `<h3>${KIND_PLURAL[kind]}<span class="aside">${items.length}</span></h3><div class="group">`;
+    L += `${head(KIND_PLURAL[kind], `<span class="st">${items.length}</span>`)}<div class="group">`;
     for (const i of items) {
       const open = !!S.revealed[i.id];
       const acts = (kind === 'passkey' || kind === 'sshkey' ? '' : btn(open ? 'Hide' : 'Show', open ? 'vault-hide' : 'vault-show', { id: i.id }, 'small quiet') + btn('Edit', 'vault-edit', { id: i.id }, 'small quiet')) + btn('Delete', 'confirm', { key: 'vault:' + i.id }, 'small quiet');
-      h += `<div class="row vitem">${vchip(i)}<div class="l"><div class="t">${esc(i.title)}</div><div class="d">${esc(i.sub)}${i.used ? ` · ${kind === 'passkey' ? 'used' : 'filled'} ${ago(i.used)}` : ''}</div></div><div class="r">${acts}</div></div>`;
+      L += `<div class="row vitem">${vchip(i)}<div class="l"><div class="t">${esc(i.title)}</div><div class="d">${esc(i.sub)}${i.used ? ` · ${kind === 'passkey' ? 'used' : 'filled'} ${ago(i.used)}` : ''}</div></div><div class="r">${acts}</div></div>`;
       if (open && !(S.edit && S.edit.id === i.id)) {
         const f = S.revealed[i.id];
-        h += `<div class="sub"><dl class="reveal">${S.kinds[kind].fields.filter(([k]) => f[k]).map(([k, label]) => `<dt>${esc(label)}</dt><dd>${esc(f[k])}</dd><span>${btn('Copy', 'vault-copy', { id: i.id, field: k }, 'small quiet')}</span>`).join('')}</dl></div>`;
+        L += `<div class="sub"><dl class="reveal">${S.kinds[kind].fields.filter(([k]) => f[k]).map(([k, label]) => `<dt>${esc(label)}</dt><dd>${esc(f[k])}</dd><span>${btn('Copy', 'vault-copy', { id: i.id, field: k }, 'small quiet')}</span>`).join('')}</dl></div>`;
       }
-      if (S.edit && S.edit.id === i.id) h += vaultForm(kind, i);
+      if (S.edit && S.edit.id === i.id) L += vaultForm(kind, i);
     }
-    h += '</div>';
+    L += '</div>';
   }
-  $('vault').innerHTML = h;
+  $('vaultList').innerHTML = L;
 }
 
 
 /* ---------- Privacy ---------- */
 function renderPrivacy() {
   const P = S.privacy;
-  const clear = (what, label, warn) => btn(label, warn ? 'confirm' : 'clear', warn ? { key: 'clear:' + what, label, warn } : { what }, 'small');
+  const clear = (what, label, warn) => btn(label, 'confirm', { key: 'clear:' + what, label: label === 'Clear' ? 'Clear ' + what.replace('browsing', 'browsing data').replace('seen', 'what agents saw') : label, warn }, 'small');
   $('privacy').innerHTML = head('Privacy')
     + '<div class="group">'
-    + row('Website sign-ins', '', clear('cookies', 'Sign out everywhere', 'You’ll sign in to every website again.'))
-    + row('Site data', '', clear('storage', 'Clear site data', 'Sites lose what they saved here.'))
-    + row('Cache', P ? kb(P.cache) : '…', clear('cache', 'Clear cache'))
-    + row('Agent screenshots', P ? `${P.shots.files} file${P.shots.files === 1 ? '' : 's'}, ${kb(P.shots.bytes)}` : '…', clear('shots', 'Delete'))
-    + row('Activity log', P ? `${P.activity} command${P.activity === 1 ? '' : 's'}` : '…', clear('activity', 'Clear log', 'Deletes the log of pyl commands.'))
+    + row('Sign out of every website', '', clear('cookies', 'Sign out', 'You’ll sign in to every website again.'))
+    + row('Browsing data', `Site data and cache${P ? ' · ' + kb(P.cache) : ''}`, clear('browsing', 'Clear', 'Sites lose what they saved here.'))
+    + row('What agents saw', `Screenshots and the activity log${P ? ' · ' + kb(P.shots.bytes) : ''}`, clear('seen', 'Clear', 'Deletes agents’ screenshots and the log of pyl commands.'))
     + '</div>';
 }
 
-// Installed Pylon (install.sh) updates itself; one run from a checkout updates with git pull.
-function updateLine(u) {
-  if (!u) return '';
-  if (!u.installed) return u.checking ? ' · checking for updates…' : u.latest ? ' · up to date' : '';
-  if (u.checking) return ' · checking for updates…';
-  if (u.downloading) return ` · downloading ${esc(u.latest)}…`;
-  if (u.ready) return ` · ${esc(u.ready)} is ready`;
-  if (u.error) return ` · couldn’t check for updates (${esc(u.error)})`;
-  return u.latest ? ' · up to date' : '';
-}
-function updateBtn(u) {
-  // Always there. One click gets the newest: it checks, downloads if needed, and restarts into it.
-  // Checks; updates and restarts only when there's something new.
-  if (!u) return btn('Check for updates', 'update-now', {}, 'small');
-  if (u.checking || u.downloading) return btn(u.downloading ? 'Updating…' : 'Checking…', 'none', {}, 'small');
-  return u.ready ? btn('Update now', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small');
-}
 function renderAbout() {
   const A = S.about;
   if (!A) return;
+  const u = A.update || {};
+  const st = u.downloading ? `Downloading ${esc(u.latest)}…` : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest ? ' · up to date' : ''}`;
+  const b = u.checking || u.downloading ? '' : u.ready ? btn('Restart to update', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
   $('about').innerHTML = head('About') + '<div class="group">'
-    + row('Pylon', `Version ${esc(A.version)} · Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}${updateLine(A.update)}`, updateBtn(A.update))
+    + `<div class="row"><div class="l"><div class="t" title="Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}">Pylon</div></div><div class="r"><span class="st">${st}</span>${b}</div></div>`
+    + '</div>';
+  renderNeeds();
+  // For developers: the design system and the data folder.
+  $('devmore').innerHTML = head('More') + '<div class="group">'
+    + row('Design system', 'Colors, type and corners for every page and app.', btn('Open', 'look-open', {}, 'small quiet'))
     + row('Data folder', `<span class="mono" title="${esc(A.data)}">${esc(tilde(A.data))}</span>`, btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
-    + row('Shortcuts', 'New tab ⌘T · Add a connection ⇧⌘N · Close tab ⌘W · Address ⌘L · Settings ⌘, · Tabs ⌘1–9')
     + '</div>';
 }
 
 function renderAll() {
   if (!S.s) return;
-  renderAppearance(); renderWorkspaces(); renderArchived(); renderSharing(); renderDevices(); renderAgents(); renderImages(); renderSetup(); renderApproval(); renderMemos(); renderCli(); renderVault(); renderPrivacy(); renderAbout();
+  renderAgents(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
 }
 
 /* ---------- Loading ---------- */
@@ -522,6 +524,8 @@ document.addEventListener('click', async (e) => {
     case 'cli-install': { try { S.cli = await call('cli-install', { replace: d.replace === 'true' || d.replace === true }); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
     case 'open-conn': call('open-conn', d.id); break;
     case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
+    case 'tools-all': S.toolsAll = !S.toolsAll; renderSetup(); break;
+    case 'vault-open': S.vaultOpen = !S.vaultOpen; renderVault(); break;
     case 'connect-add': {
       b.disabled = true; b.textContent = 'Adding…';
       const r = await call('connect-add');
@@ -569,8 +573,6 @@ document.addEventListener('click', async (e) => {
     case 'share-paste': await call('share-paste', {}); break;
     case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.id); if (r && !r.ok && r.message) toast(r.message); } break;
-    // Signing in happens where it does for the agent: Codex here, Antigravity in its own command line.
-    case 'img-signin': goTo('agents'); if (d.id === 'codex') { const sb = document.querySelector('[data-act="login"][data-id="codex"]'); if (sb) sb.click(); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
     case 'setup-remove': await call('setup-remove', d.id); await loadSetup(); break;
@@ -641,19 +643,35 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- The section you're in ---------- */
+// Older names (Set up's buttons, a connection's page, pyl) land where those rows are now.
+const MOVED = { agents: 'ai', images: 'ai', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
+const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devai', 'devmore', 'dev']);
 function goTo(section) {
+  section = MOVED[section] || section;
+  if (IN_DEV.has(section)) $('devFold').open = true;
+  if (section === 'vault') { S.vaultOpen = true; renderVault(); }
   const el = $(section);
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (el) { picked = el.closest('main > section') ? el.closest('main > section').id : ''; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); lightNav(); }
 }
-const seen = new IntersectionObserver((entries) => {
-  for (const en of entries) if (en.isIntersecting) for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.s === en.target.id);
-}, { rootMargin: '-10% 0px -80% 0px' });
-for (const s of document.querySelectorAll('main section')) seen.observe(s);
+// The one lit in the list: the last section begun above a fifth of the window (sections grow as
+// they load, so it's worked out on each scroll and resize rather than once).
+// One picked in the list stays lit until you scroll yourself: the last few can't reach the top.
+let picked = '';
+function lightNav() {
+  let on = picked;
+  if (!on) for (const s of document.querySelectorAll('main > section')) if (s.offsetHeight && s.getBoundingClientRect().top <= innerHeight * 0.2) on = s.id;
+  if (on === 'needs' || !on) on = 'ai';
+  for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.s === on);
+}
+addEventListener('scroll', lightNav, { passive: true });
+for (const ev of ['wheel', 'touchmove', 'keydown']) addEventListener(ev, () => { picked = ''; }, { passive: true });
+$('nav').addEventListener('click', (e) => { const a = e.target.closest('a[data-s]'); if (a) { e.preventDefault(); goTo(a.dataset.s); history.replaceState(null, '', '#' + a.dataset.s); } });
+addEventListener('resize', lightNav);
+new ResizeObserver(lightNav).observe(document.querySelector('main'));
 
 /* ---------- What you're typing ---------- */
 // These are drawn again when something changes elsewhere (an agent signs in, a key is saved).
 renderAgents = ui.keeping('agents', renderAgents);
-renderImages = ui.keeping('images', renderImages);
 renderSetup = ui.keeping('setup', renderSetup);
 renderWorkspaces = ui.keeping('workspaces', renderWorkspaces);
 renderSharing = ui.keeping('sharing', renderSharing);
@@ -671,6 +689,8 @@ function prefs(p) {
 }
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
 api.on('gate', () => {});
+// A newer Pylon ready (or gone): About, and the row on top.
+api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); loadImages(); } });
 api.on('vault', () => loadVault());
 api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); renderImages(); });
@@ -690,6 +710,7 @@ api.on('login', (m) => {
   if (m.state === 'done' && m.ok) setTimeout(() => { if (S.login[m.id] && S.login[m.id].state === 'done-ok') { S.login[m.id] = null; renderAgents(); } }, 8000);
 });
 
+$('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
   S.s = g.settings; S.search = g.search; S.kinds = g.kinds;

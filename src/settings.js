@@ -35,7 +35,8 @@ const DEFAULTS = {
   memoryAgents: true,     // agents may add to memory
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
-  keepAwake: false,       // this Mac stays awake for the devices that use it, while plugged in
+  awakeSince1220: true,   // marks settings that already have Keep awake on by default
+  keepAwake: true,        // this Mac stays awake while plugged in, so agents keep working (the screen still sleeps)
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
   unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
@@ -78,6 +79,7 @@ class Settings extends EventEmitter {
     delete this.v.allow; // the rules before modes
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
+    if (!saved.awakeSince1220) { this.v.keepAwake = true; this.v.awakeSince1220 = true; } // on by default now (20 Dec 2026)
     this.v.mode = 'auto'; // no modes any more (20 Dec 2026): Careful and Ask become Auto
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
     this.visits = KEEP.readJson(this.visitsFile, [], KEEP.isList);

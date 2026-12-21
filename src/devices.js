@@ -55,9 +55,9 @@ class Devices extends EventEmitter {
       devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id) })),
       homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
   }
-  // Only while it's plugged in, and something can reach it.
+  // Only while it's plugged in: so agents keep working, and devices can reach it. The screen sleeps.
   awake() {
-    const want = !!this.o.settings.get('keepAwake') && (this.data.devices.length > 0 || !!this.data.link) && !powerMonitor.isOnBatteryPower();
+    const want = !!this.o.settings.get('keepAwake') && !powerMonitor.isOnBatteryPower();
     if (want && this.block === undefined) this.block = powerSaveBlocker.start('prevent-app-suspension');
     else if (!want && this.block !== undefined) { powerSaveBlocker.stop(this.block); this.block = undefined; }
   }
