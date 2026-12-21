@@ -445,7 +445,6 @@ function buildTask() {
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
       <div class="pbody" id="pbody"><div class="paway" id="paway" hidden></div></div>
     </div>
-    <aside class="hookside" id="hookside" hidden></aside>
   </div>`;
   new ResizeObserver(sendPane).observe($('pbody'));
   // The divider: drag it to give the conversation or the panel more room (kept for next time);
@@ -1026,10 +1025,10 @@ function renderTask() {
   const ttl = t.name || t.prompt.split('\n')[0].slice(0, 80), ag = t.kind === 'agent';
   put($('twho'), `<h1 class="ttl"${ag && t.about ? ` title="${esc(t.about)}"` : ''}>${esc(ttl)}</h1>`);
   $('tlinks').hidden = !ag;
-  if (!ag && T.hooks) hooksClose();
-  if (ag) put($('tlinks'), `<button class="ui-button quiet sm" data-act="amem" title="What ${esc(ttl)} keeps">${ICONS.mem}Memory</button>`
-    + `<button class="ui-button quiet sm${T.hooks ? ' on' : ''}" data-act="ahooks" aria-pressed="${!!T.hooks}" title="This agent’s hooks">${ICONS.bolt}Hooks${t.hookCount ? `<span class="n">${t.hookCount}</span>` : ''}</button>`
-    + `<button class="ui-button quiet sm" data-act="afiles" title="Its folder">${ICONS.folder}Files</button>`);
+  // Each opens in the panel beside, as a tab there; lit while it's the one shown.
+  const ownOn = (w) => !!(cur && cur.own === w);
+  const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${title}">${ICONS[icon]}${label}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made'));
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1057,7 +1056,7 @@ function renderTask() {
     clearTimeout(T.tabT);
     if (busy && t.usedAt) T.tabT = setTimeout(() => { if (T.task) renderTask(); }, TAB_LATELY - since + 50);
     const on = cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.own ? `<span class="fic">${ICONS[{ memory: 'mem', hooks: 'bolt', made: 'folder' }[p.own]]}</span>` : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
     { const on = $('ptabs').querySelector('.ptab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // the one in front stays in view
   }
 
@@ -1208,28 +1207,14 @@ function barHtml(cur) {
   return h;
 }
 // Where the page beside it goes, in this page's own coordinates.
-/* ---------- An agent's hooks, beside its conversation ---------- */
-// Hooks takes the panel's place while it's open (the page there steps aside); × or Hooks again closes it.
-function hooksOpen() { T.hooks = { list: null, open: '' }; $('main').querySelector('.tp').classList.add('hooks'); $('hookside').hidden = false; renderTask(); hooksLoad(); sendPane(); }
-function hooksClose() { T.hooks = null; const tp = $('main').querySelector('.tp'); if (tp) tp.classList.remove('hooks'); if ($('hookside')) $('hookside').hidden = true; if (T.task) renderTask(); sendPane(); }
-async function hooksLoad() { if (!T.hooks || !T.id) return; const d = await call('hooks-list', T.id).catch(() => null); if (!T.hooks) return; T.hooks.list = d ? d.list : []; T.hooks.agent = d ? d.agent : ''; hooksDraw(); }
-function hooksDraw() {
-  const H = T.hooks;
-  if (!H) return;
-  const l = H.list || [], name = H.agent || (T.task || {}).name || 'the agent';
-  // When it last came, or for a timer that hasn't yet, when it comes: Today, Tomorrow 8:00.
-  const day = (at) => { const d = new Date(at), n = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), k = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 86400000); return k === 0 ? t : k === 1 ? `Tomorrow ${t}` : k === -1 ? 'Yesterday' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
-  const when = (h) => (h.kind === 'loop' && h.on ? `Round ${h.rounds} of ${h.max}` : !h.on ? 'Off' : h.last ? day(h.last) : h.next ? day(h.next) : 'Never yet');
-  const row = (h) => {
-    const open = H.open === h.id;
-    const from = h.src ? (h.src.watch && h.event !== 'signed_out' ? `${h.src.name}’s watch, ${h.src.watch.every}${h.src.watch.on ? '' : ' (off)'}` : h.src.name) : h.kind === 'time' ? 'Its time' : h.kind === 'loop' ? 'Your finishing a turn' : '';
-    const more = open ? `<div class="hmore">${from ? `<div><span class="k">From</span><span>${esc(from)}</span></div>` : ''}${h.if ? `<div><span class="k">Only if</span><span>${esc(h.if)}</span></div>` : ''}<div><span class="k">Lately</span><span>${h.lately.length ? esc(h.lately.map((x) => clockAt(x.at)).join(', ')) : 'Not yet'}</span></div>${h.event ? `<div><span class="k">Event</span><span class="mono">${esc(h.event)}</span></div>` : ''}${h.src && h.src.kind !== 'app' && h.src.id ? `<div class="hacts"><button class="ui-button sm" data-hconn="${esc(h.src.id)}">Open ${esc(h.src.name)}</button></div>` : ''}</div>` : '';
-    return `<div class="hrow${h.on ? '' : ' off'}${open ? ' open' : ''}"><button class="hmain" data-hrow="${esc(h.id)}" aria-expanded="${open}"><span class="hic">${ICONS[h.kind === 'loop' ? 'loop' : h.kind === 'time' ? 'clock' : 'bolt']}</span><span class="hw"><b>${esc(h.name)}</b><small>Tell me: ${esc(h.tell)}</small></span><span class="hwhen">${esc(when(h))}</span></button><button class="ui-switch" role="switch" data-hookon="${esc(h.id)}" aria-checked="${h.on}" aria-label="${esc(h.name)}"></button>${more}</div>`;
-  };
-  put($('hookside'), `<div class="hkhead"><b>Hooks</b>${l.length ? `<span class="ui-count">${l.length}</span>` : ''}<span class="ui-spacer"></span><button class="ui-button ui-icon-button" data-act="hclose" aria-label="Close" title="Close">${ICONS.x}</button></div>`
-    + `<div class="hbody">${H.list === null ? '' : l.length ? `<div class="hrows">${l.map(row).join('')}</div>` : `<div class="hnone">No hooks yet.</div>`}<p class="hnote">Ask ${esc(name)} to add, change or remove one.</p></div>`);
+/* ---------- An agent's memory, hooks and files, in the panel beside ---------- */
+// Shown already: picked there. Else Pylon opens it beside (agent-open), and it comes as a tab.
+function ownOpen(what) {
+  const p = ((T.task && T.task.pages) || []).find((x) => x.own === what);
+  if (!p) { call('agent-open', { id: T.id, what }); return; }
+  T.pane.pick = p.tab; T.pane.open = true; T.pane.sent = '';
+  renderTask(); sendPane();
 }
-api.on('hooks', () => { if (T.hooks) hooksLoad(); });
 function sendPane() {
   if (FLOAT) return;
   const cur = T.cur;
@@ -1238,7 +1223,7 @@ function sendPane() {
   document.body.style.setProperty('--panew', (open ? Math.round(window.innerWidth - $('left').getBoundingClientRect().right) : 0) + 'px');
   let msg;
   // A picture open large: the panel beside (a view of its own, drawn over this page) steps aside.
-  if (document.querySelector('.picview') || T.hooks) msg = { open: false, tab: '' };
+  if (document.querySelector('.picview')) msg = { open: false, tab: '' };
   else if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
     const r = $('pbody').getBoundingClientRect();
     msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
@@ -1431,9 +1416,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
-  if ((b = el('[data-hookshow]'))) { if (!T.hooks) hooksOpen(); T.hooks.open = b.dataset.hookshow; hooksDraw(); return; }
-  if ((b = el('[data-hookon]'))) { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(on)); call('hook-set', { id: b.dataset.hookon, on }).catch((er) => toast(er.message)).then(hooksLoad); return; }
-  if ((b = el('[data-hrow]'))) { T.hooks.open = T.hooks.open === b.dataset.hrow ? '' : b.dataset.hrow; hooksDraw(); return; }
+  if ((b = el('[data-hookshow]'))) { call('agent-open', { id: T.id, what: 'hooks', open: b.dataset.hookshow }); return; }
   if ((b = el('[data-hconn]'))) { call('open-conn', b.dataset.hconn); return; }
   if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
@@ -1445,10 +1428,9 @@ document.addEventListener('click', async (e) => {
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
   else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
-  else if (act === 'amem') call('agent-open', { id: T.id, what: 'memory' });
-  else if (act === 'afiles') call('agent-open', { id: T.id, what: 'made' });
-  else if (act === 'ahooks') { if (T.hooks) hooksClose(); else hooksOpen(); }
-  else if (act === 'hclose') hooksClose();
+  else if (act === 'amem') ownOpen('memory');
+  else if (act === 'afiles') ownOpen('made');
+  else if (act === 'ahooks') ownOpen('hooks');
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }

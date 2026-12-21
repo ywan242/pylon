@@ -2,6 +2,8 @@
 // A connection's memo as a note: type, and it's saved a moment later. When an agent adds to it,
 // it updates here, unless you're in the middle of typing (then your words win, and are saved).
 const ID = params.get('id');
+// An agent's memory (?agent=<id>), beside its conversation: the same page, the whole file kept as written.
+const AGENT = params.get('agent') || '';
 const M = { saved: '', timer: null, at: 0, head: '' };
 // The file starts with "# <name>"; the page shows the name as its title, so that line is kept aside.
 const split = (t) => { const m = /^# [^\n]*\n+/.exec(t); return m ? [m[0], t.slice(m[0].length)] : ['', t]; };
@@ -9,11 +11,11 @@ const box = $('text');
 
 function status(s) { $('st').textContent = s; }
 async function load() {
-  const d = await call('memo-get', ID);
-  if (!d) { box.value = ''; box.disabled = true; status('This connection was removed.'); return; }
-  document.title = `${d.name} · Memo`;
-  $('name').textContent = `${d.name} · Memo`;
-  $('chip').innerHTML = chipOf(d.look, 24);
+  const d = AGENT ? await call('mem-get', AGENT).catch(() => null) : await call('memo-get', ID);
+  if (!d) { box.value = ''; box.disabled = true; status(AGENT ? 'This agent was removed.' : 'This connection was removed.'); return; }
+  document.title = AGENT ? 'Memory' : `${d.name} · Memo`;
+  $('name').textContent = document.title;
+  $('chip').innerHTML = AGENT ? '' : chipOf(d.look, 24);
   M.at = d.at;
   const typing = document.activeElement === box && box.value !== M.saved;
   if (!typing) {
@@ -22,19 +24,23 @@ async function load() {
     M.head = head;
     // Nothing in it yet but its empty sections: an empty page saying so, not bare headings. What
     // you type goes above the sections, which stay for agents.
-    M.blank = /^(\s*## [^\n]*\s*)*$/.test(body) ? body.trim() : '';
+    M.blank = !AGENT && /^(\s*## [^\n]*\s*)*$/.test(body) ? body.trim() : '';
+    M.full = d.text;
     const shown = M.blank ? '' : body;
     box.value = shown; M.saved = shown;
     if (document.activeElement === box) box.setSelectionRange(pos, pos);
   }
   status(M.at ? 'Changed ' + ago(M.at) : '');
+  if (AGENT) Frame.set({ title: 'Memory', meta: $('st').textContent, actions: [{ id: 'reveal', icon: 'finder', title: 'Show in Finder' }] });
 }
 async function save() {
   clearTimeout(M.timer);
   if (box.value === M.saved) return;
   const text = box.value;
   status('Saving…');
-  await call('memo-set', { id: ID, text: M.head + text + (M.blank && !/^## /m.test(text) ? '\n\n' + M.blank + '\n' : '') });
+  // An agent's: with the text it began from, so what the agent wrote meanwhile is kept too.
+  if (AGENT) { const full = M.head + text; await call('mem-save', { id: AGENT, text: full, base: M.full }); M.full = full; }
+  else await call('memo-set', { id: ID, text: M.head + text + (M.blank && !/^## /m.test(text) ? '\n\n' + M.blank + '\n' : '') });
   M.saved = text;
   M.at = Date.now();
   if (box.value === text) call('unsaved', false).catch(() => {});
@@ -44,7 +50,11 @@ box.addEventListener('input', () => { status('Editing…'); call('unsaved', true
 box.addEventListener('blur', save);
 window.pylonLeave = save; // Pylon waits for it before this page closes
 document.addEventListener('keydown', (e) => { if (e.key === 's' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
-$('file').addEventListener('click', () => call('memo-reveal', ID));
-api.on('memo', (id) => { if (id === ID) load(); });
+const reveal = () => (AGENT ? call('agent-open', { id: AGENT, what: 'memory-reveal' }) : call('memo-reveal', ID));
+$('file').addEventListener('click', reveal);
+Frame.on((id) => { if (id === 'reveal') reveal(); });
+api.on('memo', (id) => { if (!AGENT && id === ID) load(); });
+api.on('notes', (d) => { if (AGENT && d && d.mem === AGENT) load(); });
+if (AGENT) box.placeholder = 'What this agent should remember.';
 setInterval(() => { if (M.at && document.activeElement !== box) status('Changed ' + ago(M.at)); }, 30000);
 load();

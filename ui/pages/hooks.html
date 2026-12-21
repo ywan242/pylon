@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Hooks</title>
+<link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="page.css">
+<style>
+  /* An agent's hooks, in the panel beside its conversation (docs/HOOKS.md): a row each, its switch, what it says. */
+  html, body { height: 100%; }
+  body { background: var(--bg); }
+  .hbody { padding: var(--s-4); display: flex; flex-direction: column; }
+  .hrows { border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .hrow { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-2); padding-right: var(--s-3); }
+  .hrow + .hrow { border-top: 1px solid var(--line); }
+  .hmain { display: flex; align-items: center; gap: var(--s-3); padding: 10px 0 10px var(--s-3); border: 0; background: none; text-align: left; color: inherit; font: inherit; min-width: 0; cursor: default; }
+  .hic { width: 26px; height: 26px; flex: none; border-radius: var(--r-md); background: var(--bg-soft); display: grid; place-items: center; color: var(--text-dim); }
+  .hw { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hw b { font-weight: var(--w-label); }
+  .hw small { color: var(--text-dim); font-size: var(--t-sm); }
+  .hwhen { flex: none; color: var(--text-faint); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+  .hrow.off .hw b, .hrow.off .hw small { color: var(--text-faint); }
+  .hmore { grid-column: 1 / -1; padding: 0 var(--s-3) var(--s-3) calc(var(--s-3) + 26px + var(--s-3)); display: flex; flex-direction: column; gap: 6px; font-size: var(--t-sm); }
+  .hmore > div { display: flex; gap: var(--s-3); }
+  .hmore .k { width: 56px; flex: none; color: var(--text-faint); }
+  .hmore .hacts { margin-top: 4px; }
+  .hmore .mono { font-family: var(--mono); }
+  .hnone { color: var(--text-dim); padding: var(--s-2) 0; }
+  .hnote { color: var(--text-faint); font-size: var(--t-sm); margin: var(--s-3) var(--s-1) 0; }
+  body.framed .pgbar { display: none; } /* beside a conversation the panel's bar has the name */
+</style>
+</head>
+<body>
+<header class="ui-page-head pgbar"><h1 id="name">Hooks</h1><span class="ui-spacer"></span></header>
+<div class="hbody" id="body"></div>
+<script src="ui.js"></script>
+<script src="md.js"></script>
+<script src="common.js"></script>
+<script src="hooks.js"></script>
+</body>
+</html>

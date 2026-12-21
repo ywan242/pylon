@@ -958,6 +958,26 @@ function openFiles(ws, of, open) {
   if ((t.wc.getURL() || t.wanted) !== url) t.go(url); else if (open) t.wc.send('page:files', { open });
   return t;
 }
+// An agent's memory, hooks or files (what) as a tab in the panel beside its conversation, opened there.
+const OWN_TABS = { memory: (x) => `browser://memo/?agent=${encodeURIComponent(x.id)}`, hooks: (x) => `browser://hooks/?for=${encodeURIComponent(x.id)}`,
+  made: (x) => { const c = filesConn() || conns.add({ kind: 'app', app: 'files' }); return `browser://files/?id=${encodeURIComponent(c.id)}&for=${encodeURIComponent(x.id)}&of=${encodeURIComponent(x.id)}`; } };
+function ownBeside(x, what, open) {
+  const url = OWN_TABS[what](x) + (open ? `&open=${encodeURIComponent(open)}` : ''); // a hook to open, from its message
+  let t = tabs.all().find((y) => !y.wc.isDestroyed() && y.ownOf === x.id && y.ownWhat === what);
+  if (!t) { t = tabs.open(url, { activate: false }); t.ownOf = x.id; t.ownWhat = what; } else if (open) t.go(url);
+  t.taskOf = x.id;
+  pushState();
+  sendPages('tasks', null);
+  setTimeout(() => beside(t, x.id), 300);
+  return t;
+}
+// An agent's memory changes on disk (it writes it itself): its page beside is told.
+const memOurs = new Map(), memWatched = new Set();
+function memWatch(p, id) {
+  if (memWatched.has(p)) return;
+  memWatched.add(p);
+  fs.watchFile(p, { interval: 1500 }, (cur, prev) => { if (cur.mtimeMs !== prev.mtimeMs && memOurs.get(p) !== cur.mtimeMs) sendPages('notes', { mem: id }); });
+}
 const agentFiles = (id) => { const t = conns.task(String(id || '')); if (!t) return false; openFiles(wsOfTask(t), t.id); return true; };
 const shelfUrl = (x, task) => {
   if (x.kind === 'shown') return fileUrl(x.task, x.item.slice(x.task.length + 1));
@@ -1453,7 +1473,7 @@ function taskPages(task) {
       let m;
       while ((m = re.exec(ran(st.cmd)))) { const r = TB.notes.resolve(m[1] || m[2] || m[3]); if (r) noteAt[r] = Math.max(noteAt[r] || 0, st.at || 0); if (r && !rels.includes(r)) rels.push(r); }
     }
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && !x.ownOf && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
   }
   for (const rel of rels) {
     if (shut('note:' + rel, noteAt[rel])) continue;
@@ -1480,7 +1500,7 @@ function taskPages(task) {
     let at = dests[0] || [];
     for (const d of dests) { let i = 0; while (i < at.length && at[i] === d[i]) i++; at = at.slice(0, i); }
     const base = `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}`;
-    let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted || '').startsWith(base));
+    let x = tabs.all().find((y) => !y.wc.isDestroyed() && !y.ownOf && (y.wc.getURL() || y.wanted || '').startsWith(base));
     if (!x) { x = tabs.open(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''), { activate: false }); x.taskOf = task.id; }
     pages.push(Object.assign({ key: 'files', tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
   }
@@ -1567,11 +1587,19 @@ function taskPages(task) {
   }
   // A design, note or sheet of another workspace, opened from a message's card.
   for (const x of tabs.all()) {
-    const k = !x.wc.isDestroyed() && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
+    const k = !x.wc.isDestroyed() && !x.ownOf && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
     if (!k) continue;
     const c = k === 'design' ? designsConn() : k === 'note' ? notesConn() : k === 'dashboard' ? dashboardsConn() : sheetsConn();
     const name = k === 'dashboard' ? (() => { try { return bundle(pageWs(x)).dashboards.meta(param(x, 'd')).title; } catch (e) { return param(x, 'd'); } })() : k === 'design' ? (() => { try { return THINGS.store('design', pageWs(x)).meta(param(x, 'd')).title; } catch (e) { return param(x, 'd'); } })() : path.basename(param(x, k === 'note' ? 'f' : 'sheet')).replace(/\.[^.]+$/, '');
     pages.push(Object.assign({ key: awayKey(k, pageWs(x), param(x, k === 'note' ? 'f' : k === 'sheet' ? 'sheet' : 'd')) || 'tab:' + x.id, tab: x.id, kind: k, conn: '', name, title: `${name} · ${workspaces.of(pageWs(x)).name}` }, c ? look(c) : {}));
+  }
+  // Its memory, hooks and files, opened from its header.
+  for (const what of ['memory', 'hooks', 'made']) {
+    const x = tabs.all().find((y) => !y.wc.isDestroyed() && y.ownOf === task.id && y.ownWhat === what);
+    if (!x) continue;
+    const name = what === 'memory' ? 'Memory' : what === 'hooks' ? 'Hooks' : 'Files';
+    const c = what === 'made' ? filesConn() : null;
+    pages.push(Object.assign({ key: 'tab:' + x.id, tab: x.id, kind: what === 'made' ? 'files' : what === 'memory' ? 'memo' : 'hooks', conn: '', name, title: name, own: what }, c ? look(c) : {}));
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
@@ -1618,7 +1646,8 @@ function tabView(t) {
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
   else if (k === 'away') v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website';
   else if (k === 'term') v.title = 'Terminal';
-  else if (k === 'memo') v.title = 'Memo';
+  else if (k === 'memo') v.title = param(t, 'agent') ? 'Memory' : 'Memo';
+  else if (k === 'hooks') v.title = 'Hooks';
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
@@ -8061,8 +8090,31 @@ async function pageCommand(t, cmd, arg) {
     case 'agent-open': {
       const x = conns.task(String((a && a.id) || ''));
       if (!x || (x.kind !== 'agent' && (a.what !== 'files' || !x.folder))) return false;
+      // Its memory, hooks and files: in the panel beside its conversation, each a tab there.
+      if (['memory', 'hooks', 'made'].includes(a.what) && x.kind === 'agent') { agentSystem(x); ownBeside(x, a.what, a.open ? String(a.open) : ''); return true; }
+      if (a.what === 'memory-reveal') { shell.showItemInFolder(agentMemPath(x)); return true; }
       if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else if (a.what === 'made') agentFiles(x.id); else openOwn(pylon.taskDir(x.id));
       return true;
+    }
+    // An agent's memory, beside it (memo.js with ?agent=).
+    case 'mem-get': {
+      const x = conns.task(String(a || ''));
+      if (!x || x.kind !== 'agent') return null;
+      agentSystem(x);
+      const p = agentMemPath(x);
+      memWatch(p, x.id);
+      try { const st = fs.statSync(p); return { rel: 'Memory.md', title: 'Memory', text: fs.readFileSync(p, 'utf8'), at: st.mtimeMs, by: memOurs.get(p) === st.mtimeMs ? 'You' : taskName(x), ws: wsOfTask(x), locked: '' }; } catch (e) { return null; }
+    }
+    case 'mem-save': {
+      const x = conns.task(String(a.id || ''));
+      if (!x || x.kind !== 'agent') throw new Error('That agent isn’t there any more.');
+      const p = agentMemPath(x), text = String(a.text || ''), base = a.base === undefined ? null : String(a.base);
+      let now = null;
+      try { now = fs.readFileSync(p, 'utf8'); } catch (e) { /* new */ }
+      // What its agent wrote meanwhile is kept: the two are put together, as a note's are.
+      const out = base === null || now === null || now === base || now === text ? text : mergeText(base, text, now).text;
+      if (out !== now) { fs.writeFileSync(p, out); memOurs.set(p, fs.statSync(p).mtimeMs); }
+      return { at: Date.now() };
     }
     // The panel's frame (docs/PANEL.md). A page says what its bar shows; the task page draws it, and
     // what's pressed there goes back to the page. Menus are the app's own, so they show over the page.
@@ -9415,7 +9467,7 @@ function saveSession() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const list = tabs.all().map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
-      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file)\//.test(x.url));
+      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);
