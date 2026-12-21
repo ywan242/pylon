@@ -100,7 +100,7 @@ class Notes extends EventEmitter {
     this.gone.delete(rel);
     this.ours.set(rel, Date.now());
     Object.assign(m, { by: by || YOU, at: Date.now() });
-    if (by && by !== YOU) m.agent = true;
+    if (by && by !== YOU) { m.agent = true; m.lastAgent = by; } // the last agent's stays when you type: comments go to it
     this.saveMeta();
     this.known.add(rel);
     this.emit('change', rel);
@@ -182,7 +182,7 @@ class Notes extends EventEmitter {
             const now = this.editing && this.editing.until > Date.now() ? this.editing : null, ed = now ? now.who : '';
             if (!mt && this.known.delete(rel)) this.happened('note.deleted', rel, ed || 'Outside Pylon', now, undefined, true);
             if (mt && mt - ours > 1500) {
-              if (ed) Object.assign(this.info(rel), { by: ed, at: mt, agent: true });
+              if (ed) Object.assign(this.info(rel), { by: ed, at: mt, agent: true, lastAgent: ed });
               else this.info(rel).outside = mt;
               let text;
               try { text = fs.readFileSync(path.join(this.dir, rel), 'utf8'); } catch (e) { /* gone */ }

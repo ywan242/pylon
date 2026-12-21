@@ -6751,7 +6751,7 @@ function ownPage(t, k) {
     const title = path.basename(rel, '.md');
     return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
       how: `pyl notes read ${shq(title)} gives it as Markdown; pyl notes edit ${shq(title)} (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
-      maker: byName(B.notes.info(rel).by) || first() };
+      maker: byName(B.notes.info(rel).by) || byName(B.notes.info(rel).lastAgent) || first() }; // typing by you keeps it the agent's
   }
   const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
   if (book) {
@@ -6759,7 +6759,7 @@ function ownPage(t, k) {
     const m = (B.sheets && B.sheets.meta && B.sheets.meta.books && B.sheets.meta.books[f]) || {};
     return { key: 'sheet:' + f, kind: 'sheet', item: f, B, t, title, what: 'sheet', where: 'in the sheet',
       how: `pyl sheet read ${shq(title)} shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
-      maker: byName(m.by) || first() };
+      maker: byName(m.by) || byName(m.lastAgent) || first() };
   }
   const o = OWN_PAGES[k];
   if (!o) return null;

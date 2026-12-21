@@ -760,7 +760,12 @@ class Sheets extends EventEmitter {
     return out.sort((a, b) => b.at - a.at);
   }
   known(p) { return path.dirname(p) === this.dir || !!this.meta.books[p]; }
-  remember(p, o) { this.meta.books[p] = Object.assign(this.meta.books[p] || {}, o || {}); this.saveMeta(); }
+  remember(p, o) {
+    o = Object.assign({}, o || {});
+    // The last agent that changed it stays when you type: comments on it go to that agent.
+    if (o.by && o.by !== YOU && o.by !== 'Outside Pylon') o.lastAgent = o.by;
+    this.meta.books[p] = Object.assign(this.meta.books[p] || {}, o); this.saveMeta();
+  }
   // A new sheet in ~/Pylon/Sheets: empty, or from rows (a 2-D array), or a copy of a file.
   async create(name, o) {
     o = o || {};
