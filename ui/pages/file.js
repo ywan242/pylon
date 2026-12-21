@@ -24,14 +24,15 @@ const view = $('view');
 const meta = (extra) => { $('fmeta').textContent = [info ? size(info.size) : '', extra].filter(Boolean).join(' · '); frame(); };
 // Beside a task, its header is the panel's bar (docs/PANEL.md).
 function frame() {
+  // Comment (a sheet), and … with what takes it out of Pylon: Export as …, Show in Finder.
+  const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` }));
   Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
-    ...(canReload ? [{ id: 'reload', icon: 'reload', title: 'Reload' }] : []),
-    { id: 'reveal', icon: 'finder', title: 'Show in Finder' },
-    ...(exportsOf().length ? [{ id: 'export', label: 'Export', menu: exportsOf().map((x) => ({ id: 'x:' + x.id, label: x.hint && x.hint[0] === '.' ? `${x.label} (${x.hint})` : x.hint ? `${x.label}, ${x.hint}` : x.label })) }] : []),
+    ...(CM && editor && fsheet ? [{ id: 'comment', icon: 'comment', label: 'Comment', on: !!CM.mode }] : []),
+    { id: 'more', icon: 'more', title: 'More', menu: [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), { id: 'reveal', label: 'Show in Finder' }] },
   ] });
-  $('export').hidden = !exportsOf().length;
+  $('export').hidden = true; // Export is in …
 }
-Frame.on((id) => { if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); });
+Frame.on((id) => { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); });
 // What it exports to: a spreadsheet as Excel, CSV, TSV or PDF; a picture as PNG, JPEG, HEIC, TIFF or PDF.
 const PIC_EXPORT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
 function exportsOf() {
@@ -167,7 +168,8 @@ document.addEventListener('click', (e) => {
   let b;
   if ((b = el('#export'))) { popMenu(b, exportsOf(), exportAs); return; }
   if ((b = el('#more'))) {
-    window.ui.menu(b, [...(canReload ? [{ label: 'Reload', run: () => render() }] : []), { label: 'Show in Finder', run: () => fileAct('reveal') }]);
+    const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ label: `Export as ${x.label}`, run: () => exportAs(x.id) }));
+    window.ui.menu(b, [...(canReload ? [{ label: 'Reload', run: () => render() }, 'sep'] : []), ...ex, ...(ex.length ? ['sep'] : []), { label: 'Show in Finder', run: () => fileAct('reveal') }]);
     return;
   }
   if (el('[data-reveal]')) { fileAct('reveal'); return; }
@@ -188,3 +190,5 @@ async function showParts() {
   if (c) requestAnimationFrame(() => c.scrollIntoView({ block: 'start' }));
 }
 render();
+// Comment on a sheet opened by its path (?sheet=): a cell; it goes to the agent that last changed it.
+var CM = fsheet && typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'sheet:' + fsheet, part: (el, x, y) => (editor && editor.partAt ? editor.partAt(x, y) : null), typed: () => true }) : null;
