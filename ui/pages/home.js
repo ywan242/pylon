@@ -1,15 +1,14 @@
 'use strict';
 // Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
-// missing). With ?view=apps it's Apps: search, yours, more to get;
+// missing). With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it;
 // with ?view=conns, Connections: all of them in the table.
 let S = null, X = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
 
 const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
-const H = { tab: 'yours', cat: '', q: '' };
+const H = { q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
-const catOf = (a) => (a.isTool ? 'Tools' : a.userApp ? (a.shared ? 'Shared with you' : 'Made by you') : 'Pylon’s');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
 // several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
 const head = (title, extra, all) => {
@@ -22,10 +21,6 @@ const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><c
 const iconOf = (c, size) => chipOf(c && size < 28 && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c, size);
 const waitNote = (a) => (a.state === 'needs' ? a.stateNote || 'Needs you' : '');
 const KIND_WORD = { web: 'Website', api: 'API', ssh: 'SSH' };
-function card(a, action) {
-  const note = waitNote(a);
-  return `<div class="ui-card appc${a.kind === 'app' ? ' open' : ''}" ${a.kind === 'app' ? `data-conn="${esc(a.id)}" role="button" tabindex="0"` : ''}>${iconOf(a, 40)}<div class="appcol"><span class="an">${esc(a.name)}</span>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ''}${note ? `<span class="wait"><span class="ui-dot agent"></span>${esc(note)}</span>` : ''}</div>${action}</div>`;
-}
 
 function render() {
   if (!S) return;
@@ -322,52 +317,46 @@ document.addEventListener('drop', (e) => {
 document.addEventListener('dragend', () => { if (!DRAG) return; DRAG = null; painted = ''; render(); });
 
 // A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
-const toolCard = (t) => `<div class="ui-card appc tool">${iconOf(t, 40)}<div class="appcol"><span class="an">${esc(t.name)} <span class="ui-badge">Tool</span></span>${t.about ? `<span class="ab">${esc(t.about)}</span>` : ''}<span class="ab mono">Agents use it: pyl ${esc(t.cmd)}</span></div></div>`;
 // Apps: yours (and tools), and more to get.
+// Apps: two groups of rows, Pylon's and the ones made for you, each saying what's in it. No bar,
+// tabs or search: the left panel already says Apps, and agents make and change apps when asked.
+let G = null; // apps-glance: what's in each of Pylon's apps
+const CHEVR = '<svg class="go" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+const PYLONS = ['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards'];
+function glanceOf(a) {
+  const g = (G || {})[a.id];
+  if (!g) return { line: a.about || '', st: '' };
+  const st = a.id === 'calendar' ? (g.n ? `${g.n} this week` : '') : g.n ? [g.n, g.at ? ago(g.at).replace('just now', 'now') : ''].filter(Boolean).join(' · ') : '';
+  return { line: g.line || a.about || '', st };
+}
+function appRow(a) {
+  const tool = a.isTool, g = tool ? { line: `${a.about ? a.about + ' · ' : ''}agents use it: pyl ${a.cmd}`, st: '' } : a.userApp ? { line: [a.about, a.shared ? 'shared with you' : a.by ? `made by ${a.by}` : ''].filter(Boolean).join(' · '), st: a.usedAt || a.created ? ago(a.usedAt || a.created) : '' } : glanceOf(a);
+  const note = waitNote(a);
+  return `<div class="ui-row arow"${tool ? '' : ` data-conn="${esc(a.id)}" role="button" tabindex="0"`}>${iconOf(a, 28)}<span class="ui-name"><b>${esc(a.name)}</b><small>${note ? `<span class="ui-dot agent"></span>${esc(note)}` : esc(g.line)}</small></span><span class="st">${esc(g.st)}</span>${tool ? '' : CHEVR}</div>`;
+}
 function renderApps() {
-  const more = (X && X.apps) || [];
-  if (H.tab === 'more' && !more.length) H.tab = 'yours';
-  const tools = (S.tools || []).map((t) => Object.assign({ isTool: true }, t));
-  const list = H.tab === 'more' ? more : apps().concat(tools);
-  const cats = [...new Set(list.map((a) => (H.tab === 'more' ? a.cat : catOf(a))).filter(Boolean))];
-  if (H.cat && !cats.includes(H.cat)) H.cat = '';
-  const q = H.q.trim().toLowerCase();
-  const shown = list.filter((a) => (!H.cat || (H.tab === 'more' ? a.cat : catOf(a)) === H.cat) && (!q || (a.name + ' ' + (a.about || '')).toLowerCase().includes(q)));
-  let h = appsHead(more);
-  if (cats.length > 1) h += `<div class="abar"><div class="ui-tabs cats">${[''].concat(cats).map((c) => `<button class="${H.cat === c ? 'on' : ''}" aria-pressed="${H.cat === c}" data-cat="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div></div>`;
-  h += shown.length ? `<div class="agrid">${shown.map((a) => (H.tab === 'more'
-    ? card(a, `<button class="ui-button sm" data-app="${esc(a.id)}">Get</button>`)
-    : a.isTool ? toolCard(a)
-    : card(a, ''))).join('')}</div>`
-    : `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg><h2>${q ? 'No apps match' : 'No apps yet'}</h2>${q ? '<p>Try other words.</p>' : ''}</div>`;
-  paint(h + '</div>');
+  if (!G) { G = {}; call('apps-glance').then((g) => { G = g || {}; painted = ''; render(); }).catch(() => {}); }
+  const all = apps(), tools = (S.tools || []).map((t) => Object.assign({ isTool: true }, t));
+  const pylons = PYLONS.map((id) => all.find((a) => a.id === id && !a.userApp)).filter(Boolean).concat(all.filter((a) => !a.userApp && !PYLONS.includes(a.id)));
+  const made = all.filter((a) => a.userApp).concat(tools);
+  const group = (title, l) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2></div><div class="ui-rows apps">${l.map(appRow).join('')}</div></section>` : '');
+  paint(`<div class="hbody acol">${group('Pylon’s', pylons)}${group('Made for you', made)}<p class="ui-hint anote">Ask any agent for a new app, or a change to one.</p></div>`);
 }
-// The header (search) and the tabs: Yours, Get more. An app is made or changed in a task, as
-// anything else is: there's no builder of its own.
-function appsHead(more) {
-  const tabs = [['yours', 'Yours', apps().length + (S.tools || []).length]].concat(more.length ? [['more', 'Get more', more.length]] : []);
-  return head('Apps', `<label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="aq" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label>`)
-    + `<div class="hbody">${tabs.length > 1 ? `<div class="abar"><div class="ui-seg" role="tablist">${tabs.map(([k, l, n]) => `<button role="tab" aria-selected="${H.tab === k}" class="${H.tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>`).join('')}</div></div>` : ''}`;
-}
+// What's in the apps changes as agents work: looked at again when Pylon says something changed.
+function glanceAgain() { if (VIEW === 'apps' && G) call('apps-glance').then((g) => { G = g || {}; render(); }).catch(() => {}); }
 // Only when something changed: the keyboard stays on the row it's on, and hover doesn't flicker.
 let painted = '';
 function paint(h) {
   if (painted === h) return;
   painted = h;
-  const had = ['aq', 'cq'].find((id) => document.activeElement && document.activeElement.id === id), at = had && [$(had).selectionStart, $(had).selectionEnd];
+  const had = ['cq'].find((id) => document.activeElement && document.activeElement.id === id), at = had && [$(had).selectionStart, $(had).selectionEnd];
   $('main').innerHTML = h;
   edges();
   if (had && $(had)) { const i = $(had); i.focus(); i.setSelectionRange(...at); }
 }
-document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .appc[data-conn]')) { e.preventDefault(); e.target.click(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'aq' || e.target.id === 'cq') { H.q = e.target.value; render(); } });
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .arow[data-conn]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'cq') { H.q = e.target.value; render(); } });
 document.addEventListener('click', (e) => {
-  const ap = e.target.closest('[data-app]');
-  if (ap) { call('app-add', ap.dataset.app); return; }
-  const tb = e.target.closest('[data-tab]');
-  if (tb) { H.tab = tb.dataset.tab; H.cat = ''; render(); return; }
-  const ct = e.target.closest('[data-cat]');
-  if (ct) { H.cat = ct.dataset.cat; render(); return; }
   const wb = e.target.closest('.cws');
   if (wb && !SEL.size) { wsPick(wb); return; }
   const go = e.target.closest('[data-go]');
@@ -399,15 +388,15 @@ document.addEventListener('click', (e) => {
   if (act === 'allconns') call('show-src', 'allconns');
   if (act === 'loose') call('show-src', 'loose');
 });
-// Apps shown: typing searches.
-const toSearch = () => { if ($('aq') && (!document.activeElement || document.activeElement === document.body)) $('aq').focus(); };
+// Connections shown: typing searches.
+const toSearch = () => { if ($('cq') && (!document.activeElement || document.activeElement === document.body)) $('cq').focus(); };
 window.addEventListener('focus', toSearch);
 let soon = null, lastX = 0;
 // The table's extra facts, again after changes: at most every few seconds while agents work.
 const refresh = () => { clearTimeout(soon); soon = setTimeout(async () => { lastX = Date.now(); X = await call('home-extra'); render(); }, Math.max(300, 4000 - (Date.now() - lastX))); };
 api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); refresh(); });
 api.on('memo', refresh);
-api.on('tasks', refresh);
+api.on('tasks', () => { refresh(); glanceAgain(); });
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); X = await call('home-extra'); render(); })();
 if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

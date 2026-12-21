@@ -8067,6 +8067,25 @@ async function pageCommand(t, cmd, arg) {
     // Notes: the app's pages.
     // Files: the app's page.
     // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
+    // Apps: a line on what's in each of Pylon's apps (how many, the latest few, when), for its row.
+    case 'apps-glance': {
+      const names = (l, k) => l.slice(0, 3).map((x) => x[k]).filter(Boolean).join(', ');
+      const g = {};
+      try { const l = notes.list().sort((x, y) => y.at - x.at); g.notes = { n: l.length, at: l[0] ? l[0].at : 0, line: names(l, 'title') }; } catch (e) { /* none */ }
+      try { const l = sheets ? sheets.list() : []; g.sheets = { n: l.length, at: l[0] ? l[0].at : 0, line: names(l, 'name') }; } catch (e) { /* none */ }
+      try { const l = designs.list(); g.designs = { n: l.length, at: l[0] ? l[0].at : 0, line: names(l, 'title') }; } catch (e) { /* none */ }
+      try {
+        const l = dashboards.list(), fresh = l.find((d) => d.fresh);
+        g.dashboards = { n: l.length, at: l[0] ? l[0].at : 0, line: fresh ? `${fresh.title}: ${fresh.fresh} new ${fresh.fresh === 1 ? 'tile' : 'tiles'} to keep` : names(l, 'title') };
+      } catch (e) { /* none */ }
+      try { const r = files ? files.list('') : null; if (r) g.files = { n: r.folders.length + r.files.length, at: Math.max(0, ...r.folders.map((f) => f.updated || 0), ...r.files.map((f) => f.mtime || 0)), line: r.folders.map((f) => f.name).slice(0, 3).join(', ') || names(r.files, 'name') }; } catch (e) { /* none */ }
+      try {
+        const now = new Date(), week = calendar.occurrences(now, new Date(now.getTime() + 7 * 86400000)).sort((x, y) => x.start - y.start);
+        const next = week[0];
+        g.calendar = { n: week.length, week: true, line: next ? `Next: ${next.entry.title}, ${next.start.toLocaleDateString('en-US', { weekday: 'long' })}${next.entry.allDay ? '' : ' ' + next.start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '' };
+      } catch (e) { /* none */ }
+      return g;
+    }
     case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
     case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
     case 'sheets-new': { const ws = wsNow(), b = await sheets.create(String((a && a.name) || 'Untitled sheet'), { by: 'You' }); madeBy().gone(madeKey('sheet', ws, path.basename(b.file))); return { file: b.file }; }
