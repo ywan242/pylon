@@ -55,8 +55,8 @@ body { min-height: 100vh; }
 .crow .cpick { position: absolute; left: var(--s-3); margin: 2px; opacity: 0; z-index: 1; transition: opacity var(--d-fast) var(--ease-out); }
 .crow:hover .cpick, .crow.picked .cpick, .crow .cpick:focus-visible { opacity: 1; }
 .crow .cpick + .chip { transition: opacity var(--d-fast) var(--ease-out); }
-/* The box takes the icon's place; under a site it stands before the icon, which stays. */
-.crow:not(.csub):hover .cpick + .chip, .crow.picked:not(.csub) .cpick + .chip, .crow:not(.csub) .cpick:focus-visible + .chip { opacity: 0; }
+/* The box takes the icon's place, under a site too. */
+.crow:hover .cpick + .chip, .crow.picked .cpick + .chip, .crow .cpick:focus-visible + .chip { opacity: 0; }
 .crow.picked, .crow.picked:hover, .crow.csub.picked { background: var(--accent-soft); }
 .crow.lift { opacity: .45; }
 .crow.flash:not(.picked) { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); } .crow.flash .cws { color: var(--text); }
@@ -75,7 +75,7 @@ body { min-height: 100vh; }
 .cws:hover, .cws[aria-expanded="true"] { background: var(--pressed); color: var(--text); } .crow:hover .cws svg, .cws:focus-visible svg, .cws[aria-expanded="true"] svg { opacity: 1; }
 /* The APIs of a site, under it. */
 .crow.csub { background: color-mix(in srgb, var(--bg-soft) 60%, transparent); }
-.crow.csub > .chip { translate: 30px 0; } .crow.csub > .cn { padding-left: 30px; }
+.crow.csub > .chip, .crow.csub > .cpick { translate: 30px 0; } .crow.csub > .cn { padding-left: 30px; }
 .crow.csub:hover { background: var(--hover); }
 .crow .ccount { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .crow.svc .chev { color: var(--text-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
