@@ -1085,7 +1085,10 @@ function renderTask() {
   patch($('convo'), h);
   rowsMove(was);
   tickLive();
-  put($('plandock'), working && !member ? planHtml(t, true) : '');
+  // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
+  // earlier message stays where it was in the conversation.
+  const ks = (t.steps || []).map((x) => x.kind), oldPlan = ks.lastIndexOf('plan') < ks.lastIndexOf('you') && (t.plan || []).every((x) => x.state === 'done');
+  put($('plandock'), working && !member && !oldPlan ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
 
