@@ -94,8 +94,8 @@ From `pyl`: `--date 2026-12-05`, `--text "…"`, a `file` as `--png @shot.png`, 
 - **Anything else:** JSON. `pylon.call` gets the value itself.
 - **An error:** a thrown `Error` is the error both show, with its message. `pyl` exits 1.
 
-An agent uses a function freely, whatever its `does`, unless the connection's own page says to
-ask before risky steps (`danger`) or changes (`change`). Adding an app asks the user once,
+An agent uses a function freely, whatever its `does`: Pylon gives agents as much room as it can.
+`does` still tells a dashboard tile (read only) from the rest. Adding an app asks the user once,
 showing what it uses and its schedule.
 
 ## What Pylon makes from it

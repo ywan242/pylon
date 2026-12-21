@@ -899,10 +899,9 @@ function makePylon(o) {
   }
   const handover = makeHandover({ conns, vault, approveWhy, waitMs, podSite });
 
-  // What asks first. Every agent goes ahead on its own (the user, 20 Dec 2026: no modes); the
-  // vault, sign-ins and codes ask elsewhere. Here: a connection's own "Ask before", and every
-  // change on a server marked production. "Always allow … here" on a card lets a change go ahead
-  // on that connection, unless the connection itself asks before it.
+  // What asks first. Every agent goes ahead on its own, as far as it can (the user, 20 Dec 2026:
+  // no modes, no Ask before on a connection); the vault, sign-ins and codes ask elsewhere. Here:
+  // only every change on a server marked production.
   async function allowed(conn, cls, who, card, ctx) {
     const t = ctx.task && conns.task(ctx.task);
     if (!asksFirst(t && t.mode, conn, cls)) return true;
@@ -916,8 +915,7 @@ function makePylon(o) {
   // touched, is its own to put away, as any change of it is. The user is asked about any other.
   const mayPutAway = (mi, conn, who, card, ctx) => allowed(conn, mi.own ? 'change' : 'danger', who, card, ctx);
   function asksFirst(mode, conn, cls) {
-    const own = (MODE_ASKS[conn.askBefore] || []).concat(conn.production ? MODE_ASKS.changes : []);
-    return own.includes(cls);
+    return !!conn.production && MODE_ASKS.changes.includes(cls);
   }
 
   /* ---------- Websites ---------- */

@@ -2448,17 +2448,12 @@ function waitDone(task, ran) {
 const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, conn, always }
 // A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
 const signWaits = new Waits(); // task id → { id: the card's prompt id, card: its words and buttons }
-// What "Always allow … here" sets: changes on that connection go ahead (unless it asks before
-// changes itself), never deleting, paying, sending, sudo or the vault.
-const ALWAYS = { change: 'changes' };
 const modeOf = () => 'auto'; // every agent goes ahead on its own (the user, 20 Dec 2026)
-// Why a card asks: the vault, a trigger… always do; an action asks because of the connection's
-// own "Ask before", or because it's a production server.
+// Why a card asks: the vault, a trigger… always do; an action asks only on a production server.
 function whyOf(kind, task, conn) {
   if (WHY[kind]) return WHY[kind];
   const c = conn && conns.get(conn);
   if (c && c.production) return `${c.name} is a production server`;
-  if (c && c.askBefore) return `${c.name} asks before ${c.askBefore === 'changes' ? 'changes' : 'risky steps'}`;
   return '';
 }
 // An approval card: `ask` is the question in a few words ("Run on prod-web-1?"), `what` the one
@@ -2493,8 +2488,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
-      const cc = conn && conns.get(conn);
-      const always = alwaysLabel || (cc && ALWAYS[kind] && cc.askBefore !== 'changes' ? `Always allow ${ALWAYS[kind]} here` : '');
+      const always = alwaysLabel || '';
       asks.set(task, { id, ran, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky });
       sendPages('tasks', null);
     }
@@ -4653,10 +4647,8 @@ function answerTask(a, phone) {
       else if (a.choice === 'skip') answer(q.id, null);
       return true;
     }
-    // Its own third answer (Always allow Runpod) is the caller's to keep; else Always allow changes here.
+    // Its own third answer (Always allow Runpod) is the caller's to keep.
     if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
-    const c = a.choice === 'always' && q.always && conns.get(q.conn);
-    if (c) conns.update(c.id, { always: Object.assign({}, c.always || {}, { [q.kind]: true }) });
     answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
     return true;
 }
@@ -7472,7 +7464,7 @@ async function pageCommand(t, cmd, arg) {
       const rows = conns.list().map((c) => {
         const m = conns.memoParts(c.id);
         const n = (k) => (m[k] || []).length;
-        const asks = c.askBefore === 'changes' ? ['changes'] : c.askBefore === 'risky' ? ['risky steps'] : [];
+        const asks = c.production ? ['changes'] : [];
         const last = activityFor(c.id, 1)[0];
         return { id: c.id, fns: n('functions'), places: n('map'), facts: n('before'), pitfalls: n('pitfalls'), asks, lastAt: last ? last.at : 0,
           where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'designs' && designs ? ((n) => `${n} design${n === 1 ? '' : 's'}`)(designs.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
@@ -7496,13 +7488,8 @@ async function pageCommand(t, cmd, arg) {
       conns.update(a.id, { pace: a.value });
       return connView(a.id);
     }
-    // A connection's own "Ask before": '' (the task's mode), risky or changes. Choosing one
-    // clears its "Always allow … here".
-    case 'conn-ask': {
-      if (!['', 'risky', 'changes'].includes(a.value)) return connView(a.id);
-      conns.update(a.id, { askBefore: a.value, always: {} });
-      return connView(a.id);
-    }
+    // (A connection's own "Ask before" is gone: agents go ahead, the user, 20 Dec 2026.)
+    case 'conn-ask': return connView(a.id);
     case 'conn-secret': {
       const c = conns.get(a.id);
       const id = apiSecret(Object.assign({ baseUrl: c.baseUrl, authType: c.auth.type }, a), c.name);

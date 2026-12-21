@@ -1064,8 +1064,9 @@ function render() {
   document.body.classList.toggle('large', S.prefs.uiText === 'large');
   document.body.classList.toggle('sidehid', !!S.prefs.panelHidden);
   $('setBtn').classList.toggle('on', S.src === 'settings');
-  // On the gear: how many things block agents until you act (ember), or a newer Pylon ready (blue).
-  const sn = S.setNeeds || 0, sm = sn ? `<b class="cnt">${sn}</b>` : S.update ? '<i class="new"></i>' : '';
+  // On the gear, a dot: something blocks agents until you act (ember), or a newer Pylon is ready (blue).
+  // No number: too small to read (the user). The tooltip says what.
+  const sn = S.setNeeds || 0, sm = sn ? '<i class="new needs"></i>' : S.update ? '<i class="new"></i>' : '';
   if ($('setMark').innerHTML !== sm) $('setMark').innerHTML = sm;
   $('setBtn').title = sn ? `Settings: ${sn === 1 ? 'one thing needs' : sn + ' things need'} you (⌘,)` : S.update ? `Settings: Pylon ${S.update} is ready (⌘,)` : 'Settings (⌘,)';
   renderSide();
