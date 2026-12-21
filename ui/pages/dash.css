@@ -7,18 +7,8 @@
 .dashlist main { display: flex; flex-direction: column; min-height: 100vh; }
 .dbody { padding: var(--s-1) var(--page-pad) var(--s-10); display: flex; flex-direction: column; gap: var(--s-8); }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-4); }
-.dcard { display: flex; flex-direction: column; gap: var(--s-3); text-align: left; position: relative; min-height: 150px; }
-.dcard .t { font-weight: var(--w-title); padding-right: var(--s-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dcard .none { color: var(--text-faint); }
-.dcard .s { color: var(--text-faint); font-size: var(--t-sm); margin-top: auto; }
-.dcard .s .new { color: var(--accent-text); font-weight: var(--w-label); }
-.dcard .s .bad { color: var(--bad); font-weight: var(--w-label); }
-.peek { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
-.peek div { background: var(--bg-soft); border-radius: var(--r-md); padding: 6px var(--s-2); min-width: 0; }
-.peek span { display: block; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.peek b { display: block; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dcard .more { position: absolute; top: var(--s-3); right: var(--s-3); visibility: hidden; }
-.dcard:hover .more, .dcard:focus-within .more, .dcard .more[aria-expanded="true"] { visibility: visible; }
+.dashlist .irow .new { color: var(--accent-text); font-weight: var(--w-label); }
+.dashlist .irow .bad { color: var(--bad); font-weight: var(--w-label); }
 
 /* Triggers (common.js draws them) as a section under the list. */
 
@@ -152,3 +142,10 @@ body.framed .tset { top: var(--s-4); }
 .tset pre { margin: 0; font: var(--t-xs)/1.5 var(--mono); background: var(--bg-soft); border-radius: var(--r-md); padding: var(--s-2); max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .tset .foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-4); }
 .dashpage .ui-button.cbtn[aria-pressed="true"] { background: var(--pressed); }
+
+/* The redesign: one bar over new tiles (Discard, Keep), under the page bar. */
+.dreview { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-4) var(--page-pad) 0; padding: 8px 8px 8px 14px; border-radius: var(--r-lg); background: var(--accent-soft); }
+.dreview[hidden] { display: none; }
+.dreview .rw { flex: 1; min-width: 0; color: var(--text-dim); }
+.dreview .rw b { color: var(--text); font-weight: var(--w-title); }
+.dashpage .tile.fresh { box-shadow: var(--e-0); }

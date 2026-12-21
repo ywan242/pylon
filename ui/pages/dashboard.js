@@ -127,7 +127,7 @@ function tileHtml(t) {
   const cls = ['tile', 'w' + w, chart && !making && !failed ? 'chart' : '', S.open === t.id ? 'on' : fresh ? 'fresh' : '', making ? 'making' : '', broken && !fresh ? 'broken' : ''].filter(Boolean).join(' ');
   const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow' && t.range !== S.d.range) ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';
   const badge = making ? '<span class="ui-badge accent">Being made</span>' : failed ? '<span class="ui-badge bad">Not made</span>' : fresh ? `<span class="ui-badge accent">${t.changed ? 'Changed' : 'New'}</span>` : broken ? '<span class="ui-badge bad">Broken</span>' : t.paused ? '<span class="ui-badge">Paused</span>' : '';
-  const more = making || failed ? '' : `<button class="ui-button ui-icon-button sm more" data-set="${esc(t.id)}" aria-label="Tile settings" aria-expanded="${S.open === t.id}">${MORE}</button>`;
+  const more = '';
   const rows = t.h ? `;grid-row:span ${t.h}` : '';
   let h = `<section class="ui-card ${cls}${t.h ? ' sized' : ''}" style="grid-column:span ${w}${rows}" data-tile="${esc(t.id)}" aria-label="${esc(t.title)}"><div class="th"><span class="tt">${esc(t.title)}</span>${rg}${badge}${more}</div>`;
   if (making) {
@@ -145,13 +145,7 @@ function tileHtml(t) {
   h += body(t);
   if (t.error) h += `<div class="terr" title="${esc(t.error)}">${t.data ? 'Couldn’t update: ' : ''}${esc(t.error)}</div>`;
   h += srcLine(t);
-  if (fresh) {
-    const ask = (t.change && t.change.ask) || (t.changed ? '' : t.ask);
-    h += `<div class="tbar"><span class="why">${ask ? `You asked: “${esc(ask)}”` : `${esc(t.by || 'An agent')} ${t.changed ? 'changed' : 'made'} this tile.`}</span>` +
-      `<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">${t.changed ? 'Undo change' : 'Discard'}</button>` +
-      `<button class="ui-button sm" data-act="comment" data-id="${esc(t.id)}">Comment</button>` +
-      (t.data ? `<button class="ui-button sm primary" data-act="keep" data-id="${esc(t.id)}">Keep</button>` : t.error ? '' : `<button class="ui-button sm primary" data-act="now" data-id="${esc(t.id)}"${t.busy || S.busy.has(t.id) ? ' disabled' : ''}>Get its data</button>`) + '</div>';
-  } else if (broken) {
+  if (broken && !fresh) {
     h += `<div class="tbar"><span class="why"></span><button class="ui-button sm" data-act="fix" data-id="${esc(t.id)}">Fix</button></div>`;
   }
   // Being changed: a ring turns around the tile; its number shows the change in the task.
@@ -285,23 +279,32 @@ function slide(change) {
     el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: msOf('--d-slow', 240), easing: tok('--ease-move') || 'ease' });
   }
 }
+// New or changed tiles: one bar over them, “Assistant made 3 tiles.”, with Discard and Keep for them all.
+function review(d) {
+  const fresh = d.tiles.filter((t) => t.state === 'new'), el = $('review');
+  el.hidden = !fresh.length;
+  if (!fresh.length) { el.innerHTML = ''; return; }
+  const by = [...new Set(fresh.map((t) => t.by).filter(Boolean))], who = by.length === 1 ? by[0] : 'An agent';
+  const made = fresh.every((t) => !t.changed), n = fresh.length, ready = fresh.every((t) => t.data);
+  el.innerHTML = `<span class="rw"><b>${esc(who)} ${made ? 'made' : 'changed'} ${n === 1 ? 'a tile' : n + ' tiles'}.</b> ${made ? `${n === 1 ? 'It refreshes' : 'They refresh'} once you keep ${n === 1 ? 'it' : 'them'}.` : 'Keep the change, or go back.'}</span>`
+    + `<button class="ui-button sm" data-act="discardall">${made ? 'Discard' : 'Undo'}</button><button class="ui-button sm primary" data-act="keepall"${ready ? '' : ' disabled'}>Keep</button>`;
+}
 function render() {
   if (mv && mv.on) { mv.later = true; return; }
   const d = S.d;
   if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('refresh').hidden = $('comment').hidden = true; return; }
   document.title = d.title;
   $('name').textContent = d.title;
-  const n = d.tiles.length, fresh = d.tiles.filter((t) => t.state === 'new').length;
-  $('meta').textContent = n ? `${n} tile${n === 1 ? '' : 's'}${fresh ? ` · ${fresh} to review` : ''}` : '';
+  const n = d.tiles.length;
+  $('meta').textContent = n ? `${n} tile${n === 1 ? '' : 's'}` : '';
   const lv = liveText();
   $('live').innerHTML = lv;
   $('live').hidden = !lv;
-  $('refresh').hidden = !d.tiles.some((t) => t.state === 'kept');
-  // While it's empty, the empty state carries the one primary button.
-  $('ask').hidden = $('comment').hidden = !n;
-  Frame.set({ title: d.title, meta: $('meta').textContent, actions: [...(n ? [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }] : []), { id: 'ask', label: 'New tile', primary: true }, { id: 'refresh', label: 'Refresh' }] });
+  $('comment').hidden = !n;
+  review(d);
+  Frame.set({ title: d.title, meta: $('meta').textContent, actions: n ? [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }] : [] });
   if (!n) {
-    $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>No tiles yet</h2><p>Ask an agent for one in your own words, like “orders today”.</p><button class="ui-button primary" data-act="ask">${PLUS}New tile</button></div>`;
+    $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>No tiles yet</h2><p>Ask any agent for one in your own words, like “orders today”.</p></div>`;
   } else {
     // New tiles first, so they're seen; then as the agent and the user placed them.
     $('grid').innerHTML = d.tiles.map(tileHtml).join('');
@@ -502,13 +505,19 @@ document.addEventListener('click', async (e) => {
   const id = a.dataset.id, t = id && S.d && S.d.tiles.find((x) => x.id === id);
   const go = (cmd, o) => call(cmd, Object.assign({ item: ITEM, id }, o || {})).catch((err) => toast(err.message)).then(load);
   switch (a.dataset.act) {
-    case 'all': if (S.d && S.d.conn) call('open-conn', S.d.conn); break;
+    case 'all': toList(); break;
     case 'ask': openAsk(a); break;
     case 'asksend': sendAsk(); break;
     case 'askcancel': closeAsk(); break;
     case 'close': S.open = ''; render(); break;
     case 'task': call('design-task', a.dataset.task); break;
     case 'keep': go('dash-keep'); break;
+    case 'keepall': case 'discardall': {
+      a.disabled = true;
+      const cmd = a.dataset.act === 'keepall' ? 'dash-keep' : 'dash-discard';
+      for (const x of (S.d ? S.d.tiles : []).filter((y) => y.state === 'new')) await call(cmd, { item: ITEM, id: x.id }).catch((err) => toast(err.message));
+      load(); break;
+    }
     case 'discard': if (!t || t.state !== 'making' || await window.ui.confirm('Discard this tile?', 'The agent stops making it.', 'Discard', { danger: true })) go('dash-discard'); break;
     case 'stop': go('dash-stop'); break;
     case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
@@ -519,11 +528,11 @@ document.addEventListener('click', async (e) => {
     case 'remove': if (t && await window.ui.confirm(`Remove “${t.title}”?`, 'It comes off this dashboard.', 'Remove', { danger: true })) { S.open = ''; go('dash-tile-remove'); } break;
   }
 });
+// Back: the list of dashboards, in this same tab (the app's tab shows one or the list).
+function toList() { location.href = `browser://dashboards/?id=${encodeURIComponent((S.d && S.d.conn) || 'dashboards')}`; }
 Frame.on((id) => {
-  if (id === 'back') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
+  if (id === 'back') toList();
   else if (id === 'comment') C.toggle();
-  else if (id === 'ask') openAsk(null);
-  else if (id === 'refresh') refreshAll(null);
 });
 
 let soon = null;
