@@ -5341,6 +5341,15 @@ function aiGo(id, k) {
   try { runTask(conns.task(id), text, false, []); } catch (e) { console.error('Going on after the AI came back', id, e.message); }
 }
 // (It goes on by itself: on no screen, whoever sent it.)
+// A plan whose last turn ended with steps open: the agent is told once, at the start of its next turn,
+// to tick off what's done or go on with it (it often forgets the last tick when the work is over).
+function planNote(t) {
+  if (!t.planLeft) return '';
+  const open = (t.plan || []).filter((x) => x.state !== 'done');
+  conns.updateTask(t.id, { planLeft: false, planTold: true });
+  if (!open.length) return '';
+  return `[Your plan from before still has open steps: ${open.map((x) => `"${x.text}"`).join(', ')}. Mark the ones that are done as completed, or carry on with them.]\n\n`;
+}
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
@@ -5376,7 +5385,7 @@ function runTaskNow(task, text, first, shown) {
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
-  text = sysChanges(now, r, first) + text;
+  text = sysChanges(now, r, first) + planNote(now) + text;
   lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
@@ -5596,7 +5605,7 @@ function wireTask(id, r) {
       else if (fresh && at < lastYou) { steps.splice(at, 1); steps.push({ kind: 'plan', at: Date.now() }); for (const [k, i] of pending) if (i > at) pending.set(k, i - 1); }
       // A new list after the old one was all done: the old items go.
       if (it.op === 'add' && plan.slice(0, -1).length && plan.slice(0, -1).every((x) => x.state === 'done') && at >= 0 && at < lastYou) plan = plan.slice(-1);
-      conns.updateTask(id, { steps, plan });
+      conns.updateTask(id, { steps, plan, planLeft: false, planTold: false });
     } else if (it.kind === 'text' && it.parent) {
       // A subagent's own words: inside its step, never the task's answer.
       steps.push({ kind: 'text', text: it.text, at: Date.now(), sub: it.parent });
@@ -5635,6 +5644,8 @@ function wireTask(id, r) {
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again.
+      if (now && !sendNowAt.has(id) && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // What its memory says now, it wrote or saw this turn: not told it again as a change.
       if (now) sysSeen(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.

@@ -804,7 +804,7 @@ function renderFloat() {
   const st = t.status === 'running' ? 'Working' : needs ? 'Needs you' : t.status === 'done' ? 'Done' : t.status === 'failed' ? 'Failed' : t.status === 'waits' ? 'Waiting' : 'Stopped';
   const plan = t.plan || [];
   const done = plan.filter((x) => x.state === 'done').length;
-  const now = plan.find((x) => x.state === 'run');
+  const now = planStopped(t) ? null : plan.find((x) => x.state === 'run');
   const dot = t.status === 'running' ? '<span class="ui-caret"></span>' : `<span class="ui-dot ${needs ? 'agent' : t.status === 'done' ? 'ok' : t.status === 'failed' ? 'bad' : ''}"></span>`;
   if (!T.fopen) { put($('fbox'), `${dot}${esc([st, plan.length ? `Plan ${done} of ${plan.length}` : ''].filter(Boolean).join(' · '))}`); sizeFloat(); return; }
   put($('fhead'), `${dot}<span class="fst">${esc(st)}</span><span class="fttl">${esc(t.name || t.prompt.split('\n')[0])}</span><button class="ui-button ui-icon-button sm" data-act="fmin" aria-label="Minimize">${ICONS.min}</button>`);
@@ -830,8 +830,12 @@ function sizeFloat() {
 // The agent's plan (t.plan): while it works, pinned above the reply box; after, folded where it was made.
 // While it works, the plan is pinned over the box: one made after the last message, or still open.
 // Otherwise (a finished plan from an earlier message, or not working) it's where it was made.
+// A plan left with steps open when a turn ended (planLeft, then planTold once the agent was told):
+// stopped, not spinning, and not pinned, until the agent takes it up again.
+const planStopped = (t) => !!(t.planLeft || t.planTold) && (t.plan || []).some((x) => x.state !== 'done');
 function planPinned(t) {
   if (t.status !== 'running' && t.status !== 'needs') return false;
+  if (planStopped(t)) return false;
   const ks = (t.steps || []).map((x) => x.kind);
   return !(ks.lastIndexOf('plan') < ks.lastIndexOf('you') && (t.plan || []).every((x) => x.state === 'done'));
 }
@@ -842,8 +846,9 @@ function planHtml(t, pinned) {
   const all = done === plan.length;
   const open = pinned || T.groups.has('plan');
   const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
-  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' ? '<span class="pmk run ui-spinner sm"></span>' : '<span class="pmk"></span>');
-  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}`}`;
+  const stopped = planStopped(t);
+  const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' && !stopped ? '<span class="pmk run ui-spinner sm"></span>' : '<span class="pmk"></span>');
+  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}${stopped ? ' · stopped' : ''}`}`;
   const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
   if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
   return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
