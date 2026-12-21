@@ -318,7 +318,7 @@ function msgHtml(m, who, key, o) {
   const head = `<div class="mh">${amark(who.name)}${o.to ? '<span class="to">To</span>' : ''}<button class="mname" data-open="${esc(who.id)}" title="Open that conversation">${esc(who.name)}</button><span class="t">${esc(clockAt(m.at))}</span><span class="ui-spacer"></span>${can ? fold(open ? 'Fold' : 'Show all') : ''}</div>`;
   const g = gist(m.text);
   const body = open || !long ? `<div class="rich">${md(loose(m.text))}</div>${thingsHtml(m, key, open)}` : `<div class="mt1">${esc(g.first)}</div>${g.rest ? `<div class="mt2">${esc(g.rest)}</div>` : ''}${thingsHtml(m, key)}`;
-  const foot = o.queued ? `<div class="qf"><span>Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>` : open && long ? `<div class="mf">${fold('Fold')}</div>` : '';
+  const foot = o.queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>` : open && long ? `<div class="mf">${fold('Fold')}</div>` : '';
   return `<div class="msg${open ? ' open' : ''}" data-mkey="${esc(key)}">${head}<div class="mb">${body}</div>${foot}</div>`;
 }
 // Several from agents, one after another: a box with a row each; a click opens that one in place.
@@ -528,7 +528,7 @@ function sayHtml(text, t) {
 // Pointing at one outlines its part on the page; a click shows it there.
 const TICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 function partsHtml(c, queued) {
-  return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>Goes when this step is done</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
+  return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Goes when this step is done'}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
 }
 // What came of them, with Undo for all of it.
 function changedHtml(s, t) {
@@ -754,7 +754,9 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (rt || qq) busy = false;
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
-    patch($('dbox'), `<div>${qhtml}</div><div>` + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
+    const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
+    patch($('dbox'), `<div>${qhtml}</div><div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
@@ -788,7 +790,7 @@ function renderFloat() {
       : `<button class="fpill" id="fbox" data-act="fopen" aria-label="Show the conversation"></button>`;
     new ResizeObserver(sizeFloat).observe($('fbox'));
   }
-  const st = t.status === 'running' ? 'Working' : needs ? 'Needs you' : t.status === 'done' ? 'Done' : t.status === 'failed' ? 'Failed' : 'Stopped';
+  const st = t.status === 'running' ? 'Working' : needs ? 'Needs you' : t.status === 'done' ? 'Done' : t.status === 'failed' ? 'Failed' : t.status === 'waits' ? 'Waiting' : 'Stopped';
   const plan = t.plan || [];
   const done = plan.filter((x) => x.state === 'done').length;
   const now = plan.find((x) => x.state === 'run');
@@ -1054,7 +1056,7 @@ function renderTask() {
   else if (t.status === 'running' && !T.liveAt) { h += `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">Queued<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1374,6 +1376,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
+  if (act === 'ai') { if (b.dataset.ai === 'settings') call('settings', 'ai'); else { b.disabled = true; call('ai-try', (T.task || {}).agent || 'claude').then(reload); } return; }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);

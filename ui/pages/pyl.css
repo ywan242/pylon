@@ -705,6 +705,10 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .chg-note { padding: var(--s-1) 14px var(--s-2) 54px; color: var(--text-faint); font-size: var(--t-sm); }
 .chg-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); padding: 6px var(--s-3); border-top: 1px solid var(--line); }
 .chg-btn.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
+/* The AI's trouble: one quiet line above the box, with what helps as a text button. */
+.ailine { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; margin: 0 0 var(--s-2); font-size: var(--t-sm); color: var(--text-dim); text-align: center; }
+.ailink { border: 0; background: none; padding: 0; font: 500 var(--t-sm)/1 var(--font); color: var(--link); cursor: pointer; }
+.ailink:hover:not(:disabled) { text-decoration: underline; }
 .rchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px 0 6px; margin: 0 0 var(--s-2); border-radius: var(--r-full); color: var(--accent-text); background: var(--accent-soft); font-size: var(--t-sm); }
 .bar2.toch { box-shadow: 0 0 0 1px var(--accent), var(--e-1); }
 

@@ -2936,6 +2936,7 @@ function makePylon(o) {
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
     const atNow = (t) => {
       if (t.status === 'needs') return t.waiting === 'sign-in' ? 'waiting for the user to sign in' : t.waiting === 'approval' ? 'waiting for the user to approve a step' : 'waiting for the user';
+      if (t.status === 'waits') return 'waiting for its AI (signed out, its limit, or offline): it goes on by itself';
       if (t.status === 'running') {
         const last = [...(t.steps || [])].reverse().find((x) => !x.sub && (x.kind === 'text' || x.kind === 'cmd'));
         return last ? (last.kind === 'text' ? firstLine(last.text) : 'running: ' + String(last.cmd)).slice(0, 160) : 'starting';

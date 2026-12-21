@@ -1637,7 +1637,7 @@ function pylState() {
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     files: shelfSide(act),
-    tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds, prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -4620,6 +4620,14 @@ function replyTask(task, text, files, more) {
   if (g) g.end = 'closed';
   if (task.improve) throw new Error('This conversation is archived, to read. Write to an agent in the workspace that changes Pylon.');
   if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
+  // Its AI has trouble: the message waits, and goes once it's over.
+  const ai = aiOf(task);
+  if (ai) {
+    if (!ai.tasks.has(task.id)) ai.tasks.set(task.id, task.status === 'waits' ? 'turn' : 'queue');
+    if (task.status !== 'waits') conns.updateTask(task.id, { status: 'waits', waiting: 'ai' });
+    toQueue(task.id, Object.assign({ text, files }, more));
+    return true;
+  }
   if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
@@ -5088,10 +5096,109 @@ function agentNewTask(prompt, connId, ws, fromId) {
   return task;
 }
 const lastTurn = new Map(); // task id → what its agent was told this turn, to tell it again when its conversation is gone
+
+/* ---------- The AI's trouble ----------
+   One state for every agent on an AI (src/trouble.js says what an error means): its account signed
+   out, its command gone, its limit used up, no internet, or it crashed. A task that hit it waits
+   (status 'waits') instead of failing; a message to an agent on it waits in its queue; and once it's
+   over every one goes on by itself: at the limit's reset, after a wait when offline, when the
+   sign-in or install is done (looked at every 20 s), or Try now. One task goes first; when its turn
+   works, the rest follow. A crash is tried again once by itself before it's shown. */
+const TROUBLE = require('./trouble');
+const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Google' };
+const aiTrouble = new Map(); // agent → { kind, until, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
+const aiShown = (t) => !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000));
+function aiView() {
+  return [...aiTrouble].filter(([, t]) => aiShown(t)).map(([agent, t]) => Object.assign({ agent, kind: t.kind, until: t.until || 0, name: AI_NAME[agent] || agent }, TROUBLE.words(t, AI_NAME[agent] || agent)));
+}
+// For the gear's dot: what only the user can mend (a sign-in, an install, Start again).
+const aiNeeds = () => aiView().filter((v) => v.needs).length;
+const aiKey = (task) => (task && task.agent) || 'claude';
+const aiOf = (task) => (task && aiTrouble.get(aiKey(task))) || null;
+function aiChanged() { pushState(); sendPages('tasks', null); }
+// A turn ended on the AI's trouble: the task waits, and the AI's state says why.
+function aiHit(agent, tr, id, why) {
+  const was = aiTrouble.get(agent);
+  const t = was && was.kind === tr.kind ? was : { kind: tr.kind, tries: 0, since: Date.now(), tasks: was ? was.tasks : new Map() };
+  t.until = tr.until || 0; t.tries += 1; t.probe = '';
+  if (id) t.tasks.set(id, 'turn');
+  aiTrouble.set(agent, t);
+  trace('ai ' + agent, `${tr.kind}${t.until ? ' until ' + new Date(t.until).toISOString() : ''} (try ${t.tries}): ${String(why || '').slice(0, 160)}`);
+  aiSchedule(agent);
+  aiChanged();
+  // An offline line shows only after 30 s of trying: drawn again then.
+  if (tr.kind === 'offline' && t.tries === 1) setTimeout(aiChanged, 31000);
+}
+function aiSchedule(agent) {
+  const t = aiTrouble.get(agent);
+  if (!t) return;
+  clearTimeout(t.timer);
+  const wait = t.kind === 'limit' ? (t.until ? Math.max(5000, t.until - Date.now() + 30000) : 5 * 60000)
+    : t.kind === 'offline' ? TROUBLE.retryIn(t.tries - 1)
+    : t.kind === 'crash' ? (t.tries < 2 ? 3000 : 0)
+    : 20000; // signed out, or gone: look again whether it's back
+  if (!wait) return; // crashed again: Start again
+  t.timer = setTimeout(() => (['signedout', 'missing'].includes(t.kind) ? aiLook(agent) : aiTry(agent)), wait);
+}
+// Signed in again, or installed again? Then it goes on; else look again later.
+async function aiLook(agent) {
+  const t = aiTrouble.get(agent);
+  if (!t) return;
+  let ok = false;
+  try { const st = (await agentStatus())[agent] || {}; ok = !!(st.found && (t.kind === 'missing' || (st.auth && st.auth.signedIn))); } catch (e) { /* looked again later */ }
+  if (aiTrouble.get(agent) !== t) return;
+  if (ok) aiTry(agent); else aiSchedule(agent);
+}
+// One waiting task goes first; the rest when its turn works. Only queued messages: they go.
+function aiTry(agent) {
+  const t = aiTrouble.get(agent);
+  if (!t) return false;
+  clearTimeout(t.timer);
+  // Gone, archived, on another AI now, or stopped with nothing queued: it doesn't wait any more.
+  for (const [id] of t.tasks) { const x = conns.task(id); if (!x || x.archived || aiKey(x) !== agent || (x.status !== 'waits' && !(x.queue || []).length)) t.tasks.delete(id); }
+  const first = [...t.tasks].find(([id]) => conns.task(id).status === 'waits') || [...t.tasks][0];
+  if (!first) { aiClear(agent); return true; }
+  t.probe = first[0];
+  aiGo(first[0], first[1]);
+  return true;
+}
+// Over: every task that waited goes on.
+function aiClear(agent) {
+  const t = aiTrouble.get(agent);
+  if (!t) return;
+  clearTimeout(t.timer);
+  aiTrouble.delete(agent);
+  trace('ai ' + agent, 'back');
+  for (const [id, k] of t.tasks) if (id !== t.probe) aiGo(id, k);
+  aiChanged();
+}
+// Pylon opened again with tasks that waited on their AI (what it had isn't kept): each AI is tried
+// again, its first waiting task first, as after a while offline.
+function aiResume() {
+  for (const x of conns.tasks) {
+    if (x.status !== 'waits' || x.archived) continue;
+    const k = aiKey(x);
+    if (!aiTrouble.has(k)) aiTrouble.set(k, { kind: 'offline', tries: 1, since: Date.now(), until: 0, tasks: new Map() });
+    aiTrouble.get(k).tasks.set(x.id, 'turn');
+  }
+  for (const k of aiTrouble.keys()) aiTry(k);
+}
+// A task that waited on its AI goes on: its turn again (no second "you" step), or its queue.
+function aiGo(id, k) {
+  const now = conns.task(id), r = taskRunners.get(id);
+  if (!now || (r && r.busy)) return;
+  if (k === 'queue' || now.status !== 'waits') { if (now.status === 'waits') conns.updateTask(id, { status: 'done', waiting: '' }); if ((now.queue || []).length) sendQueued(id); return; }
+  // What it did in that turn before it stopped: it goes on from there, else it's told it again.
+  const did = (now.steps || []).some((x) => x.kind !== 'you' && (x.at || 0) >= (now.turnAt || 0));
+  const again = lastTurn.get(id);
+  const text = did || !again ? `[From Pylon, not the user] ${AI_NAME[aiKey(now)]} wasn't available for a while, and is back. Carry on where you left off.` : again;
+  conns.updateTask(id, { status: 'stopped', waiting: '' });
+  try { runTask(conns.task(id), text, false, []); } catch (e) { console.error('Going on after the AI came back', id, e.message); }
+}
 // (It goes on by itself: on no screen, whoever sent it.)
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
-  if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] : shown) + text;
+  if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   let r = taskRunners.get(task.id);
   // Can change Pylon was turned on or off since: what it may read and write is set as its runner is made.
   const power = buildsPylon(conns.task(task.id) || task);
@@ -5352,9 +5459,28 @@ function wireTask(id, r) {
     } else if (it.kind === 'text') {
       steps.push({ kind: 'text', text: it.text, at: Date.now() });
       conns.updateTask(id, { steps, answer: it.text });
-    } else if (it.kind === 'note' && it.tone === 'error') conns.updateTask(id, { error: it.text });
+    } else if (it.kind === 'note' && it.tone === 'error') {
+      // The AI's trouble (signed out, its limit, offline…): the task waits for it, not failed.
+      const tr = TROUBLE.classify(it.text, { exitedEmpty: /stopped without an answer/i.test(it.text) });
+      if (tr && AI_NAME[aiKey(t)]) { r.aiHit = { tr, text: it.text }; return; }
+      conns.updateTask(id, { error: it.text });
+    }
     else if (it.kind === 'note' && it.text === 'Stopped.') conns.updateTask(id, { status: 'stopped' });
-    else if (it.kind === 'done') conns.updateTask(id, Object.assign({ status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost }, it.isError ? {} : { error: '' })); // finished: a warning on the way (Codex reconnecting) was no failure
+    else if (it.kind === 'done' && r.aiHit) return; // said at its end
+    else if (it.kind === 'done') {
+      conns.updateTask(id, Object.assign({ status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost }, it.isError ? {} : { error: '' })); // finished: a warning on the way (Codex reconnecting) was no failure
+      // Its AI answered: whatever it had is over, and what waited on it goes on.
+      if (aiTrouble.has(aiKey(t))) aiClear(aiKey(t));
+    }
+    else if (it.kind === 'end' && r.aiHit) {
+      // It ended on the AI's trouble: the task waits (what's queued too), and goes on once it's over.
+      const h = r.aiHit;
+      r.aiHit = null;
+      conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
+      sendNowAt.delete(id);
+      aiHit(aiKey(t), h.tr, id, h.text);
+      seenTask();
+    }
     else if (it.kind === 'end') {
       // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
@@ -7452,6 +7578,8 @@ async function pageCommand(t, cmd, arg) {
     case 'side-hidden': return setSideHidden(a && a.hidden);
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
+    // The AI's line: Try now, or Start again after a crash.
+    case 'ai-try': return aiTry(String(a || 'claude'));
     case 'copy': clipboard.writeText(String(a || '')); return true;
     case 'home': return pylState();
     // Which services (a website and its APIs) are open on the Connections page.
@@ -7690,7 +7818,8 @@ async function pageCommand(t, cmd, arg) {
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
-        waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null });
+        waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
+        ai: aiView().find((v) => v.agent === aiKey(task)) || null });
     }
     // The task's page says where the page beside it goes, and which; or that it's hidden.
     case 'pane': {
@@ -8395,6 +8524,21 @@ const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !==
 const shownWin = () => (devices && devices.there ? devices.there.win : win);
 const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
+  if (cmd === 'test-ai') {
+    // The AI's trouble, faked: a turn of the task that ends on this error, as its runner would say it
+    // (pyl pylon test eval index "api.invoke('command', 'test-ai', {task, text})"). {clear: agent} ends it.
+    if (arg && arg.clear) { aiClear(String(arg.clear)); return { ok: true }; }
+    const id = String((arg && arg.task) || ''), task = conns.task(id);
+    if (!task) return { error: 'No task ' + id };
+    const r = new (require('events').EventEmitter)();
+    wireTask(id, r);
+    if (!lastTurn.has(id)) lastTurn.set(id, String(arg.turn || 'Say hello in one line.'));
+    conns.updateTask(id, { status: 'running', turnAt: Date.now() });
+    r.emit('item', { kind: 'note', tone: 'error', text: String(arg.text || '') });
+    r.emit('item', { kind: 'done', isError: true });
+    r.emit('item', { kind: 'end' });
+    return { status: conns.task(id).status, ai: aiView() };
+  }
   if (cmd === 'test-pane') {
     // What's opened for a task (a page waiting on the user, a design, a note) must land beside it,
     // its panel opening, wherever it was: run before an update (pyl pylon test eval index
@@ -8537,6 +8681,7 @@ async function command(cmd, arg) {
     case 'device-link-cancel': return devices.linkCancel();
     case 'device-link-join': return linkJoin(arg);
     case 'devices-open': openSettings('devices'); return true;
+    case 'settings-open': openSettings(String(arg || '')); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
     case 'voice-level': if (voicePhone || voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
@@ -9357,6 +9502,7 @@ async function start() {
   // The agent that updated Pylon is told by a note of its own; closed for any other reason, it goes on as the others do.
   const noted = ['MARK', 'FAILED'].map((k) => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), require('./improve')[k]), 'utf8')) || {}).task; } catch (e) { return ''; } }).find(Boolean) || '';
   setTimeout(() => resumeInterrupted(noted), 8000);
+  setTimeout(aiResume, 10000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
   // change threads under them), working on live apps as any task does (no build: no draft), and
   // kept where they were in the list.

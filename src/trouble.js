@@ -73,7 +73,7 @@ function words(t, name, now) {
     case 'signedout': return { line: `${name} is signed out.`, act: 'Sign in', short: `${name} is signed out`, needs: true };
     case 'missing': return { line: `${name} isn’t on this Mac any more.`, act: 'Install', short: `${name} isn’t installed`, needs: true };
     case 'limit': return t.until
-      ? { line: `${name}’s limit is used up until ${day(t.until)}. Your message goes by itself then.`, act: '', short: `${name}: limit until ${day(t.until)}` }
+      ? { line: `${name}’s limit is used up until ${day(t.until)}. Your message goes by itself then.`, act: '', short: `${name}: until ${day(t.until)}` }
       : { line: `${name}’s limit is used up. Your message goes by itself once it resets.`, act: '', short: `${name}: limit reached` };
     case 'offline': return { line: `Can’t reach ${name}. Trying again by itself.`, act: t.tries > 1 ? 'Try now' : '', short: `Can’t reach ${name}` };
     case 'crash': return { line: `${name} stopped unexpectedly. Your message is kept.`, act: 'Start again', short: `${name} stopped`, needs: true };

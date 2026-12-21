@@ -916,7 +916,7 @@ function renderSide() {
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
   put($('tasks'), groups);
-  put($('setNav'), macRow() + micRow());
+  put($('setNav'), aiRow() + macRow() + micRow());
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -1035,6 +1035,10 @@ function micRow() {
 }
 // Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
 // (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
+// The AI's trouble, one plain line over Talk to Pylon (ember dot: only you can mend it). Opens Settings at AI.
+function aiRow() {
+  return (S.aiTrouble || []).map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
+}
 function macRow() {
   const d = S.devices;
   if (!d) return '';
@@ -1267,6 +1271,7 @@ document.addEventListener('click', async (e) => {
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#micRow')) { talk(); return; }
+  if (q('.airow')) { api.invoke('settings-open', 'ai'); return; }
   if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }

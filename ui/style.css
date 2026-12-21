@@ -52,6 +52,9 @@ body.sidehid #sideShow { display: grid; animation: ui-fade var(--d-slow) var(--e
 .row.mic.v-speaking, .row.mic.v-speaking .ico { color: var(--accent); }
 .row.mic .micerr { margin-left: auto; color: #C4552D; }
 body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
+/* The AI's trouble, over Talk to Pylon: plain, dim words. */
+.row.airow { color: var(--side-dim); }
+.row.airow .ico { display: inline-flex; align-items: center; justify-content: center; }
 /* Which Mac's Pylon is shown, over Talk to Pylon. */
 .row.macrow .dn { margin-left: auto; flex: none; color: var(--side-faint); }
 /* Connect a device. */
