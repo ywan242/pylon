@@ -22,7 +22,7 @@ async function loadList() {
   P.list = d.list; P.dir = d.dir;
   const here = d.list.filter((x) => x.here), other = d.list.filter((x) => !x.here);
   $('lbar').innerHTML = pageBar({ title: 'Sheets', count: here.length || '' });
-  const row = (x) => `<div class="irow" data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(x.name)}" role="button" tabindex="0">${XL}<span class="nm"><b>${esc(x.name)}${x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : ''}${shareBadge(x.share)}</b>${!x.here ? `<small>${esc(whereOf(x.file, d.dir))}</small>` : ''}</span><span class="st">${esc([byWords(x), short(x.at)].filter(Boolean).join(' · '))}</span></div>`;
+  const row = (x) => `<div class="irow" data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(`Sheet “${x.name}”, ${x.file}`)}" role="button" tabindex="0">${XL}<span class="nm"><b>${esc(x.name)}${x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : ''}${shareBadge(x.share)}</b>${!x.here ? `<small>${esc(whereOf(x.file, d.dir))}</small>` : ''}</span><span class="st">${esc([byWords(x), short(x.at)].filter(Boolean).join(' · '))}</span></div>`;
   $('body').innerHTML = '<div class="icol">' + (!d.list.length ? '<p class="iempty">No sheets yet. Ask any agent to make one.</p>'
     : (here.length ? `<div class="irows">${here.map(row).join('')}</div>` : '') + (other.length ? `<div class="ihead">Opened lately</div><div class="irows">${other.map(row).join('')}</div>` : '')) + '</div>';
   if (C) C.get();
@@ -42,7 +42,7 @@ function openBook(file) {
   host.replaceChildren();
   const el = document.createElement('div');
   host.appendChild(el);
-  P.editor = mountSheet(el, { file, onCopy: (f) => { loadList().then(() => openBook(f)); } });
+  P.editor = mountSheet(el, { file, onSaved: () => { const m = $('pbMeta'); if (m) m.textContent = 'Saved'; }, onCopy: (f) => { loadList().then(() => openBook(f)); } });
   history.replaceState(null, '', `?${new URLSearchParams({ id: params.get('id') || '', file })}`);
   if (C) C.get();
 }

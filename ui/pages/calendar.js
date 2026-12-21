@@ -93,7 +93,7 @@ function ownerChip(it) {
 }
 function line(it) {
   const s = parse(it.start);
-  return `<button class="chipline" data-item="${esc(it.key)}"><span class="dot" style="background:${esc(cal(it.cal).color)}"></span>${it.allDay ? '' : `<span class="tm">${hm(s)}</span>`}<span class="nm">${esc(it.title)}</span></button>`;
+  return `<button class="chipline" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="dot" style="background:${esc(cal(it.cal).color)}"></span>${it.allDay ? '' : `<span class="tm">${hm(s)}</span>`}<span class="nm">${esc(it.title)}</span></button>`;
 }
 
 /* ---------- Week ---------- */
@@ -107,7 +107,7 @@ function week() {
   const first = dk(days[0]), last = dk(days[6]);
   const ad = items.filter((it) => it.allDay && it.start.slice(0, 10) <= last && lastDay(it) >= first).sort((x, y) => x.start.localeCompare(y.start) || lastDay(y).localeCompare(lastDay(x)));
   const col = (k) => Math.max(0, Math.min(6, Math.round((parse(k) - days[0]) / 86400000)));
-  if (ad.length) h += `<div class="allday"><div class="lab">All day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
+  if (ad.length) h += `<div class="allday"><div class="lab">All day</div><div class="adgrid">${ad.map((it) => { const c = cal(it.cal); return `<button class="adbar" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="grid-column:${col(it.start.slice(0, 10)) + 1} / ${col(lastDay(it)) + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`; }).join('')}</div></div>`;
   h += `<div class="wscroll" id="wscroll"><div class="wgrid" style="--h:${HPX}px;height:${24 * HPX}px"><div class="hrs">${[...Array(23)].map((_, i) => `<span style="top:${(i + 1) * HPX}px">${i + 1}</span>`).join('')}</div><div class="lines"></div>`;
   for (const d of days) {
     // What's on that day: an entry over midnight ends at the foot of the day, and goes on at the top of the next.
@@ -132,7 +132,7 @@ function week() {
       for (; j < dayItems.length && (j === i || dayItems[j].s.getTime() < end); j++) { end = Math.max(end, dayItems[j].e.getTime()); n = Math.max(n, dayItems[j].lane + 1); }
       for (; i < j; i++) dayItems[i].n = n;
     }
-    h += `<div class="col" data-day="${dk(d)}">`;
+    h += `<div class="col" data-day="${dk(d)}" data-part="day:${dk(d)}">`;
     const at = (t) => (t >= next ? 1440 : t.getHours() * 60 + t.getMinutes()) * HPX / 60;
     for (const x of dayItems) {
       const it = x.it, c = cal(it.cal);
@@ -140,7 +140,7 @@ function week() {
       const ht = Math.max(22, at(x.e) - top - 2);
       const w = 100 / x.n;
       const sub = it.kind === 'agent' ? `${hm(x.from)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}${it.ownerLook ? ' · ' + esc(it.ownerName) : ''}` : `${hm(x.from)} – ${hm(x.to)}`;
-      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
         <div class="t">${ownerChip(it)}<span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
     if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
@@ -185,13 +185,13 @@ function month() {
       const fit = !hidden && timed[i].length <= room ? timed[i].length : Math.max(0, room - 1);
       const more = hidden + timed[i].length - fit;
       const out = d.getMonth() !== C.at.getMonth() || d.getFullYear() !== C.at.getFullYear();
-      h += `<div class="c ${i === 0 ? 'first' : ''} ${out ? 'out' : ''} ${i >= 5 ? 'wk' : ''} ${sameDay(d, today) ? 'today' : ''}" data-day="${dk(d)}" data-m="${d.getFullYear() * 12 + d.getMonth()}"><span class="n">${d.getDate() === 1 ? `${MON[d.getMonth()].slice(0, 3)} 1` : d.getDate()}</span><span class="lanes" style="--lanes:${used(i)}"></span>${timed[i].slice(0, fit).map(line).join('')}${more ? `<button class="more" data-goweek="${dk(d)}">${more} more</button>` : ''}</div>`;
+      h += `<div class="c ${i === 0 ? 'first' : ''} ${out ? 'out' : ''} ${i >= 5 ? 'wk' : ''} ${sameDay(d, today) ? 'today' : ''}" data-day="${dk(d)}" data-part="day:${dk(d)}" data-m="${d.getFullYear() * 12 + d.getMonth()}"><span class="n">${d.getDate() === 1 ? `${MON[d.getMonth()].slice(0, 3)} 1` : d.getDate()}</span><span class="lanes" style="--lanes:${used(i)}"></span>${timed[i].slice(0, fit).map(line).join('')}${more ? `<button class="more" data-goweek="${dk(d)}">${more} more</button>` : ''}</div>`;
     });
     for (const it of ad) {
       if (it._hid) continue;
       const c = cal(it.cal);
       const cont = it.start.slice(0, 10) < first, goes = lastDay(it) > last;
-      h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`;
+      h += `<button class="mbar ${cont ? 'cont' : ''} ${goes ? 'goes' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="grid-column:${it._c0 + 1} / ${it._c1 + 2};grid-row:${it._lane + 2};--cc:${esc(c.color)}"><span class="nm">${esc(it.title)}</span></button>`;
     }
     h += '</div>';
   }
@@ -516,4 +516,17 @@ load();
 window.addEventListener('resize', () => { if (C.view !== 'month' || !$('mscroll')) return; const top = mTop(); mSize(); mTo(top); if (monthRows() !== C.mRows) render(); });
 
 // Comment: on an entry, or a day; it goes to Assistant (ownPage in main.js).
-const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'calendar:', part: (el) => el.closest('[data-item]') || el.closest('.wgrid .col, .mgrid .c') }) : null;
+// The agent can't see the page: an event says its title, when, its calendar and id; a day its date.
+function calPart(el) {
+  const x = el.closest('[data-item]'), it = x && findItem(x.dataset.item);
+  if (x && it) {
+    const when = it.allDay ? it.start.slice(0, 10) : it.start.replace('T', ' ');
+    x.dataset.part = x.dataset.item;
+    x.dataset.label = `Event “${it.title}”, ${when}, in ${cal(it.cal).name || 'a calendar'}${it.kind === 'agent' ? ' (an agent’s run)' : ''}, id ${it.id}`;
+    return x;
+  }
+  const d = el.closest('.wgrid .col[data-day], .mgrid .c[data-day]');
+  if (d) { d.dataset.part = 'day:' + d.dataset.day; d.dataset.label = `The day ${d.dataset.day.slice(0, 10)}`; }
+  return d;
+}
+const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'calendar:', part: calPart }) : null;

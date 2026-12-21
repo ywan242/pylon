@@ -8,7 +8,7 @@ const CHART = '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" strok
 function row(d) {
   const tiles = d.peek.map((t) => t.title).join(', ') || 'No tiles kept yet';
   const st = d.broken ? `<span class="bad">${d.broken} broken</span>` : d.fresh ? `<span class="new">${d.fresh} new</span>` : d.making ? `${d.making} being made` : esc(ago(d.at));
-  return `<div class="irow dcard" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(d.title)}" tabindex="0" role="button">${CHART}<span class="nm"><b>${esc(d.title)}</b><small>${esc(tiles)}</small></span><span class="st">${st}</span></div>`;
+  return `<div class="irow dcard" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(`Dashboard “${d.title}”`)}" tabindex="0" role="button">${CHART}<span class="nm"><b>${esc(d.title)}</b><small>${esc(tiles)}</small></span><span class="st">${st}</span></div>`;
 }
 function render() {
   const n = D.list.length;

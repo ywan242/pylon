@@ -38,7 +38,7 @@ function card(d) {
   if (theirs(d)) bits.push(`${esc(d.share.owner)}’s`);
   if (d.by) bits.push(d.by === 'You' ? 'By you' : 'By ' + esc(d.by));
   bits.push(esc(ago(d.at)));
-  return `<div class="dcard ui-card open" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(d.title)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
+  return `<div class="dcard ui-card open" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(`Design “${d.title}”`)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
     <div class="dfoot"><div class="who"><span class="nm">${esc(d.title)}</span><span class="s">${bits.join(' · ')}</span></div>${badges(d)}</div></div>`;
 }
 function render() {

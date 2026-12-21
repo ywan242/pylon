@@ -288,6 +288,7 @@ function mountSheet(root, opt) {
     if (E.ro) return null;
     try {
       const r = await call('sheet-op', Object.assign({ file: E.file, sheet: E.sheet }, o));
+      if (opt.onSaved) opt.onSaved(); // the page's bar says Saved
       return r;
     } catch (e) {
       // Said in a toast by call(). What was shown ahead of it goes back to what the sheet has.
@@ -576,7 +577,7 @@ function mountSheet(root, opt) {
     else if (a === 'freeze') menu(b, [['0,0', 'Unfreeze'], ['1,0', 'Freeze top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]], (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
   });
   async function undo(redo) {
-    try { await call('sheet-undo', { file: E.file, redo }); } catch (e) { toast(e.message); }
+    try { await call('sheet-undo', { file: E.file, redo }); if (opt.onSaved) opt.onSaved(); } catch (e) { toast(e.message); }
   }
   $q('.se-ro').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ro]');

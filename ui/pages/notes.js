@@ -18,7 +18,7 @@ function render() {
   const q = N.q.trim().toLowerCase(), long = N.notes.length > LONG;
   if (!long) N.q = '';
   const shown = N.notes.filter((n) => !q || (n.title + ' ' + n.snippet + ' ' + n.folder).toLowerCase().includes(q) || (N.hitsFor === q && N.hits.has(n.rel)));
-  const row = (n) => `<div class="irow" data-rel="${esc(n.rel)}" data-part="${esc(n.rel)}" data-label="${esc(n.title)}" role="button" tabindex="0">${ICON.note}<span class="nm"><b>${esc(n.title)}${shareBadge(n.share)}</b><small>${esc((q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet) || 'Empty'}</small></span><span class="st">${esc(n.by)} · ${esc(short(n.at))}</span></div>`;
+  const row = (n) => `<div class="irow" data-rel="${esc(n.rel)}" data-part="${esc(n.rel)}" data-label="${esc(`Note “${n.title}”, ${n.rel}`)}" role="button" tabindex="0">${ICON.note}<span class="nm"><b>${esc(n.title)}${shareBadge(n.share)}</b><small>${esc((q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet) || 'Empty'}</small></span><span class="st">${esc(n.by)} · ${esc(short(n.at))}</span></div>`;
   const folders = [...new Set(shown.map((n) => n.folder))].sort((x, y) => x.localeCompare(y));
   let h = pageBar({ title: 'Notes', count: N.notes.length || '' }) + '<div class="icol">';
   if (!N.notes.length) h += '<p class="iempty">No notes yet. Ask any agent to write one.</p>';

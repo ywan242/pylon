@@ -132,7 +132,7 @@ function render() {
   if (d.files.length) {
     h += (d.folders.length ? `<div class="ihead">${plural(d.files.length, 'file')}</div>` : '') + '<div class="irows">';
     for (const f of d.files) {
-      h += `<div class="row irow${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}" data-label="${esc(f.name)}">${extTag(f.name)}<span class="nm"><b><span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</b>`
+      h += `<div class="row irow${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}" data-part="file:${esc(f.rel)}" data-label="${esc(`File “${f.name}”, Files/${f.rel}`)}">${extTag(f.name)}<span class="nm"><b><span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</b>`
         + `<small class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</small></span><span class="st">${esc(when(f.mtime).toLowerCase())}</span></div>`;
     }
     h += '</div>';
@@ -143,7 +143,7 @@ function render() {
 // A folder: its name, what's in it, how many and when it last changed.
 function folderRow(f) {
   const rel = f.rel || f.item, n = f.count, at = f.updated || f.at;
-  return `<div class="row irow" tabindex="0" role="button" data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-label="${esc(f.name)}">${FOLDER}<span class="nm"><b><span>${marked(f.name)}</span>${f.pin || pinned('folder', rel) ? PIN : ''}</b>`
+  return `<div class="row irow" tabindex="0" role="button" data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-part="folder:${esc(rel)}" data-label="${esc(`Folder “${f.name}”, Files/${rel}`)}">${FOLDER}<span class="nm"><b><span>${marked(f.name)}</span>${f.pin || pinned('folder', rel) ? PIN : ''}</b>`
     + `<small class="what" data-about="${esc(f.about || '')}">${marked(f.about || '')}</small></span><span class="st">${esc([n, when(at)].filter((x) => x !== '' && x != null).join(' · ').toLowerCase())}</span></div>`;
 }
 // Drawn again, the row the keyboard is on stays it.
@@ -165,13 +165,18 @@ function near(text) {
   const from = text.lastIndexOf(' ', at - 12) + 1;
   return from ? '…' + text.slice(from) : text;
 }
+// What a comment on a row tells the agent, which can't see the page: the kind, the name, where it is.
+function partLabel(x) {
+  const where = x.kind === 'doc' ? `Files/${x.item}` : x.kind === 'shown' ? `shown by ${x.from || 'an agent'}` : x.item;
+  return `${{ doc: 'File', shown: 'File', note: 'Note', sheet: 'Sheet', design: 'Design' }[x.kind] || 'Item'} “${x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title}”, ${where}`;
+}
 const KIND = { note: 'A note', sheet: 'A sheet', design: 'A design', shown: 'Shown by an agent' };
 function itemRow(x, last) {
   if (x.kind === 'folder') return folderRow(x);
   const what = x.hit ? `“…${x.hit.trim()}…”` : near(x.about || '');
   const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : last === 'where' ? esc(x.folder ? crumb(x.folder) : '') : '';
   const line = [KIND[x.kind] && !x.hit ? KIND[x.kind] : '', what].filter(Boolean);
-  return `<div class="row irow${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" data-key="${esc(x.key)}" data-label="${esc(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}">${LOOKS[x.look] || FILE}<span class="nm"><b><span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</b>`
+  return `<div class="row irow${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}">${LOOKS[x.look] || FILE}<span class="nm"><b><span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</b>`
     + `<small class="what" data-about="${esc(what)}">${line.map(marked).join(' · ')}</small></span><span class="st">${[from, esc(when(x.at).toLowerCase())].filter(Boolean).join(' · ')}</span></div>`;
 }
 function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }

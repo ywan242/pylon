@@ -3297,7 +3297,9 @@ function openTerminal(conn, info) {
 function pylContext(body, note) {
   const task = body.task ? conns.task(body.task) : null;
   return {
-    who: String(body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
+    // An agent's commands are its own, by its name (Assistant, Design), not its AI's (Codex): what it
+    // makes says so, and comments on it go back to it.
+    who: String((task && task.kind === 'agent' && taskName(task)) || body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
     // A task the user started (not a trigger): what they asked for there needs no second OK.
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
@@ -6748,7 +6750,7 @@ function ownPage(t, k) {
     try { B.notes.full(rel); } catch (e) { return null; }
     const title = path.basename(rel, '.md');
     return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
-      how: `pyl notes read "${title}" gives it as Markdown; pyl notes edit "${title}" (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
+      how: `pyl notes read ${shq(title)} gives it as Markdown; pyl notes edit ${shq(title)} (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
       maker: byName(B.notes.info(rel).by) || first() };
   }
   const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
@@ -6756,7 +6758,7 @@ function ownPage(t, k) {
     const f = book, title = path.basename(f).replace(/\.[^.]+$/, '');
     const m = (B.sheets && B.sheets.meta && B.sheets.meta.books && B.sheets.meta.books[f]) || {};
     return { key: 'sheet:' + f, kind: 'sheet', item: f, B, t, title, what: 'sheet', where: 'in the sheet',
-      how: `pyl sheet read "${title}" shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
+      how: `pyl sheet read ${shq(title)} shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
       maker: byName(m.by) || first() };
   }
   const o = OWN_PAGES[k];
@@ -6825,8 +6827,8 @@ function commentFull(P, items, pics, to) {
     return `${x.n}. ${x.text}\n   ${[commentWhere(P, x), tile ? `Tile: ${tile}` : s ? `${x.anchor.kind === 'area' ? 'Area' : 'Element'}: ${s}` : '', pics[i] ? `Picture of it: ${pics[i]}` : ''].filter(Boolean).join('\n   ')}`;
   }).join('\n');
   const how = P.kind === 'design'
-    ? `pyl designs read "${P.title}" "<artboard>" gives an artboard's HTML (the element is a CSS selector in it), pyl designs shot "${P.title}" "<artboard>" shows it, and pyl designs write puts it back. To change what a picture shows: pyl designs picture "${P.title}" --edit pictures/<name> "<the change>". Look at each changed artboard with a shot.`
-    : P.kind === 'dash' ? `pyl dashboards read "${P.title}" <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile "${P.title}" "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
+    ? `pyl designs read ${shq(P.title)} "<artboard>" gives an artboard's HTML (the element is a CSS selector in it), pyl designs shot ${shq(P.title)} "<artboard>" shows it, and pyl designs write puts it back. To change what a picture shows: pyl designs picture ${shq(P.title)} --edit pictures/<name> "<the change>". Look at each changed artboard with a shot.`
+    : P.kind === 'dash' ? `pyl dashboards read ${shq(P.title)} <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile ${shq(P.title)} "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
       : P.how ? P.how
       : `The app is ${P.item}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
   return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
@@ -7009,10 +7011,13 @@ async function commentCommand(t, a, on) {
     try { replyTask(conns.task(to.id), text, [], { comments: shown, full: commentFull(P, b.items, pics, to) }); } catch (e) { C.unsend(b); throw e; }
     if (P.kind === 'design' && designsConn()) P.B.triggers.event(designsConn().id, 'design.change', { design: P.item, by: me() });
     syncComments();
-    if (!open) showBeside(t, conns.task(to.id), paneKey(P));
+    // Designs, dashboards, apps and notes open beside the agent; Pylon's lists, Calendar and a sheet's
+    // own tab have no place in its panel, so you stay on the page, and it says where it went.
+    const stays = !['design', 'dash', 'app', 'note'].includes(P.kind);
+    if (!open && !stays) showBeside(t, conns.task(to.id), paneKey(P));
     else if (talkingTo(to)) sendPages('commentfocus', { task: to.id, sent: true });
     // Beside another conversation: you stay there, and it says where they went.
-    return { id: b.id, said: open && !talkingTo(to) ? `Sent to ${taskName(to)}` : '' };
+    return { id: b.id, said: (open && !talkingTo(to)) || (!open && stays) ? `Sent to ${taskName(to)}` : '' };
   }
   throw new Error('Unknown command');
 }
@@ -8125,7 +8130,8 @@ async function pageCommand(t, cmd, arg) {
       try {
         const now = new Date(), week = calendar.occurrences(now, new Date(now.getTime() + 7 * 86400000)).sort((x, y) => x.start - y.start);
         const next = week[0];
-        g.calendar = { n: week.length, week: true, line: next ? `Next: ${next.entry.title}, ${next.start.toLocaleDateString('en-US', { weekday: 'long' })}${next.entry.allDay ? '' : ' ' + next.start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '' };
+        const dayWord = (d) => { const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000); return k === 0 ? 'today' : k === 1 ? 'tomorrow' : d.toLocaleDateString('en-US', { weekday: 'long' }); };
+        g.calendar = { n: week.length, week: true, line: next ? `Next: ${next.entry.title}, ${dayWord(next.start)}${next.entry.allDay ? '' : ' ' + next.start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '' };
       } catch (e) { /* none */ }
       return g;
     }
