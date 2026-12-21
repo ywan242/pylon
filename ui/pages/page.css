@@ -69,12 +69,6 @@ select.field { padding-right: 6px; }
 /* Scroll bars: in system.css. */
 
 /* Triggers, on a connection's or app's page */
-.trigs .trow { display: flex; align-items: center; gap: var(--s-3); padding: 10px var(--s-3); }
-.trigs .trow + .trow { border-top: 1px solid var(--line); }
-.trigs .trow.off .tw { color: var(--text-faint); }
-.trigs .tw b { font-weight: var(--w-label); }
-.trigs .tl { font-size: var(--t-sm); margin-top: 1px; }
-.trigs .bad { color: var(--bad); }
 
 /* A small menu under a button (popMenu in common.js) */
 /* Share: the card under a Share button, and the marks on shared things in a list. */

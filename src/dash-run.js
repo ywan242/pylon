@@ -105,4 +105,4 @@ function makeRunner(o) {
   return { refresh };
 }
 
-module.exports = { makeRunner, parseOut, errorOf };
+module.exports = { makeRunner, parseOut, errorOf, python };

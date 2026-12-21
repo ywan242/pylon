@@ -66,7 +66,7 @@ function pylPart(cmd) {
   const p = parts(cmd).filter((x) => /^pyl\s/.test(x));
   return p.find((x) => /^pyl\s+crew\s+(say|round)\b/.test(x)) || p.find((x) => /^pyl\s+(ask|image)\b/.test(x)) || p[p.length - 1] || '';
 }
-const PYL_AREA = { designs: 'a design', notes: 'a note', sheet: 'a sheet', files: 'files', calendar: 'the calendar', dashboards: 'a dashboard', apps: 'an app', image: 'a picture', tools: 'tools', triggers: 'triggers', look: 'the look' };
+const PYL_AREA = { designs: 'a design', notes: 'a note', sheet: 'a sheet', files: 'files', calendar: 'the calendar', dashboards: 'a dashboard', apps: 'an app', image: 'a picture', tools: 'tools', hooks: 'hooks', watch: 'a watch', look: 'the look' };
 function describe(cmd, out, desc) {
   const first = String(out || '').split('\n').find((l) => l.trim()) || '';
   const file = /^(read|edit|write) (.+)$/.exec(cmd);

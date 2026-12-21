@@ -8,9 +8,7 @@ const V = { d: null, replacing: false, checking: false, test: '', allTasks: fals
 // What agents ask before here, besides the task's mode: only ever more.
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
-const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>';
 const XMARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
-const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 // A group: its title (and a count or a button), then its rows in a card.
 const group = (title, rows, aside, right) => `<section class="cgroup">${title ? `<h2>${title}${aside ? `<span class="aside">${aside}</span>` : ''}${right ? '<span class="ui-spacer"></span>' + right : ''}</h2>` : ''}<div class="cbox">${rows}</div></section>`;
 // A setting: what it is and a line on it, then its control.
@@ -139,16 +137,31 @@ function memoGroup() {
   return group('Memo', row(empty ? 'Empty' : 'What agents learned', empty ? 'Agents add what they learn as they work.' : esc(bits.join(' · ')), (setup ? btn('setup', 'Set it up') : '') + btn('memo-open', 'Open')));
 }
 
-// Its tasks, with what runs on a schedule (its triggers) on top.
+// What it sends agents' hooks: its watch (a function Pylon runs at its refresh rate, without AI), the
+// events, each with the agents that listen, and lately. Agents set all of it up; nothing to press here.
+const evWords = (e) => (e === 'signed_out' ? 'Signed out' : cap(String(e).replace(/[._]+/g, ' ')));
+const hm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function eventsGroup(c) {
+  const H = V.hooks;
+  if (!H || c.kind === 'app') return '';
+  const w = H.watch;
+  let h = '';
+  if (w) h += group('Watch', row(esc(cap(w.about || w.fn)), `${w.by && w.by !== 'You' ? `Written by ${esc(w.by)} · ` : ''}Runs without AI · ${esc(w.every)}${w.on ? '' : ' · off'}${w.last ? ` · ${w.last.error ? `<span class="bad">failed ${esc(hm(w.last.at))}</span>` : esc(hm(w.last.at))}` : ''}`) + '<div class="setrow item none">Ask an agent to watch something else here, or to look more or less often.</div>');
+  const by = (e) => H.listen.filter((x) => x.event === e);
+  const evs = H.events.map((e) => { const l = by(e); return `<div class="setrow"><div class="l"><div class="t">${esc(evWords(e))}</div><div class="d mono">${esc(e)}</div></div><div class="r">${l.length ? l.map((x) => `<button class="linkish" data-task="${esc(x.agent)}" title="${esc(x.name)}${x.on ? '' : ' (off)'}">${esc(x.agentName)}</button>`).join(', ') : '<span class="ui-hint">No one listens</span>'}</div></div>`; });
+  if (evs.length) h += group('Events it sends', evs.join(''));
+  const late = w ? w.lately || [] : [];
+  if (late.length) h += group('Lately', late.slice(0, 6).map((l) => row(esc(l.title || evWords(l.event)), esc(evWords(l.event)), `<span class="ui-hint">${esc(hm(l.at))}</span>`)).join(''));
+  return h;
+}
+// Its tasks.
 function tasksGroup() {
-  const T = V.d.tasks, R = (V.trig && V.trig.list) || [];
+  const T = V.d.tasks;
   const count = (st) => T.filter((t) => t.status === st).length;
-  const bits = [count('needs') && `${count('needs')} need${count('needs') === 1 ? 's' : ''} you`, count('running') && `${count('running')} running`, count('done') && `${count('done')} done`, R.length && `${R.length} scheduled`].filter(Boolean);
-  const when = (t) => (!t.on ? 'Off' : t.last && !t.last.ok ? '<span class="bad">Failed</span>' : t.next ? 'next ' + esc(new Date(t.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : t.last ? esc(ago(t.last.at)) : '');
-  const trig = (t) => `<div class="setrow item trig${t.on ? '' : ' off'}"><span class="ic">${CLOCK}</span><span class="ttl ell" title="${esc(cap(t.doWords))}">${esc(cap(t.name || t.doWords))}</span><span class="sub ell">${esc(cap(t.whenWords))}${t.ifWords ? `, if ${esc(t.ifWords)}` : ''}</span><span class="w">${when(t)}</span><button class="ui-button ui-icon-button sm rd" data-trigmenu="${esc(t.id)}" aria-label="More" aria-haspopup="menu">${DOTS}</button></div>`;
+  const bits = [count('needs') && `${count('needs')} need${count('needs') === 1 ? 's' : ''} you`, count('running') && `${count('running')} running`, count('done') && `${count('done')} done`].filter(Boolean);
   const task = (t) => `<button class="setrow item" data-task="${esc(t.id)}">${MARK(t.status)}<span class="ttl ell">${esc(t.title)}</span><span class="st ${esc(t.status)}">${esc(STATUS[t.status] || t.status)}${t.status === 'needs' && t.waiting ? ' · ' + esc(t.waiting) : ''}</span><span class="w">${esc(ago(t.created))}</span></button>`;
   const shown = V.allTasks ? T : T.slice(0, 8);
-  const body = R.map(trig).join('') + shown.map(task).join('') + (T.length > shown.length ? `<button class="setrow item more" data-act="all-tasks">Show all ${T.length}</button>` : '');
+  const body = shown.map(task).join('') + (T.length > shown.length ? `<button class="setrow item more" data-act="all-tasks">Show all ${T.length}</button>` : '');
   return group('Tasks', body || '<div class="setrow item none">No tasks yet.</div>', bits.join(' · '));
 }
 
@@ -173,7 +186,7 @@ function render() {
     + `<header class="chead">${chipOf(c, 40)}<div class="who"><h1 class="ell">${esc(c.name)}</h1>`
     + `<div class="sub">${KIND[c.kind] || esc(c.kind)}${c.production ? ' · <span class="bad">Production</span>' : ''}<span>·</span><span class="ui-dot ${dot}"></span><span class="ell"${c.checkedAt ? ` title="Checked ${esc(ago(c.checkedAt))}"` : ''}>${esc(word)}</span></div></div>`
     + (ready ? `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}</div>` : '') + '</header>';
-  h += setupBox(c) + generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + memoGroup() + tasksGroup();
+  h += setupBox(c) + generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + eventsGroup(c) + memoGroup() + tasksGroup();
   h += group('', row('Remove', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
   // Only when something's different: drawing it again closes an open list and drops a click halfway.
   if (h === V.html) return;
@@ -211,7 +224,7 @@ document.addEventListener('focusout', async (e) => {
   }
 });
 
-async function load() { V.d = await call('conn-get', ID); V.trig = await call('triggers-list', ID); render(); }
+async function load() { V.d = await call('conn-get', ID); V.hooks = await call('conn-hooks', ID); render(); }
 const check = async () => {
   V.checking = true; render();
   try { const d = await call('conn-check', ID); V.d = d; V.test = d.test || ''; } finally { V.checking = false; render(); }
@@ -222,17 +235,6 @@ document.addEventListener('click', async (e) => {
   if (ed) { V.edit = ed.dataset.edit; render(); const i = $(V.edit); if (i) { i.focus(); i.select(); } return; }
   const task = e.target.closest('[data-task]');
   if (task) { call('open-task', task.dataset.task); return; }
-  const tm = e.target.closest('[data-trigmenu]');
-  if (tm) {
-    const t = V.trig.list.find((x) => x.id === tm.dataset.trigmenu);
-    if (!t) return;
-    popMenu(tm, [{ id: 'run', label: 'Run now' }, { id: 'on', label: t.on ? 'Turn off' : 'Turn on' }, { sep: true }, { id: 'rm', label: 'Remove…' }], async (id) => {
-      if (id === 'run') { const r = await call('trigger-run', t.id); toast(r && r.ok ? (r.result || 'Ran') : (r && r.result) || 'Didn’t run'); }
-      else if (id === 'on') call('trigger-set', { id: t.id, on: !t.on });
-      else if (id === 'rm' && await ui.confirm(`Remove “${cap(t.name || t.doWords)}”?`, 'It won’t run again.', 'Remove')) call('trigger-remove', t.id);
-    });
-    return;
-  }
   const tb = e.target.closest('[data-takeback]');
   if (tb) {
     if (!(await ui.confirm('Take this key back?', 'It stops working now, wherever it went. A job using it may fail.', 'Take back'))) return;
@@ -329,7 +331,7 @@ document.addEventListener('keydown', (e) => {
 let again = null;
 const soon = () => { const a = document.activeElement; if (V.replacing || V.pwForm || V.addr || (a && FIELDS[a.id])) return; clearTimeout(again); again = setTimeout(load, 150); };
 api.on('memo', (id) => { if (id === ID) soon(); });
-api.on('triggers', (id) => { if (id === ID) soon(); });
+api.on('hooks', () => soon()); // a watch looked, or a hook on it changed
 api.on('tasks', soon);
 api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
 setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !FIELDS[(document.activeElement || {}).id]) render(); }, 20000); // “4 min so far”

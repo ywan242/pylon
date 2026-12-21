@@ -81,7 +81,7 @@ class Notes extends EventEmitter {
     return Object.assign({ rel, text, at: fs.statSync(p).mtimeMs, by: m.by || YOU }, summary(text, rel));
   }
 
-  // Notes' events, for triggers: note.created, note.changed, note.deleted, with the note's path,
+  // Notes' events, for hooks: note.created, note.changed, note.deleted, with the note's path,
   // title, folder and who; cause: the task or trigger that made the change, if any.
   happened(name, rel, by, cause, text, outside) {
     const s = text !== undefined ? summary(text, rel) : { title: path.basename(rel, '.md') };

@@ -55,28 +55,6 @@ api.on('settings', () => api.invoke('prefs').then(applyPrefs));
 
 document.addEventListener('click', (e) => { const a = e.target.closest('a[data-href]'); if (a) { e.preventDefault(); api.invoke('open', { url: a.dataset.href }); } });
 
-// Triggers ("when this happens, do that"), on a connection's or app's page: the same section for
-// every one. Agents add them (each asks you); here you turn them off, run one, or remove it.
-function triggersSection(d) {
-  if (!d) return '';
-  const head = `<div class="ui-section-head"><h2>Triggers</h2>${d.list.length ? `<span class="ui-count">${d.list.length}</span>` : ''}</div>`;
-  if (!d.list.length) return `<section class="ui-section trigs">${head}<div class="ui-hint">None yet. Ask an agent in a task to add one.</div></section>`;
-  const row = (t) => {
-    const last = t.last ? `${t.last.ok ? '' : '<span class="bad">Failed · </span>'}${esc(ago(t.last.at))}${t.last.result ? ` · ${esc(t.last.result.slice(0, 90))}` : ''}` : t.next ? `Next: ${esc(new Date(t.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'Not run yet';
-    return `<div class="trow${t.on ? '' : ' off'}"><button class="ui-switch${t.on ? ' on' : ''}" data-trig-on="${esc(t.id)}" role="switch" aria-checked="${t.on}" aria-label="${t.on ? 'Turn off' : 'Turn on'}"></button>
-      <div class="grow"><div class="tw"><b>${esc(t.whenWords[0].toUpperCase() + t.whenWords.slice(1))}${t.ifWords ? `, if ${esc(t.ifWords)}` : ''}</b> → ${esc(t.doWords)}</div><div class="ui-hint tl">${last}</div></div>
-      <button class="ui-button quiet sm" data-trig-run="${esc(t.id)}">Run now</button><button class="ui-button quiet sm" data-trig-rm="${esc(t.id)}">Remove</button></div>`;
-  };
-  return `<section class="ui-section trigs">${head}<div class="ui-rows">${d.list.map(row).join('')}</div></section>`;
-}
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-trig-on], [data-trig-run], [data-trig-rm]');
-  if (!b) return;
-  if (b.dataset.trigOn) call('trigger-set', { id: b.dataset.trigOn, on: !b.classList.contains('on') });
-  else if (b.dataset.trigRun) { b.disabled = true; b.textContent = 'Running…'; call('trigger-run', b.dataset.trigRun).then((r) => toast(r && r.ok ? (r.result || 'Ran') : (r && r.result) || 'Didn’t run')).finally(() => { b.disabled = false; b.textContent = 'Run now'; }); }
-  else if (b.dataset.trigRm) { if (await ui.confirm('Remove this trigger?', 'Its agent won’t run on it again.', 'Remove')) call('trigger-remove', b.dataset.trigRm); }
-});
-
 // Pin or Unpin in the ⋯ of a note, a sheet or a design: first wherever files are listed.
 async function pinChoice(kind, item) {
   const x = await call('shelf-key', { kind, item });

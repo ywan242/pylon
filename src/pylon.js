@@ -210,7 +210,7 @@ flow through; each change prints what its formulas now say and any formula error
   pyl sheet open <sheet>                     show it (beside the task)
 `,
   calendar: `Calendar (the user's calendar, in Pylon's Calendar app; their entries are in calendars like
-Personal, Work, School; Agents shows what agents do on a schedule: add that with pyl triggers add):
+Personal, Work, School; Agents shows agents' timer hooks: pyl hooks add):
   pyl calendar [list] [--from 2026-12-07] [--to 2026-12-14]   entries and agents' runs, with ids
   pyl calendar add "<what and when>" [--cal <calendar>]       e.g. "Dentist Thursday 3pm", "Spring
                                             break Apr 12-16"; or --title, --at "YYYY-MM-DD
@@ -251,7 +251,7 @@ const SKILLS = [
   { id: 'files', when: 'the user\'s documents (PDFs, Word, slides, forms, bills, contracts): look there first when they ask about their files',
     how: 'pyl files search, ask and read find and read them, citing file and page. A file worth keeping goes in with pyl files add.' },
   { id: 'calendar', when: 'dates, deadlines and events',
-    how: 'Add entries in plain words (pyl calendar add "Dentist Thursday 3pm"). Agent work on a schedule is a trigger (pyl triggers), and shows on the Agents calendar.' },
+    how: 'Add entries in plain words (pyl calendar add "Dentist Thursday 3pm"). Agent work on a schedule is an agent’s hook (pyl hooks), and shows on the Agents calendar.' },
   { id: 'designs', when: 'a screen, a page, a layout or a mockup for the user to look at and comment on',
     how: 'Each artboard is one HTML page with its own CSS. Look at it with pyl designs shot and fix what looks wrong before you say it\'s ready. The user then comments on parts of it; their comments come to you as one message.' },
   { id: 'dashboards', when: 'numbers the user wants to keep an eye on (sales, sign-ups, a server\'s disk, a sheet\'s totals)',
@@ -260,7 +260,7 @@ const SKILLS = [
 
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
 Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (or pyl help <command>), for web, api, ssh, run,
-memo, ask, browse, add, vault, tasks, triggers and each app (pyl help all: everything).
+memo, ask, browse, add, vault, tasks, hooks and each app (pyl help all: everything).
 
 Connections:
   pyl list [<words>]                         connections and apps, with what each is for
@@ -288,8 +288,8 @@ More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl agents [list | new | message …]        the user's agents, each a long conversation on one topic,
                                              in any workspace: write to one, or suggest a new one
-  pyl triggers add <conn> "<when>" --task "…" run an agent task on a schedule ("every monday 9:00")
-                                             or when something happens; pyl triggers lists them
+  pyl hooks add "<when>" "<what to tell you>" an agent's own: a message to it on a schedule
+                                             or when something happens (pyl hooks help)
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
@@ -680,26 +680,36 @@ by another agent, it works only in that agent's workspace.`,
                                              it (pyl agents help)
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
-  triggers: `pyl triggers — "when this happens, do that", on any connection or app. Adding one asks
-the user; it shows on that connection's or app's page, and in the Calendar's Agents calendar.
+  hooks: `pyl hooks — an agent's own "when this happens, or at this time, tell me …". Each comes as
+a message in your conversation (the user sees it folded, under the hook's name); the user sees your
+hooks beside it, under Hooks, with a switch each. What you change yourself never sets off your own.
 
-  pyl triggers add <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] --task "<prompt>"
-                                             an agent task. <when>: "every weekday 9:00",
-                                             "every monday 9:00", "every day 18:30", "every hour",
-                                             "every 30 minutes", "at 2026-12-15 10:00", or one of
-                                             its events (notes: note.created, note.changed,
-                                             note.deleted, --if folder=, title~; a website:
-                                             signed_out). The task gets what happened. Bursts of
-                                             events make one run (edits: once left alone a minute).
-                                             What its own run changes never sets it off. A task that isn't about one
-                                             connection: pyl triggers add calendar ….
-      … --run <function> [args…]             instead of a task: one of its functions (pyl run help)
-      … --notify "<text>"                    instead of a task: tell the user
-  pyl triggers [list] [<conn>]               the triggers, and what <conn> can be triggered by
-  pyl triggers off | on | remove | run <id>`,
+  pyl hooks [list]                           your hooks
+  pyl hooks add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"]
+                                             <when>: a time ("every weekday 8:00", "every monday
+                                             9:00", "every day 18:30", "every hour", "every 30
+                                             minutes", "at 2026-12-15 10:00"), or "<conn or app>
+                                             <event>" ("notes note.changed", "gmail mail.received",
+                                             "gmail signed_out"). --if key~words: contains. Bursts
+                                             come as one message; while you work it waits.
+  pyl hooks keep-going "<goal>"              each time you finish, you're asked what more there is
+                                             toward the goal, up to 10 rounds without the user. It
+                                             stops when you run pyl hooks off keep-going, or the
+                                             user writes.
+  pyl hooks on | off | remove <hook>         by id or name
+  pyl hooks change <hook> --tell "…"         what it tells you (Keep going: --goal "…")
+  pyl hooks events [<conn>]                  what sends events, and what --if can look at
+
+A connection sends events once it has a watch: one of its functions (pyl run <conn>), which Pylon
+runs at its refresh rate, without AI and only reading. It prints a JSON list of what is there now,
+each item with an "id" that stays the same (and a "title"; its other keys come with the event, and
+"event" may name its own). Each item not seen before is an event. PYL_SINCE: ms of the last good look.
+  pyl watch <conn> <function> [--every 5m] [--event mail.received]
+                                             at most every 5 minutes; the first look only remembers
+  pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
-// Other words for an area's help: pyl help triggers, pyl remove help, pyl limit help.
-const AREA_OF = { on: 'triggers', trigger: 'triggers', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+// Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
+const AREA_OF = { watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -2593,25 +2603,27 @@ function makePylon(o) {
     } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : e.code === 2 ? 2 : 1 }; }
   }
 
-  /* ---------- Triggers: pyl on, pyl triggers ---------- */
-  // "When this happens, do that", for any connection or app (see triggers.js). Adding one always
-  // asks the user; turning one off or removing it never does.
-  const TRIG = require('./triggers');
-  // What each kind of owner can be triggered by, besides time, and what --if can look at.
+  /* ---------- Hooks: pyl hooks; watches: pyl watch ---------- */
+  // An agent's own "when this happens, or at this time, tell me …" (see hooks.js), and how a
+  // connection sends events: its watch (watch.js). Neither asks the user: a hook only writes to the
+  // agent that has it, and a watch only reads.
+  const HK = require('./hooks');
+  const WATCH = require('./watch');
+  // What each source sends, besides time, and what --if can look at.
   function eventsOf(c) {
     if (c.userApp) return { events: c.events || [], keys: 'the keys its events carry (pyl ' + c.userApp + ' help)' };
     if (c.kind === 'app' && c.app === 'notes') return { events: ['note.created', 'note.changed', 'note.deleted'], keys: 'folder, title, by' };
     if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
     if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
     if (c.kind === 'app' && c.app === 'designs') return { events: ['design.change'], keys: 'design, by' };
-    if (c.kind === 'web') return { events: ['signed_out'], keys: '' };
-    return { events: [], keys: '' };
+    if (c.kind === 'app') return { events: [], keys: '' };
+    const w = c.watch ? [c.watch.event] : [];
+    return { events: w.concat(c.kind === 'web' ? ['signed_out'] : []), keys: c.watch ? 'the keys its watch’s items carry' : '' };
   }
-  const ON_USAGE = 'pyl triggers add <conn> "<when>" [--if "<key>=<value>"] [--name "<name>"] --task "<prompt>" | --run <function> [args…] | --notify "<text>"';
-  function trigLine(t) {
-    const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}: ${t.last.ok ? 'ok' : 'failed'}${t.last.result ? ' (' + t.last.result.slice(0, 80) + ')' : ''}` : '';
-    return `${t.id}  ${t.on ? 'on ' : 'off'}  ${t.owner}: ${TRIG.whenWords(t.when)}${t.if ? ' if ' + t.if.map((c) => c.key + c.op + c.value).join(', ') : ''} → ${TRIG.doWords(t.do)}${last}`;
-  }
+  const hookLine = (t, name) => {
+    const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : ' · never yet';
+    return `${t.id}  ${t.on ? 'on ' : 'off'}  ${name}${t.if ? ` (if ${HK.ifWords(t.if)})` : ''} → ${t.when.event === 'done' ? `Keep going toward: ${t.do.goal}${t.on ? ` (round ${t.rounds || 0} of ${HK.ROUNDS})` : ''}` : HK.doWords(t.do)}${last}`;
+  };
   /* ---------- Dashboards: pyl dashboards ---------- */
   const DASH_USAGE = 'pyl dashboards list | files <dashboard> | check <dashboard> | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
   async function dashboardsCmd(argv, who, ctx) {
@@ -2780,70 +2792,112 @@ function makePylon(o) {
     const ua = o.userApps ? o.userApps(ctx).find((a) => a.cmd === String(name || '').replace(/^app:/, '')) : null;
     return ua ? { id: 'app:' + ua.cmd, name: ua.name, kind: 'app', userApp: ua.cmd, events: ua.events } : null;
   }
-  async function onCmd(argv, who, ctx) {
-    const store = o.triggers && o.triggers(ctx);
-    if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
-    const conn = connOrApp(argv[0], ctx);
-    if (!conn) return { out: `No connection or app “${argv[0] || ''}”. ${ON_USAGE}`, code: 64 };
-    const at = argv.indexOf('do');
-    if (at < 2) return { out: ON_USAGE, code: 64 };
-    const head = argv.slice(1, at), tail = argv.slice(at + 1);
-    const flag = (n) => valueOf(head, n);
-    const whenText = head.filter((a, i) => !a.startsWith('--') && !/^--[a-z]+$/.test(head[i - 1] || '')).join(' ');
-    const ev = eventsOf(conn);
-    let when, cond, act;
-    try {
-      when = TRIG.parseWhen(whenText, ev.events);
-      cond = TRIG.parseIf(flag('--if'));
-    } catch (e) { return { out: `${e.message}${ev.events.length ? `\n${conn.name}'s events: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}`, code: 64 }; }
-    const kind = tail[0];
-    if (kind === 'task') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'task', prompt: tail.slice(1).join(' ') }; }
-    else if ((kind === 'call' || kind === 'run') && conn.userApp) return { out: `An app's events can start a task or tell the user: do task "…" or do notify "…".`, code: 64 };
-    else if (kind === 'call' || kind === 'run') {
-      const f = tail[1] && fnList(conn).find((x) => x.name === tail[1]);
-      if (!f) return { out: `${conn.name} has no function “${tail[1] || ''}” (pyl run ${conn.id} lists them).`, code: 64 };
-      act = { kind: 'call', fn: f.name, args: tail.slice(2) };
-    } else if (kind === 'notify') { if (!tail[1]) return { out: ON_USAGE, code: 64 }; act = { kind: 'notify', text: tail.slice(1).join(' ') }; }
-    else return { out: ON_USAGE, code: 64 };
-    const words = `${TRIG.whenWords(when)}${cond ? ' if ' + cond.map((c) => c.key + c.op + c.value).join(', ') : ''}`;
-    if (ctx.onWait) ctx.onWait('approval');
-    const ok = said(ctx, await approveWhy({ kind: 'trigger', who, host: '', ask: `Add a trigger to ${conn.name}?`, what: `When: ${words}\nThen: ${TRIG.doWords(act)}`, yes: 'Add trigger', no: 'Don’t add', ms: waitMs(), task: ctx.task, conn: conn.id }));
-    if (ctx.onResume) ctx.onResume();
-    if (!ok) return ctx.noAnswer ? { out: 'No answer from the user about the trigger (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 } : { out: 'The user said no to the trigger.', code: 2 };
-    const t = store.add({ owner: conn.id, when, cond, act, name: flag('--name'), by: who });
-    return { out: `Added ${t.id} to ${conn.name}: ${words} → ${TRIG.doWords(act)}.${t.next ? ` First run: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} ${conn.userApp ? 'pyl triggers lists it' : `It shows on ${conn.name}'s page`}; pyl triggers off ${t.id} turns it off.`, code: 0 };
+  // The agent running this command, which owns the hooks it adds.
+  function hookOwner(ctx) {
+    const t = ctx.task && conns.task(ctx.task);
+    return t && t.kind === 'agent' ? t : null;
   }
-  async function triggersCmd(argv, who, ctx) {
-    const store = o.triggers && o.triggers(ctx);
-    if (!store) return { out: 'Triggers aren’t ready yet.', code: 1 };
-    // pyl triggers add <conn> "<when>" [--if …] [--name …] --task "<prompt>" | --run <fn> [args…] | --notify "<text>"
-    // (pyl on <conn> "<when>" … do task|run|notify … is the older spelling, and still works).
-    if (argv[0] === 'add') {
-      const rest = argv.slice(1);
-      const at = rest.findIndex((a) => /^--(task|run|notify|call)(=|$)/.test(a));
-      if (at < 0) return { out: `Say what it does: --task "<prompt>", --run <function> [args…] or --notify "<text>".\n${ON_USAGE}`, code: 64 };
-      const m = /^--(task|run|notify|call)(?:=(.*))?$/.exec(rest[at]);
-      const after = m[2] !== undefined ? [m[2], ...rest.slice(at + 1)] : rest.slice(at + 1);
-      return onCmd([...rest.slice(0, at), 'do', m[1], ...after], who, ctx);
+  // "every weekday 8:00", or "<source> <event>" ("gmail mail.received", "notes note.changed").
+  function parseHookWhen(text, ctx) {
+    const words = String(text || '').trim().split(/\s+/);
+    for (let i = words.length - 1; i >= 1; i--) {
+      const src = connOrApp(words.slice(0, i).join(' '), ctx);
+      if (!src) continue;
+      const ev = eventsOf(src), name = words.slice(i).join(' ').toLowerCase();
+      if (!ev.events.includes(name)) throw Object.assign(new Error(`${src.name} doesn't send “${name}”. ${ev.events.length ? `It sends: ${ev.events.join(', ')}.` : 'It sends nothing yet.'}${src.kind !== 'app' && !src.watch ? ` Give it a watch first: pyl watch ${src.id} <function> (pyl hooks help).` : ''}`), { code: 64 });
+      return { when: { kind: 'event', event: name, from: src.id }, src };
     }
-    if (argv[0] === 'list' || argv[0] === 'ls') argv = argv.slice(1);
-    const sub = argv[0];
-    if (['on', 'off', 'remove', 'rm', 'run'].includes(sub)) {
-      const t = store.get(argv[1]);
-      if (!t) return { out: `No trigger “${argv[1] || ''}”. pyl triggers lists them.`, code: 64 };
-      if (sub === 'off') { store.set(t.id, { on: false }); return { out: `Turned off ${t.id}.`, code: 0 }; }
-      if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id}.`, code: 0 }; }
-      if (sub === 'on' && t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${TRIG.whenWords(t.when)}, which has passed. Add a new one.`, code: 64 };
-      if (sub === 'on') { store.set(t.id, { on: true }); return { out: `Turned on ${t.id}.`, code: 0 }; }
-      const r = await store.fire(t, [], `run by ${who}`);
-      return { out: `${t.id}: ${r.ok ? 'ran' : 'didn’t run'}${r.result ? ': ' + r.result : ''}`, code: r.ok ? 0 : 1 };
+    return { when: HK.parseWhen(text, []), src: null };
+  }
+  const HOOKS_USAGE = 'pyl hooks [list] | add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"] | keep-going "<goal>" | on | off | remove <hook> | change <hook> --tell "…" | events [<conn>]';
+  async function hooksCmd(argv, who, ctx) {
+    const store = o.hooks && o.hooks(ctx);
+    if (!store) return { out: 'Hooks aren’t ready yet.', code: 1 };
+    const me = hookOwner(ctx);
+    const sub = argv[0] || 'list';
+    const rest = argv.slice(1);
+    const pos = rest.filter((a, i) => !a.startsWith('--') && !/^--(if|name|tell|goal)$/.test(rest[i - 1] || ''));
+    const nameOf = (t) => t.name || HK.whenWords(t.when, t.when.from ? (/^agent:/.test(t.when.from) ? 'I' : (connOrApp(t.when.from, ctx) || {}).name) : '');
+    if (sub === 'events') {
+      const src = pos[0] ? connOrApp(pos[0], ctx) : null;
+      if (pos[0] && !src) return { out: `No connection or app “${pos[0]}”.`, code: 64 };
+      const all = src ? [src] : conns.list().filter((c) => usable(c, ctx)).concat(o.userApps ? o.userApps(ctx).map((a) => connOrApp(a.cmd, ctx)) : []);
+      const lines = all.map((c) => [c, eventsOf(c)]).filter(([, e]) => e.events.length).map(([c, e]) => `  ${c.id.padEnd(16)} ${e.events.join(', ')}${e.keys ? `  (--if can look at: ${e.keys})` : ''}${c.watch ? `  · watch ${c.watch.fn}, ${WATCH.everyWords(c.watch.every)}${c.watch.on ? '' : ' (off)'}` : ''}`);
+      return { out: `${lines.length ? `What sends events:\n${lines.join('\n')}` : 'Nothing sends events yet.'}\n\nA connection sends events once it has a watch: pyl watch <conn> <function> (pyl hooks help).`, code: 0 };
     }
-    const conn = sub ? connOrApp(sub, ctx) : null;
-    if (sub && !conn) return { out: `No connection or app “${sub}”.`, code: 64 };
-    const list = store.list(conn ? conn.id : '');
-    const ev = conn ? eventsOf(conn) : null;
-    const tail = conn ? `\n\n${conn.name} can be triggered by time${ev.events.length ? ` or by: ${ev.events.join(', ')}${ev.keys ? ` (--if can look at: ${ev.keys})` : ''}` : ''}.\nAdd one: ${ON_USAGE}` : `\n\nAdd one: ${ON_USAGE}`;
-    return { out: (list.length ? list.map(trigLine).join('\n') : `No triggers${conn ? ` on ${conn.name}` : ''} yet.`) + tail, code: 0 };
+    if (!me) return { out: 'Hooks belong to an agent: only an agent adds and lists its own (pyl agents).', code: 64 };
+    const owner = 'agent:' + me.id;
+    const find = (x) => {
+      const l = store.list(owner), k = String(x || '').toLowerCase();
+      const t = l.find((h) => h.id === x) || l.find((h) => nameOf(h).toLowerCase() === k) || (/^keep[ -]going$/.test(k) ? l.find((h) => h.when.event === 'done') : null);
+      if (!t) throw Object.assign(new Error(`No hook “${x || ''}” of yours. pyl hooks lists them.`), { code: 64 });
+      return t;
+    };
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        const l = store.list(owner);
+        return { out: (l.length ? l.map((t) => hookLine(t, nameOf(t))).join('\n') : 'No hooks yet.') + `\n\n${HOOKS_USAGE}`, code: 0 };
+      }
+      if (sub === 'add') {
+        if (pos.length < 2) return { out: `Say when, and what it tells you: ${HOOKS_USAGE}`, code: 64 };
+        const { when, src } = parseHookWhen(pos[0], ctx);
+        if (src && src.kind !== 'app' && !usable(src, ctx)) return notHere(src, ctx, `pyl hooks add`, who);
+        const cond = HK.parseIf(valueOf(rest, '--if'));
+        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who });
+        return { out: `Added ${t.id}: ${nameOf(t)}${cond ? ` (if ${HK.ifWords(cond)})` : ''} → ${HK.doWords(t.do)}.${t.next ? ` First: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It comes as a message in your conversation; the user sees it under Hooks.`, code: 0 };
+      }
+      if (sub === 'keep-going' || sub === 'keepgoing') {
+        const goal = pos.join(' ').trim();
+        if (!goal) return { out: 'Say the goal: pyl hooks keep-going "<goal>"', code: 64 };
+        const had = store.list(owner).find((h) => h.when.event === 'done');
+        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who });
+        if (had) { store.set(t.id, { goal }); if (!t.on) store.set(t.id, { on: true }); }
+        return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
+      }
+      if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
+        const t = find(pos.join(' ') || pos[0]);
+        if (sub === 'off') { store.set(t.id, { on: false, why: t.when.event === 'done' ? 'nothing left toward the goal' : `turned off by ${me.name}` }); return { out: `Turned off ${t.id} (${nameOf(t)}).`, code: 0 }; }
+        if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id} (${nameOf(t)}).`, code: 0 }; }
+        if (sub === 'change') {
+          const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
+          if (!tell && !goal) return { out: `pyl hooks change ${t.id} --tell "<what to tell you>" (Keep going: --goal "<goal>")`, code: 64 };
+          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}));
+          return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
+        }
+        if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };
+        store.set(t.id, { on: true });
+        return { out: `Turned on ${t.id} (${nameOf(t)}).`, code: 0 };
+      }
+      return { out: HOOKS_USAGE, code: 64 };
+    } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : 1 }; }
+  }
+  // pyl watch <conn> <function> [--every 5m] [--event <name>] | <conn> [show] | <conn> off | on | run
+  const WATCH_USAGE = 'pyl watch <conn> <function> [--every 5m] [--event <name>] | pyl watch <conn> [off | on | run]';
+  async function watchCmd(argv, who, ctx) {
+    const c = conns.find(argv[0]);
+    if (!c || c.kind === 'app') return { out: argv[0] ? `No connection “${argv[0]}”. ${WATCH_USAGE}` : WATCH_USAGE, code: 64 };
+    if (!usable(c, ctx)) return notHere(c, ctx, `pyl watch ${argv[0]}`, who);
+    const rest = argv.slice(1), sub = rest[0] || 'show', w = c.watch;
+    const show = (x) => x ? `${c.name}'s watch: ${x.fn}, ${WATCH.everyWords(x.every)}, sends ${x.event}${x.on ? '' : ' (off)'}${x.last ? `\nLast look: ${new Date(x.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}, ${x.last.error ? 'failed: ' + x.last.error : `${x.last.n} new`}` : ''}${(x.lately || []).length ? `\nLately:\n${x.lately.slice(0, 8).map((l) => `  ${new Date(l.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}  ${l.event}  ${l.title}`).join('\n')}` : ''}` : `${c.name} has no watch. ${WATCH_USAGE}`;
+    if (sub === 'show') return { out: show(w), code: 0 };
+    if (!o.watches || !o.watches()) return { out: 'Watches aren’t ready yet.', code: 1 };
+    if (['off', 'on', 'run'].includes(sub)) {
+      if (!w) return { out: show(w), code: 64 };
+      if (sub !== 'run') { conns.update(c.id, { watch: Object.assign({}, w, { on: sub === 'on' }) }); if (o.watchChanged) o.watchChanged(c); return { out: `${c.name}'s watch is ${sub}.`, code: 0 }; }
+      const r = await o.watches().run(conns.get(c.id), `run by ${who}`);
+      return r && !r.error ? { out: `Ran ${w.fn}: ${r.found} item${r.found === 1 ? '' : 's'}, ${r.first ? 'all remembered as seen (the first look)' : `${r.fresh} new, sent as ${w.event}`}.`, code: 0 } : { out: `It failed: ${(r && r.error) || 'it is running already'}`, code: 1 };
+    }
+    const f = fnList(c).find((x) => x.name === sub);
+    if (!f) return { out: `${c.name} has no function “${sub}”. Save one in ${fnDir(c.id)} first: it prints a JSON list of what is there now, each item with an "id" (and a "title"), only reading. ${WATCH_USAGE}`, code: 64 };
+    let every, event = String(valueOf(rest, '--event') || (w && w.fn === f.name && w.event) || 'new').toLowerCase();
+    try { every = WATCH.parseEvery(valueOf(rest, '--every') || (w && w.every) || 5); } catch (e) { return { out: e.message, code: 64 }; }
+    if (!WATCH.EVENT_RE.test(event)) return { out: `An event is a name like mail.received or new: “${event}” isn't.`, code: 64 };
+    const same = w && w.fn === f.name;
+    conns.update(c.id, { watch: Object.assign({ seen: [], lately: [] }, same ? w : {}, { fn: f.name, every, event, on: true, by: who }, same ? {} : { last: null }) });
+    if (o.watchChanged) o.watchChanged(c);
+    // The first look only remembers what's there: it is new to nobody.
+    const r = same ? null : await o.watches().run(conns.get(c.id), 'set up');
+    return { out: `${c.name} watches with ${f.name}, ${WATCH.everyWords(every)}, and sends ${event} for each new item.${r ? r.error ? `\nIts first look failed: ${r.error}\nFix the function and run pyl watch ${c.id} run.` : `\nFirst look: ${r.found} item${r.found === 1 ? '' : 's'}, remembered as seen.` : ''}\nA hook on it: pyl hooks add "${c.id} ${event}" "<what to tell you>"`, code: r && r.error ? 1 : 0 };
   }
 
   /* ---------- Agents: pyl agents ---------- */
@@ -3599,7 +3653,7 @@ function makePylon(o) {
     }
     if (sub === 'change') {
       const e = api.store.get(pos[0]);
-      if (!e) return { out: `No entry “${pos[0] || ''}” of yours (an agent's entry is a trigger: pyl triggers).`, code: 64 };
+      if (!e) return { out: `No entry “${pos[0] || ''}” of yours (an agent's entry is its hook: pyl hooks).`, code: 64 };
       const patch = {};
       if (flag('--title')) patch.title = flag('--title');
       if (flag('--at')) { patch.allDay = !/\d:\d/.test(flag('--at')); patch.start = patch.allDay ? flag('--at').slice(0, 10) : flag('--at').replace(' ', 'T').slice(0, 16); }
@@ -3615,7 +3669,7 @@ function makePylon(o) {
       if (!pos.length) return { out: 'pyl calendar remove <id> [<id> …]', code: 64 };
       const found = pos.map((id) => api.store.get(id) || api.store.get('ev_' + id));
       const missing = pos.filter((id, i) => !found[i]);
-      if (missing.length) return { out: `No entr${missing.length === 1 ? 'y' : 'ies'} of yours: ${missing.join(', ')} (an agent's entry: pyl triggers remove <id>). Nothing was removed.`, code: 64 };
+      if (missing.length) return { out: `No entr${missing.length === 1 ? 'y' : 'ies'} of yours: ${missing.join(', ')} (an agent's entry is its hook: pyl hooks). Nothing was removed.`, code: 64 };
       const list = found.map((e) => `${fmt(e.start)}${e.end && e.allDay ? ' to ' + e.end : ''}  ${e.title}${e.repeat ? ` (every ${e.repeat})` : ''}`);
       const ask = found.length === 1 ? `Remove “${found[0].title}” from your calendar?` : `Remove ${found.length} entries from your calendar?`;
       const what = list.slice(0, 12).join('\n') + (list.length > 12 ? `\n… and ${list.length - 12} more` : '');
@@ -4142,12 +4196,13 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
-    if (verb === 'on' || verb === 'triggers' || verb === 'trigger') {
+    if (verb === 'hooks' || verb === 'hook' || verb === 'watch') {
       let r;
-      try { r = verb === 'on' ? await onCmd(argv.slice(1), who, ctx) : await triggersCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: verb === 'on' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      try { r = verb === 'watch' ? await watchCmd(argv.slice(1), who, ctx) : await hooksCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: verb === 'watch' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     }
+    if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
     if (verb === 'agents') {
       let r;
       try { r = await agentsCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
@@ -4351,7 +4406,7 @@ function makePylon(o) {
     try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
   }
 
-  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
@@ -4361,7 +4416,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', triggers: 'Triggers', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
+const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {
@@ -4393,7 +4448,7 @@ function commandList() {
   const parts = [{ title: 'Connections', commands: ['pyl list [<words>]'] }];
   for (const [k, t] of Object.entries(AREA_HELP)) {
     // An area's help can point at another's commands (the vault's at pyl web … keep): its own only.
-    const own = formsOf(t).filter((c) => c.startsWith(`pyl ${k}`) || (k === 'add' && c.startsWith('pyl remove')) || (k === 'triggers' && c.startsWith('pyl on')) || (k === 'run' && c.startsWith('pyl limit')));
+    const own = formsOf(t).filter((c) => c.startsWith(`pyl ${k}`) || (k === 'add' && c.startsWith('pyl remove')) || (k === 'hooks' && c.startsWith('pyl watch')) || (k === 'run' && c.startsWith('pyl limit')));
     parts.push({ title: AREA_TITLE[k] || k, commands: own });
   }
   parts.push({ title: "Pylon's apps", commands: Object.values(APPS).filter((x) => x.cmd).map((x) => `pyl ${x.cmd} …`) });

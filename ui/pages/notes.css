@@ -5,7 +5,6 @@
 /* The list */
 .notespage main { display: flex; flex-direction: column; }
 .nbody { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--page-pad) var(--s-10); }
-.nbody > .trigs { margin-top: var(--s-5); }
 .nbody > .ui-seg { align-self: flex-start; }
 .ui-seg .ui-count { color: var(--text-faint); font-weight: 400; margin-left: 2px; }
 .ntable td { height: 52px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; color: var(--text-dim); }

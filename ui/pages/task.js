@@ -15,6 +15,11 @@ const T = {
 // over the page; it draws the pill or the card, and the same dock as here.
 const FLOAT = params.get('float') === '1';
 const ICONS = {
+  bolt: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.8L3.5 9h4l-1 5.2L12.5 7h-4z"/></svg>',
+  clock: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>',
+  loop: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 6.5A5 5 0 0 0 3.6 5.2M3.2 9.5a5 5 0 0 0 9.2 1.3"/><path d="M3.4 2.6v2.8h2.8M12.6 13.4v-2.8H9.8"/></svg>',
+  mem: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M6.2 8h4M6.2 10.6h4"/></svg>',
+  folder: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 4.2h4.4l1.4 1.6h6.6v7.4H1.8z"/></svg>',
   dots: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
   file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.2h3.4"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
@@ -312,11 +317,14 @@ function thingsHtml(m, key, all) {
   return `<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
 }
 const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini">${c.mini || c.icon}</span>` : ''; };
+// Who a message is from: an agent's letter, or a hook's mark (a bolt, a clock, Keep going's loop) and name.
+const whoMark = (who) => (who && who.hook ? `<span class="hic" aria-hidden="true">${ICONS[who.kind === 'loop' ? 'loop' : who.kind === 'time' ? 'clock' : 'bolt']}</span>` : amark(who && who.name));
+const hookWho = (who) => (who.kind === 'loop' ? 'Keep going' : who.name);
 function msgHtml(m, who, key, o) {
   o = o || {};
   const long = isLong(m.text), open = T.msgs.has(key), fold = (label) => `<button class="ui-button quiet sm mfold${open ? ' up' : ''}" data-msg="${esc(key)}" aria-expanded="${open}">${label}${ICONS.chev}</button>`;
   const can = long || o.to || o.row; // what there's something to fold
-  const head = `<div class="mh">${amark(who.name)}${o.to ? '<span class="to">To</span>' : ''}<button class="mname" data-open="${esc(who.id)}" title="Open that conversation">${esc(who.name)}</button><span class="t">${esc(clockAt(m.at))}</span><span class="ui-spacer"></span>${can ? fold(open ? 'Fold' : 'Show all') : ''}</div>`;
+  const head = `<div class="mh">${whoMark(who)}${o.to ? '<span class="to">To</span>' : ''}${who.hook ? `<button class="mname" data-hookshow="${esc(who.hook)}" title="This agent’s hooks">${esc(hookWho(who))}</button>` : `<button class="mname" data-open="${esc(who.id)}" title="Open that conversation">${esc(who.name)}</button>`}<span class="t">${esc(clockAt(m.at))}${who.round ? ` · round ${who.round}` : ''}</span><span class="ui-spacer"></span>${can ? fold(open ? 'Fold' : 'Show all') : ''}</div>`;
   const g = gist(m.text);
   const body = open || !long ? `<div class="rich">${md(loose(m.text))}</div>${thingsHtml(m, key, open)}` : `<div class="mt1">${esc(g.first)}</div>${g.rest ? `<div class="mt2">${esc(g.rest)}</div>` : ''}${thingsHtml(m, key)}`;
   const foot = o.queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>` : open && long ? `<div class="mf">${fold('Fold')}</div>` : '';
@@ -327,7 +335,7 @@ function msgsHtml(list) {
   return `<div class="msgs">${list.map(({ s, key }) => {
     if (T.msgs.has(key)) return msgHtml(s, s.from, key, { row: true });
     const g = gist(s.text);
-    return `<button class="mr" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${amark(s.from.name)}<span class="c"><span class="l"><b>${esc(s.from.name)}</b>${esc(g.first)}</span>${g.rest ? `<span class="l s">${esc(g.rest)}</span>` : ''}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
+    return `<button class="mr" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${whoMark(s.from)}<span class="c"><span class="l"><b>${esc(hookWho(s.from))}</b>${esc(g.first)}</span>${g.rest ? `<span class="l s">${esc(g.rest)}</span>` : ''}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
   }).join('')}</div>`;
 }
 // What this agent sent: a line; open, as the one who got it sees it.
@@ -425,7 +433,7 @@ function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp">
     <div class="left" id="left" data-tips>
-      <div class="thead on"><span class="twho" id="twho"></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span><button class="ui-button ui-icon-button" id="tmore" data-act="amenu" data-align="end" aria-haspopup="menu" aria-expanded="false" aria-label="More" hidden>${ICONS.dots}</button></div>
+      <div class="thead on"><span class="twho" id="twho"></span><span class="tlinks" id="tlinks" hidden></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
@@ -437,6 +445,7 @@ function buildTask() {
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
       <div class="pbody" id="pbody"><div class="paway" id="paway" hidden></div></div>
     </div>
+    <aside class="hookside" id="hookside" hidden></aside>
   </div>`;
   new ResizeObserver(sendPane).observe($('pbody'));
   // The divider: drag it to give the conversation or the panel more room (kept for next time);
@@ -540,6 +549,7 @@ function changedHtml(s, t) {
 function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
   if (s.kind === 'changed') return changedHtml(s, t);
+  if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
@@ -1007,10 +1017,14 @@ function renderTask() {
     if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
   }
   T.pane.drawn = true;
-  // An agent: its letter and its name. A task: its title.
+  // An agent: its name (what it does on pointing at it), then its Memory, Hooks and Files. A task: its title.
   const ttl = t.name || t.prompt.split('\n')[0].slice(0, 80), ag = t.kind === 'agent';
-  put($('twho'), (ag ? `<span class="ui-mark lg">${esc(([...ttl][0] || '?').toUpperCase())}</span>` : '') + `<h1 class="ttl"${ag && t.about ? ` title="${esc(t.about)}"` : ''}>${esc(ttl)}</h1>`);
-  $('tmore').hidden = !ag;
+  put($('twho'), `<h1 class="ttl"${ag && t.about ? ` title="${esc(t.about)}"` : ''}>${esc(ttl)}</h1>`);
+  $('tlinks').hidden = !ag;
+  if (!ag && T.hooks) hooksClose();
+  if (ag) put($('tlinks'), `<button class="ui-button quiet sm" data-act="amem" title="What ${esc(ttl)} keeps">${ICONS.mem}Memory</button>`
+    + `<button class="ui-button quiet sm${T.hooks ? ' on' : ''}" data-act="ahooks" aria-pressed="${!!T.hooks}" title="This agent’s hooks">${ICONS.bolt}Hooks${t.hookCount ? `<span class="n">${t.hookCount}</span>` : ''}</button>`
+    + `<button class="ui-button quiet sm" data-act="afiles" title="Its folder">${ICONS.folder}Files</button>`);
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1189,6 +1203,28 @@ function barHtml(cur) {
   return h;
 }
 // Where the page beside it goes, in this page's own coordinates.
+/* ---------- An agent's hooks, beside its conversation ---------- */
+// Hooks takes the panel's place while it's open (the page there steps aside); × or Hooks again closes it.
+function hooksOpen() { T.hooks = { list: null, open: '' }; $('main').querySelector('.tp').classList.add('hooks'); $('hookside').hidden = false; renderTask(); hooksLoad(); sendPane(); }
+function hooksClose() { T.hooks = null; const tp = $('main').querySelector('.tp'); if (tp) tp.classList.remove('hooks'); if ($('hookside')) $('hookside').hidden = true; if (T.task) renderTask(); sendPane(); }
+async function hooksLoad() { if (!T.hooks || !T.id) return; const d = await call('hooks-list', T.id).catch(() => null); if (!T.hooks) return; T.hooks.list = d ? d.list : []; T.hooks.agent = d ? d.agent : ''; hooksDraw(); }
+function hooksDraw() {
+  const H = T.hooks;
+  if (!H) return;
+  const l = H.list || [], name = H.agent || (T.task || {}).name || 'the agent';
+  // When it last came, or for a timer that hasn't yet, when it comes: Today, Tomorrow 8:00.
+  const day = (at) => { const d = new Date(at), n = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), k = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 86400000); return k === 0 ? t : k === 1 ? `Tomorrow ${t}` : k === -1 ? 'Yesterday' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  const when = (h) => (h.kind === 'loop' && h.on ? `Round ${h.rounds} of ${h.max}` : !h.on ? 'Off' : h.last ? day(h.last) : h.next ? day(h.next) : 'Never yet');
+  const row = (h) => {
+    const open = H.open === h.id;
+    const from = h.src ? (h.src.watch && h.event !== 'signed_out' ? `${h.src.name}’s watch, ${h.src.watch.every}${h.src.watch.on ? '' : ' (off)'}` : h.src.name) : h.kind === 'time' ? 'Its time' : h.kind === 'loop' ? 'Your finishing a turn' : '';
+    const more = open ? `<div class="hmore">${from ? `<div><span class="k">From</span><span>${esc(from)}</span></div>` : ''}${h.if ? `<div><span class="k">Only if</span><span>${esc(h.if)}</span></div>` : ''}<div><span class="k">Lately</span><span>${h.lately.length ? esc(h.lately.map((x) => clockAt(x.at)).join(', ')) : 'Not yet'}</span></div>${h.event ? `<div><span class="k">Event</span><span class="mono">${esc(h.event)}</span></div>` : ''}${h.src && h.src.kind !== 'app' && h.src.id ? `<div class="hacts"><button class="ui-button sm" data-hconn="${esc(h.src.id)}">Open ${esc(h.src.name)}</button></div>` : ''}</div>` : '';
+    return `<div class="hrow${h.on ? '' : ' off'}${open ? ' open' : ''}"><button class="hmain" data-hrow="${esc(h.id)}" aria-expanded="${open}"><span class="hic">${ICONS[h.kind === 'loop' ? 'loop' : h.kind === 'time' ? 'clock' : 'bolt']}</span><span class="hw"><b>${esc(h.name)}</b><small>Tell me: ${esc(h.tell)}</small></span><span class="hwhen">${esc(when(h))}</span></button><button class="ui-switch" role="switch" data-hookon="${esc(h.id)}" aria-checked="${h.on}" aria-label="${esc(h.name)}"></button>${more}</div>`;
+  };
+  put($('hookside'), `<div class="hhead"><b>Hooks</b>${l.length ? `<span class="ui-count">${l.length}</span>` : ''}<span class="ui-spacer"></span><button class="ui-button ui-icon-button" data-act="hclose" aria-label="Close" title="Close">${ICONS.x}</button></div>`
+    + `<div class="hbody">${H.list === null ? '' : l.length ? `<div class="hrows">${l.map(row).join('')}</div>` : `<div class="hnone">No hooks yet.</div>`}<p class="hnote">Ask ${esc(name)} to add, change or remove one.</p></div>`);
+}
+api.on('hooks', () => { if (T.hooks) hooksLoad(); });
 function sendPane() {
   if (FLOAT) return;
   const cur = T.cur;
@@ -1197,7 +1233,7 @@ function sendPane() {
   document.body.style.setProperty('--panew', (open ? Math.round(window.innerWidth - $('left').getBoundingClientRect().right) : 0) + 'px');
   let msg;
   // A picture open large: the panel beside (a view of its own, drawn over this page) steps aside.
-  if (document.querySelector('.picview')) msg = { open: false, tab: '' };
+  if (document.querySelector('.picview') || T.hooks) msg = { open: false, tab: '' };
   else if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
     const r = $('pbody').getBoundingClientRect();
     msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
@@ -1390,6 +1426,10 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
+  if ((b = el('[data-hookshow]'))) { if (!T.hooks) hooksOpen(); T.hooks.open = b.dataset.hookshow; hooksDraw(); return; }
+  if ((b = el('[data-hookon]'))) { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(on)); call('hook-set', { id: b.dataset.hookon, on }).catch((er) => toast(er.message)).then(hooksLoad); return; }
+  if ((b = el('[data-hrow]'))) { T.hooks.open = T.hooks.open === b.dataset.hrow ? '' : b.dataset.hrow; hooksDraw(); return; }
+  if ((b = el('[data-hconn]'))) { call('open-conn', b.dataset.hconn); return; }
   if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
@@ -1400,10 +1440,10 @@ document.addEventListener('click', async (e) => {
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
   else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
   else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
-  else if (act === 'amenu') {
-    const open = (what) => call('agent-open', { id: T.id, what });
-    window.ui.menu(b, [{ label: 'Memory', run: () => open('memory') }, { label: 'Show files', run: () => open('made') }]);
-  }
+  else if (act === 'amem') call('agent-open', { id: T.id, what: 'memory' });
+  else if (act === 'afiles') call('agent-open', { id: T.id, what: 'made' });
+  else if (act === 'ahooks') { if (T.hooks) hooksClose(); else hooksOpen(); }
+  else if (act === 'hclose') hooksClose();
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }

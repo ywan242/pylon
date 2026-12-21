@@ -1,0 +1,67 @@
+# Hooks
+
+A hook is an agent's own: "When <something happens, or a time>, [if <this>], tell me <words>." It
+always arrives as a message in that agent's one conversation. Hooks replace the triggers connections
+and apps used to have (src/hooks.js; the design "Hooks").
+
+## What a hook is
+
+- **Its agent** (`owner: agent:<task>`). Only an agent has hooks; it adds, changes and removes its own
+  with `pyl hooks`. Nothing asks the user: a hook only writes to the agent that has it.
+- **When**: a time (`every weekday 8:00`, `every hour`, `at 2026-12-15 10:00`), or an event of a
+  source (`when.from`): an app (Notes, Sheets, Files, Designs, an app made in Pylon), a connection
+  (its watch's events, `signed_out`), or the agent itself (`done`: Keep going).
+- **If** (`--if key=value`, `key~words`): only events whose data holds.
+- **Tell me**: the words the agent gets with what happened (each event's own data, as JSON lines).
+
+A file each, `<workspace>/Hooks/hk_<id>.json`. Removed ones are archived there (`archived`), never
+deleted.
+
+## How it comes
+
+- As a message in the agent's conversation, folded like one from another agent: the hook's name
+  (its sentence, or `--name`) with a bolt (an event), a clock (a time) or a loop (Keep going), and
+  what happened in a line or two.
+- Bursts of events come as one message (20 s apart; a note or sheet once it's left alone a minute,
+  and at least every 15 minutes however long they keep coming).
+- While the agent works it waits in its queue like any message; what comes meanwhile goes with the
+  next one, after the agent has read the last.
+- What an agent changes never sets off its own hooks (the event's task is the agent), nor one hook
+  another round and round (`hookBy`: the hooks behind the turn an agent is in). A hook that comes more
+  than 60 times in an hour turns itself off and says so.
+- No new tasks and no notifications of their own: the agent decides whether to tell the user.
+
+## Keep going
+
+`pyl hooks keep-going "<goal>"`: a hook on the agent's own finish. Each time it finishes a turn with
+nothing waiting, it's asked: "You finished. Anything more toward the goal: <goal>? If not, say so and
+I'll stop." It stops, with a quiet line in the conversation saying why, when:
+
+- the agent says nothing's left (it runs `pyl hooks off keep-going`);
+- the user writes (their message goes first; the agent carries on only if they ask);
+- 10 rounds in a row go by without the user.
+
+## Watches: how a connection sends events
+
+A watch is one of the connection's functions (`<connection folder>/functions/`), written by an agent,
+which Pylon runs at the connection's refresh rate (at most every 5 minutes), without AI and only
+reading (as a dashboard tile runs: `pylon.tileRun`). It prints what is there now as JSON: a list of
+items, each with an `id` that stays the same, and a `title`; its other keys come with the event, and
+an item may name its own `event`. Each item not seen before is an event; the first look only
+remembers what's there. `PYL_SINCE` is the time of the last good look.
+
+`pyl watch <conn> <function> [--every 5m] [--event mail.received]`, `pyl watch <conn> off|on|run`.
+Kept on the connection (`watch: { fn, every, event, on, by, seen, lately, last }`; src/watch.js).
+
+## Where it shows
+
+- **An agent's header**: its name (what it does on pointing at it), then Memory, Hooks N and Files.
+  Hooks opens the list beside the conversation, in the panel's place: one row each (what sets it
+  off, what it says, when it last came, or Keep going's round) and a switch. A click on a row shows
+  where it comes from, lately, its event, and a way to the connection. "Ask <agent> to add, change
+  or remove one."
+- **A connection's page**: its watch, the events it sends with the agents that listen, and lately.
+- **The Calendar's Agents calendar**: timer hooks, named by the agent; a click shows the hook and
+  opens the agent. You add entries only to your own calendars.
+
+The switch is the user's; the agent finds the hook as they left it.

@@ -25,7 +25,7 @@ function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https
 // what agents ask before in it (deleting…).
 const appIcons = require('./app-icons');
 const APPS = {
-  calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agent work on a schedule (pyl triggers)', name: 'Calendar', icon: '' },
+  calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agents’ timer hooks (pyl hooks)', name: 'Calendar', icon: '' },
   files: { essential: true, blurb: 'Your documents: search, read and ask them', cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: '' },
   sheets: { essential: true, blurb: 'Spreadsheets with formulas', cmd: 'sheet', about: 'Spreadsheets: tables, lists of records and reports go here, with formulas', name: 'Sheets', icon: '' },
   designs: { essential: true, blurb: 'Screens and layouts to look at and comment on', cmd: 'designs', about: 'Designs: screens and layouts you draw as HTML for the user to look at and give feedback on', name: 'Designs', icon: '' },
@@ -290,7 +290,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'ws', 'of', 'manual', 'handover', 'handed', 'setup']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];

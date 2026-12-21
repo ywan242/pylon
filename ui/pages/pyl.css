@@ -169,7 +169,6 @@ button.setrow.item:hover { background: var(--hover); }
 .setrow .ic { color: var(--text-dim); display: grid; place-items: center; flex: none; }
 .setrow .ic svg { width: 16px; height: 16px; }
 .setrow .ui-dot, .setrow .ui-caret { margin: 0 5px; }
-.setrow.trig.off .ttl, .setrow.trig.off .sub { color: var(--text-faint); }
 .setrow .rd { margin-right: -6px; }
 .setrow.more { justify-content: center; color: var(--text-dim); font-size: var(--t-sm); min-height: 36px; }
 .setrow.none { color: var(--text-faint); }
@@ -570,6 +569,39 @@ button.phead:hover { background: var(--hover); }
 .thead .ttl { margin: 0; font-size: var(--t-base); line-height: 20px; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .twho .ui-mark + .ttl { flex: none; max-width: calc(100% - 28px); }
 .thead button, .ptop button, .ptop .addr { -webkit-app-region: no-drag; }
+/* An agent's Memory, Hooks and Files, right after its name: small and quiet. */
+.tlinks { display: flex; align-items: center; gap: 2px; margin-left: var(--s-2); flex: none; }
+.tlinks .ui-button { gap: 5px; color: var(--text-dim); }
+.tlinks .ui-button svg { color: var(--text-faint); }
+.tlinks .ui-button.on { background: var(--selected); color: var(--text); }
+.tlinks .n { color: var(--text-faint); font-variant-numeric: tabular-nums; margin-left: 2px; }
+/* Hooks beside the conversation: it takes the panel's place while open. */
+.hookside { flex: none; width: 420px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.hookside[hidden] { display: none; }
+.tp.hooks .pane, .tp.hooks .resizer, .tp.hooks > .ptoggle { display: none; }
+.hhead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-5); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.hhead b { font-weight: var(--w-title); }
+.hhead button { -webkit-app-region: no-drag; }
+.hbody { flex: 1; overflow: auto; padding: var(--s-4); }
+.hrows { border: 1px solid var(--line); border-radius: var(--r-lg); }
+.hrow { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-2); padding-right: var(--s-3); }
+.hrow + .hrow { border-top: 1px solid var(--line); }
+.hmain { display: flex; align-items: center; gap: var(--s-3); padding: 10px 0 10px var(--s-3); border: 0; background: none; text-align: left; color: inherit; font: inherit; min-width: 0; cursor: default; }
+.hic { width: 26px; height: 26px; flex: none; border-radius: var(--r-md); background: var(--bg-soft); display: grid; place-items: center; color: var(--text-dim); }
+.hw { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hw b { font-weight: var(--w-label); }
+.hw small { color: var(--text-dim); font-size: var(--t-sm); }
+.hwhen { flex: none; color: var(--text-faint); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.hrow.off .hw b, .hrow.off .hw small { color: var(--text-faint); }
+.hmore { grid-column: 1 / -1; padding: 0 var(--s-3) var(--s-3) calc(var(--s-3) + 26px + var(--s-3)); display: flex; flex-direction: column; gap: 6px; font-size: var(--t-sm); }
+.hmore > div { display: flex; gap: var(--s-3); }
+.hmore .k { width: 56px; flex: none; color: var(--text-faint); }
+.hmore .hacts { margin-top: 4px; }
+.hnone { color: var(--text-dim); padding: var(--s-2) 0; }
+.hnote { color: var(--text-faint); font-size: var(--t-sm); margin: var(--s-3) var(--s-1) 0; }
+/* A hook's message: its icon where an agent's letter goes; a stop said in one quiet line. */
+.msg .mh .hic, .mr .hic { width: 20px; height: 20px; border-radius: 5px; }
+.hooknote { text-align: center; color: var(--text-faint); font-size: var(--t-sm); margin: var(--s-2) 0; }
 /* Only the empty parts of the top rows move the window: a drag region would swallow clicks. */
 .dragfill { flex: 1; align-self: stretch; -webkit-app-region: drag; min-width: 20px; }
 /* The divider between the conversation and the panel: drag to resize. */

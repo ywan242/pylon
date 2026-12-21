@@ -4,7 +4,7 @@ An app made for Pylon is a folder with an `app.json` that describes it. Pylon re
 does the rest, the same way it does for Notes, Sheets, Calendar and Files:
 
 - the `pyl` commands and their help,
-- triggers, on events or a schedule,
+- events agents' hooks can listen to (docs/HOOKS.md),
 - approval cards,
 - the panel's bar,
 - the Share card,
@@ -72,8 +72,8 @@ changes can be undone.
 | `cmd` | its pyl name: a short lowercase word | `pyl standup …` |
 | `uses` | the connections it needs, each with a role name, the `kind` (`web`, `api`, `ssh`), a host it's `like`, and `access`: `read` or `write` | when the app is added, the user picks which of their connections fills each role (Pylon offers the ones `like` matches) |
 | `functions` | each one's `about`, `args` and `does`: `read`, `change` or `danger` | `pyl standup <function>`, its help, the approval card |
-| `events` | `<thing>.<what>` and the keys it carries | `pyl triggers add standup "update.added" …` |
-| `schedule` | functions to run on their own, at a time, in the words `pyl triggers` takes | a trigger for each, made when the app is added; the user can pause or change them like any trigger |
+| `events` | `<thing>.<what>` and the keys it carries | an agent's hook: `pyl hooks add "standup update.added" "…"` |
+| `schedule` | functions to run on their own, at a time ("every weekday 9:00") | shown in its help (not run on their own yet) |
 | `data` | each kind of file in `data/`: a pattern (`days/*.json`, `notes/**/*.md`), what one holds, and for JSON its `schema` | `pyl apps files`, `pyl <cmd> help`, and the checks on every write and edit (see Its data) |
 | `share` | what one shared item is called | the Share card (see Sharing) |
 | `needs` | extra powers its page needs (see Heavy apps) | loosens the page's rules for those only |
@@ -102,8 +102,8 @@ showing what it uses and its schedule.
 
 - **pyl.** `pyl standup update --text "…"`, and `pyl standup help` built from `functions`, in the
   same shape as `pyl notes help`. An agent uses the app the way it uses Notes.
-- **Triggers.** Its events and schedule show in `pyl triggers`, on its page, and in the Calendar's
-  Agents calendar. Other triggers can run on its events.
+- **Hooks.** Its events show in `pyl hooks events`; an agent's hook can listen to them
+  (docs/HOOKS.md).
 - **Settings › Command line** lists it with the other apps.
 - **The panel.** Beside a task it gets the tabs row and the bar like any page (docs/PANEL.md). It
   never draws a header of its own there.
@@ -218,7 +218,7 @@ exports.remind = async (args, ctx) => {
 | `conn(role)` | the connection filling that role in `uses`: `.get/.post/.put/.patch/.delete(path, body)`. Its address and sign-in come from the connection, so the path is enough. It answers with the parsed JSON (or text), and throws an `Error` with `.status` and `.body` when the site says no. Only `change` and `danger` functions can call a `write` connection |
 | `data` | its `data/` folder, where its state is: `read(file, fallback)`, `write(file, value)` (a string, bytes, or a value kept as JSON), `list(folder)`, `remove(file)`. A write that doesn't fit app.json's `data` throws, saying why |
 | `items` | its items, kept by Pylon in `.pylon/`: `get(id)`, `set(id, values)` (merged), `list()`, `remove(id)`. For sharing items, which isn't built yet: keep state in `data/` instead |
-| `emit(event, values)` | sends one of its events: to triggers, and to open pages |
+| `emit(event, values)` | sends one of its events: to agents' hooks, and to open pages |
 | `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
 | `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
 | `me` | the name of the person on this Mac (Settings › Your name) |

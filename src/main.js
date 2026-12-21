@@ -76,7 +76,9 @@ const DX = require('./design-export');
 const PV = require('./phone-view');
 const PP = require('./phone-page');
 const PH = require('./phone');
-const TRIG = require('./triggers');
+const HK = require('./hooks');
+const WATCH = require('./watch');
+let watches = null; // connections' watches, once Pylon is up
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const { linkBare, parseConnect } = require('./link');
@@ -670,7 +672,7 @@ function newTab() {
 
 /* ---------- Workspaces ---------- */
 // Each workspace has its own Files, Notes, Sheets, Calendar and Triggers (workspaces.js); the
-// window shows one at a time. notes, sheets, files, calendar and triggers are the shown one's; a
+// window shows one at a time. notes, sheets, files, calendar and hooks are the shown one's; a
 // task uses its own workspace's, whichever is shown.
 let workspaces = null;
 const WS = new Map(); // workspace id → its apps' stores
@@ -1115,19 +1117,19 @@ function openBundle(w) {
   B.notes = new Notes(path.join(dir, 'Notes'));
   B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
   B.notes.lockOf = (rel) => (share ? share.lockOf('notes', B.id, rel) : '');
-  // Triggers: one mechanism for every app and connection (triggers.js); what sets them off comes
-  // from each (Notes' notes, a website signing out), what they do is run here, in this workspace.
-  B.triggers = new TRIG.Triggers(path.join(dir, 'Triggers'), {
+  // Hooks: an agent's own "when this happens, or at this time, tell me …" (hooks.js); what sets them
+  // off comes from apps, connections and agents (Notes' notes, a watch's new mail, a website signing
+  // out, an agent finishing), and what they do is a message into the agent's conversation.
+  B.hooks = new HK.Hooks(path.join(dir, 'Hooks'), {
     // On its own, not as part of the command whose change set it off.
-    run: (t, events, why) => outside(() => runTrigger(t, events, why, B.id)),
+    run: (t, events, why) => outside(() => runHook(t, events, why)),
     cause: () => cmdScope.getStore(),
-    startedBy: (id) => {
-      const out = [];
-      for (let x = conns.task(id), n = 0; x && n < 20; x = x.under ? conns.task(x.under) : null, n++) out.push(...(x.byTrigger ? [x.byTrigger] : []), ...(x.behind || []));
-      return out;
-    },
-    busy: (t) => { const k = t.last && t.last.task && conns.task(t.last.task); return !!k && ACTIVE.has(k.status); },
+    // The hooks behind the turn an agent is in, so what it changes doesn't set them off again.
+    startedBy: (id) => (conns.task(id) || {}).hookBy || [],
+    // Its last message still waits unread: what comes meanwhile goes with the next one.
+    busy: (t) => ((conns.task(hookAgent(t)) || {}).queue || []).some((m) => m.from && m.from.hook === t.id),
   });
+  B.hooks.on('stopped', (t, why) => hookStopped(t, why));
   // Who made a note or a design, and that nobody else changed it (src/made.js).
   B.notes.on('event', (name, data) => {
     const key = madeKey('note', B.id, data.rel), p = path.join(B.notes.dir, data.rel), task = data.outside ? '' : data.task;
@@ -1135,8 +1137,8 @@ function openBundle(w) {
   });
   // What the side panel and the Files page list (shelf.js), and whose a file put in Files is.
   B.notes.on('change', () => shelfStale(B.id, 'note'));
-  B.notes.on('event', (name, data) => { if (name === 'note.deleted' && share) noteGone(B, data); const c = notesConn(); if (c) B.triggers.event(c.id, name, data); });
-  B.triggers.on('change', (owner) => { if (here()) { sendPages('triggers', owner); sendPages('calendar', null); } });
+  B.notes.on('event', (name, data) => { if (name === 'note.deleted' && share) noteGone(B, data); const c = notesConn(); if (c) B.hooks.event(c.id, name, data); });
+  B.hooks.on('change', (owner) => { sendPages('hooks', owner); if (here()) sendPages('calendar', null); pushState(); });
   B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
   B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
   B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
@@ -1144,9 +1146,9 @@ function openBundle(w) {
   B.sheets.on('change', (ev) => {
     if (open()) sendPages('sheet', ev);
     if (share && !ev.error && sheetItem(B, ev.file)) share.changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
-    // A trigger can fire when a sheet changes (once it's left alone a while, not on every keystroke).
+    // A hook can come when a sheet changes (once it's left alone a while, not on every keystroke).
     const c = sheetsConn();
-    if (c && !ev.error) { B.triggers.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
+    if (c && !ev.error) { B.hooks.event(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
   });
   B.sheets.on('change', () => shelfStale(B.id, 'sheet'));
   B.sheets.on('list', () => shelfStale(B.id, 'sheet'));
@@ -1166,7 +1168,7 @@ function openBundle(w) {
   B.sheets.on('list', () => { if (here()) { sendPages('sheets', { list: true }); pushState(); } });
   B.files.on('change', () => { if (here()) { sendPages('files', { change: true }); pushState(); } });
   B.files.on('progress', (b) => { if (here()) sendPages('files', { progress: b }); });
-  B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.triggers.event(c.id, name, data); });
+  B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.hooks.event(c.id, name, data); });
   B.calendar.on('change', () => { if (here()) sendPages('calendar', null); });
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
@@ -1184,7 +1186,7 @@ function openBundle(w) {
     if (ev.what === 'deleted' && share) share.removed('designs', B.id, ev.item);
     if (ev.shared) pumpChanges(B.designs, ev.item);
     const c = designsConn();
-    if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.triggers.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
+    if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.hooks.event(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
   });
   // What the user kept is recorded in Pylon's data folder, where agents can't write.
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
@@ -1201,7 +1203,7 @@ function openBundle(w) {
   // Comments on designs, dashboards and apps, in Pylon's data folder too (src/comments.js).
   B.comments = new COMMENTS.Comments(path.join(app.getPath('userData'), 'comments', B.id + '.json'));
   B.comments.on('change', (key) => sendComments(B, key));
-  B.triggers.start();
+  B.hooks.start();
   return B;
 }
 function useWs(id) { SCR.now().apps = bundle(id); }
@@ -1233,7 +1235,7 @@ const wsEmpty = (id) => !wsAgents(id).length;
 // tasks leave the list, and a connection only in it moves to the workspace shown (or the first).
 // Not while one of its tasks works.
 // Settings › Workspaces › Archive: off the list, nothing deleted. Its folder stays as it is; its
-// agents are archived with it, its tasks and connections stay its own, its triggers stop until it's
+// agents are archived with it, its tasks and connections stay its own, its hooks stop until it's
 // back (restoreWs).
 async function removeWs(id) {
   const w = workspaces.get(id);
@@ -1252,7 +1254,7 @@ async function removeWs(id) {
   const at = Date.now();
   for (const t of mine) if (t.kind === 'agent' && !t.archived) conns.updateTask(t.id, { archived: at, archivedWith: id });
   const B = WS.get(id);
-  if (B) { B.triggers.stop(); try { if (B.files.watcher) B.files.watcher.close(); } catch (e) { /* closed */ } WS.delete(id); }
+  if (B) { B.hooks.stop(); try { if (B.files.watcher) B.files.watcher.close(); } catch (e) { /* closed */ } WS.delete(id); }
   for (const t of mine) taskRunners.delete(t.id);
   workspaces.archive(id);
   pushState();
@@ -1262,7 +1264,7 @@ async function removeWs(id) {
 function restoreWs(id) {
   const w = workspaces.restore(id);
   for (const t of conns.tasks) if (t.archivedWith === id) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
-  bundle(w.id); // its apps and triggers again
+  bundle(w.id); // its apps and hooks again
   pushState();
   sendPages('ws', null);
   return wsList();
@@ -3691,9 +3693,10 @@ const TASK_SYSTEM = [
   'something no command does): `pyl notes files`, `pyl sheet files <sheet>`, `pyl files folder`, `pyl calendar files`, `pyl dashboards files <d>`,',
   '`pyl designs files <d>`, `pyl apps files <app>` ask the user once and say where (each app\'s help gives the format); then, where there is one, run',
   'its check (`pyl sheet|calendar|dashboards|designs check …`): it checks your edit, shows it, and has the user approve it where needed.',
-  'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, add a trigger:',
-  '`pyl triggers add <conn> "<when>" --task "<prompt>"` (pyl triggers help; one not about a connection goes on calendar). Never cron,',
-  'launchd or a loop of your own; it belongs to the connection or app it watches or acts for, and the user approves it.',
+  'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, an agent',
+  'adds a hook of its own: `pyl hooks add "<when>" "<what to tell you>"` (pyl hooks help); it comes as a message in that agent\'s conversation.',
+  'A connection sends events (new mail) once it has a watch: `pyl watch <conn> <function>`. Asked to keep going toward a goal: `pyl hooks',
+  'keep-going "<goal>"`. Only an agent has hooks: a task that isn\'t one hands the job to an agent (pyl agents). Never cron, launchd or a loop of your own.',
   'A pyl command can wait a long time for the user (to sign in, or to approve): give every pyl command the longest timeout the',
   'Bash tool allows (600000 ms), never run it in the background, and never start another pyl command while one waits. If one',
   'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. `pyl web … screenshot` saves an image',
@@ -4083,54 +4086,100 @@ function taskFilePath(id, name) {
 // The task a file viewer is beside: the one it was opened in, else the file's own.
 const viewerOf = (x) => (param(x, 'task') ? x.taskOf || param(x, 'task') : '');
 const fileUrl = (id, name) => `browser://file/?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
-// A trigger's action: start a task (told what happened), run one of the connection's functions, or
-// tell the user.
+// Hooks (src/hooks.js): whose one is, what it listens to, and its message into the agent's conversation.
+const hookAgent = (t) => String(t.owner || '').replace(/^agent:/, '');
+// What a hook listens to, by name: a connection, an app made in Pylon, or the agent itself.
+function sourceName(from, ws) {
+  const id = String(from || '');
+  if (/^agent:/.test(id)) return (conns.task(id.slice(6)) || {}).name || 'an agent';
+  if (/^app:/.test(id)) { try { return bundle(ws || wsNow()).apps.get(id.slice(4)).name; } catch (e) { return id.slice(4); } }
+  return (conns.get(id) || {}).name || id;
+}
+const hookName = (t) => t.name || HK.whenWords(t.when, sourceName(t.when.from, wsOfTask(conns.task(hookAgent(t)) || {})));
+// What happened, in a line each: the item's own title where it has one.
+function eventLine(e) {
+  const title = e.title || e.subject || e.name || e.design || e.rel || '';
+  return [e.from && e.subject ? `${e.from}: ${e.subject}` : title, e.by && !e.from ? `by ${e.by === 'You' ? 'you' : e.by}` : ''].filter(Boolean).join(', ') || e.event;
+}
 function eventsWords(events) {
   if (!events.length) return '';
-  const one = (e) => `${e.event}${e.title || e.design ? ` “${e.title || e.design}”` : e.name ? ` (${e.name})` : ''}${e.rel ? ` (${e.rel})` : ''}${e.by ? ` by ${e.by}` : ''}`;
-  return events.slice(0, 20).map(one).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
+  return events.slice(0, 20).map((e) => `${e.event}${eventLine(e) !== e.event ? `: ${eventLine(e)}` : ''}`).join('; ') + (events.length > 20 ? `; and ${events.length - 20} more` : '');
 }
-async function runTrigger(t, events, why, ws) {
-  // An app made for Pylon owns it as app:<cmd>.
-  const ua = !conns.get(t.owner) && /^app:/.test(t.owner) && bundle(ws || wsNow()).apps.exists(t.owner.slice(4)) ? t.owner.slice(4) : '';
-  const c = conns.get(t.owner) || (ua ? { id: '', name: (() => { try { return bundle(ws || wsNow()).apps.get(ua).name; } catch (e) { return ua; } })() } : null);
-  if (!c) return { ok: false, result: 'Its connection was removed.' };
-  const what = events.length ? `because: ${eventsWords(events)}` : why === 'time' ? 'on its schedule' : why;
-  if (t.do.kind === 'task') {
-    const prompt = `${t.do.prompt}\n\n(Started by the trigger “${t.name}” on ${c.name}, ${what}.)`;
-    const task = conns.addTask({ connId: c.id, prompt, mentions: [], agent: t.do.agent || settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(), byTrigger: t.id, behind: [...new Set(events.flatMap((e) => e.behind || []))] });
-    runTask(task, prompt, true);
-    return { ok: true, result: `Started the task “${taskName(task)}”`, task: task.id };
+// The agent gets what happened (each event's own data) and what its hook tells it; the conversation
+// shows the hook's name with what happened in a line or two.
+async function runHook(t, events, why) {
+  const agent = conns.task(hookAgent(t));
+  if (!agent || agent.archived) return { ok: false, result: 'Its agent is archived.' };
+  const name = hookName(t), loop = t.when.event === 'done';
+  const kind = loop ? 'loop' : t.when.kind === 'time' ? 'time' : 'event';
+  let text, said;
+  if (loop) {
+    text = `You finished. Anything more toward the goal: ${t.do.goal || '(no goal given)'}? If not, say so and I’ll stop.`;
+    said = `[Your hook “Keep going” (${t.id}), round ${t.rounds || 1} of ${HK.ROUNDS}: not the user.]\n${text}\n\n[If there is more toward the goal, carry on with the next step. If nothing is left, say so in a line and run pyl hooks off ${t.id}: it stops. It also stops when the user writes, and after ${HK.ROUNDS} rounds without them.]`;
+  } else {
+    const n = events.length;
+    // "2 new, from Dana Lee and Sam Ortiz." over a line of what each is; one: just what it is.
+    const and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] || '');
+    const froms = [...new Set(events.map((e) => e.from).filter(Boolean))].slice(0, 3);
+    const head = !n ? cap1(String(t.do.text)) : n === 1 ? eventLine(events[0]) : froms.length ? `${n} new, from ${and(froms)}${new Set(events.map((e) => e.from)).size > 3 ? ' and others' : ''}.` : `${n} new.`;
+    text = n > 1 ? `${head}\n${events.slice(0, 6).map(eventLine).join(' · ')}${n > 6 ? ` · and ${n - 6} more` : ''}` : head;
+    const data = events.slice(0, 50).map((e) => { const o = Object.assign({}, e); delete o.behind; delete o.trigger; if (!o.task) delete o.task; return JSON.stringify(o); }).join('\n');
+    said = `[Your hook “${name}” (${t.id}): not the user. ${n ? `What happened (${n}):` : why === 'time' ? 'It is time.' : why + '.'}]${data ? '\n' + data : ''}\n\nYour hook says: ${t.do.text}\n\n[Do what it says. The user isn't told unless you tell them. pyl hooks lists your hooks; pyl hooks off ${t.id} turns this one off.]`;
   }
-  if (t.do.kind === 'notify') {
-    const body = `${t.do.text}${events.length ? `\n${eventsWords(events).slice(0, 200)}` : ''}`;
-    // Looking at Pylon: a toast in it. Away: a macOS notification; clicking it opens the connection.
-    if (!allAway()) { prompt({ type: 'ack', tone: 'done', from: c.name, state: '', title: `${c.name}: ${t.do.text}`, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}); return { ok: true, result: 'Told you' }; }
-    tellAway(c.name, body, () => { if (!inNow(c) && Array.isArray(c.ws) && workspaces.get(c.ws[0])) switchWs(c.ws[0]); openConn(c.id); });
-    return { ok: true, result: 'Told you' };
-  }
-  // A function: run as pyl run <conn> <function> would, from the connection's folder, as the trigger.
-  const r = await pylon.callCmd(c.id, t.do.fn, `Trigger “${t.name}”`, { setup: c.id, task: '', cwd: '' }, true);
-  if (!r.run) return { ok: false, result: String(r.out || '').split('\n')[0] };
-  const env = Object.assign({}, process.env, r.run.env, { PYL_TRIGGER: t.id, PYL_AGENT: `Trigger “${t.name}”`, PATH: `${PYL_BIN}:${process.env.PATH || '/usr/bin:/bin'}`, PYL_EVENTS: JSON.stringify(events.slice(0, 50)) });
-  delete env.ELECTRON_RUN_AS_NODE;
-  if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
-  const out = await new Promise((resolve) => {
-    const p = spawn(r.run.cmd[0], [...r.run.cmd.slice(1), ...(t.do.args || [])], { cwd: path.join(pylon.filesRoot, 'Connections', c.id), env });
-    let buf = '';
-    const add = (d) => { buf = (buf + d).slice(-4000); };
-    p.stdout.setEncoding('utf8').on('data', add); p.stderr.setEncoding('utf8').on('data', add);
-    let late = false;
-    const timer = setTimeout(() => { late = true; p.kill('SIGTERM'); setTimeout(() => p.kill('SIGKILL'), 10000).unref(); }, 30 * 60000);
-    const end = (code) => { clearTimeout(timer); resolve({ code, buf: late ? buf + '\nIt ran over 30 minutes and was stopped.' : buf }); };
-    p.on('error', (e) => { buf = e.message; end(127); });
-    p.on('close', (code) => end(typeof code === 'number' ? code : 1));
-    // Something it started and left running may hold its output open: its last words are in by now.
-    p.on('exit', (code) => setTimeout(() => end(typeof code === 'number' ? code : 1), 2000));
-  });
-  pylon.runEnd(r.run.key, out.code);
-  const last = out.buf.trim().split('\n').filter(Boolean).slice(-1)[0] || '';
-  return { ok: out.code === 0, result: (out.code === 0 ? '' : `exit ${out.code}: `) + last };
+  const from = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 };
+  const behind = [...new Set([t.id].concat(events.flatMap((e) => e.behind || [])))];
+  conns.updateTask(agent.id, { hookBy: behind });
+  if ((taskRunners.get(agent.id) || {}).busy) toQueue(agent.id, { text, full: said, from });
+  else runTask(conns.task(agent.id), said, false, { text, from });
+  return { ok: true, result: n0(events) };
+}
+const n0 = (events) => (events.length ? `${events.length} event${events.length === 1 ? '' : 's'}` : 'Sent');
+// A hook turned off for a reason (the user wrote, nothing left, too many rounds): one quiet line
+// in its agent's conversation says why.
+function hookStopped(t, why) {
+  // Only Keep going's stops, and one that turned itself off: the rest is the agent's own doing, or the user's.
+  if (!why || (t.when.event !== 'done' && !/ in an hour$/.test(why))) return;
+  const a = conns.task(hookAgent(t));
+  if (!a || a.archived) return;
+  conns.updateTask(a.id, { steps: a.steps.concat([{ kind: 'hooknote', text: `${t.when.event === 'done' ? 'Keep going' : hookName(t)} stopped: ${why}`, at: Date.now() }]) });
+  pushState();
+}
+// The user wrote to an agent: Keep going stops (their message goes first), and what the agent does now
+// isn't any hook's doing.
+function userWrote(task) {
+  if (task.kind !== 'agent') return;
+  const B = bundle(wsOfTask(task));
+  for (const t of B.hooks.list('agent:' + task.id)) if (t.on && t.when.event === 'done') B.hooks.set(t.id, { on: false, why: 'you wrote' });
+  if ((task.hookBy || []).length) conns.updateTask(task.id, { hookBy: [] });
+}
+// An agent's hooks, for the panel beside its conversation: each one's sentence, what it says, when it
+// last came, where it comes from and lately.
+function hooksOf(id) {
+  const a = conns.task(id);
+  if (!a || a.kind !== 'agent') return null;
+  const B = bundle(wsOfTask(a));
+  return { agent: a.name, list: B.hooks.list('agent:' + a.id).map((t) => {
+    const src = t.when.from && !/^agent:/.test(t.when.from) ? conns.get(t.when.from) : null;
+    const w = src && src.watch;
+    return { id: t.id, name: hookName(t), on: t.on, kind: t.when.event === 'done' ? 'loop' : t.when.kind === 'time' ? 'time' : 'event', event: t.when.event || '', if: HK.ifWords(t.if),
+      tell: t.when.event === 'done' ? `anything more toward the goal: ${t.do.goal}?` : t.do.text, goal: t.do.goal || '', rounds: t.rounds || 0, max: HK.ROUNDS, next: t.on ? t.next || 0 : 0,
+      last: t.last ? t.last.at : 0, lately: (t.history || []).slice(0, 5).map((h) => ({ at: h.at, n: h.n || 0, ok: h.ok, result: h.result })),
+      src: src ? { id: src.id, name: src.name, kind: src.kind, watch: w ? { fn: w.fn, every: WATCH.everyWords(w.every), on: w.on, last: w.last || null } : null } : /^app:/.test(t.when.from || '') ? { id: t.when.from, name: sourceName(t.when.from, wsOfTask(a)), kind: 'app' } : null };
+  }) };
+}
+// The switch on a hook, the user's: its agent finds it as they left it.
+function hookSet(id, on) {
+  for (const B of WS.values()) { const t = B.hooks.get(id); if (t) { if (on && t.when.once && t.when.once <= Date.now()) throw new Error('Its time has passed.'); B.hooks.set(id, { on }); return; } }
+}
+// A connection's page: its watch, the events it sends, and the agents' hooks that listen.
+function connHooks(id) {
+  const c = conns.get(id);
+  if (!c) return null;
+  const listen = [];
+  for (const B of WS.values()) for (const t of B.hooks.listening(c.id)) { const a = conns.task(hookAgent(t)); if (a && !a.archived) listen.push({ agent: a.id, agentName: a.name, name: hookName(t), on: t.on, event: t.when.event }); }
+  const w = c.watch;
+  const about = w ? (pylon.fnList(c).find((f) => f.name === w.fn) || {}).about || '' : '';
+  return { watch: w ? { fn: w.fn, about, by: w.by || '', every: WATCH.everyWords(w.every), event: w.event, on: w.on, last: w.last || null, lately: w.lately || [] } : null, events: pylon.eventsOf(c).events, listen };
 }
 // What a task made: the files in its folder (not the instructions file an agent reads).
 function taskFiles(task) {
@@ -4672,6 +4721,7 @@ function thingsNow(task) {
 // more: comments on a page with it ({ comments, full: what the agent gets }).
 function replyTask(task, text, files, more) {
   files = files || [];
+  userWrote(task);
   for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
   for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
   const g = pylon && pylon.guideOf(task.id);
@@ -5578,6 +5628,8 @@ function wireTask(id, r) {
       // A connection set up with no problem: its conversation is archived (asking for more on the
       // connection's page brings it back). Its tab stays: the user may be reading it.
       else if (after && (settingUp.ended(id) || (after.setup && !conns.get(after.connId)))) conns.updateTask(id, { archived: Date.now() });
+      // An agent done with its turn, nothing waiting: its hooks on its own finish (Keep going) can come.
+      else if (after && after.kind === 'agent' && after.status === 'done' && !after.archived) bundle(wsOfTask(after)).hooks.event('agent:' + id, 'done', { task: id });
       seenTask();
       dropAutoDesign(id);
       pushState();
@@ -6197,26 +6249,27 @@ async function sheetOp(p, a) {
 }
 
 /* ---------- Calendar, Pylon's second app ---------- */
-// Your entries live in calendar.js; the Agents calendar is the scheduled triggers (Calendar's own,
-// added here, and every other connection's), with their runs.
+// Your entries live in calendar.js; the Agents calendar is the agents' timer hooks (hooks.js), with
+// when each came.
 const calConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'calendar') || null;
-// Each time a scheduled trigger runs (or ran) between two moments, with the run that happened.
+const cap1 = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+// Each time a timer hook comes (or came) between two moments.
 function agentItems(from, to, B) {
   const out = [];
-  for (const t of (B || bundle(wsNow())).triggers.list()) {
+  for (const t of (B || bundle(wsNow())).hooks.list()) {
     if (t.when.kind !== 'time') continue;
-    const owner = conns.get(t.owner);
-    if (!owner) continue;
+    const agent = conns.task(hookAgent(t));
+    if (!agent || agent.archived) continue;
     const begin = Math.max(from.getTime(), (t.created || 0) - 60000);
-    const runs = (t.history || []).filter((h) => h.why !== 'run by you' && !/^run by /.test(h.why || ''));
-    let at = TRIG.nextAt(t.when, begin - 1);
+    const runs = (t.history || []).filter((h) => !/^run by /.test(h.why || ''));
+    let at = HK.nextAt(t.when, begin - 1);
     for (let n = 0; at && at < to.getTime() && n < 400; n++) {
       const ran = runs.find((h) => Math.abs(h.at - at) < 15 * 60000);
-      out.push({ kind: 'agent', id: t.id, key: `${t.id}@${at}`, title: t.name, cal: 'agents', start: CAL.stamp(new Date(at)), end: CAL.stamp(new Date(at + 30 * 60000)),
-        on: t.on, owner: owner.id, ownerName: owner.name, every: TRIG.whenWords(t.when), says: t.do.kind === 'task' ? t.do.prompt : TRIG.doWords(t.do), ownerIcon: owner.kind === 'app' && owner.app === 'calendar' ? '' : look(owner).icon || '', ownerLook: owner.kind === 'app' && owner.app === 'calendar' ? null : look(owner),
-        done: ran ? { ok: ran.ok, task: ran.task || '', result: ran.result || '' } : null, past: at < Date.now() });
+      out.push({ kind: 'agent', id: t.id, key: `${t.id}@${at}`, title: t.name || cap1(String(t.do.text || '').split(/[.;:\n]/)[0].slice(0, 60)), cal: 'agents', start: CAL.stamp(new Date(at)), end: CAL.stamp(new Date(at + 30 * 60000)),
+        on: t.on, agent: agent.id, agentName: agent.name, every: HK.whenWords(t.when), says: t.do.text,
+        done: ran ? { ok: ran.ok, result: ran.result || '' } : null, past: at < Date.now() });
       if (t.when.once) break;
-      at = TRIG.nextAt(t.when, at);
+      at = HK.nextAt(t.when, at);
     }
   }
   return out;
@@ -6226,22 +6279,13 @@ function calState(a, B) {
   const from = CAL.parseLocal(a.from) || new Date(), to = CAL.parseLocal(a.to) || new Date(from.getTime() + 7 * 86400000);
   const mine = calendar.occurrences(from, to).map((o) => Object.assign({ kind: 'mine', key: `${o.entry.id}@${o.start.getTime()}`, start: CAL.stamp(o.start), end: o.entry.allDay ? CAL.dayKey(o.end) : CAL.stamp(o.end), at: o.start.getTime() },
     { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
-  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn(), agents: Object.entries(AGENT_LABEL).map(([id, name]) => ({ id, name })), agent: settings.get('agent') };
+  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn(), agents: [], agent: '' };
 }
-// A new entry from the page: yours into its calendar; one for Agents becomes a trigger of Calendar's.
+// A new entry from the page, into one of your calendars. The Agents calendar is the agents' own: ask one.
 function calAdd(a, who, B) {
-  const W = B || bundle(wsNow()), calendar = W.calendar, triggers = W.triggers;
+  const W = B || bundle(wsNow()), calendar = W.calendar;
   const c = calendar.cal(a.cal);
-  if (c && c.agents) {
-    const owner = calConn();
-    if (!owner) throw new Error('Calendar isn’t added.');
-    if (['month', 'year'].includes(a.repeat)) throw new Error('An agent’s entry can repeat every day, every weekday or every week.');
-    const when = TRIG.parseWhen(CAL.toWhen(a.start, a.repeat), []);
-    const prompt = String(a.prompt || a.title || '').trim();
-    if (!prompt) throw new Error('Say what the agent should do.');
-    const t = triggers.add({ owner: owner.id, when, act: { kind: 'task', prompt, agent: AGENT_LABEL[a.agent] ? a.agent : undefined }, name: String(a.title || prompt).slice(0, 80), by: who || 'You' });
-    return { trigger: t.id };
-  }
+  if (c && c.agents) throw new Error('The Agents calendar shows agents’ timers: ask an agent to add one.');
   return { entry: calendar.add(a).id };
 }
 // Your entries, when they're due (and their reminder before): a Mac notification, once each.
@@ -6322,7 +6366,7 @@ function connsWs(a) {
   return out;
 }
 // What stops working in a workspace when these connections leave it: its dashboards' tiles, its
-// triggers and its Pylon apps that use them.
+// hooks and its Pylon apps that use them.
 function connsWsCheck(a) {
   const ids = new Set((Array.isArray(a.ids) ? a.ids : []).map(String));
   const B = bundle(String(a.from || wsNow()));
@@ -6334,7 +6378,7 @@ function connsWsCheck(a) {
       if (hit.length) out.push({ kind: 'dashboard', name: d.title, what: `${hit.length === 1 ? 'Its tile' : `${hit.length} tiles:`} ${hit.slice(0, 3).map((t) => `“${t.title}”`).join(', ')}${hit.length > 3 ? '…' : ''} read${hit.length === 1 ? 's' : ''} ${names(hit.flatMap((t) => t.src.conns.filter((c) => ids.has(c))))}` });
     }
   } catch (e) { /* no dashboards */ }
-  for (const id of ids) for (const t of B.triggers.list(id)) out.push({ kind: 'trigger', name: t.name || 'A trigger', what: `Runs with ${names([id])}` });
+  for (const id of ids) for (const t of B.hooks.listening(id)) out.push({ kind: 'hook', name: hookName(t), what: `${(conns.task(hookAgent(t)) || {}).name || 'An agent'}'s hook on ${names([id])}` });
   try {
     for (const x of B.apps.list()) {
       const roles = (B.apps.local(x.cmd) || {}).roles || {};
@@ -7009,7 +7053,7 @@ async function commentCommand(t, a, on) {
     const shown = { id: b.id, on: boards.length === 1 ? boards[0] : P.title, items: b.items.map((x) => ({ n: x.n, text: x.text, label: commentWhere(P, x), spot: COMMENTS.spotOf(x.anchor), thumb: x.thumb })) };
     const text = `On ${shown.on}:\n${b.items.map((x) => `${x.n}. ${x.text}`).join('\n')}`;
     try { replyTask(conns.task(to.id), text, [], { comments: shown, full: commentFull(P, b.items, pics, to) }); } catch (e) { C.unsend(b); throw e; }
-    if (P.kind === 'design' && designsConn()) P.B.triggers.event(designsConn().id, 'design.change', { design: P.item, by: me() });
+    if (P.kind === 'design' && designsConn()) P.B.hooks.event(designsConn().id, 'design.change', { design: P.item, by: me() });
     syncComments();
     // Designs, dashboards, apps and notes open beside the agent; Pylon's lists, Calendar and a sheet's
     // own tab have no place in its panel, so you stay on the page, and it says where it went.
@@ -7922,7 +7966,7 @@ async function pageCommand(t, cmd, arg) {
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
-        ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
@@ -8382,21 +8426,15 @@ async function pageCommand(t, cmd, arg) {
     case 'cal-parse': return CAL.parseText(String(a || ''));
     case 'cal-add': return calAdd(a || {}, 'You');
     case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
-    case 'cal-remove': { if (String(a).startsWith('tr_')) triggers.remove(String(a)); else calendar.remove(String(a)); return true; }
+    case 'cal-remove': { if (String(a).startsWith('hk_')) hooks.remove(String(a)); else calendar.remove(String(a)); return true; }
     case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
     case 'cal-new-calendar': return calendar.addCal(String(a || ''));
-    case 'cal-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
-    case 'cal-pause': triggers.set(String(a.id), { on: !!a.on }); return true;
+    case 'cal-pause': hookSet(String(a.id), !!a.on); return true;
     case 'cal-task': openTask(String(a)); return true;
-    // Triggers, on a connection's or app's page.
-    case 'triggers-list': {
-      const c = conns.get(String(a));
-      if (!c) return null;
-      return { list: triggers.list(c.id).map((x) => Object.assign({}, x, { whenWords: TRIG.whenWords(x.when), doWords: TRIG.doWords(x.do), ifWords: x.if ? x.if.map((k) => k.key + (k.op === '~' ? ' contains ' : ' is ') + k.value).join(', ') : '' })), events: pylon.eventsOf(c).events };
-    }
-    case 'trigger-set': triggers.set(String(a.id), { on: !!a.on }); return true;
-    case 'trigger-remove': triggers.remove(String(a)); return true;
-    case 'trigger-run': { const x = triggers.get(String(a)); if (!x) return null; return triggers.fire(x, [], 'run by you'); }
+    // Hooks: an agent's, beside its conversation; who listens to a connection, on its page.
+    case 'hooks-list': return hooksOf(String(a));
+    case 'hook-set': hookSet(String(a.id), !!a.on); return true;
+    case 'conn-hooks': return connHooks(String(a));
     // The Design page (look.html): the tokens, a change waiting, the history.
     case 'look-show': return Object.assign(design.show(designDir()), { defaults: design.defaults(), icons: Object.fromEntries(['calendar', 'files', 'sheets', 'notes', 'designs', 'dashboards', 'cards'].map((id) => [id, appIconUri(id)])) });
     case 'look-open': showDesignPage(); return true;
@@ -9699,7 +9737,7 @@ async function start() {
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.
-    notes: (ctx) => bundle(wsFor(ctx)).notes, triggers: (ctx) => bundle(wsFor(ctx)).triggers, browser: PYLON_API,
+    notes: (ctx) => bundle(wsFor(ctx)).notes, hooks: (ctx) => bundle(wsFor(ctx)).hooks, watches: () => watches, watchChanged: (c) => sendPages('hooks', c.id), browser: PYLON_API,
     sheets: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return sheetsConn() ? { store: B.sheets, conn: sheetsConn(),
       open: (p, c) => openSheet(p, { task: c.task || '', ws: B.id }),
       // Changed or made in a task: shown beside it (its panel finds it from the command).
@@ -9831,13 +9869,21 @@ async function start() {
   conns.on('info', (id, d) => applyConnInfo(id, d));
   for (const c of conns.list()) { const d = c.kind === 'app' ? null : conns.readInfo(c.id); if (d) applyConnInfo(c.id, d); }
   conns.writeInfos();
-  // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, triggers.
+  // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, hooks.
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
   if (welcomeDue()) welcoming = true;
   else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
-  // A website signing out can set off triggers in any workspace that has it.
-  conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.triggers.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
+  // A website signing out can set off hooks in any workspace that has it.
+  conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.hooks.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
+  // Connections' watches (src/watch.js): what's new on them, as events for agents' hooks.
+  watches = WATCH.makeWatches({
+    conns, run: (c, label) => pylon.tileRun([c.id], label, 'Watch', {}, true),
+    fnFile: (c, fn) => { const f = pylon.fnList(c).find((x) => x.name === fn); return f ? f.file : ''; },
+    emit: (c, event, data) => { for (const B of WS.values()) B.hooks.event(c.id, event, data); },
+    changed: (c) => sendPages('hooks', c.id),
+  });
+  watches.start();
   updater = UPD.setUp({ prompt, changed: () => pushState() });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
@@ -9971,7 +10017,7 @@ app.on('before-quit', (e) => {
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
   for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
   quitting = true;
-  for (const B of WS.values()) try { B.triggers.flush(); } catch (e) { console.error('Triggers:', e.message); }
+  for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
   for (const r of taskRunners.values()) r.stop();
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();

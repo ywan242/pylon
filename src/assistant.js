@@ -75,7 +75,7 @@ function takeWs(argv) {
 
 // The workspaces a shell line worked in, in order. at(name) → a workspace's id or ''; home: where a
 // command goes that doesn't say; connIn(name) → the one workspace a connection is in, or ''.
-const APPS = /^(notes?|sheets?|files|cal|calendar|designs|dashboards?|apps|triggers)$/;
+const APPS = /^(notes?|sheets?|files|cal|calendar|designs|dashboards?|apps|hooks)$/;
 const WS = /(?:^|\s)--ws(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))/;
 function placesOf(line, { at, home, connIn }) {
   const out = [];

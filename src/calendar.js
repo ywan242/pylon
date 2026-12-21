@@ -1,8 +1,7 @@
 'use strict';
 // Calendar, Pylon's second app: calendars (Personal, Work, School, Agents, and any you add), and
 // your entries in them, kept as files in ~/Pylon/Calendar (calendars.json, entries.json). The
-// Agents calendar holds what runs on a schedule: those entries are triggers (triggers.js) owned by
-// Calendar, plus the scheduled triggers of every other connection, shown here by main.js.
+// Agents calendar shows the agents' timer hooks (hooks.js), added here by main.js.
 // Times are local: "2026-12-07T08:00", or "2026-12-07" for a whole day.
 const fs = require('fs');
 const KEEP = require('./keep');
@@ -284,7 +283,7 @@ function mkDate(now, mi, d, y) {
   if (!y && dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) dt.setFullYear(dt.getFullYear() + 1);
   return dt;
 }
-// An entry's repeat, said for a trigger: "every monday 8:00", "every weekday 9:00", "at 2026-12-15 10:00".
+// An entry's repeat, said as a hook's time: "every monday 8:00", "every weekday 9:00", "at 2026-12-15 10:00".
 function toWhen(start, repeat) {
   const d = parseLocal(start);
   const hm = `${d.getHours()}:${pad(d.getMinutes())}`;

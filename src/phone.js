@@ -90,6 +90,7 @@ function itemsOf(t, want) {
     else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
     else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [] });
     else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
+    else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
   }
   done();
   // So many at a time, and not one fewer at the top for each one more at the end.

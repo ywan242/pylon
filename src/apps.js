@@ -23,7 +23,7 @@ const KINDS = ['web', 'api', 'ssh'];
 const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands', 'web', 'ai', 'image'];
 // pyl's own words: an app can't take one as its command.
 const RESERVED = new Set(['help', 'list', 'ls', 'memo', 'about', 'add', 'remove', 'rm', 'web', 'api', 'ssh', 'run', 'run-start', 'run-end', 'call', 'call-start', 'ask',
-  'browse', 'vault', 'triggers', 'trigger', 'on', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',
+  'browse', 'vault', 'triggers', 'trigger', 'on', 'hooks', 'hook', 'watch', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',
   'dashboards', 'dashboard', 'guide', 'crew']);
 const MAX_ITEMS = 20 * 1024 * 1024;
 // The version of what Pylon gives apps (app.json, ctx, the page's pylon object). A shared app made
@@ -390,7 +390,7 @@ function helpOf(app, only, brief) {
   const ev = Object.entries(app.events);
   const sch = Object.entries(app.schedule);
   return `pyl ${app.cmd} — ${app.name}: ${app.about}\n\n${lines.join('\n')}` +
-    (ev.length ? `\n\nEvents (pyl triggers add ${app.cmd} "<event>" …):\n${ev.map(([e, a]) => `  ${e.padEnd(28)}${a}`).join('\n')}` : '') +
+    (ev.length ? `\n\nEvents (pyl hooks add "${app.cmd} <event>" "…"):\n${ev.map(([e, a]) => `  ${e.padEnd(28)}${a}`).join('\n')}` : '') +
     (sch.length ? `\n\nOn its own:\n${sch.map(([fn, w]) => `  ${fn.padEnd(28)}${w}`).join('\n')}` : '') +
     (app.data && app.data.length ? (brief ? `\n\nIts files: pyl ${app.cmd} help.` : `\n\nIts files (edit them directly with any tool: pyl apps files ${app.cmd}):\n${app.data.map((d) => `  data/${d.pattern.padEnd(26)}${d.about}`).join('\n')}`) : '') +
     (Object.keys(app.uses).length ? `\n\nUses: ${Object.entries(app.uses).map(([r, u]) => `${r} (${u.kind}${u.like ? ' like ' + u.like : ''}, ${u.access})`).join(', ')}` : '');

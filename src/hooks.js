@@ -1,18 +1,21 @@
 'use strict';
-// Triggers: "when this happens, do that", one mechanism for every app and connection. Each trigger
-// belongs to one of them (its owner: the one it watches or acts for) and shows on its page. What is
-// particular to an app is only the events it declares (Notes: a note added, changed, deleted); the
-// rest is here: time, the filter, catching up after Pylon was closed, one run at a time, bundling
-// bursts of events, and never firing on a change the trigger's own run made.
-// A trigger is a file in ~/Pylon/Triggers/<id>.json, readable by people and agents.
+// Hooks: "when this happens, or at this time, tell me …", an agent's own (docs/HOOKS.md). A hook
+// belongs to one agent (owner agent:<task>) and listens to one source (when.from): an app (Notes: a
+// note added, changed, deleted), a connection (its watch's events, signing out), or the agent itself
+// (done: Keep going). What it does is always a message into that agent's conversation. The rest is
+// here: time, the filter, catching up after Pylon was closed, one at a time, bundling bursts of
+// events, and never firing on a change the agent itself made.
+// A hook is a file in <workspace>/Hooks/<id>.json, readable by people and agents.
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
-const EVENT_WORDS = { 'note.created': 'when a note is added', 'note.changed': 'when a note changes', 'note.deleted': 'when a note is deleted', signed_out: 'when it signs you out',
-  'file.added': 'when a file is added', 'file.sorted': 'when files have been sorted', 'sheet.changed': 'when a sheet changes', 'design.change': 'when you comment on a design' };
+const EVENT_WORDS = { 'note.created': 'When a note is added', 'note.changed': 'When a note changes', 'note.deleted': 'When a note is deleted', signed_out: 'When {src} signs out',
+  'file.added': 'When a file is added', 'file.sorted': 'When files have been sorted', 'sheet.changed': 'When a sheet changes', 'design.change': 'When you comment on a design', done: 'Keep going: when I finish' };
+const ROUNDS = 10; // Keep going: rounds in a row without the user, then it waits for them
+const HOUR_MAX = 60; // a hook set off more often than this in an hour turns itself off (two agents setting each other off)
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const BUNDLE_MS = 20000; // events this close together make one run
 const EDIT_MS = 60000; // a note or sheet being written: once it has been left alone this long
@@ -57,7 +60,7 @@ function parseWhen(text, events) {
   }
   throw new Error(`Can't read “${text}”. Times: "every day 9:00", "every weekday 9:00", "every monday 9:00", "every hour", "every 30 minutes", "at 2026-12-15 10:00".${events && events.length ? ` Events here: ${events.join(', ')}.` : ''}`);
 }
-// When a time trigger next runs, after a moment.
+// When a time hook next comes, after a moment.
 // from: when it was last due, so "every hour" keeps its minute instead of drifting a little each run.
 function nextAt(when, after, from) {
   if (when.once) return when.once > after ? when.once : 0;
@@ -73,17 +76,16 @@ function nextAt(when, after, from) {
   }
   return 0;
 }
-function whenWords(w) {
-  if (w.kind === 'event') return EVENT_WORDS[w.event] || `on ${w.event}`;
-  if (w.once) return `at ${new Date(w.once).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
-  if (w.everyMin) return w.everyMin % 60 === 0 ? `every ${w.everyMin === 60 ? 'hour' : w.everyMin / 60 + ' hours'}` : `every ${w.everyMin} minutes`;
-  return `every ${DAYS.includes(w.on) ? w.on[0].toUpperCase() + w.on.slice(1) : w.on} at ${w.at}`;
+// The hook's name is its sentence: "When mail arrives in Gmail", "Every weekday at 8:00".
+function whenWords(w, src) {
+  if (w.kind === 'event') return (EVENT_WORDS[w.event] || `When ${src || 'it'} sends ${w.event}`).replace('{src}', src || 'it');
+  if (w.once) return `At ${new Date(w.once).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
+  if (w.everyMin) return w.everyMin % 60 === 0 ? `Every ${w.everyMin === 60 ? 'hour' : w.everyMin / 60 + ' hours'}` : `Every ${w.everyMin} minutes`;
+  return `Every ${DAYS.includes(w.on) ? w.on[0].toUpperCase() + w.on.slice(1) : w.on} at ${w.at}`;
 }
-function doWords(d) {
-  if (d.kind === 'task') return `start a task: ${d.prompt}`;
-  if (d.kind === 'call') return `run ${d.fn}${d.args && d.args.length ? ' ' + d.args.join(' ') : ''}`;
-  return `tell you: ${d.text}`;
-}
+const doWords = (d) => `Tell me: ${d.text}`;
+// What --if says, in words.
+const ifWords = (cond) => (cond || []).map((k) => k.key + (k.op === '~' ? ' contains ' : ' is ') + k.value).join(', ');
 // --if "folder=Inbox", "title~weekly" (contains): every part must hold.
 function parseIf(text) {
   if (!text) return null;
@@ -98,10 +100,10 @@ const holds = (cond, data) => !cond || cond.every((c) => {
   return c.op === '=' ? v === w : v.includes(w);
 });
 
-class Triggers extends EventEmitter {
-  // run(trigger, events) → Promise<{ ok, result, task? }>; busy(trigger) → its last run still going;
+class Hooks extends EventEmitter {
+  // run(hook, events, why) → Promise<{ ok, result }>; busy(hook) → its last message not read yet;
   // cause() → { task, trigger } of the command being carried out, for events that don't say;
-  // startedBy(task) → the triggers that led to a task.
+  // startedBy(task) → the hooks that led to a task.
   constructor(dir, { run, busy, cause, startedBy }) {
     super();
     this.dir = dir;
@@ -112,41 +114,52 @@ class Triggers extends EventEmitter {
     fs.mkdirSync(dir, { recursive: true });
     this.items = new Map();
     for (const f of fs.readdirSync(dir)) {
-      if (!/^tr_[a-z0-9]+\.json$/.test(f)) continue;
+      if (!/^hk_[a-z0-9]+\.json$/.test(f)) continue;
       try { const t = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); this.items.set(t.id, t); } catch (e) { /* unreadable: left alone */ }
     }
     this.pending = new Map(); // id → { events, timer }
     this.running = new Set();
-    this.led = new Map(); // a trigger running → the triggers that led to it
+    this.led = new Map(); // a hook running → the hooks that led to it
   }
   save(t) { KEEP.writeJson(path.join(this.dir, t.id + '.json'), t); this.emit('change', t.owner); }
-  list(owner) { return [...this.items.values()].filter((t) => !owner || t.owner === owner).sort((a, b) => a.created - b.created); }
-  get(id) { return this.items.get(String(id)) || null; }
+  // Removed ones are archived: kept, never listed.
+  list(owner) { return [...this.items.values()].filter((t) => !t.archived && (!owner || t.owner === owner)).sort((a, b) => a.created - b.created); }
+  // The hooks listening to a source (a connection, an app).
+  listening(from) { return this.list().filter((t) => t.when.kind === 'event' && t.when.from === from); }
+  get(id) { const t = this.items.get(String(id)); return t && !t.archived ? t : null; }
   add({ owner, when, cond, act, name, by }) {
-    const t = { id: 'tr_' + crypto.randomBytes(4).toString('hex'), owner, name: String(name || '').slice(0, 80) || String(act.prompt || act.fn || act.text || '').slice(0, 60), when, if: cond || null, do: act,
+    const t = { id: 'hk_' + crypto.randomBytes(4).toString('hex'), owner, name: String(name || '').slice(0, 80), when, if: cond || null, do: act,
       on: true, by: by || 'You', created: Date.now(), last: null, history: [] };
     if (when.kind === 'time') t.next = nextAt(when, Date.now());
     this.items.set(t.id, t);
     this.save(t);
     return t;
   }
+  // patch: { on, why: what turned it off, said in the conversation; text, goal }
   set(id, patch) {
     const t = this.get(id);
     if (!t) return null;
-    if (patch.on !== undefined) { t.on = !!patch.on; if (!t.on) { t.waiting = null; this.drop(t.id); } if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now()); }
+    if (patch.text !== undefined) t.do = Object.assign({}, t.do, { text: String(patch.text) });
+    if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
+    if (patch.on !== undefined && !!patch.on !== t.on) {
+      t.on = !!patch.on; t.rounds = 0;
+      if (!t.on) { t.waiting = null; this.drop(t.id); }
+      if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now());
+      this.emit(t.on ? 'started' : 'stopped', t, patch.why || '');
+    }
     this.save(t);
     return t;
   }
   remove(id) {
     const t = this.get(id);
     if (!t) return false;
-    this.items.delete(t.id);
+    if (t.on) this.set(t.id, { on: false, why: 'removed' });
+    t.archived = Date.now();
     this.drop(t.id);
-    try { fs.unlinkSync(path.join(this.dir, t.id + '.json')); } catch (e) { /* gone */ }
-    this.emit('change', t.owner);
+    this.save(t);
     return true;
   }
-  // Every trigger behind a change: the one that made it, or that started the task that did, and the
+  // Every hook behind a change: the one that set off the turn that made it, and the
   // ones that led to those.
   behind({ task, trigger }) {
     const ids = new Set(task ? this.startedBy(task) : []);
@@ -154,16 +167,17 @@ class Triggers extends EventEmitter {
     return ids;
   }
   drop(id) { const p = this.pending.get(id); if (p) { clearTimeout(p.timer); this.pending.delete(id); } }
-  // Something happened in an app or a connection. data.task / data.trigger: what caused it, so a
-  // trigger's own run never sets it off again, nor two triggers each other, round and round.
-  event(owner, name, data) {
+  // Something happened in an app, a connection or an agent (source). data.task / data.trigger: what
+  // caused it, so what an agent changes never sets off its own hooks (but Keep going, which is about
+  // its own finish), nor two hooks each other, round and round.
+  event(source, name, data) {
     const from = data && data.task !== undefined ? data : this.cause() || {};
     data = Object.assign({}, data, { task: from.task || '', trigger: from.trigger || '' });
     let behind = null;
     for (const t of this.items.values()) {
-      if (!t.on || t.owner !== owner || t.when.kind !== 'event' || t.when.event !== name) continue;
-      if (data.task && t.last && t.last.task === data.task) continue;
-      if ((behind = behind || [...this.behind(data)]).includes(t.id)) continue;
+      if (!t.on || t.archived || t.when.kind !== 'event' || t.when.from !== source || t.when.event !== name) continue;
+      if (data.task && t.owner === 'agent:' + data.task && name !== 'done') continue;
+      if ((behind = behind || [...this.behind(data)]).includes(t.id) && name !== 'done') continue;
       if (!holds(t.if, data)) continue;
       let p = this.pending.get(t.id);
       if (!p) this.pending.set(t.id, (p = { events: [], timer: null, since: Date.now() }));
@@ -184,8 +198,16 @@ class Triggers extends EventEmitter {
     }
     this.pending.clear();
   }
-  // Run it: once at a time (a run due while the last is still going waits for it).
+  // Run it: once at a time (one due while the last is still going waits for it).
   async fire(t, events, why) {
+    // Keep going: a round each time the agent finishes, at most ROUNDS in a row without the user.
+    if (t.when.event === 'done') {
+      if ((t.rounds || 0) >= ROUNDS) { this.set(t.id, { on: false, why: `after ${ROUNDS} rounds without you` }); return { ok: false, result: 'Stopped' }; }
+      t.rounds = (t.rounds || 0) + 1;
+    }
+    // Set off too often: two agents setting each other off, round and round.
+    const hour = (t.history || []).filter((h) => h.at > Date.now() - 3600000).length;
+    if (hour >= HOUR_MAX && !/^run by /.test(why)) { this.set(t.id, { on: false, why: `it came ${HOUR_MAX} times in an hour` }); return { ok: false, result: 'Stopped' }; }
     if (this.running.has(t.id) || this.busy(t)) {
       t.waiting = (t.waiting || []).concat(events || []).slice(-50);
       this.save(t);
@@ -199,8 +221,8 @@ class Triggers extends EventEmitter {
     this.running.delete(t.id);
     this.led.delete(t.id);
     if (!this.items.has(t.id)) return r;
-    t.last = { at, ok: !!r.ok, result: String(r.result || '').slice(0, 300), task: r.task || '', why };
-    t.history = [t.last].concat(t.history || []).slice(0, 20);
+    t.last = { at, ok: !!r.ok, result: String(r.result || '').slice(0, 300), why, n: (events || []).length };
+    t.history = [t.last].concat(t.history || []).slice(0, 80);
     this.save(t);
     return r;
   }
@@ -222,11 +244,11 @@ class Triggers extends EventEmitter {
       if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.save(t); this.fire(t, ev, 'waited for its last run'); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;
       t.next = nextAt(t.when, now, t.next);
-      if (!t.next && t.when.once) t.on = false; // a one-time trigger, done
+      if (!t.next && t.when.once) t.on = false; // a one-time hook, done
       this.save(t);
       this.fire(t, [], 'time');
     }
   }
 }
 
-module.exports = { Triggers, parseWhen, parseIf, nextAt, whenWords, doWords };
+module.exports = { Hooks, parseWhen, parseIf, nextAt, whenWords, doWords, ifWords, ROUNDS };
