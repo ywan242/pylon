@@ -1,7 +1,8 @@
 # Comments
 
-The person points at parts of something an agent made (a design, a dashboard, an app's page), writes,
-and sends. All of it goes as one message to the agent that made it, in its own conversation.
+The person points at parts of something an agent made (a design, a dashboard, an app's page, a note,
+a sheet, Pylon's own lists and calendar), writes, and sends. All of it goes as one message to the agent
+that made it, in its own conversation. It has one name everywhere: Comment.
 
 ## On the page
 
@@ -15,8 +16,12 @@ and sends. All of it goes as one message to the agent that made it, in its own c
 - **To:** the agent that made it. With none (archived, gone), the one picked for
   this page before, else the agent it's open beside; else you pick. Picking another while there's a maker is for that
   message only. Only agents of the page's own workspace: an agent can't change another's things.
-- On an app's page the button is in the bar over it, beside a conversation, with no
-  key (C may be one of the app's own).
+- On an app's page the button is in Pylon's bar over it (in its own tab, `#abar` in ui/index.html,
+  and beside a conversation), with no key (C may be one of the app's own).
+- On Pylon's own pages (Notes, a note, Sheets, a sheet, Files, Calendar, Designs, Dashboards) it is
+  in the page bar (`pageBar`), with C. In a sheet C types into the cell: there only the button.
+  The parts: a row, a paragraph, a cell (or a range), an event, a design's card. A note or a sheet
+  goes to the agent that last changed it; the lists and Calendar to Assistant.
 - Over an app's page the box, the outlines, the picker and Send are in a view of Pylon's own, laid
   over the app's while Comment is on. An app can type and press keys in its own page, so nothing that
   writes or sends is in there: only the numbered pins are, without the words.
@@ -43,7 +48,8 @@ began: moved, or a link now, nothing is touched.
 - `src/main.js`, "Comments": who it goes to, the pictures, the agent's text, the state
   (`syncComments`, with the agent's turns), Undo.
 - `ui/pages/comment.js`: pointing, the box, the pins, in a closed shadow root. `design.js` and
-  `dashboard.js` say what a part is. On an app's page Pylon runs it in the preload's own world for the
+  `dashboard.js` say what a part is; Pylon's other pages use `pylonPageComments` (its `part`, and
+  `C.on(el)` to begin on one), and `ownPage` in main.js says whose they are. On an app's page Pylon runs it in the preload's own world for the
   pins, and to say where parts are (`commentOn`, `commentPins`, `pylonPart.ask`).
 - `ui/pages/comment.html`, `comment-over.js`: the view over an app's page (`commentWrite`). It may ask
   Pylon for comments and the app's parts, nothing else (`commentOverCommand`).

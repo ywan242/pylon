@@ -361,6 +361,17 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
 
 **Keyboard key** `ui-kbd`: `--t-xs`, `--r-sm`, a `--line-strong` ring.
 
+### The page bar
+
+Every app page has one bar (`pageBar` in common.js, `.pgbar`, 44px, a line under it): back (inside an
+item), the name, a quiet line (who edited it and when, or a count), then Comment (C) and "…". The "…"
+holds only what takes a thing out of Pylon or looks after it: Share, Export, Show in Finder, Archive.
+No New, Add, Edit, Delete, Sort, Filter, toolbars or forms: people ask an agent. They may still type
+in a note or a sheet's cells. Search only where a list gets long (Notes past 20) and in Files.
+Lists are rows in a 640px column (`.icol`, `.irows`, `.irow`: icon, name, a small line, and when on
+the right), grouped under small heads (`.ihead`). At most one black button on a page. The Apps page
+has no bar: the left panel already says where you are.
+
 ### Messages between agents
 
 In a conversation only the user's own words are gray, on the right. What another agent wrote is an
