@@ -9,20 +9,19 @@
 <link rel="stylesheet" href="designs.css">
 </head>
 <body class="designpage">
-<header class="dtop ui-page-head">
+<header class="dtop ui-page-head pgbar">
   <button class="ui-button ui-icon-button back" data-act="all" aria-label="All designs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
   <h1 id="name"></h1>
   <span class="meta" id="meta"></span>
   <span class="ui-spacer"></span>
   <button class="ui-button" id="list" data-act="list" aria-haspopup="menu" aria-expanded="false" hidden></button>
-  <div class="zoom" role="group" aria-label="Zoom">
+  <div class="zoom" role="group" aria-label="Zoom" hidden>
     <button class="ui-button ui-icon-button sm" data-zoom="out" aria-label="Zoom out"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8"/></svg></button>
     <button class="ui-button quiet sm pct" data-zoom="fit" id="pct" data-tip="Fit to window (Shift+1)">100%</button>
     <button class="ui-button ui-icon-button sm" data-zoom="in" aria-label="Zoom in"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 4v8M4 8h8"/></svg></button>
   </div>
-  <button class="ui-button cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
-  <button class="ui-button" id="export" aria-haspopup="menu" aria-expanded="false">Export</button>
-  <button class="ui-button" id="share" aria-haspopup="dialog" aria-expanded="false">Share</button>
+  <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
+  <button class="ui-button ui-icon-button quiet" id="pbMore" aria-label="More" aria-haspopup="menu" aria-expanded="false" data-align="end"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
 </header>
 <div class="dmid" id="mid">
   <div class="dlock" id="lock" hidden></div>

@@ -44,8 +44,15 @@ function exportItems() {
   if (!b) return EXPORTS;
   return EXPORTS.map((x) => (x.id === 'pdf' ? Object.assign({}, x, { hint: 'One page' }) : x)).concat([{ sep: true }, { id: 'all', label: 'Export all artboards' }]);
 }
+// … : Share, then Export (the artboard picked, else the whole design).
+function moreItems() {
+  const sb = selBoard(), one = sb && S.d && S.d.boards.length > 1;
+  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` })))];
+}
+function moreMenu() { popMenu($('pbMore'), moreItems(), exportPick); }
 function exportPick(id) {
-  if (id === 'all') { select(null); setTimeout(() => popMenu($('export').offsetParent ? $('export') : $('list'), exportItems(), exportPick), 0); return; }
+  if (id === 'share') { sharePop($('pbMore'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
+  if (id === 'all') { select(null); setTimeout(() => moreMenu(), 0); return; }
   exportAs(id);
 }
 function select(id) {
@@ -68,10 +75,7 @@ function header() {
   $('name').textContent = d.title;
   const meta = d.by ? `Edited by ${d.by === 'You' || d.by === d.me ? 'you' : d.by} · ${ago(d.at)}` : '';
   $('meta').textContent = meta;
-  const sb = selBoard(), xl = sb && d.boards.length > 1 ? 'Export artboard' : 'Export';
-  $('export').textContent = xl;
-  $('export').title = sb && d.boards.length > 1 ? `Export “${sb.title}”` : 'Export the design';
-  Frame.set({ title: d.title, meta, actions: [...(locked() ? [] : [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }]), { id: 'export', label: xl, menu: exportItems().map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }, { id: 'share', label: 'Share' }] });
+  Frame.set({ title: d.title, meta, actions: [...(locked() ? [] : [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }]), { id: 'more', icon: 'more', title: 'More', menu: moreItems().map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }] });
   $('list').hidden = d.boards.length < 2;
   $('list').innerHTML = `${d.boards.length} artboards${CHEV}`;
   $('lock').hidden = !locked();
@@ -388,8 +392,7 @@ new ResizeObserver(() => layout()).observe(canvas); // the window, or a panel be
 
 document.addEventListener('click', async (e) => {
   const t = e.target;
-  if (t.closest('#export')) { popMenu($('export'), exportItems(), exportPick); return; }
-  if (t.closest('#share')) { sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
+  if (t.closest('#pbMore')) { moreMenu(); return; }
   const z = t.closest('[data-zoom]');
   if (z) {
     const i = ZOOMS.findIndex((x) => x >= S.zoom - 0.001);
@@ -422,7 +425,7 @@ document.addEventListener('keydown', (e) => {
   else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); C.toggle(); }
 });
 
-Frame.on((id) => { if (id === 'comment') { C.toggle(); return; } if (id.startsWith('x:')) { exportPick(id.slice(2)); return; } if (id === 'share') sharePop($('share'), 'designs', ITEM, S.d ? S.d.title : ''); });
+Frame.on((id) => { if (id === 'comment') { C.toggle(); return; } if (id.startsWith('x:')) exportPick(id.slice(2)); });
 
 async function load() {
   const d = await call('design-get', ITEM).catch(() => null);

@@ -4,8 +4,6 @@
 const D = { list: [], dir: '', conn: null, filter: 'all', q: '', trig: null };
 const theirs = (d) => !!(d.share && d.share.owner);
 const boardSrc = (d, b) => `browser://design/board?d=${encodeURIComponent(d.item)}&b=${encodeURIComponent(b.id)}&v=${d.version}`;
-const MORE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
-const SEARCH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/></svg>';
 const FRAME = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1"/><path d="M5 1.5v2M15 1.5v2M5 16.5v2M15 16.5v2M1.5 5h2M1.5 15h2M16.5 5h2M16.5 15h2"/></svg>';
 
 // The first artboard, scaled to fit its card (fit() sizes it once the card is laid out). Its own
@@ -40,55 +38,24 @@ function card(d) {
   if (theirs(d)) bits.push(`${esc(d.share.owner)}’s`);
   if (d.by) bits.push(d.by === 'You' ? 'By you' : 'By ' + esc(d.by));
   bits.push(esc(ago(d.at)));
-  return `<div class="dcard ui-card open" data-item="${esc(d.item)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
-    <button class="more ui-button ui-icon-button sm" data-more="${esc(d.item)}" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button>
+  return `<div class="dcard ui-card open" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(d.title)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
     <div class="dfoot"><div class="who"><span class="nm">${esc(d.title)}</span><span class="s">${bits.join(' · ')}</span></div>${badges(d)}</div></div>`;
 }
 function render() {
-  const q = D.q.trim().toLowerCase();
-  const counts = { all: D.list.length, shared: D.list.filter((d) => d.share).length };
-  const shown = D.list.filter((d) => (D.filter === 'all' || d.share) && (!q || d.title.toLowerCase().includes(q)));
-  let h = `<header class="ui-page-head"><h1>Designs</h1>${D.list.length ? `<span class="ui-count">${D.list.length}</span>` : ''}<span class="ui-spacer"></span>
-    ${D.list.length ? `<label class="ui-search">${SEARCH}<input class="ui-field" id="q" type="search" placeholder="Search designs" value="${esc(D.q)}" aria-label="Search designs"></label>` : ''}
-    <button class="ui-button ui-icon-button" data-act="more" aria-label="More" aria-haspopup="menu" aria-expanded="false">${MORE}</button></header>`;
-  if (!D.list.length) {
-    h += `<div class="ui-empty page">${FRAME}<h2>No designs yet</h2><p>Ask an agent in a task to design a screen. It shows up here to review.</p></div>`;
-  } else {
-    h += '<div class="dbody">';
-    if (counts.shared) h += `<div class="ui-seg" role="group" aria-label="Show">${[['all', 'All'], ['shared', 'Shared']].map(([k, l]) => `<button class="${D.filter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${D.filter === k}">${l}<span class="n">${counts[k]}</span></button>`).join('')}</div>`;
-    h += shown.length ? `<div class="dgrid">${shown.map(card).join('')}</div>` : '<p class="nomatch">No matches.</p>';
-    h += triggersSection(D.trig) + '</div>';
-  }
-  if (!D.list.length && D.trig) h += `<div class="dbody" style="flex:none">${triggersSection(D.trig)}</div>`;
-  const had = document.activeElement && document.activeElement.id === 'q';
-  const pos = had ? document.activeElement.selectionStart : 0;
+  let h = pageBar({ title: 'Designs', count: D.list.length || '', more: false });
+  h += !D.list.length ? `<div class="ui-empty page">${FRAME}<h2>No designs yet</h2><p>Ask any agent to design a screen, a card or a page.</p></div>`
+    : `<div class="dbody"><div class="dgrid">${D.list.map(card).join('')}</div></div>`;
   $('main').innerHTML = h;
-  if (had) { const i = $('q'); i.focus(); i.setSelectionRange(pos, pos); }
   fit();
+  if (CM) CM.get();
 }
 async function load() {
   const r = await call('designs-list');
   Object.assign(D, { list: r.list || [], dir: r.dir || '', conn: r.conn });
-  D.trig = r.conn ? await call('triggers-list', r.conn.id) : null;
   render();
 }
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { D.q = e.target.value; render(); } });
 document.addEventListener('click', (e) => {
-  const f = e.target.closest('[data-filter]');
-  if (f) { e.stopPropagation(); D.filter = f.dataset.filter; render(); return; }
-  const a = e.target.closest('[data-act]');
-  if (a && a.dataset.act === 'more') { popMenu(a, [{ id: 'folder', label: 'Show in Finder' }], () => call('designs-folder')); return; }
-  const m = e.target.closest('[data-more]');
-  if (m) {
-    const item = m.dataset.more, d = D.list.find((x) => x.item === item);
-    pinChoice('design', item).then((pin) => popMenu(m, [{ id: 'open', label: 'Open' }, pin, { id: 'share', label: 'Share…' }, { sep: true }, { id: 'delete', label: 'Delete…', danger: true }], async (id) => {
-      if (id === 'open') call('design-open', item);
-      else if (id === 'pin') pin.run();
-      else if (id === 'share') sharePop(m, 'designs', item, d ? d.title : item);
-      else if (id === 'delete' && await ui.confirm(`Delete “${d ? d.title : item}”?`, 'It goes to the Trash.', 'Delete', { danger: true })) call('design-delete', item);
-    }));
-    return;
-  }
+  if (CM && CM.mode) return;
   const c = e.target.closest('.dcard[data-item]');
   if (c) call('design-open', c.dataset.item);
 });
@@ -96,6 +63,7 @@ document.addEventListener('keydown', (e) => { const c = e.target.closest && e.ta
 let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
 api.on('designs', later);
-api.on('triggers', later);
 api.on('share', later);
 load();
+// Comment: on a design's card; it goes to the agent that made it, else Assistant (ownPage in main.js).
+const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'designs:' }) : null;

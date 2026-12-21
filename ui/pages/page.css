@@ -151,3 +151,4 @@ body.sidehid .ui-page-head.pgbar { padding-left: max(124px, var(--s-5)); }
 body.sidemove .ui-page-head.pgbar { transition: padding-left var(--d-slow) var(--ease-move); }
 body:not(.framed) .pgbar { -webkit-app-region: drag; }
 body:not(.framed) .pgbar > :not(.ui-spacer) { -webkit-app-region: no-drag; }
+.designspage .dbody { padding-top: var(--s-6); }
