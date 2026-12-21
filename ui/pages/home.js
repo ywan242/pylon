@@ -175,7 +175,7 @@ function renderConns() {
 // picked rows dropped on one are added to it. Picking says what it's for, at the row's end.
 function wsRow(all, F) {
   const many = wsList().length > 1;
-  const n = SEL.size, hint = `<span class="cwhint">${n ? `<b>${n} selected.</b> ${many ? `Drag ${n === 1 ? 'it' : 'them'} onto a workspace to add ${n === 1 ? 'it' : 'them'}.` : 'Right-click for more.'} <span class="ui-kbd">Esc</span> clears` : ''}</span>`;
+  const n = SEL.size, hint = `<span class="cwhint">${n ? `<b>${n} selected.</b> ${many ? 'Drag onto a workspace to add.': 'Right-click for more.'} <span class="ui-kbd">Esc</span> clears` : ''}</span>`;
   if (!many) return n ? `<nav class="cwsr">${hint}</nav>` : '';
   const chip = (id, name, k) => `<button class="${id === F ? 'on' : ''}${GREW.has(id) ? ' grew' : ''}" data-wsf="${esc(id)}" aria-pressed="${id === F}">${esc(name)}<span class="n">${k}</span></button>`;
   return `<nav class="cwsr" aria-label="Workspaces"><div class="ui-tabs cwtabs">${chip('', 'All', all.length)}${wsList().map((w) => chip(w.id, w.name, all.filter((x) => (x.ws || []).includes(w.id)).length)).join('')}</div>${hint}</nav>`;
@@ -266,6 +266,15 @@ function dragCard(row, n) {
   document.body.appendChild(d);
   return d;
 }
+// A fade at an end of the workspace row where some are hidden.
+function edges() {
+  const t = document.querySelector('.cwtabs');
+  if (!t) return;
+  t.classList.toggle('cutl', t.scrollLeft > 1);
+  t.classList.toggle('cutr', t.scrollLeft + t.clientWidth < t.scrollWidth - 1);
+}
+document.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('cwtabs')) edges(); }, true);
+window.addEventListener('resize', edges);
 function overChip(ch) {
   for (const b of document.querySelectorAll('[data-wsf].over')) if (b !== ch) { b.classList.remove('over'); b.querySelector('.n').textContent = b.dataset.n; }
   const hint = document.querySelector('.cwhint');
@@ -282,7 +291,7 @@ document.addEventListener('dragstart', (e) => {
   DRAG = [...SEL];
   const card = dragCard(row, DRAG.length);
   e.dataTransfer.effectAllowed = 'copy';
-  e.dataTransfer.setData('text/plain', DRAG.map((id) => (S.conns.find((c) => c.id === id) || { name: id }).name).join('\n'));
+  e.dataTransfer.setData('application/x-pylon-conns', DRAG.join(' ')); // not text: a search box would take it
   e.dataTransfer.setDragImage(card, 16, 17);
   setTimeout(() => card.remove());
   for (const r of document.querySelectorAll('.conns [data-conn], .conns [data-ids]')) { const on = rowIds(r).every((id) => SEL.has(id)); r.classList.toggle('picked', on); r.classList.toggle('lift', on); const box = r.querySelector('.cpick'); if (box) box.checked = on; }
@@ -296,6 +305,9 @@ document.addEventListener('dragover', (e) => {
   const ch = e.target.closest && e.target.closest('[data-wsf]');
   const to = ch && ch.dataset.wsf ? ch : null;
   overChip(to);
+  // Near the workspace row's ends it scrolls, to reach the ones hidden.
+  const tabs = document.querySelector('.cwtabs'), r = tabs && tabs.getBoundingClientRect();
+  if (r && e.clientY >= r.top && e.clientY <= r.bottom) { const by = e.clientX < r.left + 48 ? -12 : e.clientX > r.right - 48 ? 12 : 0; if (by) { tabs.scrollLeft += by; edges(); } }
   if (to) { e.preventDefault(); e.dataTransfer.dropEffect = fresh(to.dataset.wsf).length ? 'copy' : 'none'; }
 });
 document.addEventListener('dragleave', (e) => { if (DRAG && !e.relatedTarget) overChip(null); });
@@ -344,6 +356,7 @@ function paint(h) {
   painted = h;
   const had = ['aq', 'cq'].find((id) => document.activeElement && document.activeElement.id === id), at = had && [$(had).selectionStart, $(had).selectionEnd];
   $('main').innerHTML = h;
+  edges();
   if (had && $(had)) { const i = $(had); i.focus(); i.setSelectionRange(...at); }
 }
 document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .appc[data-conn]')) { e.preventDefault(); e.target.click(); } });
