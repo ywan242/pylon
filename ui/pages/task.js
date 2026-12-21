@@ -818,6 +818,13 @@ function sizeFloat() {
   call('float-size', size);
 }
 // The agent's plan (t.plan): while it works, pinned above the reply box; after, folded where it was made.
+// While it works, the plan is pinned over the box: one made after the last message, or still open.
+// Otherwise (a finished plan from an earlier message, or not working) it's where it was made.
+function planPinned(t) {
+  if (t.status !== 'running' && t.status !== 'needs') return false;
+  const ks = (t.steps || []).map((x) => x.kind);
+  return !(ks.lastIndexOf('plan') < ks.lastIndexOf('you') && (t.plan || []).every((x) => x.state === 'done'));
+}
 function planHtml(t, pinned) {
   const plan = t.plan || [];
   if (!plan.length) return '';
@@ -952,7 +959,7 @@ function stepsHtml(t) {
         html += msgsHtml(list);
         continue;
       }
-      html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (t.status === 'running' || t.status === 'needs' ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
+      html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (planPinned(t) ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
       j++; continue;
     }
     const run = [];
@@ -1087,8 +1094,7 @@ function renderTask() {
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
-  const ks = (t.steps || []).map((x) => x.kind), oldPlan = ks.lastIndexOf('plan') < ks.lastIndexOf('you') && (t.plan || []).every((x) => x.state === 'done');
-  put($('plandock'), working && !member && !oldPlan ? planHtml(t, true) : '');
+  put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
 
