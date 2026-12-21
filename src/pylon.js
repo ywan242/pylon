@@ -899,9 +899,10 @@ function makePylon(o) {
   }
   const handover = makeHandover({ conns, vault, approveWhy, waitMs, podSite });
 
-  // What asks first: the task's mode (Settings › Approval for a new one, or for an agent that
-  // isn't in a task), and a connection's own "Ask before", which is only ever stricter. "Always
-  // allow … here" on a card lets that kind of action go ahead on that connection.
+  // What asks first. Every agent goes ahead on its own (the user, 20 Dec 2026: no modes); the
+  // vault, sign-ins and codes ask elsewhere. Here: a connection's own "Ask before", and every
+  // change on a server marked production. "Always allow … here" on a card lets a change go ahead
+  // on that connection, unless the connection itself asks before it.
   async function allowed(conn, cls, who, card, ctx) {
     const t = ctx.task && conns.task(ctx.task);
     if (!asksFirst(t && t.mode, conn, cls)) return true;
@@ -915,10 +916,8 @@ function makePylon(o) {
   // touched, is its own to put away, as any change of it is. The user is asked about any other.
   const mayPutAway = (mi, conn, who, card, ctx) => allowed(conn, mi.own ? 'change' : 'danger', who, card, ctx);
   function asksFirst(mode, conn, cls) {
-    const m = MODE_ASKS[mode] || MODE_ASKS[settings.get('mode')] || MODE_ASKS.risky;
-    const own = MODE_ASKS[conn.askBefore] || [];
-    if (!m.includes(cls) && !own.includes(cls)) return false;
-    return !(conn.always && conn.always[cls] && !own.includes(cls));
+    const own = (MODE_ASKS[conn.askBefore] || []).concat(conn.production ? MODE_ASKS.changes : []);
+    return own.includes(cls);
   }
 
   /* ---------- Websites ---------- */
@@ -1958,8 +1957,7 @@ function makePylon(o) {
       deniedWhy: readOnly ? `${label} only reads, so it can't make this call. A function that changes things says "does": "change" in app.json, and its role "access": "write".` : '' });
     return { key, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
   }
-  // An agent calling an app's function that changes things: asked first as the task's mode says
-  // (danger: unless Auto; change: in Ask before changes).
+  // An agent calling an app's function that changes things: it goes ahead, as any agent does.
   async function appAllowed(app, does, who, what, ctx) {
     if (does === 'read') return true;
     const pc = { id: 'app:' + app.cmd, name: app.name };

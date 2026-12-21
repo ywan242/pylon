@@ -2451,17 +2451,15 @@ const signWaits = new Waits(); // task id → { id: the card's prompt id, card: 
 // What "Always allow … here" sets: changes on that connection go ahead (unless it asks before
 // changes itself), never deleting, paying, sending, sudo or the vault.
 const ALWAYS = { change: 'changes' };
-const MODES = { auto: 'Auto', risky: 'Ask before risky steps', changes: 'Ask before changes' };
-const modeOf = (t) => (t && MODES[t.mode] ? t.mode : settings.get('mode'));
-// Why a card asks: the vault, a trigger… always do; an action asks because of the task's mode,
-// or the connection's own "Ask before".
+const modeOf = () => 'auto'; // every agent goes ahead on its own (the user, 20 Dec 2026)
+// Why a card asks: the vault, a trigger… always do; an action asks because of the connection's
+// own "Ask before", or because it's a production server.
 function whyOf(kind, task, conn) {
   if (WHY[kind]) return WHY[kind];
   const c = conn && conns.get(conn);
-  const m = modeOf(task && conns.task(task));
-  const modeAsks = m === 'changes' || (m === 'risky' && (kind === 'danger' || kind === 'sudo'));
-  if (!modeAsks && c && c.askBefore) return `${c.name} asks before ${c.askBefore === 'changes' ? 'changes' : 'risky steps'}`;
-  return MODES[m];
+  if (c && c.production) return `${c.name} is a production server`;
+  if (c && c.askBefore) return `${c.name} asks before ${c.askBefore === 'changes' ? 'changes' : 'risky steps'}`;
+  return '';
 }
 // An approval card: `ask` is the question in a few words ("Run on prod-web-1?"), `what` the one
 // thing it's about (a command, a file, an address; `mono` shows it as code), `yes`/`no` the
@@ -7668,7 +7666,7 @@ async function pageCommand(t, cmd, arg) {
     // Tasks
     // A task's mode, changed from its reply box: the next action it takes goes by it.
     case 'task-mode': {
-      if (conns.task(String(a.id)) && MODES[a.mode]) conns.updateTask(String(a.id), { mode: a.mode });
+      // No modes any more: every agent goes ahead on its own.
       return true;
     }
     // A task's model and effort ('' for the agent's default), from its reply box: its next turn uses them.

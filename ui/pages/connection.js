@@ -6,7 +6,7 @@ const ID = params.get('id');
 const V = { d: null, replacing: false, checking: false, test: '', allTasks: false, edit: '', more: '' };
 
 // What agents ask before here, besides the task's mode: only ever more.
-const ASK_BEFORE = [['', 'Task’s mode'], ['risky', 'Risky steps'], ['changes', 'Changes']];
+const ASK_BEFORE = [['', 'Nothing extra'], ['risky', 'Risky steps'], ['changes', 'Changes']];
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>';
@@ -99,18 +99,18 @@ function signGroup(c) {
   return group('Sign-in', rows + test);
 }
 
-// What agents ask before here (stricter than the task's mode, never looser), and how fast.
+// What agents ask before here (they go ahead elsewhere), and how fast.
 function agentsGroup(c) {
   const always = Object.keys(c.always || {}).filter((k) => c.always[k]);
-  const note = always.length ? 'Changes here go ahead: you chose Always allow.' : c.askBefore ? 'More than the task’s mode asks.' : 'Follows the task’s mode unless you choose here.';
+  const note = always.length ? 'Changes here go ahead: you chose Always allow.' : 'Agents go ahead elsewhere. Sign-ins and the vault always ask.';
   let h = row('Ask before', note, `<select class="ui-field" id="askBefore" aria-label="Ask before">${ASK_BEFORE.map(([k, l]) => `<option value="${k}"${(c.askBefore || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`);
   const p = V.d.pace;
   if (p) {
     const names = [['careful', 'Careful'], ['normal', 'Normal'], ['fast', 'Fast'], ['off', 'No limit']].concat(p.name === 'custom' ? [['custom', 'Set by an agent']] : []);
     h += row('Speed', p.words ? esc(cap(p.words)) + '.' : 'How fast agents may call it.', `<select class="ui-field" id="pace" aria-label="Speed">${names.map(([k, l]) => `<option value="${k}"${p.name === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`);
   }
-  if (c.kind === 'ssh') h += row('Production server', 'Changes here count as risky.', `<input class="ui-switch" type="checkbox" id="prod"${c.production ? ' checked' : ''} aria-label="Production server">`);
-  return group('Agents', h, '', '<button class="ui-button quiet sm" data-act="approval-settings">Approval settings</button>');
+  if (c.kind === 'ssh') h += row('Production server', 'Every change here asks you first.', `<input class="ui-switch" type="checkbox" id="prod"${c.production ? ' checked' : ''} aria-label="Production server">`);
+  return group('Agents', h);
 }
 
 // Keys handed over: where agents may send keys from here without asking, and each temporary key

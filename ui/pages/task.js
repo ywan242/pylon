@@ -142,29 +142,11 @@ function setHow(kind, v, ag) {
   renderTask();
 }
 function toggleHow(which) {
-  T.howOpen = which && T.howOpen !== which ? which : ''; T.modeOpen = false;
+  T.howOpen = which && T.howOpen !== which ? which : '';
   if (T.task) renderTask();
   fitMenu();
   const on = T.howOpen && document.querySelector('.howmenu [aria-checked="true"]');
   if (on) on.scrollIntoView({ block: 'nearest' });
-}
-// The mode: what the agent asks you before. A new agent starts in Settings › Approval's; each
-// keeps its own, and its reply box can change it.
-const MODES = [['auto', 'Auto', 'Goes ahead. Still asks for sign-ins and the vault.'], ['risky', 'Careful', 'Asks before risky steps: delete, pay, send, sudo, production.'], ['changes', 'Ask', 'Asks before it clicks, writes or sends.']];
-function modePicker(mode) {
-  const cur = MODES.find((m) => m[0] === mode) || MODES[1];
-  return `<button class="it modebtn" data-act="mode" aria-haspopup="menu" aria-expanded="${T.modeOpen ? 'true' : 'false'}" title="What the agent asks you before">${esc(cur[1])}${ICONS.chev}</button>`
-    + (T.modeOpen ? `<div class="modemenu boxmenu" role="menu">${MODES.map(([k, n, d]) => `<button role="menuitemradio" aria-checked="${k === cur[0]}" data-mode="${k}"><span class="mt"><span>${esc(n)}</span><span class="md">${esc(d)}</span></span>${k === cur[0] ? ICONS.check : '<i class="nochk"></i>'}</button>`).join('')}<button class="mset" data-act="approval">Approval settings</button></div>` : '');
-}
-function setMode(mode) {
-  T.modeOpen = false;
-  if (T.task) { T.task.mode = mode; call('task-mode', { id: T.task.id, mode }); renderTask(); }
-  toBox();
-}
-function toggleMode() {
-  T.modeOpen = !T.modeOpen;
-  if (T.task) renderTask();
-  fitMenu();
 }
 // An open menu sits above the box, never over what's being written, and in a narrow column moves
 // right until all of it shows.
@@ -433,7 +415,7 @@ document.addEventListener('keydown', (e) => {
   const list = [...m.querySelectorAll('button')], i = list.indexOf(document.activeElement);
   const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
   if (to) { e.preventDefault(); to.focus(); }
-  else if (e.key === 'Escape') { e.preventDefault(); if (T.modeOpen) toggleMode(); if (T.howOpen) toggleHow(); toBox(); }
+  else if (e.key === 'Escape') { e.preventDefault(); if (T.howOpen) toggleHow(); toBox(); }
   else if (!(i >= 0 && (e.key === 'Enter' || e.key === ' '))) return;
   e.stopImmediatePropagation();
 }, true);
@@ -773,7 +755,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     patch($('dbox'), `<div>${qhtml}</div><div>` + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
-      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span><span class="modewrap">${modePicker(t.mode)}</span></div>` : ''));
+      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
     T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
@@ -1106,7 +1088,7 @@ function renderTask() {
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce || !grew ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
   T.drawnOnce = true;
   sendPane();
-  if (T.howOpen || T.modeOpen) fitMenu();
+  if (T.howOpen) fitMenu();
 }
 // At the end of the conversation, what comes in moves the rest up in one glide, not a jump.
 const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1292,7 +1274,6 @@ document.addEventListener('click', async (e) => {
   // An artboard an agent speaks of: there, beside the conversation.
   if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
   if ((b = el('[data-try]'))) { const p = $('replyText'); p.value = b.dataset.try; grow(p); sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
-  if ((b = el('[data-mode]'))) { setMode(b.dataset.mode); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
@@ -1302,7 +1283,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-thing]'))) { openThing(b); return; }
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
   if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
-  if (T.modeOpen && !el('.modewrap')) { toggleMode(); }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }
   if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-runcmd]'))) {
@@ -1412,8 +1392,6 @@ document.addEventListener('click', async (e) => {
   else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
   else if (act === 'show') { T.pane.open = true; renderTask(); }
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
-  else if (act === 'approval') { T.modeOpen = false; call('settings', 'approval'); }
-  else if (act === 'mode') { T.howOpen = false; toggleMode(); }
   else if (act === 'how') toggleHow('model');
   else if (act === 'effort') toggleHow('effort');
   else if (act === 'add') call('add-conn', {});

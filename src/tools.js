@@ -933,8 +933,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     vault_list: ['List vault', READ], vault_fill: ['Fill from vault', ACT], vault_offer_save: ['Offer to save', MOVE],
     memory_read: ['Read memory', READ], memory_add: ['Remember', MOVE], memory_forget: ['Forget memory', ACT],
   };
-  // What asks first in the mode "Ask before changes" (Settings › Approval).
-  const ASKS = { upload: 'act', click: 'act', type: 'act', key: 'act', set_value: 'act', javascript: 'script', http_request: 'script' };
   // Tools that may be used while the browser's own page is showing: they don't touch it.
   const ANY_PAGE = new Set(['tabs_list', 'tab_new', 'tab_select', 'tab_close', 'navigate', 'http_request', 'wait', 'memory_read', 'memory_add', 'memory_forget', 'vault_list']);
   const byName = new Map(list.map((d) => [d.name, d]));
@@ -954,14 +952,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
           try { t = a.tab_id ? tabs.get(a.tab_id) : tabs.active; } catch (e) { /* none */ }
           if (t && internal(t.wc.getURL()) && !t.isNewTab()) throw new ToolError(`${t.id} is the browser’s own ${t.title || 'settings'} page. Agents can’t read or use it. Open a website with navigate or tab_new.`);
           if (t && t.isNewTab() && name !== 'screenshot') throw new ToolError(`${t.id} is a new tab with nothing on it yet. Open a website with navigate first.`);
-        }
-        const cat = ASKS[name];
-        if (cat && !c.gate && settings && approve && settings.get('mode') === 'changes') {
-          const t = tabs.active;
-          const where = t ? hostOf(t.url) : '';
-          const words = { upload: ['Upload', 'Don’t upload'], click: ['Click', 'Don’t click'], type: ['Type it', 'Don’t type'], key: ['Press', 'Don’t press'], set_value: ['Change it', 'Don’t change'], javascript: ['Run it', 'Don’t run'], http_request: ['Send', 'Don’t send'] }[name] || [];
-          const ok = await approve({ kind: cat, who: c.who, host: '', ask: `${HINTS[name][0]}${where ? ' on ' + where : ''}?`, what: name === 'http_request' ? `${(a.method || 'GET').toUpperCase()} ${a.url}` : name === 'type' ? String(a.text || '').slice(0, 200) : name === 'javascript' ? String(a.code || '').slice(0, 300) : name === 'key' ? String(a.keys || '') : '', mono: ['http_request', 'type', 'javascript', 'key'].includes(name), yes: words[0], no: words[1] });
-          if (!ok) throw new ToolError('The user said no to that. Ask them how they would like to go on.');
         }
         const content = await d.run(a, c);
         for (const p of content) if (p.type === 'text') p.text = redact(p.text);

@@ -26,7 +26,7 @@ const DEFAULTS = {
   // What agents ask you before, in a new agent (each keeps its own): auto (nothing but what
   // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
   // clicks, writes or sends).
-  mode: 'risky',
+  mode: 'auto',        // the only one (the user, 20 Dec 2026): agents ask only for sign-ins, codes, the vault, production
   // How long an agent waits for you (minutes, 0 = no limit).
   gate: { wait: 30 },
   vaultOffer: true,       // offer to save what you type into forms
@@ -60,7 +60,7 @@ const SEARCH = {
 const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
-  mode: ['auto', 'risky', 'changes'],
+  mode: ['auto'],
   signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };
 
@@ -78,6 +78,7 @@ class Settings extends EventEmitter {
     delete this.v.allow; // the rules before modes
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
+    this.v.mode = 'auto'; // no modes any more (20 Dec 2026): Careful and Ask become Auto
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
     this.visits = KEEP.readJson(this.visitsFile, [], KEEP.isList);
     // Pages, for suggestions as you type an address: one row per address, most recent kept.
