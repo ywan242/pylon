@@ -579,9 +579,9 @@ button.phead:hover { background: var(--hover); }
 .hookside { flex: none; width: 420px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .hookside[hidden] { display: none; }
 .tp.hooks .pane, .tp.hooks .resizer, .tp.hooks > .ptoggle { display: none; }
-.hhead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-5); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-.hhead b { font-weight: var(--w-title); }
-.hhead button { -webkit-app-region: no-drag; }
+.hkhead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-5); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.hkhead b { font-weight: var(--w-title); }
+.hkhead button { -webkit-app-region: no-drag; }
 .hbody { flex: 1; overflow: auto; padding: var(--s-4); }
 .hrows { border: 1px solid var(--line); border-radius: var(--r-lg); }
 .hrow { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-2); padding-right: var(--s-3); }

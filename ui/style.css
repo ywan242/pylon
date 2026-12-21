@@ -241,6 +241,9 @@ body.over #card { background: transparent; box-shadow: none; }
 
 /* ---------- Tab strip: pills, the source's own page pinned first ---------- */
 body.nostrip #strip { visibility: hidden; }
+/* Hidden, it takes no part in moving the window: its tabs (which can't be dragged by) would keep the page
+   under them, like a conversation's header, from moving it. */
+body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, body.nostrip #strip .snew { -webkit-app-region: initial; }
 #strip { position: fixed; left: var(--sidew); right: 0; top: 0; height: var(--strip); background: var(--page); display: flex; align-items: center; padding: 0 12px 0 8px; -webkit-app-region: drag; }
 #tabs { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 4px 2px; }
 #tabs::-webkit-scrollbar { display: none; }
