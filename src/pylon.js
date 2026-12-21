@@ -2844,6 +2844,9 @@ function makePylon(o) {
         const { when, src } = parseHookWhen(pos[0], ctx);
         if (src && src.kind !== 'app' && !usable(src, ctx)) return notHere(src, ctx, `pyl hooks add`, who);
         const cond = HK.parseIf(valueOf(rest, '--if'));
+        // One the user switched off isn't made again under another id.
+        const same = store.list(owner).find((h) => h.userOff && JSON.stringify(Object.assign({}, h.when, { next: 0 })) === JSON.stringify(Object.assign({}, when, { next: 0 })));
+        if (same) return { out: USER_OFF(same), code: 2 };
         const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who });
         return { out: `Added ${t.id}: ${nameOf(t)}${cond ? ` (if ${HK.ifWords(cond)})` : ''} → ${HK.doWords(t.do)}.${t.next ? ` First: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It comes as a message in your conversation; the user sees it under Hooks.`, code: 0 };
       }
@@ -2859,6 +2862,7 @@ function makePylon(o) {
       if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
         const t = find(pos.join(' ') || pos[0]);
         if (sub === 'off') { store.set(t.id, { on: false, why: t.when.event === 'done' ? 'nothing left toward the goal' : `turned off by ${me.name}` }); return { out: `Turned off ${t.id} (${nameOf(t)}).`, code: 0 }; }
+        if ((sub === 'remove' || sub === 'rm') && t.userOff) return { out: USER_OFF(t), code: 2 };
         if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id} (${nameOf(t)}).`, code: 0 }; }
         if (sub === 'change') {
           const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
