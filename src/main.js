@@ -4778,6 +4778,7 @@ const voiceToLine = (t) => (t ? `The user is talking to the agent ${taskName(t)}
 const voiceSide = (t) => (t ? `From now on the user talks to their agent ${taskName(t)}, through you. Hand off everything they ask or say, word for word, even small questions you know the answer to: only ${taskName(t)} answers. As you hand off, say at most “One moment”: never that it was passed on, sent or approved before the desk reports it, as it may not have been. Wanting another agent, or Pylon, isn't for it: hand that off as a switch.` : 'The user talks to you, Pylon, again.');
 function voiceTurn(id) {
   voiceTo = id;
+  trace('voice', `talking to ${(voiceMay(id) && taskName(voiceMay(id))) || 'Pylon'}${voicePhone ? ', on a phone' : ''}`);
   if (voiceTalks()) voiceToName = taskName(voiceTalks());
   const t = voiceTalks(), e = { type: 'to', task: t ? { id: t.id, name: taskName(t) } : null };
   if (voicePhone) voicePhone.send(e); else voiceAt.run(() => sendVbar('voice', e));
