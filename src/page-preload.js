@@ -28,7 +28,7 @@ if (location.protocol === 'browser:') {
   let dragging = false;
   const stop = () => { if (dragging) { dragging = false; ipcRenderer.send('win-drag', 'stop'); } };
   window.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.defaultPrevented || region(e.target) !== 'drag') return;
+    if (e.button !== 0 || e.ctrlKey || e.defaultPrevented || region(e.target) !== 'drag') return;
     e.preventDefault(); // no text selection while moving
     if (e.detail === 2) { stop(); ipcRenderer.send('win-drag', 'double'); return; }
     dragging = true;
