@@ -126,6 +126,8 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         if (answerFor) answerFor.rej(new Error(p.message));
         log('Voice:', p.message);
         if (trying) break; // asked for GPT-Live 1.2: start tries again with Codex's own
+        // Refused after the call began: the next call goes with Codex's own.
+        if (liveModel && new RegExp(liveModel.replace(/\./g, '\\.') + '|model', 'i').test(String(p.message || ''))) { liveModel = ''; setState('error', { message: 'That voice isn’t available. Start Talk again.' }); break; }
         setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
         break;
       case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
@@ -165,10 +167,14 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       still();
       const ml = await call('model/list', {}).catch(() => ({}));
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
-      const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
-        config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: to ? `${DESK} ${to}` : DESK, dynamicTools: TOOLS });
-      still();
-      threadId = th.thread.id;
+      // The desk: a thread of its own for each try, so the end of a refused one (its closed) touches nothing.
+      const desk = async () => {
+        const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
+          config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: to ? `${DESK} ${to}` : DESK, dynamicTools: TOOLS });
+        still();
+        threadId = th.thread.id;
+      };
+      await desk();
       const once = async (model) => {
         answer = new Promise((res, rej) => {
           const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
@@ -185,9 +191,16 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         trying = true;
         try { sdp = await once(liveModel); did(`voice on ${liveModel}`); log(`Voice: on ${liveModel}`); } catch (e) {
           if (e.stopped || mine !== turn) throw e;
+          trying = false;
+          // No answer at all isn't a refusal of the voice: said as it is, and 1.2 is asked for next time too.
+          if (/didn’t answer/.test(e.message)) throw e;
           log(`Voice: ${liveModel} not given (${e.message}); Codex's own voice instead`);
           liveModel = '';
-          try { await call('thread/realtime/stop', { threadId }); } catch (er) { /* not started */ }
+          const old = threadId;
+          threadId = ''; // its closed, if it comes, is for a thread no longer ours
+          try { await call('thread/realtime/stop', { threadId: old }); } catch (er) { /* not started */ }
+          still();
+          await desk();
         } finally { trying = false; }
         still();
       }
