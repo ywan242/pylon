@@ -31,7 +31,15 @@ const users = new Map(); // address → {tokens, at, bytes, minute, live, shares
 function addrOf(req) {
   const own = req.socket.remoteAddress;
   const fwd = /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(own || '') && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
-  return fwd || own || '?';
+  return net64(fwd || own || '?');
+}
+// An IPv6 sender is its network (the first 64 bits): one user has a whole /64 to move about in.
+function net64(a) {
+  a = String(a).replace(/^::ffff:(?=\d+\.)/, '');
+  if (!a.includes(':')) return a;
+  const [head, tail = ''] = a.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const all = h.concat(Array(Math.max(0, 8 - h.length - t.length)).fill('0'), t);
+  return all.slice(0, 4).map((x) => parseInt(x || '0', 16).toString(16)).join(':') + '::/64';
 }
 function userOf(req) {
   const a = addrOf(req);
@@ -97,7 +105,14 @@ function body(req) {
     req.on('error', reject);
   });
 }
-function event(res, m) { res.write(`data: ${JSON.stringify(m)}\n\n`); }
+// What's sent counts toward its reader's bytes too; a stream over them is closed (it comes back,
+// slower, as Pylon's link waits longer each time).
+function event(res, m) {
+  if (res.writableEnded) return;
+  const t = `data: ${JSON.stringify(m)}\n\n`;
+  if (res.who && !allowBytes(res.who, t.length)) { res.end(); return; }
+  res.write(t);
+}
 function fanout(s, m) { for (const res of s.live) event(res, m); }
 
 // The page a link opens. The key stays in the address's # part: the page hands it to Pylon and
@@ -220,12 +235,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (what === 'm' || what === 'live')) {
       const after = Number(u.searchParams.get('after')) || 0;
       const past = s.log.filter((x) => x.seq > after);
+      if (!allowBytes(who, past.reduce((n, x) => n + x.d.length, 0))) return busy(res);
       if (what === 'm') return send(res, 200, { log: past });
       if (who.live >= FAIR.live) return busy(res, 'Too many open at once');
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
-      for (const x of past) event(res, x);
+      for (const x of past) res.write(`data: ${JSON.stringify(x)}\n\n`); // counted above
+      res.who = who;
       s.live.add(res); who.live++;
-      const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 20000);
       req.on('close', () => { clearInterval(ping); s.live.delete(res); who.live--; who.at = Date.now(); });
       return;
     }
