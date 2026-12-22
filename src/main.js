@@ -739,10 +739,12 @@ function placesFor(t) {
   const kids = (d, but, more) => { let l = []; try { l = fs.readdirSync(d); } catch (e) { /* none yet */ } return [...new Set(l.concat(more || []))].sort().map((n) => path.join(d, n)).filter((p) => p !== but); };
   if (seesEvery(t)) return { shut: [], readOnly: [...pylonWsIds()].map((id) => workspaces.dir(id)).flatMap((d) => (d === own ? kids(agentsOf(d), mine) : [agentsOf(d)])) };
   const open = workspaces.dir(wsHome(t));
-  const shut = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== open && d !== own);
+  const shut = workspaces.folders().filter((d) => d !== open && d !== own);
   // Its own folder (its memory, what it's sent) stays open, in a workspace that's closed this turn.
   return { shut: open === own ? shut : shut.concat(kids(own, agentsOf(own), WS_PARTS), kids(agentsOf(own), mine)), readOnly: [] };
 }
+// The workspaces' folders closed to who runs a command (writing: to write in).
+function shutTo(ctx, writing) { const t = ctx && ctx.task && conns.task(ctx.task); if (!t) return []; if (t.assistant) { const p = placesFor(t); return writing ? p.shut.concat(p.readOnly) : p.shut; } const mine = workspaces.dir(wsOfTask(t)); return !writing && buildsPylon(t) ? [] : workspaces.folders().filter((x) => x !== mine); }
 // Which connections a task uses: its workspace's; Assistant, every one, or (--ws) one workspace's.
 function usable(c, ctx) {
   const t = ctx && ctx.task && conns.task(ctx.task);
@@ -4110,7 +4112,7 @@ function newRunner(agent, task) {
   const mine = workspaces.dir(wsOfTask(conns.task(task.id) || task));
   // Assistant: what this turn of it reaches (placesFor), instead.
   const as = task.assistant ? placesFor(conns.task(task.id) || task) : null;
-  const others = as ? as.shut : workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== mine);
+  const others = as ? as.shut : workspaces.folders().filter((d) => d !== mine);
   const reads = as ? as.readOnly : [];
   // One that changes Pylon reads every workspace, to see what tasks did; writes in its own.
   const readAll = buildsPylon(conns.task(task.id) || task);
@@ -4552,7 +4554,7 @@ function attachedDir(task) {
   if (!is(dir, path.join(root, path.relative(ws, dir)))) no();
   if (!is(ws, path.join(KEEP.real(path.dirname(ws)), path.basename(ws)))) {
     pylon.mayTouch(root, true);
-    const others = workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => d !== ws);
+    const others = workspaces.folders().filter((d) => d !== ws);
     if (sourcesShut(null).concat(others).some((d) => KEEP.within(root, KEEP.real(d)))) no();
   }
   let st = null;
@@ -4709,7 +4711,7 @@ const THINGS = TH.things({
   shot: (item, board, store) => shotDesign(item, board, store),
   may: (p, ws) => {
     try { pylon.mayTouch(p); } catch (e) { return false; }
-    return !sourcesShut(null).concat(workspaces.list().filter((w) => w.id !== ws).map((w) => workspaces.dir(w.id))).some((d) => KEEP.within(p, KEEP.real(d)));
+    return !sourcesShut(null).concat(workspaces.folders().filter((d) => d !== workspaces.dir(ws))).some((d) => KEEP.within(p, KEEP.real(d)));
   },
   shrink: (f, side) => { const img = nativeImage.createFromPath(f), { width } = img.getSize(); return (width > side ? img.resize({ width: side, quality: 'best' }) : img).toJPEG(82); },
 });
@@ -5448,7 +5450,7 @@ function runTaskNow(task, text, first, shown) {
   let r = taskRunners.get(task.id);
   // What it may read and write is set as its runner is made, so a new one is made when that changed:
   // Can change Pylon turned on or off, or a workspace made, renamed or moved since (closed to it only then).
-  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.list().map((w) => w.id + '/' + w.folder)]);
+  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders()]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
@@ -9320,7 +9322,7 @@ function memberAccess(taskId, name) {
   return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
-  if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir,
+  if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir, shut: (ctx) => shutTo(ctx),
     how: (t) => (t.agent && t.agent !== 'claude' ? {} : { model: t.model || (settings.get('models') || {}).claude || claudeDefaultModel(), effort: t.effort || (settings.get('efforts') || {}).claude }),
     given: (t) => taskPrompt(t, '', true).trim(),
     live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); },
@@ -9904,11 +9906,11 @@ async function start() {
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
     return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
-      ...workspaces.list().map((w) => ({ dir: workspaces.dir(w.id) })), ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
+      ...workspaces.folders().map((dir) => ({ dir })), ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
   });
   pylon = makePylon({
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
-    shutTo: (ctx, writing) => { const t = ctx && ctx.task && conns.task(ctx.task); if (!t) return []; if (t.assistant) { const p = placesFor(t); return writing ? p.shut.concat(p.readOnly) : p.shut; } const mine = workspaces.dir(wsOfTask(t)); return !writing && buildsPylon(t) ? [] : workspaces.list().map((w) => workspaces.dir(w.id)).filter((x) => x !== mine); },
+    shutTo,
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },

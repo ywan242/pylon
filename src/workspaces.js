@@ -84,6 +84,9 @@ class Workspaces extends EventEmitter {
   // The workspace a task or connection names, or the first one (for those from before workspaces).
   of(id) { return this.get(id) || this.items[0]; }
   dir(id) { return path.join(this.root, this.of(id).folder); }
+  // Every workspace's folder, archived ones too: what's closed to another's agents (archived, it
+  // leaves the list, not its privacy).
+  folders() { return this.items.concat(this.archived).map((w) => path.join(this.root, w.folder)); }
   setCurrent(id) { if (!this.items.some((w) => w.id === id) || id === this.current) return false; this.current = id; this.saveCurrent(); return true; }
 
   // The name a new one would have; an error says why it can't be.

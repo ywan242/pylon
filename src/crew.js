@@ -70,7 +70,7 @@ The user can open a member on the task page and talk to it; what they said comes
 crew report, and their words there are the user's.`;
 
 function createCrew(o) {
-  const { conns, think, settings, taskDir, live, filesRoot, dataDir, sshDir, access } = o;
+  const { conns, think, settings, taskDir, live, filesRoot, dataDir, sshDir, access, shut } = o;
 
   // Where the reviewer finds a task's record while it works: this Pylon's own (a test copy has another).
   const recDir = path.join(os.tmpdir(), 'pylon-review-' + crypto.createHash('sha1').update(String(dataDir || '')).digest('hex').slice(0, 8));
@@ -110,6 +110,9 @@ function createCrew(o) {
     const real = KEEP.real(abs), R = KEEP.real;
     const inside = (d) => !!d && KEEP.within(real, R(d));
     if (inside(dataDir) || (sshDir && inside(sshDir))) throw new Error('A member can’t read Pylon’s own data.');
+    // Not another workspace that's closed to the agent itself, nor a folder with one in it (all of
+    // ~/Pylon, where the next one will be made).
+    if (KEEP.within(R(filesRoot), real) || (shut ? shut(ctx) : []).some((d) => inside(d) || KEEP.within(R(d), real))) throw new Error(`${abs} is in another workspace, or has one in it: a member reads only what you may.`);
     if (inside(taskDir(task.id)) || inside(filesRoot)) return abs;
     const home = R(os.homedir());
     const rel = KEEP.within(real, home) && real.length > home.length ? real.slice(home.length + 1) : null;
