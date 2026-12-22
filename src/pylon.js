@@ -3034,7 +3034,8 @@ function makePylon(o) {
       return { out: live.map(line).join('\n'), code: 0 };
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
-      const t = agentBy(argv[1]);
+      // pylon is always the agent that changes Pylon, as with pyl tasks message (even with one named Pylon).
+      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
       // A task's id (one you started, or that wrote to you), or pylon (the agent that changes Pylon):
       // the one way to write to anyone. (pyl tasks message, as it was, still works, out of help.)
       if (!t && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
