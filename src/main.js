@@ -1735,6 +1735,18 @@ function connNeeds(c) {
   const s = settingUp ? settingUp.stateOf(c) : '';
   return s === 'needs' || (s === 'stopped' && !!c.setup.unseen) || (s !== 'running' && c.state === 'needs');
 }
+// Your apps, in every workspace: this one's first, then the latest used.
+const appKey = (ws, cmd) => `${ws}/${cmd}`;
+function appOpened(ws, cmd, at) { settings.set('appsOpened', Object.assign({}, settings.get('appsOpened'), { [appKey(ws, cmd)]: at })); }
+function appsMine() {
+  const now = wsNow(), opened = settings.get('appsOpened') || {}, many = workspaces.list().length > 1;
+  const mine = !apps ? [] : workspaces.list().flatMap((w) => apps.rows(w.id).map((a) => {
+    const was = opened[appKey(w.id, a.cmd)], maker = !a.got && !a.shared ? alive(bundle(w.id).apps.workerOf(a.cmd, [], (id) => !!alive(id))) : null;
+    return Object.assign(a, { at: Math.max(a.at || 0, was || 0), fresh: was === 0 && !a.tool, where: w.id === now ? '' : w.name, by: maker ? taskName(maker) : '' }, look({ id: 'app:' + a.cmd, name: a.name, icon: a.icon }));
+  }));
+  mine.sort((x, y) => (x.where ? 1 : 0) - (y.where ? 1 : 0) || y.at - x.at);
+  return { ws: many ? workspaces.of(now).name : '', mine, more: catalog ? catalog.available().map((a) => Object.assign(a, look({ id: 'app:' + a.id, name: a.name, icon: a.icon }))) : [] };
+}
 // A connection's address, as its row says it.
 const whereIs = (c) => (c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : c.kind === 'ssh' ? `${c.user ? c.user + '@' : ''}${c.host || ''}` : '') || '';
 function pylState() {
@@ -1752,7 +1764,6 @@ function pylState() {
     // Every connection, in every workspace (here: in the one shown); built-in apps are in all.
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
-    tools: apps ? apps.tools().map((a) => Object.assign(a, look({ id: a.id, name: a.name, icon: a.icon }))) : [],
     files: shelfSide(act),
     tasks: taskList(activeTask), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
@@ -2229,7 +2240,7 @@ function startSharing() {
   catalog = makeCatalog({
     dataDir: app.getPath('userData'), bundle, wsNow, switchWs, prompt, workspaces: () => workspaces.list(),
     openApp: (cmd) => apps && apps.openApp(cmd), appShare: () => appShare,
-    changed: () => pushState(),
+    changed: () => pushState(), got: (ws, cmd) => appOpened(ws, cmd, 0),
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   catalog.start();
@@ -7890,6 +7901,16 @@ async function pageCommand(t, cmd, arg) {
     // Which services (a website and its APIs) are open on the Connections page.
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     case 'app-pin': return appPin(a);
+    // The Apps page: your apps, in every workspace, and the catalog's you don't have.
+    case 'apps-mine': return appsMine();
+    case 'app-open': {
+      const w = String((a && a.ws) || ''), cmd = String((a && a.cmd) || '');
+      if (!apps || !workspaces.list().some((x) => x.id === w) || !bundle(w).apps.exists(cmd)) return false;
+      if (w !== wsNow()) switchWs(w);
+      apps.openApp(cmd);
+      return true;
+    }
+    case 'app-get': if (catalog) catalog.getApp(String(a)); return true;
     case 'show-src': showSource(String(a)); return true;
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
@@ -9951,7 +9972,7 @@ async function start() {
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
-    onOpen: (ws, cmd) => { if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
+    onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
     web: appWeb,
     ai: appAI,
     image: (prompt, out, o) => images.make(prompt, out, o),

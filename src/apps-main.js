@@ -493,7 +493,7 @@ function setupApps(M) {
   /* ---------- Opening it ---------- */
   function openApp(cmd, o) {
     o = o || {};
-    if (M.onOpen) M.onOpen(M.wsNow(), cmd); // a version waiting for a yes
+    if (M.onOpen) M.onOpen(M.wsNow(), cmd, !o.quiet); // a version waiting for a yes
     const T = M.tabs();
     let t = T.all().find((x) => !x.wc.isDestroyed() && hostOf(x.wc.getURL()) === cmd);
     if (!t) t = T.open(`app://${cmd}/`, { activate: !o.quiet });
@@ -515,8 +515,8 @@ function setupApps(M) {
   }
   // An app's own icon.svg, if its folder has one, so an app not from the catalog shows its drawing too.
   const ownIcons = new Map(); // file → { at, uri }
-  function ownIcon(cmd) {
-    const f = path.join(S().folder(cmd), 'icon.svg');
+  function ownIcon(cmd, St) {
+    const f = path.join((St || S()).folder(cmd), 'icon.svg');
     let at;
     try { at = fs.statSync(f).mtimeMs; } catch (e) { return undefined; }
     const c = ownIcons.get(f);
@@ -540,9 +540,16 @@ function setupApps(M) {
     });
   }
 
-  // Apps with no page: tools, used through pyl only. The Apps page lists them; the sidebar doesn't.
-  function tools() {
-    return S().list().filter((a) => !a.page).map((a) => ({ id: 'app:' + a.cmd, cmd: a.cmd, name: a.name, about: a.about, icon: ownIcon(a.cmd), ok: a.ok }));
+  // Its line for people, when it's one of the catalog's own (about is for agents too).
+  const ownBlurb = (dir) => { try { return String(JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8')).blurb || ''); } catch (e) { return ''; } };
+  // The apps made or got in a workspace, for the Apps page: also those without a page (agents use them).
+  function rows(ws) {
+    const St = store(ws);
+    return St.list().map((a) => {
+      const sh = M.shareMark ? M.shareMark(ws, a.cmd) : null, cat = !sh && M.catalogMark ? M.catalogMark(ws, a.cmd) : null, m = sh || cat;
+      const note = !a.ok ? 'Has problems' : m && m.waiting ? (m.newer ? `v${m.waiting} needs a newer Pylon` : `v${m.waiting} is waiting for you`) : '';
+      return { cmd: a.cmd, ws, name: sh ? `${a.name} · ${sh.from}’s` : a.name, about: (cat && cat.blurb) || ownBlurb(St.folder(a.cmd)) || a.about, icon: (cat && cat.icon) || ownIcon(a.cmd, St), tool: !a.page, shared: !!sh, got: !!cat, note, at: St.lastAt(a.cmd) };
+    });
   }
 
   /* ---------- pyl apps, pyl <cmd> ---------- */
@@ -720,7 +727,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, sidebar, tools, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

@@ -316,9 +316,9 @@ always there. Apps made later come from the catalog: a GitHub repo that Pylon re
 - **Publishing:** `node bin/pylon-catalog.js build <repo> --key <private-key-file>` checks each app,
   writes its bundle and signs a new index; push `dist/`. Pylon checks the index's signature and each
   bundle's hash, so only what you signed installs.
-- **Getting one:** Home's New apps and All apps › Get more list the catalog's apps not installed in
-  the workspace. Get shows the Install card: the roles, each with a pick from their connections.
-  It installs in the workspace's Apps folder; `.pylon/catalog.json` says which catalog app and version.
+- **Getting one:** the Apps page's Get more lists the catalog's apps you have in no workspace. Get puts
+  one in the workspace shown; one that uses connections shows the Install card first: the roles, each
+  with a pick from their connections. It installs in the workspace's Apps folder; `.pylon/catalog.json` says which catalog app and version.
 - **Updates:** Pylon looks once a day (and when All apps opens, at most hourly). Like a shared app's,
   a version that needs nothing new comes in by itself; one with a new role, one over an app you changed (a copy of yours is kept), or one that needs a
   newer Pylon, waits for a yes when the app is opened.

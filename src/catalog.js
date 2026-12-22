@@ -101,11 +101,12 @@ function makeCatalog(M) {
     return { values, meta: { cmd: e.cmd, name: e.name, v: e.v, notes: e.notes || '', api: e.api || 1, uses: app.uses || {} } };
   }
 
-  // What Get more lists: the catalog's apps not installed in this workspace.
-  function available(ws) {
+  // What Get more lists: the catalog's apps you have in no workspace (one made here under the same name counts).
+  const getting = new Set(), failed = new Set();
+  function available() {
     if (!on) return [];
-    const St = M.bundle(ws).apps;
-    return apps.filter((a) => !installed(St, a.id)).map((a) => ({ id: 'cat:' + a.id, name: a.name, about: a.blurb || a.about || '', cat: a.cat || '', icon: /^data:image\/(svg\+xml|png);/.test(a.icon || '') ? a.icon : '' }));
+    const all = M.workspaces().map((w) => M.bundle(w.id).apps);
+    return apps.filter((a) => !all.some((St) => St.exists(a.cmd) || installed(St, a.id))).map((a) => ({ id: a.id, getting: getting.has(a.id), failed: failed.has(a.id), name: a.name, about: a.blurb || a.about || '', cat: a.cat || '', icon: /^data:image\/(svg\+xml|png);/.test(a.icon || '') ? a.icon : '' }));
   }
 
   function apply(St, cmd, e, b, roles) {
@@ -118,6 +119,27 @@ function makeCatalog(M) {
   }
   // Whether the user (or their agent) changed its files since they came from the catalog.
   const changedHere = (St, cmd, m) => !!m.hash && m.hash !== hashOf(St.folder(cmd));
+
+  // Get, on the Apps page: into the workspace shown, without a card. One that uses connections, or
+  // needs a newer Pylon, has its card.
+  async function getApp(id) {
+    const e = entry(id);
+    if (!e || getting.has(id)) return;
+    if ((e.api || 1) > APPS_API) { offerInstall(id); return; }
+    const ws = M.wsNow();
+    getting.add(id); failed.delete(id);
+    M.changed();
+    try {
+      const b = await bundleOf(e);
+      if (Object.keys(b.meta.uses).length) { offerInstall(id); return; }
+      if (!M.workspaces().some((w) => w.id === ws)) throw new Error(`The workspace for ${e.name} is gone`);
+      const St = M.bundle(ws).apps;
+      if (installed(St, id)) return;
+      const cmd = M.appShare().cmdFor(St, e.cmd, 'app');
+      apply(St, cmd, e, b);
+      M.got(ws, cmd);
+    } catch (err) { console.error('catalog:', err.message); failed.add(id); } finally { getting.delete(id); M.changed(); }
+  }
 
   // The Install card for one of the catalog's apps.
   async function offerInstall(id) {
@@ -204,7 +226,7 @@ function makeCatalog(M) {
   function mark(ws, cmd) {
     const m = markOf(M.bundle(ws).apps, cmd);
     if (!m) return null;
-    return { v: m.v, icon: /^data:image\/(svg\+xml|png);/.test(m.icon || '') ? m.icon : '', waiting: m.pending ? m.pending.v : 0, newer: !!(m.pending && m.pending.why === 'pylon') };
+    return { v: m.v, blurb: (entry(m.id) || {}).blurb || '', icon: /^data:image\/(svg\+xml|png);/.test(m.icon || '') ? m.icon : '', waiting: m.pending ? m.pending.v : 0, newer: !!(m.pending && m.pending.why === 'pylon') };
   }
   // Remove one installed from the catalog: its folder goes, data and all (it can be got again).
   function remove(ws, cmd) {
@@ -223,7 +245,7 @@ function makeCatalog(M) {
     timer = setInterval(() => refresh(true), FRESH);
     timer.unref();
   }
-  return { on, start, refresh, available, offerInstall, offerUpdate, mark, remove, isFrom: (ws, cmd) => !!markOf(M.bundle(ws).apps, cmd) };
+  return { on, start, refresh, available, getApp, offerUpdate, mark, remove, isFrom: (ws, cmd) => !!markOf(M.bundle(ws).apps, cmd) };
 }
 
 module.exports = { makeCatalog, verify, parseIndex };

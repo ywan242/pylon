@@ -212,6 +212,12 @@ class Apps extends EventEmitter {
     const keep = Object.entries(w).sort((a, b) => b[1].at - a[1].at).slice(0, 400);
     writeJson(f, Object.fromEntries(keep));
   }
+  // When it was last worked on, or else its app.json was written.
+  lastAt(cmd) {
+    const w = readJson(path.join(this.folder(cmd), '.pylon', 'work.json'), {})[''];
+    if (w && w.at) return w.at;
+    try { return fs.statSync(path.join(this.folder(cmd), 'app.json')).mtimeMs; } catch (e) { return 0; }
+  }
   // The task that last worked on these files (paths or folders in data/), or on the app when none
   // are named; alive(task) says whether that task is still there.
   workerOf(cmd, files, alive) {

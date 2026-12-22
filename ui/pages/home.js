@@ -315,10 +315,9 @@ document.addEventListener('drop', (e) => {
 });
 document.addEventListener('dragend', () => { if (!DRAG) return; DRAG = null; painted = ''; render(); });
 
-// A tool: an app with no page, used by agents through pyl. Listed with your apps, not pinned.
-// Apps: yours (and tools), and more to get.
-// Apps: two groups of rows, Pylon's and the ones made for you, each saying what's in it. No bar,
-// tabs or search: the left panel already says Apps, and agents make and change apps when asked.
+// Apps: Pylon's, saying what's in them in the workspace shown; yours, from every workspace; and the
+// catalog's you don't have (Get more). No bar, tabs or search: the left panel already says Apps, and
+// agents make and change apps when asked.
 let G = null; // apps-glance: what's in each of Pylon's apps
 const CHEVR = '<svg class="go" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 const PYLONS = ['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards'];
@@ -328,18 +327,29 @@ function glanceOf(a) {
   const st = a.id === 'calendar' ? (g.n ? `${g.n} this week` : '') : g.n ? [g.n, g.at ? ago(g.at).replace('just now', 'now') : ''].filter(Boolean).join(' · ') : '';
   return { line: g.line || a.about || '', st };
 }
-function appRow(a) {
-  const tool = a.isTool, g = tool ? { line: `${a.about ? a.about + ' · ' : ''}agents use it: pyl ${a.cmd}`, st: '' } : a.userApp ? { line: [a.about, a.shared ? 'shared with you' : a.by ? `made by ${a.by}` : ''].filter(Boolean).join(' · '), st: a.usedAt || a.created ? ago(a.usedAt || a.created) : '' } : glanceOf(a);
-  const note = waitNote(a);
-  return `<div class="ui-row arow"${tool ? '' : ` data-conn="${esc(a.id)}" role="button" tabindex="0"`}>${iconOf(a, 28)}<span class="ui-name"><b>${esc(a.name)}</b><small>${note ? `<span class="ui-dot agent"></span>${esc(note)}` : esc(g.line)}</small></span><span class="st">${esc(g.st)}</span>${tool ? '' : CHEVR}</div>`;
+let MINE = null; // apps-mine: your apps, and what there is to get
+const rowOf = (a, line, end, attrs, name) => `<div class="ui-row arow"${attrs || ''}>${iconOf(a, 28)}<span class="ui-name"><b>${esc(a.name)}</b>${name ? ' ' + name : ''}<small><span class="aline">${line}</span></small></span>${end}</div>`;
+const OPENS = ' role="button" tabindex="0"';
+const pylonRow = (a) => { const g = glanceOf(a), note = waitNote(a); return rowOf(a, note ? `<span class="ui-dot agent"></span> ${esc(note)}` : esc(g.line), `<span class="st">${esc(g.st)}</span>${CHEVR}`, ` data-conn="${esc(a.id)}"${OPENS}`); };
+function mineRow(a) {
+  // One without a page is for agents, through pyl: nothing to open.
+  const line = a.note ? `<span class="ui-dot agent"></span> ${esc(a.note)}` : esc([a.about, a.tool ? `agents use it: pyl ${a.cmd}` : a.shared ? 'shared with you' : a.by ? `made by ${a.by}` : ''].filter(Boolean).join(' · '));
+  const st = a.fresh ? '<span class="anew"><span class="ui-dot"></span>New</span>' : esc(a.at ? ago(a.at) : '');
+  return rowOf(a, line, `<span class="st">${st}</span>${a.tool ? '' : CHEVR}`,
+    a.tool ? '' : ` data-app="${esc(a.cmd)}" data-ws="${esc(a.ws)}"${OPENS}${a.where ? ` title="Opens in ${esc(a.where)}"` : ''}`, a.where ? `<span class="ui-badge">${esc(a.where)}</span>` : '');
 }
+const moreRow = (a) => rowOf(a, a.failed ? 'Couldn’t get it.' : esc(a.about), a.getting ? '<span class="st aget"><span class="ui-spinner sm"></span>Getting…</span>' : `<button type="button" class="ui-button" data-get="${esc(a.id)}" aria-label="${a.failed ? 'Try again' : 'Get'}: ${esc(a.name)}">${a.failed ? 'Try again' : 'Get'}</button>`);
 function renderApps() {
   if (!G) { G = {}; call('apps-glance').then((g) => { G = g || {}; painted = ''; render(); }).catch(() => {}); }
-  const all = apps(), tools = (S.tools || []).map((t) => Object.assign({ isTool: true }, t));
-  const pylons = PYLONS.map((id) => all.find((a) => a.id === id && !a.userApp)).filter(Boolean).concat(all.filter((a) => !a.userApp && !PYLONS.includes(a.id)));
-  const made = all.filter((a) => a.userApp).concat(tools);
-  const group = (title, l) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2></div><div class="ui-rows apps">${l.map(appRow).join('')}</div></section>` : '');
-  paint(`<div class="hbody acol">${group('Pylon’s', pylons)}${group('Made for you', made)}<p class="ui-hint anote">Ask any agent for a new app, or a change to one.</p></div>`);
+  if (!MINE) { MINE = { mine: [], more: [], ws: '' }; mineAgain(); }
+  const all = apps().filter((a) => !a.userApp), pylons = PYLONS.map((id) => all.find((a) => a.id === id)).filter(Boolean).concat(all.filter((a) => !PYLONS.includes(a.id)));
+  const group = (title, l, row, note) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2>${note ? `<span class="aws">${esc(note)}</span>` : ''}</div><div class="ui-rows apps">${l.map(row).join('')}</div></section>` : '');
+  paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}<p class="ui-hint anote">Ask any agent for a new app, or a change to one.</p></div>`);
+}
+let mineSoon = null;
+function mineAgain() {
+  if (VIEW !== 'apps' || mineSoon) return;
+  mineSoon = setTimeout(() => { mineSoon = null; call('apps-mine').then((m) => { if (m) { MINE = m; render(); } }).catch(() => {}); }, 60);
 }
 // What's in the apps changes as agents work: looked at again when Pylon says something changed.
 function glanceAgain() { if (VIEW === 'apps' && G) call('apps-glance').then((g) => { G = g || {}; render(); }).catch(() => {}); }
@@ -353,7 +363,7 @@ function paint(h) {
   edges();
   if (had && $(had)) { const i = $(had); i.focus(); i.setSelectionRange(...at); }
 }
-document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .arow[data-conn]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.matches('.crow, .arow[role=button]')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'cq') { H.q = e.target.value; render(); } });
 document.addEventListener('click', (e) => {
   const wb = e.target.closest('.cws');
@@ -369,6 +379,10 @@ document.addEventListener('click', (e) => {
   if (wf) { SEL.clear(); call('conns-filter', wf.dataset.wsf); return; }
   const sv = e.target.closest('[data-svc]');
   if (sv) { call('svc-open', { svc: sv.dataset.svc, open: sv.getAttribute('aria-expanded') !== 'true' }).then((pr) => { S.prefs = pr; render(); }); return; }
+  const get = e.target.closest('[data-get]');
+  if (get) { call('app-get', get.dataset.get); return; }
+  const ap = e.target.closest('[data-app]');
+  if (ap) { call('app-open', { ws: ap.dataset.ws, cmd: ap.dataset.app }); return; }
   const c = e.target.closest('[data-conn]');
   if (c) { call('open-conn', c.dataset.conn); return; }
   const b = e.target.closest('[data-act]');
@@ -390,7 +404,7 @@ document.addEventListener('click', (e) => {
 // Connections shown: typing searches.
 const toSearch = () => { if ($('cq') && (!document.activeElement || document.activeElement === document.body)) $('cq').focus(); };
 window.addEventListener('focus', toSearch);
-api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); });
+api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); mineAgain(); });
 api.on('tasks', () => glanceAgain());
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();
