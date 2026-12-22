@@ -566,15 +566,17 @@ function giveKeys(t) {
   keysTo = t.id;
   t.wc.focus();
 }
-let lastShown = null;
+// The workspace a website or an app was last gone to in, for pyl screen (screenWhose): by the user, or when it's
+// opened. One that only comes forward, as the page before it closed or the workspace changed, stays as it was.
+let turning = false;
+const goneTo = (t) => { if (t) t.shownWs = wsNow(); };
 function onShown() {
   const t = tabs.active;
   if (!t) return;
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
-  if (t !== lastShown || !t.shownWs) t.shownWs = wsNow(); // (still in front when the workspace changes: it stays the one's it was opened in)
-  lastShown = t;
+  if (!t.shownWs && !turning && !t.before) goneTo(t);
   const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
   if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) { ag.openedAt = t.shownAt; conns.saveTasks(); } // (a look isn't a change: "updated" stays)
   if (isTask(t) && !t.wc.isDestroyed()) t.wc.send('page:tasks', null); // what it wasn't told while it was away
@@ -662,7 +664,7 @@ function selectTab(id) {
   if (s === 'pin:home') openPage(HOME);
   else if (s.startsWith('pin:')) openConn(s.slice(4));
   else if (awayWins.has(s)) awayWins.get(s).focus();
-  else tabs.select(s);
+  else { tabs.select(s); if (tabs.active && tabs.active.id === s) goneTo(tabs.active); }
 }
 // ⌘T, and the strip's + (there only among websites' pages): on a website's pages, another tab of it at its signed-in page (where you land once signed
 // in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
@@ -1267,10 +1269,13 @@ function switchWs(id) {
   pagesHere('ws', null);
   watchDesign();
   designChanged();
-  for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
-  curSrc = 'home'; prevSrc = 'home';
-  // One with no agent yet says how to start.
-  if (wsEmpty(id)) startPage(); else showSource('home');
+  turning = true;
+  try {
+    for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
+    curSrc = 'home'; prevSrc = 'home';
+    // One with no agent yet says how to start.
+    if (wsEmpty(id)) startPage(); else showSource('home');
+  } finally { turning = false; }
   pushState();
   return true;
 }
@@ -9217,7 +9222,7 @@ async function command(cmd, arg) {
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
-    case 'navigate': if (t && kindOf(t) === 'web') t.go(normalize(arg)); else tabs.open(normalize(arg)); return true;
+    case 'navigate': if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); } else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
@@ -10284,6 +10289,7 @@ async function start() {
     // Welcome isn't brought back: it opens again by itself while it's still needed.
     for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1)/.test(y.url) && !signInUrl(y.url))) {
       const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
+      t.before = true; // (whose workspace it was used in isn't known: goneTo)
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
       if (!/^https?:/.test(x.url)) continue;
       const off = guardSignIn(t.wc, () => { if (tabs.active === t) return false; setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true; });
