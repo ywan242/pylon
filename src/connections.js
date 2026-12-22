@@ -127,20 +127,21 @@ class Connections extends EventEmitter {
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
     this.tasks = KEEP.readJson(this.tasksFile, [], KEEP.isList);
-    // An agent (a task that never ends: kind 'agent') keeps its steps in a file of its own,
-    // agents/<id>.json here, as its history only grows; tasks.json holds the rest of it.
+    // Each task keeps its steps in a file of its own, agents/<id>.json here, written only when they
+    // change; tasks.json holds the rest of it. Steps still in tasks.json (from a Pylon that kept them
+    // there) are the newer ones, and go to their files at once.
     this.stepsDir = path.join(dir, 'agents');
-    this.stepsUnread = new Map(); // a task (not an agent) whose steps file couldn't be read → the empty list it has instead
-    let fromFiles = false;
-    this.stepsSaid = new Map(); // agent id → its list of steps as last written (a step added or changed makes a new list)
+    this.stepsUnread = new Map(); // a task whose steps file couldn't be read → the empty list it has instead
+    this.stepsSaid = new Map(); // task id → its list of steps as last written (a step added or changed makes a new list)
+    let inOne = false;
     for (const t of this.tasks) {
-      // (Any task may have its steps there, for a Pylon that keeps them all so.)
-      if (Array.isArray(t.steps)) continue;
+      if (Array.isArray(t.steps)) { inOne = true; continue; }
       const none = [];
       t.steps = KEEP.readJson(this.stepsFile(t.id), none, KEEP.isList);
-      if (t.kind !== 'agent') { if (t.steps === none) this.stepsUnread.set(t.id, none); else fromFiles = true; continue; }
-      this.stepsSaid.set(t.id, t.steps);
+      if (t.steps === none) this.stepsUnread.set(t.id, none); else this.stepsSaid.set(t.id, t.steps);
     }
+    // Once, before the steps first leave it: the tasks with all of theirs.
+    if (inOne && !fs.existsSync(this.tasksFile + '.before-steps')) { try { fs.copyFileSync(this.tasksFile, this.tasksFile + '.before-steps'); } catch (e) { console.error('Keeping a copy of the tasks:', e.message); } }
     // Once, before agents first change it: the tasks as they were.
     if (this.tasks.length && !fs.existsSync(this.tasksFile + '.before-agents')) { try { fs.copyFileSync(this.tasksFile, this.tasksFile + '.before-agents'); } catch (e) { /* none yet */ } }
     // A task that was running when the app closed didn't finish: stopped, with what it was in the
@@ -158,9 +159,8 @@ class Connections extends EventEmitter {
       this.stepsSaid.delete(t.id); // altered in place
       cut = true;
     }
-    // Steps read from files are in tasks.json from the start, where a Pylon from before looks for them.
     // (A disk that can't be written now doesn't keep Pylon from opening: tried again in a moment.)
-    if (cut || fromFiles) { this.tasksT = 1; try { this.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); this.saveTasks(); } }
+    if (cut || inOne) { this.tasksT = 1; try { this.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); this.saveTasks(); } }
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
@@ -194,30 +194,40 @@ class Connections extends EventEmitter {
   flushTasks() {
     if (!this.tasksT) return;
     clearTimeout(this.tasksT); this.tasksT = null;
-    this.trimTasks();
-    this.wrote = 0; this.wroteSteps = 0; // bytes, for Pylon's meter: all, and agents' steps
+    const gone = this.trimTasks();
+    this.wrote = 0; this.wroteSteps = 0; // bytes, for Pylon's meter: all, and steps
+    // The steps first, then the rest: cut off in between, tasks.json still has what it had.
     for (const t of this.tasks) {
-      if (t.kind !== 'agent') continue;
       const said = t.steps || [];
-      if (this.stepsSaid.get(t.id) === said) continue;
-      fs.mkdirSync(this.stepsDir, { recursive: true });
-      const body = JSON.stringify(said);
+      if (this.stepsSaid.get(t.id) === said || (this.stepsUnread.has(t.id) && this.stepsUnread.get(t.id) === said)) continue; // (not read: its file is tried again next time)
+      const f = this.stepsFile(t.id), body = JSON.stringify(said);
+      if (!this.stepsSaid.has(t.id)) { fs.mkdirSync(this.stepsDir, { recursive: true }); this.keepOther(f, said); }
       this.wrote += body.length; this.wroteSteps += body.length;
-      KEEP.write(this.stepsFile(t.id), body, { mode: 0o600 });
-      this.stepsSaid.set(t.id, said);
+      KEEP.write(f, body, { mode: 0o600 });
+      this.stepsSaid.set(t.id, said); this.stepsUnread.delete(t.id);
     }
-    const all = JSON.stringify(this.tasks.map((t) => (t.kind === 'agent' || (this.stepsUnread.has(t.id) && this.stepsUnread.get(t.id) === t.steps) ? Object.assign({}, t, { steps: undefined }) : t)), null, 2); // (steps not read stay out: their file is tried again next time)
+    const all = JSON.stringify(this.tasks.map((t) => Object.assign({}, t, { steps: undefined })), null, 2);
     this.wrote += all.length;
     KEEP.write(this.tasksFile, all, { mode: 0o600 });
+    for (const t of gone) { this.stepsSaid.delete(t.id); this.stepsUnread.delete(t.id); try { fs.unlinkSync(this.stepsFile(t.id)); } catch (e) { /* none */ } }
+  }
+  // A file already there that these steps don't go on from (it couldn't be read when they began) is
+  // set aside, not written over.
+  keepOther(f, said) {
+    let was;
+    try { was = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return; }
+    if (Array.isArray(was) && (!was.length || (was.length <= said.length && (was[0].at || 0) === (said[0].at || 0) && was[0].kind === said[0].kind))) return;
+    fs.renameSync(f, `${f}.other-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
   }
   stepsFile(id) { return path.join(this.stepsDir, String(id).replace(/[^\w-]/g, '') + '.json'); }
   // The user's own tasks are kept, all of them. Ones nobody opened by hand (a trigger's runs, an
   // app's quick jobs) are kept to the latest 300, by when they last did something.
   trimTasks() {
     const auto = this.tasks.filter((t) => (t.hidden || t.byTrigger) && !t.improve && !['running', 'needs'].includes(t.status) && !(t.queue || []).length);
-    if (auto.length <= 300) return;
+    if (auto.length <= 300) return [];
     const go = new Set(auto.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)).slice(300));
     this.tasks = this.tasks.filter((t) => !go.has(t));
+    return [...go];
   }
 
   list() { return this.items.slice(); }

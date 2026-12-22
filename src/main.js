@@ -10027,9 +10027,9 @@ async function start() {
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   setInterval(() => M.time('tellStuck', tellStuck), 5000);
-  // Saving tasks: how long, and how much is written (tasks.json and agents' steps files).
+  // Saving tasks: how long, and how much is written (tasks.json and the steps files).
   const flush = conns.flushTasks.bind(conns);
-  let savedSteps = 0; // how much of it is agents' steps; the rest is tasks.json
+  let savedSteps = 0; // how much of it is steps; the rest is tasks.json
   conns.flushTasks = () => { const t0 = performance.now(); conns.wrote = conns.wroteSteps = 0; try { flush(); } finally { M.add('saveTasks', performance.now() - t0, conns.wrote); savedSteps += conns.wroteSteps || 0; } };
   // Once a minute, where Pylon's own time went: pyl pylon log --grep perf.
   setInterval(() => { const cpu = M.cpu(), l = M.take(); if (l) { trace('perf', `cpu ${cpu}% · ` + (savedSteps ? `steps ${Math.round(savedSteps / 1024)} KB · ` : '') + l); savedSteps = 0; if (TEST_COPY) console.log('[perf]', `cpu ${cpu}% · ` + l); } }, 60000).unref();
