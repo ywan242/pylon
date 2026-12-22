@@ -212,12 +212,12 @@ function runnable(text) {
   if (console1 && from.some((l) => here(l) || /\\$/.test(l))) return '';
   if (!from.some(here) && shellLine(from.join('\n')).open) return '';
   // Lines a \ goes on from, put together: only where it does just that.
-  let lines = from.map((l) => l.trim()), plain = !from.some((l) => here(l) || shellLine(l).open || /\\\\$/.test(l) || (/\\$/.test(l) && shellLine(l).note >= 0));
+  let lines = from.map((l) => l.trim()), plain = !from.some((l) => here(l) || shellLine(l).open || /\\\\$/.test(l) || (/\\$/.test(l) && shellLine(l).note >= 0) || (/\$\(|`/.test(l) && l.includes('#'))); // (a # inside $( ) may be no note)
   if (plain) {
-    lines = from.join('\n').replace(/\\\n\s*/g, ' ').split('\n').map((l) => { const n = shellLine(l).note; return (n < 0 ? l : l.slice(0, n)).trim(); }).filter(Boolean);
+    lines = from.join('\n').replace(/\\\n[ \t]*/g, ' ').split('\n').map((l) => { const n = shellLine(l).note; return (n < 0 ? l : l.slice(0, n)).trim(); }).filter(Boolean);
     plain = !lines.some((l) => /(^|[;\s&|(])(do|then|else|\{|\()$|^(done|fi|esac|\}|\)|do|then|else|elif)\b|^[})]|[;&|\\]$|^[;&|]/.test(l));
   }
-  if (plain) return lines.join(' && ').replace(/\t/g, ' ');
+  if (plain) return lines.join(' && ');
   return console1 ? '' : all;
 }
 // How a shell reads it: open, a quote that isn't closed at its end; note, where a # note begins (-1: none).
