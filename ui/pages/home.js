@@ -2,7 +2,7 @@
 // Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
 // missing). With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it;
 // with ?view=conns, Connections: all of them in the table.
-let S = null, X = null;
+let S = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
 
@@ -111,8 +111,7 @@ function stateOf(c) {
   return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'), words: m ? m[1] : word,
     btn: c.state !== 'needs' ? '' : c.kind === 'web' ? b('open', /driving/.test(word) ? 'Open' : 'Sign in') : b('page', 'Open') };
 }
-const factsOf = (c) => (X ? X.rows.find((x) => x.id === c.id) : null);
-const whereOf = (c) => { const r = factsOf(c); return r ? r.where.replace(/^https?:\/\//, '').replace(/\/$/, '') : ''; };
+const whereOf = (c) => (c.where || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 // One row: its name and kind, where it is, its state, and its workspaces. Picked rows can be dragged
 // onto a workspace.
 const rowHtml = (cls, attrs, box, icon, name, kind, where, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0" draggable="${wsList().length > 1}">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.words)}">${esc(st.words)}</span>${st.btn}</span>${ws}</div>`;
@@ -391,12 +390,8 @@ document.addEventListener('click', (e) => {
 // Connections shown: typing searches.
 const toSearch = () => { if ($('cq') && (!document.activeElement || document.activeElement === document.body)) $('cq').focus(); };
 window.addEventListener('focus', toSearch);
-let soon = null, lastX = 0;
-// The table's extra facts, again after changes: at most every few seconds while agents work.
-const refresh = () => { clearTimeout(soon); soon = setTimeout(async () => { lastX = Date.now(); X = await call('home-extra'); render(); }, Math.max(300, 4000 - (Date.now() - lastX))); };
-api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); refresh(); });
-api.on('memo', refresh);
-api.on('tasks', () => { refresh(); glanceAgain(); });
+api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); });
+api.on('tasks', () => glanceAgain());
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
-(async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); X = await call('home-extra'); render(); })();
+(async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();
 if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

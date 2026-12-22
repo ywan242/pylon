@@ -35,20 +35,18 @@
 .fbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 calc(var(--page-pad) - var(--page-bar)) 120px; scrollbar-gutter: stable both-edges; }
 .about { color: var(--text-dim); margin: 0 0 var(--s-3); max-width: 70ch; }
 .rows { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
-.row, .rhead { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 70px 90px; column-gap: var(--s-4); align-items: center; padding: 0 var(--s-3); }
-.fsplit.open .row, .fsplit.open .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-@media (max-width: 700px) { .row, .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-up, .col-n { display: none; } }
+.row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 70px 90px; column-gap: var(--s-4); align-items: center; padding: 0 var(--s-3); }
+.fsplit.open .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+@media (max-width: 700px) { .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-up, .col-n { display: none; } }
 /* Everything: by kind, with whose each is */
 .kinds { padding: 0 0 var(--s-2); }
-.shelf .row, .shelf .rhead { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.8fr) 90px; }
-.fsplit.open .shelf .row, .fsplit.open .shelf .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .fsplit.open .col-f { display: none; }
-@media (max-width: 700px) { .shelf .row, .shelf .rhead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-f { display: none; } }
+.shelf .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.8fr) 90px; }
+.fsplit.open .shelf .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .fsplit.open .col-f { display: none; }
+@media (max-width: 700px) { .shelf .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-f { display: none; } }
 .row .from { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .rn { flex: 1; min-width: 0; height: 26px; margin: 0 0 0 -6px; padding: 0 5px; }
-.fromw { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: inherit; } .fromw:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .shelf mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .shelf .none { padding: var(--s-6) var(--s-3); color: var(--text-dim); } .askq { padding: var(--s-3) var(--s-1); } .askq .ui-kbd { margin-left: 6px; }
-.rhead { height: 32px; font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-faint); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: var(--z-raised); background: var(--bg); }
 .row { height: 36px; border-bottom: 1px solid var(--line); cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
 .row:hover { background: var(--hover); }
 .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
@@ -56,7 +54,7 @@
 .row .nm { display: flex; align-items: center; gap: var(--s-2); font-weight: var(--w-label); min-width: 0; }
 .row .nm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .what { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .num, .row .up, .rhead .num, .rhead .up { text-align: right; }
+.row .num, .row .up { text-align: right; }
 .row .num { color: var(--text-dim); }
 .row .up { color: var(--text-faint); white-space: nowrap; }
 .row .pinned { color: var(--text-faint); flex: none; }
@@ -64,7 +62,6 @@
 .row.target .nm, .row.target .what { color: var(--accent-text); }
 .row.target .ico { color: var(--accent); }
 .ico { flex: none; width: 16px; height: 16px; color: var(--text-dim); }
-.sect { font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-faint); padding: var(--s-6) var(--s-3) var(--s-2); border-bottom: 1px solid var(--line); }
 
 /* Dragging files in: the whole page is the target, or the folder under the pointer */
 .drop { position: fixed; inset: var(--s-3); border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--bg) 88%, transparent); display: grid; place-items: center; pointer-events: none; z-index: var(--z-popover); animation: ui-fade var(--d-base) var(--ease-out); }

@@ -801,7 +801,7 @@ function optionSlip(argv) {
 }
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, onActivity, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
+  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -941,7 +941,6 @@ function makePylon(o) {
   const log = (entry) => {
     const e = Object.assign({ at: Date.now() }, entry);
     try { fs.appendFileSync(activityFile, JSON.stringify(e) + '\n', { mode: 0o600 }); } catch (err) { /* ignore */ }
-    if (onActivity) onActivity(e);
   };
   const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
   // A server by its address may be a pod of the user's own Runpod account (its list of pods says).
@@ -4289,6 +4288,13 @@ function makePylon(o) {
   async function runCommand(argv, ctx) {
     const who = ctx.who || 'An agent';
     const [verb, name, ...rest] = argv;
+    // Runs a command and keeps it in the activity log: conn is what it was for (a function when only known after).
+    const logged = async (run, conn = '', failed = 1) => {
+      let r;
+      try { r = await run(); } catch (e) { r = { out: e.message, code: failed }; }
+      log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    };
     // pyl help, pyl help <app>, pyl <app> help: an app's commands are in its own help.
     const appOf = (w) => Object.keys(APPS).find((k) => APPS[k].cmd && (APPS[k].cmd === w || k === w || (w === 'cal' && k === 'calendar')));
     // pyl help <area>, pyl <area> help: an area's details (pyl web help…); pyl help all: everything.
@@ -4325,12 +4331,7 @@ function makePylon(o) {
     }
     if (verb === 'show') return showCmd(argv.slice(1), ctx);
     if (verb === 'setup') return setupCmd(name, rest, ctx);
-    if (verb === 'ask') {
-      let r;
-      try { r = await askCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 64 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'ask') return logged(() => askCmd(argv.slice(1), who, ctx), '', 64);
     if (verb === 'about' || (verb === 'memo' && rest[0] === 'about')) return about(name, verb === 'memo' ? rest.slice(1) : rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };
     // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
@@ -4339,66 +4340,17 @@ function makePylon(o) {
     if (verb === 'run-end') return runEnd(name, rest[0]);
     if (verb === 'call' || verb === 'call-start') { try { return await callCmd(name, rest[0], who, ctx, verb === 'call-start'); } catch (e) { return { out: e.message, code: 1 }; } }
     if (verb === 'run') return { out: 'pyl run starts the script from the pyl command itself: pyl run <conn> <script>', code: 64 };
-    if (verb === 'add') {
-      let r;
-      try { r = await add(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'remove' || verb === 'rm') {
-      let r;
-      try { r = await removeCmd(name, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'vault') {
-      let r;
-      try { r = await vaultCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'hooks' || verb === 'hook' || verb === 'watch') {
-      let r;
-      try { r = verb === 'watch' ? await watchCmd(argv.slice(1), who, ctx) : await hooksCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: verb === 'watch' ? String(argv[1] || '') : '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'add') return logged(() => add(argv.slice(1), who, ctx));
+    if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd(name, rest, who, ctx));
+    if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
+    if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
-    if (verb === 'workspaces') {
-      let r;
-      try { r = await workspacesCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'agents') {
-      let r;
-      try { r = await agentsCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'tasks') {
-      let r;
-      try { r = await tasksCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'browse') {
-      let r;
-      try { r = await browseCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'files' || verb === 'file') {
-      const r = await filesCmd(argv.slice(1), who, ctx);
-      log({ who, task: ctx.task || '', conn: 'files', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'sheet' || verb === 'sheets') {
-      let r;
-      try { r = await sheetCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: 'sheets', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
+    if (verb === 'agents') return logged(() => agentsCmd(argv.slice(1), who, ctx));
+    if (verb === 'tasks') return logged(() => tasksCmd(argv.slice(1), who, ctx));
+    if (verb === 'browse') return logged(() => browseCmd(argv.slice(1), who, ctx));
+    if (verb === 'files' || verb === 'file') return logged(() => filesCmd(argv.slice(1), who, ctx), 'files');
+    if (verb === 'sheet' || verb === 'sheets') return logged(() => sheetCmd(argv.slice(1), who, ctx), 'sheets');
     if (verb === 'check-edits') {
       let r;
       try { r = await checkEdits(argv.slice(1), who, ctx); } catch (e) { r = { out: '', code: 0 }; }
@@ -4414,79 +4366,24 @@ function makePylon(o) {
       log({ who, task: ctx.task || '', conn: 'cards', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: 0, result: out.split('\n')[0].slice(0, 200) });
       return { out, code: 0 };
     }
-    if (verb === 'calendar' || verb === 'cal') {
-      let r;
-      try { r = await calendarCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: 'calendar', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'dashboards' || verb === 'dashboard') {
-      const r = await dashboardsCmd(argv.slice(1), who, ctx);
-      log({ who, task: ctx.task || '', conn: ((o.dashboards && o.dashboards(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'designs' || verb === 'design') {
-      const r = await designsCmd(argv.slice(1), who, ctx);
-      log({ who, task: ctx.task || '', conn: ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'notes' || verb === 'note') {
-      const r = await notesCmd(argv.slice(1), who, ctx);
-      log({ who, task: ctx.task || '', conn: (notesApp() || {}).id || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'calendar' || verb === 'cal') return logged(() => calendarCmd(argv.slice(1), who, ctx), 'calendar');
+    if (verb === 'dashboards' || verb === 'dashboard') return logged(() => dashboardsCmd(argv.slice(1), who, ctx), () => ((o.dashboards && o.dashboards(ctx)) || { conn: {} }).conn.id);
+    if (verb === 'designs' || verb === 'design') return logged(() => designsCmd(argv.slice(1), who, ctx), () => ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id);
+    if (verb === 'notes' || verb === 'note') return logged(() => notesCmd(argv.slice(1), who, ctx), () => (notesApp() || {}).id);
     if (verb === 'limit') {
       const c = conns.find(name);
       if (!c) return { out: noConn(name, ctx, '', 'pyl limit <conn> …'), code: 64 };
-      let r;
-      try { r = await limitCmd(c, rest, who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: c.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
+      return logged(() => limitCmd(c, rest, who, ctx), c.id);
     }
-    if (verb === 'image' || verb === 'images') {
-      let r;
-      try { r = o.imageCmd ? await o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'crew') {
-      let r;
-      try { r = o.crewCmd ? await o.crewCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'image' || verb === 'images') return logged(() => o.imageCmd ? o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
+    if (verb === 'crew') return logged(() => o.crewCmd ? o.crewCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'skills' || verb === 'skill') return skillsCmd(argv.slice(1), ctx);
-    if (verb === 'pylon') {
-      let r;
-      try { r = o.pylonCmd ? await o.pylonCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'tools') {
-      let r;
-      try { r = o.toolsCmd ? await o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (verb === 'look') {
-      let r;
-      try { r = o.designCmd ? await o.designCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'pylon') return logged(() => o.pylonCmd ? o.pylonCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
+    if (verb === 'tools') return logged(() => o.toolsCmd ? o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
+    if (verb === 'look') return logged(() => o.designCmd ? o.designCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     // Apps made for Pylon (docs/APPS.md): pyl apps manages them; pyl <cmd> runs one's functions.
-    if (verb === 'apps' || verb === 'app') {
-      let r;
-      try { r = o.appsCmd ? await o.appsCmd(argv.slice(1), who, ctx, { appAllowed }) : { out: 'Apps aren’t ready yet.', code: 1 }; } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
-    if (o.isUserApp && o.isUserApp(verb, ctx)) {
-      let r;
-      try { r = await o.userAppCmd(verb, argv.slice(1), who, ctx, { appAllowed }); } catch (e) { r = { out: e.message, code: 1 }; }
-      log({ who, task: ctx.task || '', conn: 'app:' + verb, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-      return r;
-    }
+    if (verb === 'apps' || verb === 'app') return logged(() => o.appsCmd ? o.appsCmd(argv.slice(1), who, ctx, { appAllowed }) : { out: 'Apps aren’t ready yet.', code: 1 });
+    if (o.isUserApp && o.isUserApp(verb, ctx)) return logged(() => o.userAppCmd(verb, argv.slice(1), who, ctx, { appAllowed }), 'app:' + verb);
     if (!['memo', 'web', 'api', 'ssh'].includes(verb)) {
       // One letter off a command (pyl webb): say which; else the map.
       const all = [...HELP.matchAll(/\bpyl ([a-z]+)/g)].map((m) => m[1]).concat(Object.values(APPS).map((x) => x.cmd).filter(Boolean), Object.keys(AREA_HELP), mine().map((a) => a.cmd));
@@ -4499,12 +4396,7 @@ function makePylon(o) {
     if (!conn) return { out: noConn(own ? '' : name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
     if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${(APPS[conn.app] || {}).cmd || conn.app} … (pyl ${(APPS[conn.app] || {}).cmd || conn.app} help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
-    let r;
-    try {
-      r = verb === 'memo' ? memo(conn, rest, who) : verb === 'web' ? await web(conn, rest, who, ctx) : verb === 'api' ? await api(conn, rest, who, ctx) : await ssh(conn, rest, who, ctx);
-    } catch (e) { r = { out: e.message, code: 1 }; }
-    log({ who, task: ctx.task || '', conn: conn.id, cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
-    return r;
+    return logged(() => verb === 'memo' ? memo(conn, rest, who) : verb === 'web' ? web(conn, rest, who, ctx) : verb === 'api' ? api(conn, rest, who, ctx) : ssh(conn, rest, who, ctx), conn.id);
   }
 
   /* ---------- The vault: keeping secrets for connections, never showing them ---------- */
@@ -4580,11 +4472,7 @@ function makePylon(o) {
     return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
   }
 
-  function activity(n) {
-    try { return fs.readFileSync(activityFile, 'utf8').trim().split('\n').slice(-(n || 200)).map((l) => JSON.parse(l)).reverse(); } catch (e) { return []; }
-  }
-
-  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, activity, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

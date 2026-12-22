@@ -7,31 +7,9 @@
 .nbody { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--page-pad) var(--s-10); }
 .nbody > .ui-seg { align-self: flex-start; }
 .ui-seg .ui-count { color: var(--text-faint); font-weight: 400; margin-left: 2px; }
-.ntable td { height: 52px; padding-top: var(--s-2); padding-bottom: var(--s-2); vertical-align: middle; color: var(--text-dim); }
-.ntable td:first-child { color: var(--text); }
-.ntable tbody tr[data-rel] { cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
-.ntable tbody tr[data-rel] td { transition: background-color var(--d-fast) var(--ease-out); }
-.ntable tbody tr[data-rel]:hover td:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
-.ntable tbody tr[data-rel]:hover td:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
-.ntable tbody tr[data-rel]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ntable tbody tr.none td { height: 44px; color: var(--text-faint); }
-.ntable tbody tr.none:hover td { background: none; }
-.ntable .t { font-weight: var(--w-label); display: flex; align-items: center; gap: var(--s-2); }
-.ntable .s { font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ntable { table-layout: fixed; }
-.ntable td:not(:first-child) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ntable .w-f { width: 18%; max-width: 160px; } .ntable .w-e { width: 210px; } .ntable .w-w { width: 80px; text-align: right; }
-/* Narrow (beside a task): the title and when. */
-@media (max-width: 720px) {
-  .ntable th:nth-child(2), .ntable th:nth-child(4), .ntable tr[data-rel] td:nth-child(2), .ntable tr[data-rel] td:nth-child(4) { display: none; }
-  .ntable .w-e { width: 170px; }
-}
-.ntable .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Triggers, below the list (the section comes from common.js) */
 .notespage .sec { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-5); }
-.notespage .shead { display: flex; align-items: center; gap: var(--s-2); }
-.notespage .shead h2 { margin: 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); color: var(--text); }
 .notespage .box { border-radius: var(--r-lg); box-shadow: var(--e-0); }
 .notespage .box.pad { box-shadow: none; padding: 0; }
 
@@ -65,7 +43,6 @@
 
 /* Beside a task the panel draws the bar's actions; formatting stays here. */
 body.framed .ntop { display: none; } /* beside a task the panel's bar has the name, Comment and … */
-
 
 /* Who just changed the note, in their color (whoColor), white text on it. */
 .nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); white-space: nowrap; }

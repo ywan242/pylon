@@ -459,6 +459,8 @@ api.on('comments', (m) => {
 });
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
 api.on('share', later);
-api.on('tasks', later);
+// Agents at work change little here (whose it is, what they were asked): looked at once in a while.
+let looked = 0;
+api.on('tasks', () => { if (!looked) looked = setTimeout(() => { looked = 0; later(); }, 5000); });
 setInterval(() => { if (document.visibilityState === 'visible' && S.d) header(); }, 60000);
 load();

@@ -87,13 +87,6 @@ body { min-height: 100vh; }
 @media (max-width: 1000px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 200px 140px; } .onews .conns { --ccols: minmax(0, 1fr) 200px; } .cwhint { display: none; } .crow .where { display: none; } }
 @media (max-width: 760px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 190px; } .crow .cws { display: none; } .chh .ui-search { width: 160px; } }
 
-/* App cards (New apps, All apps). */
-.agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s-3); }
-.appc { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; }
-.appcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.appcol .an { font-weight: var(--w-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.appcol .ab { color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.appcol .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-sm); }
 .abar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-4); }
 .cats { flex-wrap: wrap; }
 
@@ -275,8 +268,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .under .it .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); }
 .under .sp { flex: 1; }
 .under .how { color: var(--text-faint); }
-/* The mode: what the agent asks you before. A menu above it, as the @ menu. */
-.modewrap { position: relative; display: inline-flex; }
+/* The model and its effort. A menu above it, as the @ menu. */
 .howwrap { position: relative; display: inline-flex; gap: var(--s-5); min-width: 0; }
 .howone { display: inline-flex; min-width: 0; }
 .howmenu { width: 270px; max-height: min(70vh, 480px); overflow-y: auto; padding-bottom: 0; }
@@ -299,7 +291,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .modemenu .mt { flex: 1; display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .modemenu .md { color: var(--text-faint); font-size: var(--t-sm); }
 .modemenu .nochk { width: 15px; }
-.modemenu .mset { margin-top: var(--s-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-md) var(--r-md); color: var(--text-dim); font-size: var(--t-sm); }
 
 /* Something that needs you, in the dock (a question, an approval, a key, a payment, a sign-in): one
    card, a step brighter than the conversation (near-black on light, a lifted gray on dark). Who asks
@@ -734,7 +725,6 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .faces { display: inline-flex; flex: none; }
 .faces .face + .face { margin-left: -5px; }
 .face { width: 20px; height: 20px; border-radius: var(--r-full); display: inline-grid; place-items: center; flex: none; font-size: var(--t-xs); font-weight: var(--w-label); box-shadow: 0 0 0 2px var(--bg); }
-.face.fm { background: var(--plate); color: var(--on-plate); }
 .face.f0 { background: color-mix(in srgb, var(--c-blue) 14%, var(--bg)); color: var(--c-blue); }
 .face.f1 { background: color-mix(in srgb, var(--c-orange) 14%, var(--bg)); color: var(--c-orange); }
 .face.f2 { background: color-mix(in srgb, var(--c-purple) 14%, var(--bg)); color: var(--c-purple); }
