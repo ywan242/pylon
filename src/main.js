@@ -685,7 +685,7 @@ const IMPROVE_WS = 'improve';
 // in Pylon's settings, never in the workspace's folder, where agents write.
 const pylonWsIds = () => new Set((settings.get('pylonWs') || []).filter((id) => workspaces.get(id) && !workspaces.isHidden(id)));
 const buildsPylon = (t) => !!t && t.kind === 'agent' && !t.assistant && !t.archived && pylonWsIds().has(wsOfTask(t));
-// Who a wish for Pylon goes to (pyl tasks message pylon): the first agent in such a workspace that's under no other.
+// Who a wish for Pylon goes to (pyl agents message pylon): the first agent in such a workspace that's under no other.
 const pylonAgent = () => conns.tasks.filter((t) => buildsPylon(t) && !(t.parent && buildsPylon(conns.task(t.parent)))).sort((a, b) => (a.created || 0) - (b.created || 0))[0] || null;
 const builders = new Map(); // agent id → its own (src/improve.js)
 function improverOf(t) {
@@ -3707,11 +3707,11 @@ const TASK_SYSTEM = [
   '(`pyl memo <connection> add …` and `remove …` still work as shortcuts for one line.)',
   'When the user refers to earlier work ("like last week", "the export you did"), find that task with `pyl tasks <words>` and read it with',
   '`pyl tasks show <id>` (its answer and the files it saved) rather than starting over.',
-  'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl tasks message <id> "<job>"`',
+  'Another task (a session of its own, in its own context) can do a job for you: `pyl tasks new "<job>"` starts one, `pyl agents message <id> "<job>"`',
   'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn of this task; you needn\'t wait for it.',
-  'Only pyl tasks reaches another task: never SendMessage to another session (its inbox is never delivered); SendMessage is only for your own subagents.',
+  'Only pyl reaches another task: never SendMessage to another session (its inbox is never delivered); SendMessage is only for your own subagents.',
   'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
-  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl tasks message pylon "<what and why>"` (the agent that changes Pylon with the user). Its answer comes back the same way.',
+  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl agents message pylon "<what and why>"` (the agent that changes Pylon with the user). Its answer comes back the same way.',
   'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
   'work on them at once; a few lookups you just do yourself. A subagent starts knowing nothing and doesn\'t see these instructions:',
   'save what it should know with `pyl tasks brief > .brief.md` (in your task\'s folder) and tell it to read that file first, to use `pyl`',
@@ -3898,7 +3898,7 @@ function assistantSystem(t) {
   const home = workspaces.of(wsOfTask(t)), all = workspaces.list(), others = agentsLive().filter((x) => x.id !== t.id);
   return [`You are the agent Pylon comes with: the user asks you for anything, in any workspace. You sit in ${home.name}, but what was said above of keeping to one workspace isn't for you: when the user asks, every workspace's connections, notes, sheets, files, calendar and folders are yours to use. Approvals are as for any agent.`,
     `The workspaces: ${all.map((w) => `${w.name} (${workspaces.dir(w.id)})`).join('; ')}. A pyl command works in ${home.name} unless it says another: put --ws "<workspace>" at its end (pyl notes new "Plan" --file plan.md --ws "${(all.find((w) => w.id !== home.id) || home).name}"), on pyl list too; leave it out of pyl run. Before you work in another workspace, read its Memory.md (in its folder) and follow it there; what the user wants remembered for that workspace goes in it.`,
-    `First see whose job it is. When an agent's topic fits, hand it over: pyl agents message "<name>" "<the job>", its first line the job in a few words (the user sees that line in a row that shows how it's going), then what it needs to know, in the user's own words where they matter. Several jobs: one message each, to each agent. Say in a line who has what, then end your turn: the result comes back to you, and you tell the user what came of it. When none fits, or it's quicker to just answer (a question, something small), do it yourself, and say in a few words why when they might have expected an agent to. Don't do over again what an agent is already on. A change to Pylon itself goes to an agent that changes Pylon, when there is one, else pyl tasks message improve "…".`,
+    `First see whose job it is. When an agent's topic fits, hand it over: pyl agents message "<name>" "<the job>", its first line the job in a few words (the user sees that line in a row that shows how it's going), then what it needs to know, in the user's own words where they matter. Several jobs: one message each, to each agent. Say in a line who has what, then end your turn: the result comes back to you, and you tell the user what came of it. When none fits, or it's quicker to just answer (a question, something small), do it yourself, and say in a few words why when they might have expected an agent to. Don't do over again what an agent is already on. A change to Pylon itself goes to an agent that changes Pylon, when there is one, else pyl agents message pylon "…".`,
     others.length ? `The agents now (pyl agents has how they're doing):\n${others.map((x) => `- ${x.name}, in ${workspaces.of(wsOfTask(x)).name}: ${String(x.about || '').split('\n')[0].slice(0, 200)}`).join('\n')}` : 'There are no other agents yet. When a topic will clearly go on, suggest one (pyl agents new "<name>" --about "…" --in "<workspace>" --handover "…").',
     `Where it goes: the workspace the user names, or the one that clearly has it (its agent, its connection, the sheet it's about). With none named and nothing pointing elsewhere, ${home.name}: don't ask. Ask (pyl ask, the likely workspaces as the answers, ${home.name} not among them) only when the request points to another workspace but not which. Say which workspace a thing is in when you made it.`,
     'What needs the user, or what was done lately: pyl tasks status and pyl tasks (every workspace\'s), and pyl agents.',
@@ -4299,7 +4299,7 @@ function shownFiles(task) {
 // What an agent that changes Pylon is told (src/improve.js).
 function improvePrompt(im) {
   return `[You change Pylon itself with the user (fixes, improvements, new things), on your topic. Other agents in this workspace do too, each in a copy of its own: before you update, pyl pylon sync, so you build on what they put in. Pylon is an Electron app; the folder you're in is your own copy of its source (git branch ${im.branch}), made from the Pylon the user is running (${improve ? improve.root.replace(os.homedir(), '~') : ''}, read-only to you). Start with its docs/ folder and the code around what you change. How:
-1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl tasks message <its id> "…" once it's done (or why not).
+1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl tasks [<words>] and pyl tasks show <id> --steps (any task in any workspace, with everything it ran; this one's own too: pyl tasks show --steps), pyl pylon errors (what Pylon printed as errors lately). Other tasks ask for changes here too: their messages come in as From <task>; answer each with pyl agents message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
 4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test text <page> for what it says; pyl pylon test wait <page> "<words>" (or --js "<javascript>") until it's there, never a sleep; pyl pylon test logs. Do the steps you already know in one command, pyl pylon test do '<step>' '<step>' …: each turn of yours takes longer than all of them, and text is quicker than a picture when the look isn't the question. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
@@ -4351,7 +4351,7 @@ function resumeInterrupted(told) {
     try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.', by: 'pylon' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
   }, 3000 + i * 2000));
 }
-// pyl pylon: for the agents that change Pylon. Others ask for a change with pyl tasks message pylon.
+// pyl pylon: for the agents that change Pylon. Others ask for a change with pyl agents message pylon.
 const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a workspace that may (⋯ › Can change Pylon).
 
   pyl pylon state                            the status of everything
@@ -4439,7 +4439,7 @@ async function pylonCmd(argv, who, ctx) {
   const words = (skip) => rest.filter((a, i) => !a.startsWith('--') && !skip.includes(rest[i - 1])).join(' ').trim();
   const t = ctx.task && conns.task(ctx.task);
   const im = improverOf(t);
-  if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for the agents of a workspace that changes Pylon (its ⋯ › Can change Pylon). To ask for a change to Pylon: pyl tasks message pylon "<what and why>"', code: 3 };
+  if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for the agents of a workspace that changes Pylon (its ⋯ › Can change Pylon). To ask for a change to Pylon: pyl agents message pylon "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
   if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the agent itself asks to update.', code: 3 };
   if (!im) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
@@ -4646,12 +4646,12 @@ function takeInbox(id) {
   trace('inbox ' + id, { messages: q.length });
   return q.map(queuedText).join('\n\n');
 }
-// A message from one task to another (pyl tasks message): the job asked of it, or the result
+// A message from one task to another (pyl agents message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
-const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl tasks message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, picture or file with it; put the outcome in the first line). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
+const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, picture or file with it; put the outcome in the first line). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
 // The first message an agent gets, from the one that made it. Its answer is for the user.
 const handoverFor = (from, text) => `[You were just made, by “${from.name}” (${from.id}). This is its handover to you, not a message from the user:]\n${text}\n\n[Now write your first message to the user, who finds it when they open this conversation: a few short lines, plain and friendly. What you look after; what you already know and have; what you need from them, if anything; and one or two good first jobs they could give you. Only say what's above or what you were told of your workspace. Don't start on a job, change anything or ask for a sign-in yet. Whether any of this belongs in your memory is up to you. “${from.name}” needs no answer.]`;
 // Designs, notes and sheets attached to one (things.js).
@@ -4797,7 +4797,7 @@ function thingsNow(task) {
   }
   return out;
 }
-// A message to a task, from its page or a script (pyl tasks message). Written while a card waits (a
+// A message to a task, from its page or a script (pyl agents message). Written while a card waits (a
 // sign-in, a key, a payment, an approval): the card is answered Not now (No for an approval), and
 // the message goes once the agent has that; while it works, once this step is done.
 // more: comments on a page with it ({ comments, full: what the agent gets }).

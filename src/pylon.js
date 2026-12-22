@@ -291,7 +291,7 @@ More:
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
-  pyl tasks message pylon "<what and why>"   ask for a change to Pylon itself (its agent answers)
+  pyl agents message pylon "<what and why>"  ask for a change to Pylon itself (its agent answers)
   pyl pylon …                                changing Pylon itself (only for its agents)
 
 Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
@@ -626,7 +626,8 @@ any other, in any workspace.
   pyl agents [list] [--json]                 every agent: its name, workspace, who it sits under, what
                                              it's for, and whether it's working
   pyl agents message <agent> "<text>" [--attach "<name>"|<path>]
-                                             write to an agent (its name or id) or a task (its id). It gets the message
+                                             write to an agent (its name or id), a task (its id), or
+                                             pylon (to ask for a change to Pylon). It gets the message
                                              with your name and sends its answer back the same way.
                                              --attach: what it's about, once for each: a design, note
                                              or sheet by its name (design:, note: or sheet: in front
@@ -673,14 +674,8 @@ by another agent, it works only in that agent's workspace.`,
   pyl tasks status                           what's working, waiting for the user, or just done, a
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
-  pyl tasks message <id> "<text>" [--attach "<name>"|<path>]
-                                             the same as pyl agents message: a task you started or that
-                                             wrote to you, or an agent by name. From a task: it gets the message
-                                             with your task's name and sends its answer back the same
-                                             way (pyl tasks new from a task: its result comes back
-                                             too). Messages to you come in as a turn of your task
-                                             --attach: a design, note, sheet or file with
-                                             it (pyl agents help)
+  To write to a task (one you started, or that wrote to you): pyl agents message <its id> "<text>".
+  Its answer, and a task's result, come back to you as a message.
   What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
 
   hooks: `pyl hooks — an agent's own "when this happens, or at this time, tell me …". Each comes as
@@ -1253,7 +1248,8 @@ function makePylon(o) {
   async function payHere(conn, argv, who, ctx) {
     const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to '<who is paid>' [--what '<what it is for>'] [--currency USD] [--button <ref|"text">]`;
     // --what (--for, as it was, still works: elsewhere --for names a connection).
-    if (valueOf(argv, '--what') !== undefined && valueOf(argv, '--for') === undefined) argv = argv.map((a) => (a === '--what' ? '--for' : a));
+    const said = valueOf(argv, '--what') !== undefined && valueOf(argv, '--for') === undefined ? '--what' : '--for'; // the word it used
+    if (said === '--what') argv = argv.map((a) => (a === '--what' ? '--for' : a));
     const amount = Number(String(valueOf(argv, '--amount') || '').replace(/[^0-9.]/g, ''));
     const to = valueOf(argv, '--to') || '';
     if (!(amount > 0) || !to) throw new Error(USAGE);
@@ -1263,7 +1259,7 @@ function makePylon(o) {
     const lost = (t) => /(^|[\s(])\/\s?(mo|month|yr|year|wk|week|day)\b/i.test(t) || /\(\s*\)/.test(t) || /\b(for|then|at|from|only|just|of|is)\s{2,}\S/i.test(t);
     for (const k of ['--to', '--for']) { // (--what is --for by now)
       const t = valueOf(argv, k) || '';
-      if (t && lost(t)) return { out: `The ${k} text reads "${t}": a price in it was dropped by your shell, which reads $1 or $39 inside double quotes as a variable. Run it again with that text in single quotes, as in --what 'Basic plan ($1/mo for 3 months, then $39/mo)'.`, code: 2 };
+      if (t && lost(t)) return { out: `The ${k === '--for' ? said : k} text reads "${t}": a price in it was dropped by your shell, which reads $1 or $39 inside double quotes as a variable. Run it again with that text in single quotes, as in --what 'Basic plan ($1/mo for 3 months, then $39/mo)'.`, code: 2 };
     }
     const tab = await ensureWebTab(conn);
     const button = valueOf(argv, '--button');
@@ -3039,8 +3035,9 @@ function makePylon(o) {
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
       const t = agentBy(argv[1]);
-      // A task's id (one you started, or that wrote to you): the same as pyl tasks message.
-      if (!t && /^t[0-9a-f]{8}$/.test(argv[1] || '')) return tasksCmd(argv, who, ctx);
+      // A task's id (one you started, or that wrote to you), or pylon (the agent that changes Pylon):
+      // the one way to write to anyone. (pyl tasks message, as it was, still works, out of help.)
+      if (!t && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
@@ -3134,7 +3131,7 @@ function makePylon(o) {
       return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
     }
     // A message to another task: the user's words from a script, or from a task, a job for it or
-    // the result of one (it's told who sent it and answers with pyl tasks message). reply: the old name.
+    // the result of one (it's told who sent it and answers with pyl agents message). reply: the old name.
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
       // The agent that changes Pylon, from any workspace: by "pylon" ("improve", or the id Improve Pylon had, before).
       const old = conns.tasks.find((x) => x.improve), toPylon = /^(improve|pylon)$/i.test(argv[1] || '') || !!(old && argv[1] === old.id);
@@ -3146,10 +3143,10 @@ function makePylon(o) {
       const t = toPylon ? o.pylonAgent() : seen.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
-      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl tasks message <task id or agent> "<text>"', code: 64 };
+      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL, code: 64 };
-      if (!text) return { out: `Say what to write: pyl tasks message ${t.id} "<text>"`, code: 64 };
+      if (!text) return { out: `Say what to write: pyl agents message ${t.id} "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';

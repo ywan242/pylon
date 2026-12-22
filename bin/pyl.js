@@ -172,7 +172,7 @@ async function runUntil(u, body) {
   }
 }
 
-// pyl agents message … --file <path> (and pyl tasks message): the files are read here, in the caller's
+// pyl agents message … --file <path> (and pyl tasks message, as it was): the files are read here, in the caller's
 // own process and sandbox, and their contents sent. Pylon opens no path an agent names, so an agent
 // can send only what it can read itself. --attach takes a file too, or the name of a design, a note or
 // a sheet, which Pylon finds in the agent's workspace.
