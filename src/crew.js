@@ -162,12 +162,14 @@ function createCrew(o) {
     const pat = (p) => { const d = fs.existsSync(p) && fs.statSync(p).isDirectory(); return d ? `/${p}/**` : `/${p}`; };
     const reads = (list) => list.flatMap((p) => [`Read(${pat(p)})`, `Glob(${pat(p)})`, `Grep(${pat(p)})`]);
     if (m.can === 'read' && m.sees.length) {
-      const dirs = m.sees.map((p) => { try { return fs.statSync(p).isDirectory() ? p : path.dirname(p); } catch (e) { return path.dirname(p); } });
-      Object.assign(opts, { tools: 'Read,Glob,Grep', cwd: dirs[0], allow: reads(m.sees).join(',') });
+      // It starts in a folder it may read; with files only, in the task's: a file's own folder may hold much more.
+      const dir = m.sees.find((p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } });
+      Object.assign(opts, { tools: 'Read,Glob,Grep', cwd: dir || taskDir(task.id), allow: reads(m.sees).join(',') });
     } else if (m.can === 'work') {
       Object.assign(opts, { pyl: access(task.id, m.name), ms: 1200000 });
     } else if (m.can === 'make' && m.dir) {
       fs.mkdirSync(m.dir, { recursive: true });
+      if (KEEP.real(m.dir) !== path.join(KEEP.real(taskDir(task.id)), 'Crew', path.basename(m.dir))) throw new Error(`Its folder ${m.dir} is a link now: put a real folder there.`);
       Object.assign(opts, { tools: 'Read,Write,Edit,Glob,Grep', cwd: m.dir, ms: 600000,
         allow: reads(m.sees.concat([m.dir])).concat([`Write(${pat(m.dir)})`, `Edit(${pat(m.dir)})`]).join(',') });
     }

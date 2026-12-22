@@ -130,11 +130,15 @@ class Connections extends EventEmitter {
     // An agent (a task that never ends: kind 'agent') keeps its steps in a file of its own,
     // agents/<id>.json here, as its history only grows; tasks.json holds the rest of it.
     this.stepsDir = path.join(dir, 'agents');
+    this.stepsUnread = new Map(); // a task (not an agent) whose steps file couldn't be read → the empty list it has instead
+    let fromFiles = false;
     this.stepsSaid = new Map(); // agent id → its list of steps as last written (a step added or changed makes a new list)
     for (const t of this.tasks) {
       // (Any task may have its steps there, for a Pylon that keeps them all so.)
       if (Array.isArray(t.steps)) continue;
-      t.steps = KEEP.readJson(this.stepsFile(t.id), [], KEEP.isList);
+      const none = [];
+      t.steps = KEEP.readJson(this.stepsFile(t.id), none, KEEP.isList);
+      if (t.kind !== 'agent') { if (t.steps === none) this.stepsUnread.set(t.id, none); else fromFiles = true; continue; }
       this.stepsSaid.set(t.id, t.steps);
     }
     // Once, before agents first change it: the tasks as they were.
@@ -154,7 +158,8 @@ class Connections extends EventEmitter {
       this.stepsSaid.delete(t.id); // altered in place
       cut = true;
     }
-    if (cut) { this.tasksT = 1; this.flushTasks(); }
+    // Steps read from files are in tasks.json from the start, where a Pylon from before looks for them.
+    if (cut || fromFiles) { this.tasksT = 1; this.flushTasks(); }
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
@@ -200,7 +205,7 @@ class Connections extends EventEmitter {
       KEEP.write(this.stepsFile(t.id), body, { mode: 0o600 });
       this.stepsSaid.set(t.id, said);
     }
-    const all = JSON.stringify(this.tasks.map((t) => (t.kind === 'agent' ? Object.assign({}, t, { steps: undefined }) : t)), null, 2);
+    const all = JSON.stringify(this.tasks.map((t) => (t.kind === 'agent' || (this.stepsUnread.has(t.id) && this.stepsUnread.get(t.id) === t.steps) ? Object.assign({}, t, { steps: undefined }) : t)), null, 2); // (steps not read stay out: their file is tried again next time)
     this.wrote += all.length;
     KEEP.write(this.tasksFile, all, { mode: 0o600 });
   }
