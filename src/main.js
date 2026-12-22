@@ -2861,22 +2861,39 @@ function claudeResolved() {
   if (!claudeNames.v) { claudeNames.file = path.join(app.getPath('userData'), 'claude-models.json'); try { claudeNames.v = JSON.parse(fs.readFileSync(claudeNames.file, 'utf8')); } catch (e) { claudeNames.v = {}; } }
   return claudeNames.v;
 }
-const probing = new Set();
+// One name at a time, whoever asks (each starts Claude Code); one it couldn't say (offline, signed
+// out) waits 10 minutes, or for another version.
+const probing = new Set(), probeLine = [], probeFailed = new Map();
+let probeOn = false;
+function probeNext() {
+  if (probeOn || !probeLine.length) return;
+  probeOn = true;
+  probeLine.shift()(() => { probeOn = false; probeNext(); });
+}
 function probeClaude(c, alias) {
   const key = alias || '(default)';
   const have = claudeResolved()[key];
   // Another Claude Code than the one that said it, whoever updated it: asked again.
   if (probing.has(key) || (have && have.by === c.version && Date.now() - have.at < 24 * 3600 * 1000)) return;
+  const no = probeFailed.get(key);
+  if (no && no.by === c.version && Date.now() - no.at < 10 * 60 * 1000) return;
   probing.add(key);
+  probeLine.push((next) => probeRun(c, alias, key, have, next));
+  probeNext();
+}
+function probeRun(c, alias, key, have, next) {
   const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
   const finish = (v) => {
     if (done) return; done = true; probing.delete(key);
     try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
+    if (v && v.id) probeFailed.delete(key); else { v = null; probeFailed.set(key, { at: Date.now(), by: c.version }); }
+    next();
     if (v && have && have.id && v.id && have.id !== v.id) trace('models', `${key}: ${have.id} → ${v.id}`);
     if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now(), by: c.version }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   };
-  try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { probing.delete(key); return; }
+  try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { finish(null); return; }
+  p.on('error', () => finish(null));
   p.stdout.on('data', (d) => {
     buf += d;
     const line = buf.split('\n').find((l) => /"subtype":"init"/.test(l));
@@ -2900,7 +2917,7 @@ function claudeDefaultModel() {
 // it's asked again what each name means, one name at a time (each ask starts it), so a new model
 // shows within the hour. Asking costs a start of Claude Code, so it isn't done otherwise.
 async function updateAgents() {
-  if (!setup) return;
+  if (!setup || TEST_COPY) return; // a test copy shares the user's agents: theirs to update
   for (const id of ['claude', 'codex', 'antigravity']) {
     if (Date.now() - setup.lastUpdated(id) < 50 * 60 * 1000) continue;
     if ([...taskRunners.entries()].some(([tid, r]) => r.busy && ((conns.task(tid) || {}).agent || 'claude') === id)) continue;
@@ -2914,11 +2931,11 @@ async function updateAgents() {
   }
   reprobeClaude();
 }
-// The names a changed Claude Code (updated here, by itself or by the user) hasn't said yet, 20
-// seconds apart; those it has said aren't asked again.
+// The names a changed Claude Code (updated here, by itself or by the user) hasn't said yet;
+// those it has said aren't asked again.
 async function reprobeClaude() {
   const c = await findClaude(true).catch(() => null);
-  if (c && c.ok) ['', 'fable', 'opus', 'sonnet', 'haiku'].forEach((a, i) => setTimeout(() => probeClaude(c, a), i * 20000));
+  if (c && c.ok) for (const a of ['', 'fable', 'opus', 'sonnet', 'haiku']) probeClaude(c, a);
 }
 function found4agents() { Promise.all([findClaude(true), findCodex(true), findAgy(true)]).catch(() => {}); }
 // claude-fable-5-1 → Fable 5.1
