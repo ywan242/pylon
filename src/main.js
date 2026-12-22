@@ -77,6 +77,7 @@ const PV = require('./phone-view');
 const PP = require('./phone-page');
 const PH = require('./phone');
 const HK = require('./hooks');
+const M = require('./meter');
 const WATCH = require('./watch');
 let watches = null; // connections' watches, once Pylon is up
 const CAL = require('./calendar');
@@ -160,7 +161,7 @@ const allTabs = () => SCR.all().flatMap((s) => (s.tabs ? s.tabs.all().slice() : 
 const wsShown = (id) => SCR.open().some((s) => s.tabs && s.run(wsNow) === id);
 // To Pylon's own pages open in tabs, on every screen: a device's go over once, for all it has (home.js).
 function sendPages(channel, data) {
-  SCR.each(() => pagesHere(channel, data));
+  M.time('send ' + channel, () => SCR.each(() => pagesHere(channel, data)));
   if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
 }
 // The pages that read what the left panel shows; the others are only told that something changed.
@@ -1744,7 +1745,7 @@ function pylState() {
 let stateTimer = null;
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; SCR.each(() => { const st = pylState(); send('pyl', st); pagesHere('pyl', st); layout(); }); voiceScreen(); }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
 }
 
 /* ---------- Layout ---------- */
@@ -2864,13 +2865,14 @@ const probing = new Set();
 function probeClaude(c, alias) {
   const key = alias || '(default)';
   const have = claudeResolved()[key];
-  if (probing.has(key) || (have && Date.now() - have.at < 24 * 3600 * 1000)) return;
+  if (probing.has(key) || (have && Date.now() - have.at < 50 * 60 * 1000)) return;
   probing.add(key);
   const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
   const finish = (v) => {
     if (done) return; done = true; probing.delete(key);
     try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
+    if (v && have && have.id && v.id && have.id !== v.id) trace('models', `${key}: ${have.id} → ${v.id}`);
     if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now() }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   };
   try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { probing.delete(key); return; }
@@ -2891,12 +2893,13 @@ function claudeDefaultModel() {
   const a = claudeAlias(cs.model);
   return a ? a + (/\[1m\]/i.test(cs.model) ? '[1m]' : '') : '';
 }
-// Keeps the coding agents current, once a day each, when none of its tasks is running: a newer
-// agent offers the newest models (an older Claude Code takes "fable" to an older Fable).
+// Keeps the coding agents current, every hour, when none of its tasks is running: a newer agent
+// offers the newest models (an older Claude Code takes "fable" to an older Fable). Then Claude
+// Code is asked again what each name means, so a new model shows within the hour.
 async function updateAgents() {
   if (!setup) return;
   for (const id of ['claude', 'codex', 'antigravity']) {
-    if (Date.now() - setup.lastUpdated(id) < 24 * 3600 * 1000) continue;
+    if (Date.now() - setup.lastUpdated(id) < 50 * 60 * 1000) continue;
     if ([...taskRunners.entries()].some(([tid, r]) => r.busy && (conns.task(tid) || {}).agent === id)) continue;
     const r = await setup.update(id).catch(() => null);
     if (r && r.changed) {
@@ -2905,6 +2908,8 @@ async function updateAgents() {
       agentStatus().then((st) => sendPages('status', st)).catch(() => {});
     }
   }
+  const c = await findClaude().catch(() => null);
+  if (c && c.ok) for (const a of ['', 'fable', 'opus', 'sonnet', 'haiku']) probeClaude(c, a);
 }
 function found4agents() { Promise.all([findClaude(true), findCodex(true), findAgy(true)]).catch(() => {}); }
 // claude-fable-5-1 → Fable 5.1
@@ -9517,7 +9522,7 @@ function asked(ch, e, cmd, arg) {
     return T.ask(e.sender, ch, cmd, arg);
   }
   if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
-  return (screenOf(e.sender) || SCR.here).run(() => askedHere(ch, e, cmd, arg));
+  return M.time('ask ' + cmd, () => (screenOf(e.sender) || SCR.here).run(() => askedHere(ch, e, cmd, arg)));
 }
 // The screen a page of Pylon's is on.
 function screenOf(wc) {
@@ -9956,7 +9961,7 @@ async function start() {
     image: (prompt, out, o) => images.make(prompt, out, o),
   });
   // A new app folder (made by hand or by an agent) is watched once it has an app.json.
-  setInterval(() => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); } }, 4000);
+  setInterval(() => M.time('apps watch', () => { for (const B of WS.values()) { if (B.apps) B.apps.watch(); } }), 4000);
   // Downloads agents take outside a task: in ~/Pylon/Downloads, where agents may read them (the
   // pylon's data folder is closed to them). Ones from before move there.
   const dlDir = path.join(workspaces.dir(FIRST), 'Downloads'), oldDl = path.join(app.getPath('userData'), 'downloads');
@@ -9971,9 +9976,14 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => { voiceTasks(); watchTasks(); syncChanges(); syncAsks(); syncDashTasks(); syncComments(); pushState(); sendPages('tasks', null); });
-  setInterval(() => SCR.each(dashTick), 20000); // (what each screen shows)
-  setInterval(tellStuck, 5000);
+  conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); pushState(); sendPages('tasks', null); }));
+  setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
+  setInterval(() => M.time('tellStuck', tellStuck), 5000);
+  // Saving tasks: how long, and how much is written (tasks.json and agents' steps files).
+  const flush = conns.flushTasks.bind(conns);
+  conns.flushTasks = () => { const t0 = performance.now(); conns.wrote = 0; try { flush(); } finally { M.add('saveTasks', performance.now() - t0, conns.wrote); } };
+  // Once a minute, where Pylon's own time went: pyl pylon log --grep perf.
+  setInterval(() => { const cpu = M.cpu(), l = M.take(); if (l) { trace('perf', `cpu ${cpu}% · ` + l); if (TEST_COPY) console.log('[perf]', `cpu ${cpu}% · ` + l); } }, 60000).unref();
   watchTasks();
   // SSH connections from before keys were kept in the vault: their key file, or the one the user's
   // SSH config gives the address, moves in. And no key copy is left from a run that ended badly.
@@ -10027,7 +10037,7 @@ async function start() {
   setTimeout(() => checkTools(true), 5000);
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
-  setInterval(calTick, 30000);
+  setInterval(() => M.time('calTick', calTick), 30000);
 
   // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.

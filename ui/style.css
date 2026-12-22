@@ -35,6 +35,8 @@ button, .tabw { transition: background-color var(--d-fast) var(--ease-out), colo
 .topb:hover, .topb.on { background: var(--side-hover); color: var(--side-text); }
 /* The gear's mark, a dot: what needs you (ember) or a newer Pylon ready (blue). */
 #setBtn { position: relative; }
+/* Out of the button's grid, so the gear sits centered like the icons beside it. */
+#setMark { position: absolute; inset: 0; pointer-events: none; }
 #setMark .new { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--side); }
 #setMark .new.needs { background: var(--agent); }
 #sideShow { display: none; margin-right: 6px; }

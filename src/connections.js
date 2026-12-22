@@ -188,15 +188,20 @@ class Connections extends EventEmitter {
     if (!this.tasksT) return;
     clearTimeout(this.tasksT); this.tasksT = null;
     this.trimTasks();
+    this.wrote = 0; // bytes, for Pylon's meter
     for (const t of this.tasks) {
       if (t.kind !== 'agent') continue;
       const said = t.steps || [];
       if (this.stepsSaid.get(t.id) === said) continue;
       fs.mkdirSync(this.stepsDir, { recursive: true });
-      KEEP.write(this.stepsFile(t.id), JSON.stringify(said), { mode: 0o600 });
+      const body = JSON.stringify(said);
+      this.wrote += body.length;
+      KEEP.write(this.stepsFile(t.id), body, { mode: 0o600 });
       this.stepsSaid.set(t.id, said);
     }
-    KEEP.writeJson(this.tasksFile, this.tasks.map((t) => (t.kind === 'agent' ? Object.assign({}, t, { steps: undefined }) : t)), { mode: 0o600 });
+    const all = JSON.stringify(this.tasks.map((t) => (t.kind === 'agent' ? Object.assign({}, t, { steps: undefined }) : t)), null, 2);
+    this.wrote += all.length;
+    KEEP.write(this.tasksFile, all, { mode: 0o600 });
   }
   stepsFile(id) { return path.join(this.stepsDir, String(id).replace(/[^\w-]/g, '') + '.json'); }
   // The user's own tasks are kept, all of them. Ones nobody opened by hand (a trigger's runs, an
