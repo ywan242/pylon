@@ -14,7 +14,7 @@ const PARTS = ['Files', 'Notes', 'Sheets', 'Calendar', 'Tasks', 'Downloads'];
 const TAKEN = new Set(['connections', ...PARTS.map((p) => p.toLowerCase())]);
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'workspace';
-const cleanName = (s) => String(s || '').replace(/[\/:\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 40);
+const cleanName = (s) => String(s || '').replace(/[\/:\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 40).trim();
 
 // A workspace is a folder in ~/Pylon with .pylon/workspace.json in it ({ id, name }): the list is
 // those folders, and renaming one is editing its file. Which one is shown is Pylon's own (file).

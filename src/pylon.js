@@ -3096,7 +3096,7 @@ function makePylon(o) {
       return { out: l.map((w) => `${w.name}\n    ${w.agents.length ? 'agents: ' + w.agents.join(', ') : 'no agents yet'}`).join('\n'), code: 0 };
     }
     if (sub === 'new' || sub === 'add' || sub === 'create') {
-      const name = argv.slice(1).join(' ').trim();
+      const name = argv.slice(1).filter((a) => a !== '--json').join(' ').trim();
       if (!name) return { out: 'Give it a name: pyl workspaces new "<name>"', code: 64 };
       if (ctx.crew) return { out: 'Only the agent itself suggests a workspace.', code: 3 };
       return o.workspaces.create(name, who, ctx);

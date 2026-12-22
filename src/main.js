@@ -4006,7 +4006,8 @@ const WORKSPACES = {
     const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the workspace “${name}”?`, what: 'It starts empty, with its own agents, files, notes and connections.', yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the new workspace (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new workspace.', code: 2 };
-    const w = workspaces.add(name);
+    let w;
+    try { w = workspaces.add(name); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
     bundle(w.id);
     pushState(); sendPages('ws', null);
     return { out: `Made the workspace “${w.name}”. Put an agent in it: pyl agents new "<name>" --in "${w.name}" --about "<what it's for>" --handover "<what it should know>"`, code: 0 };
@@ -5445,8 +5446,9 @@ function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   let r = taskRunners.get(task.id);
-  // Can change Pylon was turned on or off since: what it may read and write is set as its runner is made.
-  const power = buildsPylon(conns.task(task.id) || task);
+  // What it may read and write is set as its runner is made, so a new one is made when that changed:
+  // Can change Pylon turned on or off, or a workspace made, renamed or moved since (closed to it only then).
+  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.list().map((w) => w.id + '/' + w.folder)]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
