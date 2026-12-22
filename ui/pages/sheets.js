@@ -87,3 +87,6 @@ const cellPart = (el, x, y) => (!P.file ? el.closest('[data-part]') : P.editor &
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (P.file ? 'sheet:' + P.file : 'sheets:'), part: cellPart, typed: () => !!P.file }) : null;
 
 loadList().then(() => { const f = params.get('file'); if (f) openBook(f); });
+
+// The cells selected, for an agent that asks (pyl screen).
+window.pylonSelected = () => (P.file && P.editor ? P.editor.selected() : null);

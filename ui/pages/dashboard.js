@@ -583,3 +583,6 @@ let rz = null, lastW = 0;
 new ResizeObserver(() => { const w = $('grid').clientWidth; if (w === lastW) return; lastW = w; clearTimeout(rz); rz = setTimeout(drawCharts, 60); }).observe($('grid'));
 setInterval(() => { if (S.d && !document.hidden) { fresh(); for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } }, 30000);
 load();
+
+// The tile whose settings are open, for an agent that asks (pyl screen).
+window.pylonSelected = () => { const t = S.d && S.open && S.d.tiles.find((x) => x.id === S.open); return t ? { what: `the tile “${t.title}” (its settings are open)` } : null; };

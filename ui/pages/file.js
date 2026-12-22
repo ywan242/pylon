@@ -220,3 +220,6 @@ function filePart(el, x, y) {
 }
 var CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: (on) => { document.body.classList.toggle('commenting', on); frame(); },
   area: () => { const h = document.querySelector('.pdfbar') || document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; } }) : null;
+
+// The cells selected in a sheet, for an agent that asks (pyl screen).
+window.pylonSelected = () => (editor && editor.selected ? editor.selected() : null);

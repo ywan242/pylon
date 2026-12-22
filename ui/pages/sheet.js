@@ -968,5 +968,16 @@ function mountSheet(root, opt) {
     return p.el;
   }
   scroll.addEventListener('scroll', placePins, { passive: true });
-  return { focus: focusGrid, leave, reload: () => open(), partAt, get file() { return E.file; }, get sheet() { return E.sheet; } };
+  // What's selected, for an agent that asks (pyl screen): the range, and what its cells show.
+  function selected() {
+    if (!E.info) return null;
+    const s = { r1: E.sel.r1, c1: E.sel.c1, r2: Math.min(E.sel.r2, Math.max(E.maxR, E.sel.r1)), c2: Math.min(E.sel.c2, Math.max(E.maxC, E.sel.c1)) };
+    const n = (s.r2 - s.r1 + 1) * (s.c2 - s.c1 + 1), rows = selectionText(s);
+    let fx = 0;
+    for (const [k, c] of E.cells) { const r = Math.floor(k / SE_KEY), i = k % SE_KEY; if (c.f && r >= s.r1 && r <= s.r2 && i >= s.c1 && i <= s.c2) fx++; }
+    const at = seAddr(s.r1, s.c1) + (n > 1 ? ':' + seAddr(s.r2, s.c2) : '');
+    return { table: true, what: `${n === 1 ? 'the cell' : 'cells'} ${at}${n > 1 ? ` (${(s.r2 - s.r1 + 1).toLocaleString('en-US')} row${s.r2 > s.r1 ? 's' : ''} by ${s.c2 - s.c1 + 1} column${s.c2 > s.c1 ? 's' : ''})` : ''}`,
+      where: `sheet “${E.sheet}”${fx ? `, ${fx} of them formulas (these are their results)` : ''}`, text: rows.map((r) => r.join('\t')).join('\n') };
+  }
+  return { focus: focusGrid, leave, reload: () => open(), partAt, selected, get file() { return E.file; }, get sheet() { return E.sheet; } };
 }

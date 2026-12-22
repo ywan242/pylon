@@ -273,11 +273,11 @@ Using them:
   pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
   pyl ssh <conn> -- <command>                a server; also put and get files
   pyl run <conn> <script | function>         your code, with Pylon signing every call
-  pyl browse <url>                           a public page, when your own fetch is turned away (403)
-                                             or it needs a real browser
+  pyl browse <url>                           a public page your own fetch can't get (a 403, or needs a browser)
 
 The user:
   pyl ask "<question>" [--option …]          ask, and wait for the answer
+  pyl screen [selection | --shot]            what they have open and selected: when they say “this”, “these rows”
   pyl show <file> …                          files for them to see, under your answer (pyl show help)
   pyl web <conn> guide …                     show them a step to do on the page
 
@@ -550,6 +550,19 @@ user's sign-ins. Use it when your own web fetch is turned away (a 403), or a pag
   pyl browse <url> download [--from <page>] [--out <file>]
                                              a file (PDF, .ics, CSV) into your folder; --from: the
                                              page it was linked from, when the site checks`,
+
+  screen: `pyl screen — what the user has open in Pylon, and what's selected in it. When their words point at something
+you can't tell (this, these rows, what I selected, this page), look here before you ask them.
+
+  pyl screen                                 the open pages, numbered, and what's selected in each: as it
+                                             was when they sent you their last message
+  pyl screen selection [<n>]                 what's selected, in full (page n; else the first with a
+                                             selection). Long ones are saved as a file: you get its path,
+                                             its size and how it starts
+  pyl screen --shot [<n>]                    a picture of the page as it is now, when how it looks
+                                             matters: read the PNG it prints
+      … --now                                as it is this moment, not when they wrote
+Only pages of your own workspace. Pages Pylon can't show you are listed without what's on them.`,
 
   ask: `pyl ask — ask the user when you need their input to go on. It waits and prints the answer.
 
@@ -4202,7 +4215,7 @@ function makePylon(o) {
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
   // A crew member has the task agent's own rights (connections, keys, questions to the user), all
   // but running a crew of its own: the moderator runs the table.
-  const CREW_OFF = new Set(['crew']);
+  const CREW_OFF = new Set(['crew', 'screen']);
   const CONN_VERBS = new Set(['memo', 'setup', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
@@ -4331,6 +4344,7 @@ function makePylon(o) {
     }
     if (verb === 'show') return showCmd(argv.slice(1), ctx);
     if (verb === 'setup') return setupCmd(name, rest, ctx);
+    if (verb === 'screen') return logged(() => o.screenCmd ? o.screenCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'ask') return logged(() => askCmd(argv.slice(1), who, ctx), '', 64);
     if (verb === 'about' || (verb === 'memo' && rest[0] === 'about')) return about(name, verb === 'memo' ? rest.slice(1) : rest, who);
     if (verb === 'ping') return { out: 'pong', code: 0 };

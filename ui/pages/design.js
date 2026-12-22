@@ -460,3 +460,6 @@ let looked = 0;
 api.on('tasks', () => { if (!looked) looked = setTimeout(() => { looked = 0; later(); }, 5000); });
 setInterval(() => { if (document.visibilityState === 'visible' && S.d) header(); }, 60000);
 load();
+
+// The artboard that's picked, for an agent that asks (pyl screen).
+window.pylonSelected = () => { const b = S.d && S.sel && boardOf(S.sel); return b ? { what: `the artboard “${b.title}” (${b.id})` } : null; };

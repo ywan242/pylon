@@ -562,3 +562,11 @@ function calPart(el) {
   return d;
 }
 const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'calendar:', part: calPart }) : null;
+
+// The entry that's open, for an agent that asks (pyl screen).
+window.pylonSelected = () => {
+  const it = C.sel && !$('pop').hidden ? findItem(C.sel) : null;
+  if (!it) return null;
+  const when = it.allDay ? it.start.slice(0, 10) + (lastDay(it) !== it.start.slice(0, 10) ? ' to ' + lastDay(it) : '') + ', all day' : it.start.replace('T', ' ') + (it.end && it.kind === 'mine' ? ' to ' + it.end.replace('T', ' ') : '');
+  return { what: `the entry “${it.title}” (id ${it.id})`, where: `in ${cal(it.cal).name}`, text: [`When: ${when}`, it.agentName && `An agent's: ${it.agentName}`, it.notes || it.says].filter(Boolean).join('\n') };
+};

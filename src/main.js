@@ -3839,6 +3839,8 @@ const TASK_SYSTEM = [
   'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. `pyl web … screenshot` saves an image',
   'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
   'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
+  'When their words point at something you can\'t tell (“this”, “these rows”, “what I selected”, “this page”), see what they have open and selected',
+  'with `pyl screen` before you ask them (pyl screen selection: what\'s selected, a long one as a file; pyl screen --shot: a picture, when looks matter).',
   'When you need the user\'s input to go on, ask rather than guess: a choice between ways that would give different results (which',
   'account, which date range, keep or replace), or a detail you can\'t find or safely assume. Ask with `pyl ask "<question>" --option',
   '"<answer>|<what it means>" …` (pyl ask help): one short question, two to four likely answers with the one you\'d pick first, so the user',
@@ -5022,7 +5024,7 @@ function phoneBytes(id, a) {
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) })).filter((r) => r.task), task: phoneTask,
-  say: (id, text, files) => { const t = phoneMay(id); return replyTask(t, text, attachMove(t, files)); },
+  say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone),
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
@@ -5092,6 +5094,7 @@ function voiceSay(a) {
     return `NOT SENT. ${n} waits for ${what}. Only the user can do that, with a tap on its card: saying yes doesn't. Tell them so, and offer to open it (show). Only if they clearly turn it down or want something else instead, send it again with instead: true.`;
   }
   sent();
+  screenKeep(t, text);
   replyTask(t, text);
   return what ? `Told ${n}; what it waited for was turned down.` : `Told ${n}.`;
 }
@@ -5112,6 +5115,7 @@ function voiceNew(t, text) {
     queueReply(t, text, []);
     return `${taskName(t)} gets it after what it waits for now: the user has to answer that first. Tell them so.`;
   }
+  screenKeep(t, text);
   replyTask(t, text);
   return `Given to ${taskName(t)} (${t.id}).`;
 }
@@ -5162,6 +5166,126 @@ function viewLine(t) {
     : k === 'web' ? `the web page “${v.title}” (${t.url})${v.connName ? ' of the ' + v.connName + ' connection' : ''}`
       : k === 'home' ? `Pylon's ${v.title} page` : `${v.connName && v.connName !== v.title ? v.connName + ': ' : ''}“${v.title}” (a ${k} page in Pylon)`;
   return what + (v.ask ? '; it has a card waiting for the user' : '');
+}
+/* pyl screen: what the user has open and selected, for an agent that asks (src/screen.js). */
+const SCREEN = require('./screen');
+const screenSaw = new Map(); // task id → { at, said, pages }: when the user last wrote to it
+const SEEN_KINDS = new Set(['task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'web']);
+// The pages that count, first the likeliest: what's beside the conversation or in front, the last
+// page before the conversation, and the conversation itself.
+function screenTabs() {
+  const live = (x) => x && !x.away && !x.wc.isDestroyed();
+  const t = tabs && tabs.active;
+  if (!live(t)) return [];
+  if (!isTask(t)) return [{ t, at: 'in front' }];
+  const side = pane && pane.open && pane.owner === t.id ? tabs.get(pane.tab) : null;
+  const last = tabs.all().filter((x) => x !== side && live(x) && x.shownAt && SEEN_KINDS.has(kindOf(x)) && !isTask(x)).sort((a, b) => b.shownAt - a.shownAt)[0];
+  return [live(side) && { t: side, at: 'beside the conversation' }, last && { t: last, at: 'open before the conversation' }, { t, at: 'the conversation in front' }].filter(Boolean);
+}
+// Whose a page is: its workspace; a website's connection. loose: a website that isn't a connection.
+function screenWhose(t) {
+  const k = kindOf(t), task = conns.task(isTask(t) ? param(t, 'id') : param(t, 'task') || param(t, 'for'));
+  const c = SEEN_KINDS.has(k) && k !== 'web' ? null : connOfTab(t); // (a website's, or the one a connection's page is of)
+  return { kind: k, conn: c ? c.id : '', loose: k === 'web' && !c, ws: pageWs(t) || (task && k !== 'web' ? wsOfTask(task) : wsNow()) };
+}
+function screenLook() {
+  return Promise.all(screenTabs().map(async ({ t, at }) => {
+    const p = Object.assign({ tab: t.id, at, url: t.url || '', line: viewLine(t), sel: null }, screenWhose(t));
+    if (p.loose) p.line = p.line.replace(/\?[^)\s]*\)/, ')'); // its address without what follows the ?
+    const P = ownPage(t, p.kind);
+    if (P) {
+      p.how = String(P.how || '').split(/ The (?:element|part) is /)[0]; // (how to change it; the rest is about comments)
+      if (P.title) p.name = P.title;
+      if (P.item && ['note', 'sheet', 'file', 'design', 'dashboard'].includes(P.kind)) p.line = `the ${P.kind} “${P.title}”`;
+    }
+    if (!SEEN_KINDS.has(p.kind) || t.manual) return p;
+    p.sel = await SCREEN.read(t.wc, !['web', 'app'].includes(p.kind));
+    // Files, with a file open beside the list: what's selected in the file.
+    const f = p.sel && p.sel.tab && tabs.get(p.sel.tab);
+    if (f && f.filesOf === t.id && !f.wc.isDestroyed()) {
+      const s = await SCREEN.read(f.wc, true);
+      if (s) p.sel = Object.assign(s, { where: [s.where, `in ${p.sel.what.replace(/^the open file /, '')}`].filter(Boolean).join(', ') });
+      p.file = f.id;
+    }
+    return p;
+  }));
+}
+// The user writes to an agent: what's selected now is kept for it, should it ask.
+function screenKeep(task, text) {
+  if (!task) return;
+  if (voicePhone) { screenPhone(task); return; }
+  const o = { at: Date.now(), said: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80), pages: screenLook().catch(() => []) };
+  screenSaw.delete(task.id); screenSaw.set(task.id, o);
+  while (screenSaw.size > 20) screenSaw.delete(screenSaw.keys().next().value);
+}
+// They wrote from their phone: nothing is kept, as they weren't looking at the Mac.
+function screenPhone(task) { screenSaw.set(task.id, { phone: true }); }
+// Whether an agent may know what's on a page, judged as it asks. 'words': only what's selected (a
+// website that isn't a connection: an agent has no other way to it); 'name': only which page it is
+// (Settings, a connection's page).
+function screenMay(p, ctx) {
+  const t = conns.task(ctx.task || '');
+  if (p.conn) { const c = conns.get(p.conn); return c && usable(c, ctx) ? (p.kind === 'web' ? 'all' : 'name') : ''; }
+  if (!SEEN_KINDS.has(p.kind)) return ['home', 'settings'].includes(p.kind) ? 'name' : '';
+  if (!(seesEvery(t) && !ctx.ws) && p.ws !== wsFor(ctx)) return '';
+  return p.loose ? 'words' : 'all';
+}
+async function screenCmd(argv, who, ctx) {
+  const a = argv.slice(), take = (k) => { const i = a.indexOf(k); if (i < 0) return false; a.splice(i, 1); return true; };
+  const now = take('--now'), shot = take('--shot'), sel = take('selection');
+  const n = a.length ? Number(a.shift()) : 0;
+  if (a.length || !Number.isInteger(n) || n < 0 || (shot && sel) || (n && !shot && !sel)) return { out: AREA_HELP.screen, code: 64 };
+  if (usedThere()) return { out: 'The user is on another device now, so what’s open there isn’t known here. Ask them (pyl ask).', code: 3 };
+  const last = screenSaw.get(ctx.task || ''), saw = !now && last && !last.phone && last;
+  const pages = await (saw ? saw.pages : screenLook());
+  if (!pages.length) return { out: 'Nothing is open in Pylon.', code: 0 };
+  const may = pages.map((p) => screenMay(p, ctx));
+  const when = saw ? `When they wrote “${saw.said}” (${new Date(saw.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})` : last && last.phone ? 'They wrote from their phone. On the Mac, now' : 'Now';
+  if (n > pages.length) return { out: `There are ${pages.length} pages: pyl screen lists them.`, code: 64 };
+  const no = 'That page isn’t one you can see: it’s of another workspace, or private. Ask the user about it.';
+  const name = 'That’s a page of Pylon’s own: which one it is is all there is to see (pyl screen). Ask the user about it.';
+  const why = (m) => (m === 'words' ? 'That website isn’t one of the connections here, so there’s only what’s selected on it (pyl screen selection).' : m === 'name' ? name : no);
+  if (sel) {
+    // One picked cell is where the grid's cursor stands, always there: a real selection goes first.
+    const real = (p) => p.sel && !/^the cell /.test(p.sel.what);
+    const has = pages.map((p, i) => i).filter((i) => may[i] && pages[i].sel);
+    const i = n ? n - 1 : [...has.filter((x) => real(pages[x])), ...has][0];
+    if (n && (!may[i] || may[i] === 'name')) return { out: why(may[i]), code: 77 };
+    if (i === undefined || !pages[i].sel) return { out: `${when}, nothing was selected${n ? ' on that page' : ''}. pyl screen says what’s open; --shot takes a picture.`, code: 0 };
+    const p = pages[i];
+    return { out: `${when}, on ${p.line}:\n${SCREEN.give(p.sel, path.join(pylon.taskDir(ctx.task || ''), 'Selected'), p.name || 'Selection')}${p.how ? `\n\n${p.how}` : ''}`, code: 0 };
+  }
+  if (shot) {
+    const ok = pages.map((p, i) => i).filter((i) => may[i] === 'all');
+    const i = n ? n - 1 : ok.find((x) => pages[x].sel && pages[x].kind !== 'task') ?? ok[0];
+    if (i === undefined || may[i] !== 'all') return { out: why(i === undefined ? may[0] : may[i]), code: 77 };
+    const p = pages[i], t = tabs.get(p.tab);
+    if (!t || t.wc.isDestroyed()) return { out: 'That page was closed. pyl screen --now says what’s open.', code: 3 };
+    // The page may be another by now: whose it is, as it is.
+    if (screenMay(screenWhose(t), ctx) !== 'all') return { out: no, code: 77 };
+    if (t.vaultFilled || t.manual) return { out: 'Pylon filled in something private on that page, or the user took it over, so there’s no picture of it now.', code: 77 };
+    const f = p.file && tabs.get(p.file), at = f && f.filesOf === t.id && !f.wc.isDestroyed() ? f : t;
+    const img = await screenShot(at);
+    if (!img) return { out: 'The page couldn’t be pictured. Try again, or pyl screen selection for what’s selected.', code: 1 };
+    const dir = path.join(pylon.taskDir(ctx.task || ''), 'Shots'), file = path.join(dir, `Screen ${Date.now().toString(36)}.png`);
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, img, { flag: 'wx' });
+    return { out: `${cap1(p.line)}, as it is now: ${file}\nRead that file to see it.`, code: 0 };
+  }
+  const list = pages.map((p, i) => (may[i] ? `${i + 1}. ${cap1(p.at)}: ${p.line}.${may[i] === 'name' ? '' : `\n   ${SCREEN.summary(p.sel)}`}` : `${i + 1}. ${cap1(p.at)}: a page you can’t see (another workspace’s, or private).`));
+  const any = pages.some((p, i) => may[i] && p.sel);
+  return { out: `${when}:\n${list.join('\n')}\n\n${any ? 'pyl screen selection [<n>] gives what’s selected; ' : ''}pyl screen --shot [<n>] takes a picture of the page.`, code: 0 };
+}
+// A page as it's drawn, at most 1600 wide; one that isn't on screen is drawn by the debugger.
+async function screenShot(t) {
+  const none = () => nativeImage.createEmpty(), late = (p, ms) => Promise.race([p.catch(none), new Promise((r) => setTimeout(r, ms, none()))]);
+  let img = await late(t.wc.capturePage(), 3000);
+  if (img.isEmpty()) {
+    const r = await Promise.race([Promise.resolve().then(() => t.cdp('Page.captureScreenshot', { format: 'png' })).catch(() => null), new Promise((r2) => setTimeout(r2, 8000, null))]);
+    if (r && r.data) img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
+  }
+  if (img.isEmpty()) return null;
+  if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'good' });
+  return img.toPNG();
 }
 async function onScreen(text) {
   const t = tabs && tabs.active;
@@ -8259,6 +8383,7 @@ async function pageCommand(t, cmd, arg) {
       const files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
       if (!text && !files.length) return false;
+      screenKeep(task, text);
       return replyTask(task, text, files);
     }
     case 'tab-manual': return tabManual(a);
@@ -9928,7 +10053,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {

@@ -618,3 +618,6 @@ load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
 // Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow'),
   onMode: (on) => { if (F.open && F.frame && F.frame.tab === F.open.tab && !!F.over !== on) { F.over = on; sideAct('comment').catch(() => {}); } } }) : null;
+
+// The file open beside the list, for an agent that asks (pyl screen): what's selected in it, its own page says.
+window.pylonSelected = () => (F.open ? { what: `the open file “${F.open.rel || $('sname').textContent}”`, tab: String(F.open.tab || '') } : null);
