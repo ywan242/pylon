@@ -346,11 +346,13 @@ function renderApps() {
   const group = (title, l, row, note) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2>${note ? `<span class="aws">${esc(note)}</span>` : ''}</div><div class="ui-rows apps">${l.map(row).join('')}</div></section>` : '');
   paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}<p class="ui-hint anote">Ask any agent for a new app, or a change to one.</p></div>`);
 }
-let mineSoon = null;
+// Asked at most once a second (a page behind another may still count as visible), and not while hidden.
+let mineSoon = null, mineAt = 0;
 function mineAgain() {
-  if (VIEW !== 'apps' || mineSoon) return;
-  mineSoon = setTimeout(() => { mineSoon = null; call('apps-mine').then((m) => { if (m) { MINE = m; render(); } }).catch(() => {}); }, 60);
+  if (VIEW !== 'apps' || mineSoon || document.visibilityState !== 'visible') return;
+  mineSoon = setTimeout(() => { mineSoon = null; mineAt = Date.now(); call('apps-mine').then((m) => { if (m) { MINE = m; render(); } }).catch(() => {}); }, Math.max(60, 1000 - (Date.now() - mineAt)));
 }
+document.addEventListener('visibilitychange', mineAgain);
 // What's in the apps changes as agents work: looked at again when Pylon says something changed.
 function glanceAgain() { if (VIEW === 'apps' && G) call('apps-glance').then((g) => { G = g || {}; render(); }).catch(() => {}); }
 // Only when something changed: the keyboard stays on the row it's on, and hover doesn't flicker.

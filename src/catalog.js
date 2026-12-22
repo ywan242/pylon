@@ -102,11 +102,11 @@ function makeCatalog(M) {
   }
 
   // What Get more lists: the catalog's apps you have in no workspace (one made here under the same name counts).
-  const getting = new Set(), failed = new Set();
+  const getting = new Set(), failed = new Set(), asking = new Set(); // asking: its Install card is open
   function available() {
     if (!on) return [];
-    const all = M.workspaces().map((w) => M.bundle(w.id).apps);
-    return apps.filter((a) => !all.some((St) => St.exists(a.cmd) || installed(St, a.id))).map((a) => ({ id: a.id, getting: getting.has(a.id), failed: failed.has(a.id), name: a.name, about: a.blurb || a.about || '', cat: a.cat || '', icon: /^data:image\/(svg\+xml|png);/.test(a.icon || '') ? a.icon : '' }));
+    const have = new Set(M.workspaces().flatMap((w) => { const St = M.bundle(w.id).apps; return St.cmds().flatMap((cmd) => ['cmd:' + cmd, 'id:' + (markOf(St, cmd) || {}).id]); }));
+    return apps.filter((a) => !have.has('cmd:' + a.cmd) && !have.has('id:' + a.id)).map((a) => ({ id: a.id, getting: getting.has(a.id), failed: failed.has(a.id), name: a.name, about: a.blurb || a.about || '', cat: a.cat || '', icon: /^data:image\/(svg\+xml|png);/.test(a.icon || '') ? a.icon : '' }));
   }
 
   function apply(St, cmd, e, b, roles) {
@@ -124,14 +124,14 @@ function makeCatalog(M) {
   // needs a newer Pylon, has its card.
   async function getApp(id) {
     const e = entry(id);
-    if (!e || getting.has(id)) return;
+    if (!e || getting.has(id) || asking.has(id)) return;
     if ((e.api || 1) > APPS_API) { offerInstall(id); return; }
     const ws = M.wsNow();
     getting.add(id); failed.delete(id);
     M.changed();
     try {
       const b = await bundleOf(e);
-      if (Object.keys(b.meta.uses).length) { offerInstall(id); return; }
+      if (Object.keys(b.meta.uses).length) { offerInstall(id, b); return; }
       if (!M.workspaces().some((w) => w.id === ws)) throw new Error(`The workspace for ${e.name} is gone`);
       const St = M.bundle(ws).apps;
       if (installed(St, id)) return;
@@ -142,13 +142,12 @@ function makeCatalog(M) {
   }
 
   // The Install card for one of the catalog's apps.
-  async function offerInstall(id) {
+  function offerInstall(id, b) {
     const e = entry(id);
     const fail = (msg) => M.prompt({ title: 'Couldn’t install it', detail: msg, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
     if (!e) return fail('It’s no longer in the catalog.');
     if ((e.api || 1) > APPS_API) { M.prompt({ title: `${e.name} needs a newer Pylon`, detail: 'Update Pylon, then get it again.', tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
-    let b;
-    try { b = await bundleOf(e); } catch (err) { return fail(err.message); }
+    asking.add(id); // one card at a time
     const S = M.appShare();
     const ws = M.wsNow();
     const St = M.bundle(ws).apps;
@@ -159,6 +158,7 @@ function makeCatalog(M) {
     const rows = as !== e.cmd ? [{ label: 'Installs as', value: as }] : [];
     M.prompt({ from: '', title: `Install ${e.name}?`, detail: e.blurb || '', plainRows: true, rows, fields,
       buttons: [{ id: 'install', label: 'Install', primary: true }, { id: 'no', label: 'Not now' }] }, (choice, v) => {
+      asking.delete(id);
       if (choice !== 'install') return;
       try {
         const w = wl.some((x) => x.id === (v && v.ws)) ? v.ws : ws;
