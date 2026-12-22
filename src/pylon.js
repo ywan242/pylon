@@ -283,8 +283,8 @@ The user:
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
-  pyl agents [list | new | message …]        the user's agents, each a long conversation on one topic,
-                                             in any workspace: write to one, or suggest a new one
+  pyl agents [list | new | message …]        the user's agents: write to one, or suggest a new one
+  pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl hooks add "<when>" "<what to tell you>" an agent's own: a message to it on a schedule
                                              or when something happens (pyl hooks help)
   pyl vault …                                keys and secrets (you see names, never values)
@@ -665,6 +665,12 @@ Assistant, the agent Pylon comes with, works in every workspace when the user as
 command with --ws "<workspace>" to say where (any pyl command; without it, its own workspace). Asked
 by another agent, it works only in that agent's workspace.`,
 
+  workspaces: `pyl workspaces — the user's workspaces. Each has its own agents, files, notes and connections.
+
+  pyl workspaces [list] [--json]             every workspace, and the agents in it
+  pyl workspaces new "<name>"                make one, when the user asks for it: they approve it on a
+                                             card. Then it can have agents (pyl agents help)`,
+
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
   pyl tasks [list] [<words>] [--json]        newest first: id, when, status, name, its answer's first line;
@@ -712,7 +718,7 @@ each item with an "id" that stays the same (and a "title"; its other keys come w
   pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
 // Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
-const AREA_OF = { agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+const AREA_OF = { workspace: 'workspaces', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -3080,6 +3086,24 @@ function makePylon(o) {
     return { out: AGENTS_USAGE, code: 64 };
   }
 
+  /* ---------- Workspaces: pyl workspaces ---------- */
+  async function workspacesCmd(argv, who, ctx) {
+    const sub = argv[0];
+    if (!o.workspaces) return { out: 'Workspaces aren’t available here.', code: 3 };
+    if (!sub || sub === 'list' || sub === 'ls') {
+      const l = o.workspaces.list();
+      if (argv.includes('--json')) return { out: JSON.stringify(l), code: 0 };
+      return { out: l.map((w) => `${w.name}\n    ${w.agents.length ? 'agents: ' + w.agents.join(', ') : 'no agents yet'}`).join('\n'), code: 0 };
+    }
+    if (sub === 'new' || sub === 'add' || sub === 'create') {
+      const name = argv.slice(1).join(' ').trim();
+      if (!name) return { out: 'Give it a name: pyl workspaces new "<name>"', code: 64 };
+      if (ctx.crew) return { out: 'Only the agent itself suggests a workspace.', code: 3 };
+      return o.workspaces.create(name, who, ctx);
+    }
+    return { out: 'pyl workspaces [list] [--json] | new "<name>"', code: 64 };
+  }
+
   /* ---------- Past tasks: pyl tasks ---------- */
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
@@ -4215,9 +4239,9 @@ function makePylon(o) {
   async function command(argv, ctx) {
     // A command said to be Assistant's, but not from the turn it's in.
     // pyl agent, pyl task: as pyl agents, pyl tasks (pyl note works like pyl notes).
-    if (argv[0] === 'agent' || argv[0] === 'task') argv = [argv[0] + 's', ...argv.slice(1)];
+    if (/^(agent|task|workspace)$/.test(argv[0] || '')) argv = [argv[0] + 's', ...argv.slice(1)];
     // pyl agents --json: the list, as JSON.
-    if (argv[1] === '--json' && /^(agents|tasks|hooks|hook|notes?|designs?|sheets?)$/.test(argv[0] || '')) argv = [argv[0], 'list', ...argv.slice(1)];
+    if (argv[1] === '--json' && /^(agents|tasks|workspaces|hooks|hook|notes?|designs?|sheets?)$/.test(argv[0] || '')) argv = [argv[0], 'list', ...argv.slice(1)];
     if (ctx.stray) return { out: 'This command isn’t from Assistant’s own turn, so it isn’t run. An agent uses its own pyl, as it was given it.', code: 77 };
     // --ws "<workspace>": where it works, for Assistant, which works in all of them. A script's own
     // words (pyl run, pyl call) are left as they are.
@@ -4340,6 +4364,12 @@ function makePylon(o) {
       return r;
     }
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
+    if (verb === 'workspaces') {
+      let r;
+      try { r = await workspacesCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      log({ who, task: ctx.task || '', conn: '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      return r;
+    }
     if (verb === 'agents') {
       let r;
       try { r = await agentsCmd(argv.slice(1), who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
@@ -4564,7 +4594,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
+const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

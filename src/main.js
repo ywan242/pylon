@@ -2545,7 +2545,7 @@ function seenTask() {
 const WHY = {
   vault: 'The vault always asks',
   trigger: 'Triggers always ask',
-  agent: 'Making or archiving an agent always asks',
+  agent: 'Making a workspace, or making or archiving an agent, always asks',
   add: 'Adding a connection always asks',
   remove: 'Removing a connection always asks',
   'vault-keep': 'The vault always asks',
@@ -3997,6 +3997,21 @@ function agentUnder(id, parent) {
   pushState();
   return true;
 }
+// Workspaces, for agents (pyl workspaces): the list, and a new one when the user says yes. What's
+// shown stays: the user goes there when they like.
+const WORKSPACES = {
+  list: () => workspaces.list().map((w) => ({ id: w.id, name: w.name, agents: agentsLive().filter((t) => wsOfTask(t) === w.id).map((t) => t.name) })),
+  async create(name, who, ctx) {
+    try { name = workspaces.fresh(name); } catch (e) { return { out: e.message, code: 64 }; }
+    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the workspace “${name}”?`, what: 'It starts empty, with its own agents, files, notes and connections.', yes: 'Make it', no: 'Not now' });
+    if (ok === 'none') return { out: 'No answer from the user about the new workspace (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
+    if (ok !== 'allow') return { out: 'The user said no to the new workspace.', code: 2 };
+    const w = workspaces.add(name);
+    bundle(w.id);
+    pushState(); sendPages('ws', null);
+    return { out: `Made the workspace “${w.name}”. Put an agent in it: pyl agents new "<name>" --in "${w.name}" --about "<what it's for>" --handover "<what it should know>"`, code: 0 };
+  },
+};
 const AGENTS = {
   // handover: what its maker knows, the first message in its conversation. It answers with a hello to
   // the user, so neither starts cold. An agent can't make one without it (pylon.js checks).
@@ -9895,7 +9910,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, buildsPylon: (t) => buildsPylon(t), pylonAgent,
+    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, buildsPylon: (t) => buildsPylon(t), pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.
