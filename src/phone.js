@@ -144,7 +144,7 @@ function talkOf(t, want, mac) {
   const l = itemsOf(t, want);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
-    queue: (t.queue || []).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })), runs: runsOf(t, l.items) }, l);
+    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.

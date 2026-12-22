@@ -3746,7 +3746,7 @@ function localTermDone(tm, code, raw) {
   const shown = `Ran in Terminal: ${p.cmd}${stopped ? ' (stopped)' : code ? ` (exit ${code})` : ''}`;
   const r = taskRunners.get(task.id);
   try {
-    if (r && r.busy) toQueue(task.id, { text: shown, full });
+    if (r && r.busy) toQueue(task.id, { text: shown, full, ran: true });
     else runTask(conns.task(task.id), full, false, { text: shown, ran: true });
   } catch (e) { console.error('command result:', e.message); }
   pushState();

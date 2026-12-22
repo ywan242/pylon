@@ -14,9 +14,9 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `push`, `off`:
-nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page, command or path
-it can reach. A conversation must be one the side panel lists; a picture is asked for by its place in one.
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `push`, `off`:
+nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page or path
+it can reach, and no command but those an agent suggested (below). A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
 “Always allow” is only on the Mac.
 
@@ -31,6 +31,22 @@ A message has a number of its own (`mid`). One cut off half way is sent again wi
 path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac; a note as
 HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
+
+## Running a command an agent suggested
+A ```sh block in an agent's words is a card with Run, here as on the Mac (`shells` in `ui/pages/steps.js`: which blocks,
+and what they run). The phone never says the words of a command: it says which card (`at`: the step, `n`: the block) and
+what was on it (`h`, `markOf` in `src/phone.js`: the command and how it stands). If that's another by now, nothing is run
+and the new card comes; so one tap runs it once. All of the command is shown. One with characters that don't show, or that a
+terminal takes for keys, gets no card.
+
+It runs in the conversation's own terminal (`runInTaskTerm` in `src/main.js`), goes on when the phone is gone, and its
+result goes to the agent as on the Mac. `runs`, beside the conversation, says how each card stands, with its last five
+lines, about once a second; `does: 'out'` gets all of it (the last 60,000 characters; kept for the last six commands).
+Stop is Ctrl+C; after five seconds it may be forced (`runStop`).
+
+Whether it waits for the person is worked out while it's silent (`asks` in `src/suggested.js`), from its last line and its
+terminal's settings: typing doesn't show = a password, only on the Mac; [y/N] or (yes/no) at the end = No and Yes, sent only
+while it asks just that; anything else = “Answer on” the Mac. The agent's row moves to Needs you, and a notification says so.
 
 ## The website an agent is on
 `src/phone-page.js`. Pictures of the page its agent used last in this turn, one whenever the phone asks; none

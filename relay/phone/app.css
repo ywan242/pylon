@@ -118,6 +118,16 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .did span { min-width: 0; overflow-wrap: anywhere; } .did svg { flex: none; } .did.open svg { transform: rotate(180deg); } .did em { margin-left: 6px; font-style: normal; color: var(--bad); }
 .dl { margin: -8px 0 0; padding: 0 0 0 14px; list-style: none; color: var(--text-dim); font-size: 14px; line-height: 20px; border-left: 2px solid var(--line); } .dl li { margin: 5px 0; overflow-wrap: anywhere; }
 
+/* A command it suggested, with Run */
+.rc { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line-strong); padding: 0 14px 14px; min-width: 0; }
+.rc .rh { display: flex; align-items: center; gap: 9px; min-height: 46px; font-weight: 500; } .rc .rh i { display: grid; } .rc .rh span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rc .rh .g { color: var(--ok); } .rc .rh .b { color: var(--bad); } .rc .rh time { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc pre { margin: 0; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .rc .cmd { padding: 10px 12px; border-radius: 10px; background: var(--ask-soft); user-select: text; -webkit-user-select: text; }
+.rc .l { padding-left: calc(var(--in, 0ch) + 2ch); text-indent: -2ch; } .rc .w { display: inline-block; max-width: 100%; text-indent: 0; }
+.rc .out { display: block; width: 100%; padding: 10px 12px 0; color: var(--text-dim); } .rc .out .all { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-bottom: -12px; font: 500 14px/20px var(--font); color: var(--text-dim); }
+.rc .bs { margin-top: 14px; }
+.pt2 { padding: 16px; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .pt2 b { font-weight: 600; } .pt2 span { color: var(--text-dim); } .t2 time { font-variant-numeric: tabular-nums; }
+.bot.rb[hidden] { display: none; }
+
 /* Below it: the card that asks, and the box to write in */
 .dock { flex: none; padding: 0 12px var(--foot); background: var(--bg); }
 #app.kb .dock { padding-bottom: 10px; }

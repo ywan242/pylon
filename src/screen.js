@@ -26,7 +26,7 @@ const read1 = (noFields) => `(() => {
     const dots = getComputedStyle(a).webkitTextSecurity;
     const says = [a.name, a.id, a.getAttribute('autocomplete'), a.getAttribute('aria-label'), a.placeholder, a.title, a.className, ...[...(a.labels || [])].map((l) => l.textContent)].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\\-]+/g, ' ');
     const shut = a.type === 'password' || (dots && dots !== 'none')
-      || /pass.?(word|wd|code|phrase)|passwd|\\bpwd|\\bpin\\b|card.?(num|no\\b|holder)|\\bcc.?(num|no\\b|exp|c?[cs]vc?)|credit.?card|debit.?card|\\bcv[cv]2?|\\bcsc\\b|security.?(code|number)|expir|\\bexp\\b|one.?time|\\botp|\\b2fa|\\bmfa|verification|\\b(auth|sms|login|sign.?in|access|confirm(ation)?|backup|recovery|reset|device|email|phone|text).?code|passkey|\\btoken|secret|api.?key|private.?key|\\bssn\\b|social.?security|\\biban|account.?num|routing/i.test(says);
+      || /pass.?(word|wd|code|phrase)|passwd|\\bpwd|\\bpin\\d?\\b|card.?(num|no\\b|holder|code)|\\bcc.?(num|name|no\\b|exp|c?[cs]vc?)|credit.?card|debit.?card|\\bcv[cv]2?|\\bcsc\\b|security.?(code|number)|expir|\\bexp\\b|one.?time|\\botp|\\b2fa|\\bmfa|verification|\\b(auth|verify|sms|login|sign.?in|access|confirm(ation)?|backup|recovery|reset|device|email|phone|text).?code|passkey|token\\b|\\btoken|secret|api.?key|private.?key|\\bssn\\b|social.?security|\\biban|account.?num|routing/i.test(says);
     if (to > from && !shut) return out(a.value.slice(from, to), 'in a field' + (a.getAttribute('aria-label') || a.placeholder ? ' (' + (a.getAttribute('aria-label') || a.placeholder) + ')' : ''));
   }
   const s = getSelection();
