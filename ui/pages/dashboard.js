@@ -301,7 +301,7 @@ function review(d) {
   if (!fresh.length) { el.innerHTML = ''; return; }
   const by = [...new Set(fresh.map((t) => t.by).filter(Boolean))], who = by.length === 1 ? by[0] : 'An agent';
   const made = fresh.every((t) => !t.changed), n = fresh.length, ready = fresh.every((t) => t.data);
-  el.innerHTML = `<span class="rw"><b>${esc(who)} ${made ? 'made' : 'changed'} ${n === 1 ? 'a tile' : n + ' tiles'}.</b> ${made ? `${n === 1 ? 'It refreshes' : 'They refresh'} once you keep ${n === 1 ? 'it' : 'them'}.` : 'Keep the change, or go back.'}</span>`
+  el.innerHTML = `<span class="rw"><b>${esc(who)} ${made ? 'made' : 'changed'} ${n === 1 ? 'a tile' : n + ' tiles'}.</b> ${made ? `${n === 1 ? 'It refreshes' : 'They refresh'} once you keep ${n === 1 ? 'it' : 'them'}.` : 'Keep the change, or go back.'}${ready ? '' : ` ${n === 1 ? 'It has' : `${fresh.filter((t) => !t.data).length} of them ${fresh.filter((t) => !t.data).length === 1 ? 'has' : 'have'}`} no data yet.`}</span>`
     + `<button class="ui-button quiet sm" data-act="discardall">${made ? 'Discard' : 'Undo'}</button><button class="ui-button sm primary" data-act="keepall"${ready ? '' : ' disabled'}>Keep</button>`;
 }
 function render() {

@@ -111,6 +111,6 @@
 .se.plain .se-fline { order: 3; display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 60%; margin-left: var(--s-2); font-size: var(--t-sm); color: var(--text); white-space: nowrap; overflow: hidden; }
 .se.plain .se-fref { font-weight: 400; color: var(--text-dim); flex: none; }
 .se.plain .se-fval { font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; }
-.se.plain .se-tabs { flex: 0 1 auto; }
+.se.plain .se-tabs { flex: 0 1000 auto; min-width: 80px; } /* many of them give way first: they scroll */
 .se.plain .se-stat { order: 2; }
 .se-pin { position: absolute; pointer-events: none; }

@@ -101,7 +101,8 @@ function mountSheet(root, opt) {
   /* ---------- Geometry ---------- */
   const wOf = (c) => E.colW[c] || SE_W;
   function buildCx() { E.cx = [0]; for (let c = 0; c < E.cols; c++) E.cx.push(E.cx[c] + wOf(c)); }
-  const X = (c) => { while (c >= E.cx.length - 1) { E.cols += 20; buildCx(); } return E.cx[c]; };
+  // (Plain: the grid ends where it ends; measuring past it doesn't make it longer.)
+  const X = (c) => { if (PLAIN) { while (c >= E.cx.length) E.cx.push(E.cx[E.cx.length - 1] + wOf(E.cx.length - 1)); return E.cx[c]; } while (c >= E.cx.length - 1) { E.cols += 20; buildCx(); } return E.cx[c]; };
   const colAt = (x) => { let lo = 0, hi = E.cols - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (E.cx[m] <= x) lo = m; else hi = m - 1; } return lo; };
   const fw = () => X(E.freeze.c), fh = () => E.freeze.r * SE_RH;
   // A cell's box in the view's own coordinates (from the grid's corner, after the headers).

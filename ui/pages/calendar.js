@@ -116,8 +116,9 @@ function weekList() {
   }
   if (!groups.length) return emptyState(CAL_ICON, 'Nothing this week', 'Ask any agent to add something.');
   const dayName = (d) => `${sameDay(d, today) ? 'Today, ' : ''}${d.toLocaleDateString('en-US', { weekday: 'long' })} ${d.getDate()}`;
-  const when = (it) => { if (it.allDay) return 'All day'; const s = parse(it.start), e = it.kind === 'mine' && it.end ? parse(it.end) : null; return e && e > s ? `${hm(s)} – ${hm(e)}` : hm(s); };
-  return `<div class="wlist" id="wlist">${groups.map((g) => `<section data-day="${dk(g.days[0])}"><h2${g.days.some((d) => sameDay(d, today)) ? ' class="today"' : ''}>${g.days.map(dayName).join(', ')}</h2><div class="irows">${g.on.map((it) => `<button class="irow" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="cd" style="background:${esc(cal(it.cal).color)}"></span><span class="tm">${when(it)}</span><span class="nm">${esc(it.title)}</span>${it.agentName ? `<span class="st">${esc(it.agentName)}</span>` : ''}</button>`).join('')}</div></section>`).join('')}</div>`;
+  // One from the day before says when it ends.
+  const when = (it, d) => { if (it.allDay) return 'All day'; const s = parse(it.start), e = it.kind === 'mine' && it.end ? parse(it.end) : null; if (e && s < d) return e >= addDays(d, 1) ? 'All day' : `until ${hm(e)}`; return e && e > s ? `${hm(s)} – ${hm(e)}` : hm(s); };
+  return `<div class="wlist" id="wlist">${groups.map((g) => `<section data-day="${dk(g.days[0])}"><h2${g.days.some((d) => sameDay(d, today)) ? ' class="today"' : ''}>${g.days.map(dayName).join(', ')}</h2><div class="irows">${g.on.map((it) => `<button class="irow" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="cd" style="background:${esc(cal(it.cal).color)}"></span><span class="tm">${when(it, g.days[0])}</span><span class="nm">${esc(it.title)}</span>${it.agentName ? `<span class="st">${esc(it.agentName)}</span>` : ''}</button>`).join('')}</div></section>`).join('')}</div>`;
 }
 const CAL_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5"/></svg>';
 
