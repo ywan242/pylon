@@ -73,7 +73,10 @@ function searchHelp(words, helps, max = 12) {
   const ws = String(words).toLowerCase().split(/\s+/).filter((w) => w.length > 1);
   if (!ws.length) return '';
   const hits = [];
+  const seen = new Set(); // (one help under two names is searched once)
   for (const [area, text] of helps) {
+    if (seen.has(text)) continue;
+    seen.add(text);
     const lines = String(text || '').split('\n');
     const parts = [];
     let cur = null, prose = false;

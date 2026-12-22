@@ -31,7 +31,7 @@ const APP_HELP = {
   cards: `Cards (Pylon's Cards app: the user's saved payment cards, and what agents may pay with each).
   pyl cards                                  the cards: name, last 4, whether agents may use it,
                                              its limits and what was paid this month. Never the number.
-  To pay at a checkout: pyl web <conn> pay --amount <39.00> --to '<who>' [--for '<what>'] --button <Pay>
+  To pay at a checkout: pyl web <conn> pay --amount <39.00> --to '<who>' [--what '<what for>'] --button <Pay>
   (pyl web help). The user says yes each time; a payment over a card's limits is refused.
   Single quotes: in double quotes the shell drops "$39" and the user sees a blank price.`,
   designs: `Designs (Pylon's Designs app: screens you draw as HTML, for the user to look at and comment on).
@@ -68,13 +68,6 @@ in your conversation, each with the part's element, artboard and picture.
                                              default 2), a PDF with a page per artboard, SVG, or the
                                              HTML. Several artboards as pictures, SVG or HTML: a
                                              folder with a file each
-  pyl designs changes <design> [<n>] [--all] older changes, asked for before there were comments:
-                                             what each is on (an element's path
-                                             and words, or an area x,y,w,h in the artboard's pixels)
-                                             and its thread. --all: resolved ones too
-  pyl designs reply <design> <n> "<text>" [--ask]
-                                             say something in change n's thread. --ask: a question;
-                                             the change waits on the user's answer
   pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                it goes to Designs' trash. One you made in this conversation,
@@ -296,14 +289,14 @@ More:
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
   pyl image make | edit …                    make a picture, or change one (pyl image help)
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
-  pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd).map((x) => x.cmd).join(', ')} (pyl <app> help)
+  pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
   pyl tasks message pylon "<what and why>"   ask for a change to Pylon itself (its agent answers)
   pyl pylon …                                changing Pylon itself (only for its agents)
 
 Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
-the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3
-needs something first · 4 the page changed · 6 no answer yet · 64 wrong command or option · 77 not allowed.`;
+the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3 needs
+something first · 4 the page changed · 5 added, not working · 6 no answer yet · 64 wrong command · 77 not allowed.`;
 
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
@@ -422,8 +415,8 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
                                              n times. One command, not a click each
   pyl web <conn> type <ref|"field"> "<text>" [--clear] [--submit]
                                              --clear replaces what the field holds (code editors too);
-                                             --submit presses Enter after
-  pyl web <conn> type <ref> --file <path> [--clear]   long text (a policy, a script) from a file
+                                             --submit presses Enter after; --file <path> instead of
+                                             "<text>": long text (a policy, a script) from a file
   pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>), or set a date,
                                              a time, a slider
   pyl web <conn> upload <ref|"text"> <file> [<file>…]
@@ -451,14 +444,14 @@ The user's steps:
                                              numbered, and waits until they've done it. Use it instead
                                              of telling them in words; one page's steps at a time
 
-  pyl web <conn> pay --amount <39.00> --to '<who>' [--for '<what>'] [--currency USD] [--button <ref|"text">]
+  pyl web <conn> pay --amount <39.00> --to '<who>' [--what '<what for>'] [--currency USD] [--button <ref|"text">]
                                              pay at a checkout with one of the user's saved cards:
                                              they say yes on a card naming who and how much, and
                                              Pylon fills the card into the page (its secure frames
                                              too) and presses --button (the page's Pay). You never
                                              see the number; never ask for it or type one. Run it
                                              on the step that shows the card boxes, once. Quote
-                                             --to and --for in single quotes, so a "$" stays.
+                                             --to and --what in single quotes, so a "$" stays.
 
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
@@ -633,7 +626,7 @@ any other, in any workspace.
   pyl agents [list] [--json]                 every agent: its name, workspace, who it sits under, what
                                              it's for, and whether it's working
   pyl agents message <agent> "<text>" [--attach "<name>"|<path>]
-                                             write to an agent (its name or id). It gets the message
+                                             write to an agent (its name or id) or a task (its id). It gets the message
                                              with your name and sends its answer back the same way.
                                              --attach: what it's about, once for each: a design, note
                                              or sheet by its name (design:, note: or sheet: in front
@@ -681,8 +674,8 @@ by another agent, it works only in that agent's workspace.`,
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
   pyl tasks message <id> "<text>" [--attach "<name>"|<path>]
-                                             write to a task you started, or one that wrote to you (to an
-                                             agent: pyl agents message). From a task: it gets the message
+                                             the same as pyl agents message: a task you started or that
+                                             wrote to you, or an agent by name. From a task: it gets the message
                                              with your task's name and sends its answer back the same
                                              way (pyl tasks new from a task: its result comes back
                                              too). Messages to you come in as a turn of your task
@@ -779,9 +772,10 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
+  // designs: ask and all are for changes and reply, from before comments (still there, out of help).
+  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply', 'ask', 'all'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
-  browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header'],
+  browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'],
 };
 // Not checked: scripts' own words (run, call), Pylon's own (pylon, check-edits), and apps made here.
@@ -1257,7 +1251,9 @@ function makePylon(o) {
   // Pay at a checkout with one of the user's saved cards: the user says yes on a card naming who
   // is paid and how much; Pylon fills the card into the page and presses the pay button.
   async function payHere(conn, argv, who, ctx) {
-    const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to '<who is paid>' [--for '<what it is for>'] [--currency USD] [--button <ref|"text">]`;
+    const USAGE = `pyl web ${conn.id} pay --amount <39.00> --to '<who is paid>' [--what '<what it is for>'] [--currency USD] [--button <ref|"text">]`;
+    // --what (--for, as it was, still works: elsewhere --for names a connection).
+    if (valueOf(argv, '--what') !== undefined && valueOf(argv, '--for') === undefined) argv = argv.map((a) => (a === '--what' ? '--for' : a));
     const amount = Number(String(valueOf(argv, '--amount') || '').replace(/[^0-9.]/g, ''));
     const to = valueOf(argv, '--to') || '';
     if (!(amount > 0) || !to) throw new Error(USAGE);
@@ -1265,9 +1261,9 @@ function makePylon(o) {
     // In double quotes the agent's shell drops "$1" and "$39" before Pylon sees them: "($1/mo, then $39/mo)"
     // arrives as "(/mo, then /mo)". Don't put that in front of the user; ask for it again.
     const lost = (t) => /(^|[\s(])\/\s?(mo|month|yr|year|wk|week|day)\b/i.test(t) || /\(\s*\)/.test(t) || /\b(for|then|at|from|only|just|of|is)\s{2,}\S/i.test(t);
-    for (const k of ['--to', '--for']) {
+    for (const k of ['--to', '--for']) { // (--what is --for by now)
       const t = valueOf(argv, k) || '';
-      if (t && lost(t)) return { out: `The ${k} text reads "${t}": a price in it was dropped by your shell, which reads $1 or $39 inside double quotes as a variable. Run it again with that text in single quotes, as in --for 'Basic plan ($1/mo for 3 months, then $39/mo)'.`, code: 2 };
+      if (t && lost(t)) return { out: `The ${k} text reads "${t}": a price in it was dropped by your shell, which reads $1 or $39 inside double quotes as a variable. Run it again with that text in single quotes, as in --what 'Basic plan ($1/mo for 3 months, then $39/mo)'.`, code: 2 };
     }
     const tab = await ensureWebTab(conn);
     const button = valueOf(argv, '--button');
@@ -3043,6 +3039,8 @@ function makePylon(o) {
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
       const t = agentBy(argv[1]);
+      // A task's id (one you started, or that wrote to you): the same as pyl tasks message.
+      if (!t && /^t[0-9a-f]{8}$/.test(argv[1] || '')) return tasksCmd(argv, who, ctx);
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
@@ -3146,9 +3144,9 @@ function makePylon(o) {
       const me = ctx.task && conns.task(ctx.task);
       const wroteMe = (id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id);
       const t = toPylon ? o.pylonAgent() : seen.find((x) => x.id === argv[1])
-        || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || null;
+        || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
-      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks status lists them.` : 'Say which task: pyl tasks message <id> "<text>"', code: 64 };
+      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl tasks message <task id or agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl tasks message ${t.id} "<text>"`, code: 64 };
