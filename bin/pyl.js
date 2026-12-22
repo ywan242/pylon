@@ -141,7 +141,7 @@ async function runWith(body, r, cmd, capture) {
   if (capture) { current = null; return { code, out }; }
   process.exit(code);
 }
-// pyl run … --until "<text>" [--every 30s] [--for 2h]: the same run again until its output has the
+// pyl run … --until "<text>" [--every 30s] [--for 9m]: the same run again until its output has the
 // text, instead of a shell loop with sleep. Only pyl's own words count (before a lone --).
 const ms = (v) => { const m = /^(\d+(?:\.\d+)?)\s*(s|m|h)?$/.exec(String(v || '').trim()); return m ? Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5 }[m[2] || 's'] : 0; };
 function takeUntil(argv) {
@@ -154,7 +154,7 @@ function takeUntil(argv) {
   }
   if (o.until === undefined) return null;
   if ((o.every && !ms(o.every)) || (o.for && !ms(o.for))) { process.stderr.write('--every and --for take a time: 30s, 5m, 2h\n'); process.exit(64); }
-  return { until: o.until, every: Math.max(5000, ms(o.every) || 30000), for: Math.min(12 * 36e5, ms(o.for) || 2 * 36e5), argv: keep.concat(tail) };
+  return { until: o.until, every: Math.max(5000, ms(o.every) || 30000), for: Math.min(12 * 36e5, ms(o.for) || 9 * 6e4), argv: keep.concat(tail) };
 }
 let current = null; // --until: the run going now
 async function runUntil(u, body) {

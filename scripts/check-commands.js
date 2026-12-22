@@ -45,4 +45,25 @@ for (const k of Object.keys(AREA_HELP)) {
 if (HELP.split('\n').length > 45) problems.push(`pyl help is ${HELP.split('\n').length} lines: keep the map short and put details in an area's help`);
 if (!commandList().length) problems.push('commandList() found no commands in HELP');
 
+// What Pylon itself tells agents (their instructions, the lines it adds to messages, its answers)
+// names only the commands of now: an older spelling or a refused option there becomes every
+// agent's habit (pyl tasks message was used 389 times because Pylon's own message line said it).
+const { optionSlip } = require('../src/pylon');
+const OLD = [[/^tasks (message|msg|reply|say)\b/, 'pyl agents message'], [/^(about|call|triggers?|on)\b/, 'its current form (pyl help)']];
+const said = (s) => [...s.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|“([^”]*)”|(\S+)/g)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/^\[|\]$/g, ''));
+for (const f of ['main.js', 'pylon.js', 'crew.js', 'hooks.js', 'apps-main.js', 'things.js', 'handover.js', 'assistant.js']) {
+  const p = path.join(__dirname, '../src', f);
+  if (!fs.existsSync(p)) continue;
+  fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) => {
+    if (/^\s*\/\//.test(line)) return; // a comment isn't said to anyone
+    for (const m of line.matchAll(/(?:^|[\s`'"(:])pyl ([a-z][a-z-]*(?: [^\n`'"|;)\\]*)?)/g)) {
+      if (/^[a-z-]+[?(\\[]/.test(m[1]) || /\$\{/.test(m[1].split(' ')[0])) continue; // a pattern that reads commands, or a name filled in
+      const old = OLD.find(([re]) => re.test(m[1]));
+      if (old) problems.push(`src/${f}:${i + 1} tells agents “pyl ${m[1].slice(0, 40)}”: say ${old[1]}`);
+      const slip = optionSlip(said(m[1]));
+      if (slip) problems.push(`src/${f}:${i + 1} tells agents “pyl ${m[1].slice(0, 50)}”, which pyl refuses: ${slip.split('.')[0]}`);
+    }
+  });
+}
+
 if (problems.length) { console.error([...new Set(problems)].join('\n')); process.exit(1); }

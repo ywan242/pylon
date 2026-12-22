@@ -426,7 +426,7 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
   pyl web <conn> scroll [down|up|<ref>]
   pyl web <conn> screenshot [--full] [--out <file>]
                                              saves a PNG and prints its path: read that file to see it
-  pyl web <conn> wait <seconds|"text">
+  pyl web <conn> wait "<text>"               until that text is on the page (not a set time)
   pyl web <conn> back | forward | reload     (these and open: --leave leaves unsaved changes behind)
 
 The page's own API calls:
@@ -517,10 +517,11 @@ sees a cookie, token or key.
                                                POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
                                              Reads go straight through; the first change asks the user
                                              once for the whole run; deletes, payments and sends each time.
-  pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 2h]
+  pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 9m]
                                              the same run again until its output has the text (a pod
                                              that's up, a job that's done): no shell loop or sleep.
-                                             Prints that run's output; exit 1 if it never came.
+                                             Prints that run's output; exit 1 if it never came. 9
+                                             minutes fits one command; longer: pyl hooks add.
                                              A script's own --until/--every/--for go after a lone --
   pyl run <conn>                             the connection's functions: scripts kept for it
   pyl run <conn> <function> [args…]          run one (from its functions/ folder); a function by

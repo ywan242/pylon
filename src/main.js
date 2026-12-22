@@ -3692,7 +3692,7 @@ function runInTaskTerm(task, cmd) {
 // A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
 const TASK_SYSTEM = [
   'You are working through the user\'s pylon, which keeps their sign-ins for websites, APIs and SSH hosts. You use them',
-  'only through the `pyl` command; run `pyl help` for the map, and `pyl <area> help` (pyl web help, pyl run help…) for the part you need. You never see or type passwords, tokens or one-time codes: Pylon',
+  'only through the `pyl` command; run `pyl help` for the map, `pyl <area> help` (pyl web help, pyl run help…) for the part you need, and `pyl help <words>` to search them all. You never see or type passwords, tokens or one-time codes: Pylon',
   'signs in, and when it needs the user (to sign in, or to approve something) your command waits and then carries on by itself.',
   'Before using a connection, read its memo: `pyl memo <connection>`. It has what to know first, a map of where things are,',
   'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
@@ -3790,7 +3790,7 @@ const TASK_SYSTEM = [
   'say what you picked in your answer. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
   'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
-  'A secret a page shows once (a new password, an API token, an AWS secret access key) goes in with `pyl web <conn> save-secret <ref> --as … --for <conn>`',
+  'A secret a page shows once (a new password, an API token, an AWS secret access key) goes in with `pyl web <conn> save-secret <ref|"its label"> --as … --for <conn>`',
   '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
   'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
   'when it is in the vault; else the user adds it on the server\'s page.',
