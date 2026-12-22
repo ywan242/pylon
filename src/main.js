@@ -2893,7 +2893,7 @@ function claudeDefaultModel() {
   const a = claudeAlias(cs.model);
   return a ? a + (/\[1m\]/i.test(cs.model) ? '[1m]' : '') : '';
 }
-// Keeps the coding agents current, every hour, when none of its tasks has done anything for 15
+// Keeps the coding agents current, every hour, when none of its tasks has done anything for 5
 // minutes (an update replaces the program a starting task would run): a newer agent offers the
 // newest models (an older Claude Code takes "fable" to an older Fable). When Claude Code changed,
 // it's asked again what each name means, one name at a time (each ask starts it), so a new model
@@ -2903,7 +2903,7 @@ async function updateAgents() {
   for (const id of ['claude', 'codex', 'antigravity']) {
     if (Date.now() - setup.lastUpdated(id) < 50 * 60 * 1000) continue;
     if ([...taskRunners.entries()].some(([tid, r]) => r.busy && ((conns.task(tid) || {}).agent || 'claude') === id)) continue;
-    if (conns.tasks.some((t) => (t.agent || 'claude') === id && Date.now() - (t.updated || 0) < 15 * 60 * 1000)) continue;
+    if (conns.tasks.some((t) => (t.agent || 'claude') === id && Date.now() - (t.updated || 0) < 5 * 60 * 1000)) continue;
     const r = await setup.update(id).catch(() => null);
     if (r && r.changed) {
       if (id === 'claude') { claudeResolved(); for (const k of Object.keys(claudeNames.v)) delete claudeNames.v[k]; found4agents(); reprobeClaude(); }
