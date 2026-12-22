@@ -132,7 +132,8 @@ class Connections extends EventEmitter {
     this.stepsDir = path.join(dir, 'agents');
     this.stepsSaid = new Map(); // agent id → its list of steps as last written (a step added or changed makes a new list)
     for (const t of this.tasks) {
-      if (t.kind !== 'agent' || Array.isArray(t.steps)) continue;
+      // (Any task may have its steps there, for a Pylon that keeps them all so.)
+      if (Array.isArray(t.steps)) continue;
       t.steps = KEEP.readJson(this.stepsFile(t.id), [], KEEP.isList);
       this.stepsSaid.set(t.id, t.steps);
     }
@@ -188,14 +189,14 @@ class Connections extends EventEmitter {
     if (!this.tasksT) return;
     clearTimeout(this.tasksT); this.tasksT = null;
     this.trimTasks();
-    this.wrote = 0; // bytes, for Pylon's meter
+    this.wrote = 0; this.wroteSteps = 0; // bytes, for Pylon's meter: all, and agents' steps
     for (const t of this.tasks) {
       if (t.kind !== 'agent') continue;
       const said = t.steps || [];
       if (this.stepsSaid.get(t.id) === said) continue;
       fs.mkdirSync(this.stepsDir, { recursive: true });
       const body = JSON.stringify(said);
-      this.wrote += body.length;
+      this.wrote += body.length; this.wroteSteps += body.length;
       KEEP.write(this.stepsFile(t.id), body, { mode: 0o600 });
       this.stepsSaid.set(t.id, said);
     }
