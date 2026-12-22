@@ -527,7 +527,8 @@ sees a cookie, token or key.
   pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 2h]
                                              the same run again until its output has the text (a pod
                                              that's up, a job that's done): no shell loop or sleep.
-                                             Prints that run's output; exit 1 if it never came
+                                             Prints that run's output; exit 1 if it never came.
+                                             A script's own --until/--every/--for go after a lone --
   pyl run <conn>                             the connection's functions: scripts kept for it
   pyl run <conn> <function> [args…]          run one (from its functions/ folder); a function by
                                              that name wins over a command of the same name
@@ -1414,11 +1415,16 @@ function makePylon(o) {
     if (!target) return { out: 'pyl web <conn> click "<words>" --until-gone', code: 64 };
     if (/^ref_\d+$/.test(target)) return { out: `Say it by its words (click "Load more" --until-gone): a ref goes stale as the page changes.`, code: 64 };
     const want = target.trim().toLowerCase();
+    // Its label exactly, when one has it ("Load more", not the "Load more replies" in each item).
+    const labels = async () => {
+      if (tab.wc.isDestroyed()) return [];
+      const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }).catch(() => null));
+      return String(found || '').split('\n').filter((x) => /\[ref_\d+\]/.test(x)).map((x) => ({ x, name: ((/^-\s+\S+\s+"([^"]*)"/.exec(x.trim()) || [])[1] || '').trim().toLowerCase() }));
+    };
+    const exact = (await labels()).some((e) => e.name === want);
     // 'on' (there and enabled), 'off' (there, disabled: still loading) or '' (not there).
     const state = async () => {
-      if (tab.wc.isDestroyed()) return '';
-      const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }).catch(() => null));
-      const ls = String(found || '').split('\n').filter((x) => /\[ref_\d+\]/.test(x) && ((/^-\s+\S+\s+"([^"]*)"/.exec(x.trim()) || [])[1] || '').trim().toLowerCase().includes(want));
+      const ls = (await labels()).filter((e) => (exact ? e.name === want : e.name.includes(want))).map((e) => e.x);
       return ls.some((x) => !/\[disabled/.test(x)) ? 'on' : ls.length ? 'off' : '';
     };
     let n = 0, end = '';

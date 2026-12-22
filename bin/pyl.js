@@ -129,13 +129,16 @@ async function runWith(body, r, cmd, capture) {
   const child = spawn(cmd[0], cmd.slice(1), { stdio: capture ? ['inherit', 'pipe', 'pipe'] : 'inherit', env: Object.assign({}, process.env, r.run.env) });
   let out = '';
   if (capture) for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-200000); });
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  // A stop (Ctrl-C, a tool's timeout) is passed on to it. Under --until, runUntil's own handlers do
+  // that, once, and end the whole loop.
+  if (capture) current = child;
+  else for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   const code = await new Promise((resolve) => {
     child.on('error', (e) => { process.stderr.write(`pyl: couldn’t start ${cmd[0]}: ${e.message}\n`); resolve(127); });
     child.on('exit', (c, sig) => resolve(typeof c === 'number' ? c : sig ? 128 + (os.constants.signals[sig] || 1) : 1));
   });
   try { await post(Object.assign({}, body, { argv: ['run-end', r.run.key, String(code)] })); } catch (e) { /* the key runs out by itself */ }
-  if (capture) return { code, out };
+  if (capture) { current = null; return { code, out }; }
   process.exit(code);
 }
 // pyl run … --until "<text>" [--every 30s] [--for 2h]: the same run again until its output has the
@@ -153,8 +156,10 @@ function takeUntil(argv) {
   if ((o.every && !ms(o.every)) || (o.for && !ms(o.for))) { process.stderr.write('--every and --for take a time: 30s, 5m, 2h\n'); process.exit(64); }
   return { until: o.until, every: Math.max(5000, ms(o.every) || 30000), for: Math.min(12 * 36e5, ms(o.for) || 2 * 36e5), argv: keep.concat(tail) };
 }
+let current = null; // --until: the run going now
 async function runUntil(u, body) {
   const started = Date.now();
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (current) current.kill(sig); process.exit(128 + (os.constants.signals[sig] || 1)); });
   for (let n = 1; ; n++) {
     const r = await runScript(u.argv, Object.assign({}, body), true);
     if (r === false) { process.stderr.write('--until is for a run: pyl run <conn> <function|script> --until "<text>"\n'); process.exit(64); }
