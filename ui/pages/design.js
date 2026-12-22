@@ -404,7 +404,7 @@ document.addEventListener('click', async (e) => {
   const a = t.closest('[data-act]');
   if (!a) return;
   const act = a.dataset.act;
-  if (act === 'all') { if (S.d && S.d.conn) call('open-conn', S.d.conn); }
+  if (act === 'all') { call('open-list', 'designs'); }
   else if (act === 'list') window.ui.menu(a, S.d.boards.map((b) => ({ label: b.title, run: () => goBoard(b.id) })), { className: 'dlist' });
 });
 document.addEventListener('keydown', (e) => {

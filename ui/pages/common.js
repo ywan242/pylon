@@ -198,9 +198,9 @@ const PB_ICON = {
   more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
 };
 const PB_APP = { note: 'notes', design: 'designs', dashboard: 'dashboards', file: 'files' }[location.host] || location.host;
-// o: { back: true, title, count, meta, comment: true, more: true, extra: '<html before Comment>' }
+// o: { back: true, app (whose icon, when not the page's), title, count, meta, comment: true, more: true, extra: '<html before Comment>' }
 function pageBar(o) {
-  return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<img class="appi" src="app-${PB_APP}.svg" alt="" draggable="false"><h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`
+  return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<img class="appi" src="app-${o.app || PB_APP}.svg" alt="" draggable="false"><h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`
     + (o.comment === false ? '' : `<button class="ui-button quiet cbtn" id="comment" aria-pressed="false">${PB_ICON.comment}<span>Comment</span>${o.kbd === false ? '' : '<span class="ui-kbd">C</span>'}</button>`)
     + (o.more === false ? '' : `<button class="ui-button ui-icon-button quiet" id="pbMore" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${PB_ICON.more}</button>`) + '</header>';
 }
@@ -232,5 +232,11 @@ const KIND_ICON = {
   picture: kindIcon('file', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>'),
   doc: kindIcon('file', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'),
 };
+// An app's list in its page (#main): the bar, and under it what scrolls, kept where it was when it's drawn again.
+function putList(bar, html) {
+  const was = document.querySelector('#main > .ilist'), top = was ? was.scrollTop : 0;
+  $('main').innerHTML = `${bar}<div class="ilist">${html}</div>`;
+  if (top) document.querySelector('#main > .ilist').scrollTop = top;
+}
 // Nothing here yet, in every app: a gray icon, a title, one line.
 const emptyState = (icon, title, line) => `<div class="ui-empty">${icon}<h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ''}</div>`;

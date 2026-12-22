@@ -3,7 +3,7 @@
 .faint { color: var(--text-faint); } .dim { color: var(--text-dim); }
 
 /* The list */
-.notespage main { display: flex; flex-direction: column; min-height: 100vh; }
+.notespage main { display: flex; flex-direction: column; height: 100vh; }
 
 /* A note */
 .notepage { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }

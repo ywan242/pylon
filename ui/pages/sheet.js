@@ -7,7 +7,7 @@
 // scroller as big as the sheet, so scrolling is the browser's own; the layer draws the frozen
 // rows/columns and the rest in four parts. Typing goes to one textarea that is also the editor.
 /* global call, esc, toast, whoColor, api */
-const SE_RH = 24, SE_HH = 24, SE_W = 100;
+const SE_RH = 28, SE_HH = 24, SE_W = 100;
 const SE_KEY = 16384;
 const seCol = (c) => { let s = ''; c++; while (c) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
 const seColIdx = (s) => { let n = 0; for (const ch of String(s).toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
@@ -114,7 +114,9 @@ function mountSheet(root, opt) {
     const gx = px - RW, gy = py - SE_HH;
     const c = gx < fw() ? colAt(Math.max(0, gx)) : colAt(gx + scroll.scrollLeft);
     const r = gy < fh() ? Math.max(0, Math.floor(gy / SE_RH)) : Math.floor((gy + scroll.scrollTop) / SE_RH);
-    return { r: Math.max(0, r), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW };
+    // Past the grid's end (plain: it stops a row and a column after what's in it): its last cell.
+    const out = PLAIN && (r > E.rows - 1 || gx + (gx < fw() ? 0 : scroll.scrollLeft) > E.cx[E.cols]);
+    return { r: Math.max(0, PLAIN ? Math.min(r, E.rows - 1) : r), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW, out };
   }
   function sizeSpace() {
     const need = PLAIN ? Math.max(E.maxR + 2, E.act.r + 1, 2) : Math.max(E.maxR + 60, Math.ceil((scroll.scrollTop + scroll.clientHeight) / SE_RH) + 40, 100);
@@ -177,7 +179,8 @@ function mountSheet(root, opt) {
     const W = scroll.clientWidth, H = scroll.clientHeight;
     const sl = scroll.scrollLeft, st = scroll.scrollTop;
     const FW = fw(), FH = fh();
-    const pyl = W - RW, gh = H - SE_HH;
+    // Where the grid ends when it's smaller than the view: no lines after it.
+    const pyl = Math.min(W - RW, E.cx[E.cols] - sl), gh = Math.min(H - SE_HH, E.rows * SE_RH - st);
     const place = (el, x, y, w, h) => { el.style.cssText = `left:${x}px;top:${y}px;width:${Math.max(0, w)}px;height:${Math.max(0, h)}px`; };
     place(Q[11], RW, SE_HH, FW, FH); place(Q[12], RW + FW, SE_HH, pyl - FW, FH);
     place(Q[21], RW, SE_HH + FH, FW, gh - FH); place(Q[22], RW + FW, SE_HH + FH, pyl - FW, gh - FH);
@@ -194,16 +197,17 @@ function mountSheet(root, opt) {
     for (let c = 0; c < E.freeze.c; c++) ch += colH(c, RW + X(c));
     for (let c = cFirst; c <= cLast; c++) ch += colH(c, RW + X(c) - sl);
     chEl.innerHTML = ch;
-    chEl.style.width = W + 'px';
+    chEl.style.width = RW + pyl + 'px';
     let rh = '';
     const rowH = (r, y) => `<div class="h${r >= s.r1 && r <= s.r2 ? ' on' : ''}${s.c1 === 0 && s.c2 >= E.cols - 1 && r >= s.r1 && r <= s.r2 ? ' all' : ''}" style="top:${y}px;width:${RW}px">${r + 1}</div>`;
     for (let r = 0; r < E.freeze.r; r++) rh += rowH(r, SE_HH + r * SE_RH);
     for (let r = rFirst; r <= rLast; r++) rh += rowH(r, SE_HH + r * SE_RH - st);
     rhEl.innerHTML = rh;
-    rhEl.style.height = H + 'px';
+    rhEl.style.height = SE_HH + gh + 'px';
     rhEl.style.width = RW + 'px';
     corner.style.width = RW + 'px';
     // Lines under frozen rows / beside frozen columns.
+    view.style.setProperty('--gw', RW + pyl + 'px'); view.style.setProperty('--gh', SE_HH + gh + 'px');
     view.style.setProperty('--fx', E.freeze.c ? RW + FW + 'px' : '-10px');
     view.style.setProperty('--fy', E.freeze.r ? SE_HH + FH + 'px' : '-10px');
     drawSel();
@@ -945,7 +949,7 @@ function mountSheet(root, opt) {
     const v = view.getBoundingClientRect();
     if (x < v.left || y < v.top || x > v.right || y > v.bottom) return null;
     const h = hit(x - v.left, y - v.top);
-    if (h.inCh || h.inRh) return null;
+    if (h.inCh || h.inRh || h.out) return null;
     const first = E.info && E.info.sheets && E.info.sheets[0] && E.info.sheets[0].name;
     const id = (E.sheet && E.sheet !== first ? E.sheet + '!' : '') + seAddr(h.r, h.c);
     let p = pins.get(id);

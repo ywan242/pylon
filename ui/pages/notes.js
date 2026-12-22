@@ -16,8 +16,9 @@ function render() {
   const row = (n) => appRow({ attrs: `data-rel="${esc(n.rel)}" data-part="${esc(n.rel)}" data-label="${esc(`Note “${n.title}”, ${n.rel}`)}"`, name: n.title, badge: shareBadge(n.share), line: (q && N.hitsFor === q && !n.snippet.toLowerCase().includes(q) && N.hits.get(n.rel)) || n.snippet || 'Empty', end: esc(whenAt(n.at)) });
   const folders = [...new Set(shown.map((n) => n.folder))].sort((x, y) => x.localeCompare(y));
   const none = !N.notes.length;
-  let h = pageBar({ title: 'Notes', count: N.notes.length || '', comment: !none, more: !none, extra: long ? pbSearch(N.q, 'Search notes') : '' });
-  if (none) h += emptyState(KIND_ICON.note, 'No notes yet', 'Ask any agent to write one.');
+  const bar = pageBar({ title: 'Notes', count: N.notes.length || '', comment: !none, more: !none, extra: long ? pbSearch(N.q, 'Search notes') : '' });
+  let h = '';
+  if (none) h = emptyState(KIND_ICON.note, 'No notes yet', 'Ask any agent to write one.');
   else {
     h += '<div class="icol">';
     for (const f of folders.filter((x) => x === '').concat(folders.filter((x) => x !== ''))) h += (f ? `<div class="ihead">${esc(f)}</div>` : '') + `<div class="irows">${shown.filter((n) => n.folder === f).map(row).join('')}</div>`;
@@ -26,7 +27,7 @@ function render() {
   }
   const had = document.activeElement && document.activeElement.id === 'q';
   const pos = had ? document.activeElement.selectionStart : 0;
-  $('main').innerHTML = h;
+  putList(bar, h);
   if (had) { const i = $('q'); i.focus(); i.setSelectionRange(pos, pos); }
   if (C) C.get();
 }

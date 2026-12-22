@@ -154,7 +154,7 @@ function chrome() {
 // The name is in the bar only when its heading isn't on screen (or it has none).
 function titled() {
   const h = doc.querySelector(':scope > h1');
-  document.body.classList.toggle('titled', !!h && !!h.textContent.trim() && h.getBoundingClientRect().bottom > $('scroll').getBoundingClientRect().top + 4);
+  document.body.classList.toggle('titled', !!h && !!h.textContent.trim() && h.getBoundingClientRect().bottom > $('scroll').getBoundingClientRect().top + 4 && h.getBoundingClientRect().top < $('scroll').getBoundingClientRect().bottom - 4);
 }
 $('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
@@ -319,7 +319,7 @@ function check() {
 
 // The bar: back to the list, and … (Comment is pylonPageComments').
 document.addEventListener('click', async (e) => {
-  if (e.target.closest('#pbBack')) { call('open-conn', 'notes'); return; }
+  if (e.target.closest('#pbBack')) { call('open-list', 'notes'); return; }
   const m = e.target.closest('#pbMore');
   if (!m) return;
   const items = MORE(), p = await pinChoice('note', REL);

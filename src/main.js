@@ -930,21 +930,23 @@ function sheetAbout(file) {
   readSheets();
   return was || null;
 }
+const sheetSays = (file) => { const x = sheetAbout(file); return x ? x.text || (x.read ? 'Empty' : '') : ''; };
 async function readSheets() {
   if (sheetReading || !sheetLine.length) return;
   sheetReading = true;
   let told = false;
   while (sheetLine.length) {
     const file = sheetLine[0];
-    let text = '', at = 0;
+    let text = '', at = 0, read = false;
     try {
       at = fs.statSync(file).mtimeMs;
       const b = new SH.Book(file);
       await SH.load(b);
       const sh = b.sheets[0], row = sh ? (SH.textRows(b, sh).find((r) => r.some((v) => String(v === null || v === undefined ? '' : v).trim())) || []) : [];
       text = row.map((v) => String(v === null || v === undefined ? '' : v).trim()).filter(Boolean).slice(0, 8).join(', ').slice(0, 160);
+      read = true;
     } catch (e) { /* locked, or not readable: without words */ }
-    if (at) { sheetWords.set(file, { at, text }); told = told || !!text; }
+    if (at) { sheetWords.set(file, { at, text, read }); told = told || read; }
     sheetLine.shift();
   }
   sheetReading = false;
@@ -8364,7 +8366,7 @@ async function pageCommand(t, cmd, arg) {
       } catch (e) { /* none */ }
       return g;
     }
-    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { about: x.here ? (sheetAbout(x.file) || {}).text || '' : '', share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { about: x.here ? sheetSays(x.file) : '', share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
     case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
     case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
     case 'sheet-open': {
@@ -8773,6 +8775,12 @@ async function pageCommand(t, cmd, arg) {
     case 'setup-state': return setupState();
     case 'memos': return conns.list().map((c) => { const m = conns.memoParts(c.id); return Object.assign({ id: c.id, name: c.name, kind: c.kind, before: m.before.length, functions: m.functions.length, pitfalls: m.pitfalls.length }, look(c)); });
     case 'open-conn': showSource(String(a)); return true;
+    // Back, from a note, a sheet, a design or a dashboard: its app's list (open-conn gives the app's last tab: this one).
+    case 'open-list': {
+      const app = String(a), c = conns.list().find((x) => x.kind === 'app' && x.app === app), l = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === app && !pageWs(x));
+      if (l) tabs.select(l.id); else if (c) openConn(c.id);
+      return true;
+    }
     case 'open-task': openTask(String(a)); return true;
     case 'vault-list': {
       if (!vault.available()) return { available: false, items: [] };

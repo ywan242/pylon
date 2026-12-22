@@ -39,7 +39,7 @@
 .se-space { position: relative; }
 .se-view { position: sticky; left: 0; top: 0; overflow: hidden; outline: none; cursor: cell; user-select: none; -webkit-user-select: none; }
 .se-q { position: absolute; overflow: hidden; }
-.se-q .c { position: absolute; height: 24px; line-height: 23px; padding: 0 6px; white-space: pre; overflow: hidden; text-overflow: clip; font-size: var(--t-base); color: var(--text); font-variant-numeric: tabular-nums; }
+.se-q .c { position: absolute; height: 28px; line-height: 27px; padding: 0 8px; white-space: pre; overflow: hidden; text-overflow: clip; font-size: var(--t-base); color: var(--text); font-variant-numeric: tabular-nums; }
 .se-q .c.a-right { text-align: right; } .se-q .c.a-center { text-align: center; }
 .se-q .c.b { font-weight: 600; } .se-q .c.i { font-style: italic; } .se-q .c.u { text-decoration: underline; } .se-q .c.x { text-decoration: line-through; }
 .se-q .c.wrap { white-space: normal; line-height: 15px; padding-top: 4px; word-break: break-word; }
@@ -47,7 +47,7 @@
 /* A cell someone else just changed flashes once (ui-flash in system.css). */
 .se-q .c.flash { animation: ui-flash 600ms var(--ease-out); }
 /* Lines: drawn as the parts' backgrounds, so they cost nothing per cell. */
-.se-q { background-color: var(--bg); background-image: linear-gradient(to bottom, transparent 23px, var(--grid) 23px); background-size: 100% 24px; }
+.se-q { background-color: var(--bg); background-image: linear-gradient(to bottom, transparent 27px, var(--grid) 27px); background-size: 100% 28px; }
 .se-q .vl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
 .se-q .c { z-index: 1; }
 .se-ch, .se-rh, .se-corner { position: absolute; background: var(--head); z-index: 2; overflow: hidden; }
@@ -56,15 +56,15 @@
 .se-corner { left: 0; top: 0; height: 24px; z-index: 3; box-shadow: inset -1px -1px 0 var(--headline); }
 .se-ch .h, .se-rh .h { position: absolute; font-size: var(--t-xs); font-weight: var(--w-label); color: var(--text-faint); text-align: center; font-variant-numeric: tabular-nums; }
 .se-ch .h { top: 0; height: 24px; line-height: 24px; box-shadow: inset -1px 0 0 var(--headline); }
-.se-rh .h { left: 0; height: 24px; line-height: 24px; box-shadow: inset 0 -1px 0 var(--headline); }
+.se-rh .h { left: 0; height: 28px; line-height: 28px; box-shadow: inset 0 -1px 0 var(--headline); }
 .se-ch .h.on, .se-rh .h.on { background: var(--accent-soft); color: var(--accent-text); }
 .se-ch .h.all, .se-rh .h.all { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
 .se-ch .h.on { box-shadow: inset -1px 0 0 var(--headline), inset 0 -2px 0 var(--accent); }
 .se-rh .h.on { box-shadow: inset 0 -1px 0 var(--headline), inset -2px 0 0 var(--accent); }
 .se-ch .rz { position: absolute; right: -4px; top: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 1; }
 .se-view::before, .se-view::after { content: ''; position: absolute; z-index: 2; background: var(--text-off); pointer-events: none; }
-.se-view::before { left: var(--fx); top: 0; bottom: 0; width: 2px; margin-left: -1px; }
-.se-view::after { top: var(--fy); left: 0; right: 0; height: 2px; margin-top: -1px; }
+.se-view::before { left: var(--fx); top: 0; height: var(--gh); width: 2px; margin-left: -1px; }
+.se-view::after { top: var(--fy); left: 0; width: var(--gw); height: 2px; margin-top: -1px; }
 .se-selL { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .se-range { position: absolute; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--sel-line); }
 .se-act { position: absolute; box-shadow: inset 0 0 0 2px var(--accent); border-radius: 1px; }
@@ -73,7 +73,7 @@
 /* While typing a formula: the range it points at, and a find's hit. */
 .se-refbox { position: absolute; box-shadow: inset 0 0 0 2px var(--c-teal); background: color-mix(in srgb, var(--c-teal) 10%, transparent); }
 .se-findbox { position: absolute; box-shadow: inset 0 0 0 2px var(--c-yellow); }
-.se-ed { position: absolute; z-index: 4; margin: 0; padding: 3px 6px 0; border: 0; outline: none; resize: none; overflow: hidden; background: var(--bg); color: var(--text); font: var(--t-base)/18px var(--font); font-variant-numeric: tabular-nums;
+.se-ed { position: absolute; z-index: 4; margin: 0; padding: 5px 8px 0; border: 0; outline: none; resize: none; overflow: hidden; background: var(--bg); color: var(--text); font: var(--t-base)/18px var(--font); font-variant-numeric: tabular-nums;
   opacity: 0; pointer-events: none; caret-color: transparent; white-space: pre; }
 .se-ed.on { opacity: 1; pointer-events: auto; caret-color: auto; box-shadow: 0 0 0 2px var(--accent), var(--e-2); border-radius: 1px; white-space: pre-wrap; }
 .se-ed:focus-visible { outline: none; }
@@ -102,14 +102,15 @@
 @keyframes semark { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .se-mark { animation: none; } }
 
-/* Plain (the Sheets app): no toolbar, formula box or "+"; the picked cell's formula in one line at the
-   foot, the sheet's tabs at its right. */
+/* Plain (as Sheets shows it): no toolbar, formula box or "+"; white heads, and at the foot the sheet's
+   tabs, then at the right the picked cell and what's in it. */
+.se.plain { --head: var(--bg); --headline: var(--line); }
 .se.plain .se-tool, .se.plain .se-fx, .se.plain .se-add { display: none; }
 .se-fline { display: none; }
-.se.plain .se-fline { display: flex; align-items: baseline; gap: var(--s-3); flex: 1; min-width: 0; padding-left: var(--s-2); font: var(--t-sm) var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden; }
-.se.plain .se-fref { font-weight: 500; color: var(--text-faint); flex: none; }
-.se.plain .se-fval { overflow: hidden; text-overflow: ellipsis; }
-.se.plain .se-foot > .grow { display: none; }
+.se.plain .se-foot { height: 36px; padding: 0 var(--s-3) 0 var(--s-2); }
+.se.plain .se-fline { order: 3; display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 60%; margin-left: var(--s-2); font-size: var(--t-sm); color: var(--text); white-space: nowrap; overflow: hidden; }
+.se.plain .se-fref { font-weight: 400; color: var(--text-dim); flex: none; }
+.se.plain .se-fval { font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; }
+.se.plain .se-tabs { flex: 0 1 auto; }
 .se.plain .se-stat { order: 2; }
-.se.plain .se-tabs { order: 3; }
 .se-pin { position: absolute; pointer-events: none; }
