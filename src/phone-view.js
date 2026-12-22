@@ -96,13 +96,16 @@ async function sheetFile(file) { const b = new Book(file); await load(b); b.reca
 
 // x: { kind: 'design', store, item, board } | { kind: 'note', store, item } | { kind: 'sheet', store, item } | { kind: 'file', file, root, name }
 // part: the artboard, page or tab; want: rows. o: { csp(html), partition, copy(x, fn) → fn with a copy of the file, checked, lend(data) → an address for a PDF, unlend(address), picture(file) → a data URL }
+// An artboard that moves: its page goes too, and the phone plays it over the picture.
+const MOVES = /@(-webkit-)?keyframes\b|<animate|data:image\/gif/i, PLAYED = 4e6;
+const playing = (html) => (html.length <= PLAYED && MOVES.test(html) && !/http-equiv\s*=\s*["']?\s*refresh/i.test(html) ? html : ''); // (one that goes elsewhere would leave it empty)
 async function view(x, part, want, o) {
   part = Math.max(0, part | 0);
   if (x.kind === 'design') {
     const m = x.store.meta(x.item), n = m.boards.length;
     if (!n) throw new Error('It has no artboards yet.');
     const at = x.board ? Math.max(0, m.boards.findIndex((b) => b.id === x.board)) : Math.min(part, n - 1), b = m.boards[at];
-    return { v: 'pic', name: m.title, type: 'Design', part: at, parts: n, label: b.title, src: await artboard(x.store, x.item, b, o.csp) };
+    return { v: 'pic', name: m.title, type: 'Design', part: at, parts: n, label: b.title, w: b.w, src: await artboard(x.store, x.item, b, o.csp), live: playing(x.store.shown(x.item, b.id)) };
   }
   if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text) }; }
   if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
@@ -111,7 +114,7 @@ async function view(x, part, want, o) {
     const size = fs.statSync(f).size, head = Object.assign(file, { size });
     try {
       if (ext === 'pdf') return Object.assign({ v: 'pic', label: '' }, head, await pdfPage(o, f, `${x.file}|${crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')}`, part));
-      if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) { const src = o.picture(f); if (src) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src }, head, { type: 'Picture' }); }
+      if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) { const src = ext === 'gif' && size < 8e6 ? 'data:image/gif;base64,' + fs.readFileSync(f).toString('base64') : o.picture(f); if (src) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src }, head, { type: 'Picture' }); }
       if (ext === 'md') return Object.assign({ v: 'text', html: reading(fs.readFileSync(f, 'utf8')) }, head);
       if (PLAIN.has(ext) && size < 5e6) { const t = fs.readFileSync(f, 'utf8'); return Object.assign({ v: 'text', plain: t.slice(0, TEXT), cut: t.length > TEXT }, head); }
       if (['csv', 'tsv', 'xlsx', 'xlsm', 'xls'].includes(ext) && size < 10e6) return Object.assign({ v: 'sheet' }, head, table(await sheetFile(f), part, want));
@@ -119,4 +122,4 @@ async function view(x, part, want, o) {
     return Object.assign({ v: 'file' }, head); // the phone opens it itself, also one that can't be drawn here
   });
 }
-module.exports = { view, reading, table, pdfDone };
+module.exports = { view, playing, reading, table, pdfDone };

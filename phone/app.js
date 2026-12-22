@@ -622,7 +622,7 @@ async function seePart(part, want) {
   V.got = r;
   if (r.part !== undefined) V.part = r.part; // (a link to one of them: the Mac says which it is)
   for (const x of box.querySelectorAll('.pill, .tabs')) x.remove();
-  if (r.v === 'pic') { const i = new Image(); i.alt = r.label || ''; i.src = r.src; lk.append(el('<div class="zm"></div>')); lk.firstChild.append(i); zoomer(lk, lk.firstChild); }
+  if (r.v === 'pic') { const i = new Image(); i.alt = r.label || ''; i.src = r.src; lk.append(el('<div class="zm"></div>')); lk.firstChild.append(i); zoomer(lk, lk.firstChild); if (r.live) playOf(lk.firstChild, r); }
   else if (r.v === 'text') lk.innerHTML = r.html !== undefined ? `<div class="nt">${r.html || '<p>There’s nothing in it yet.</p>'}</div>` : `<pre class="pt">${esc(r.plain)}${r.cut ? `\n…\n\nThe rest is on ${esc(mac())}.` : ''}</pre>`;
   else if (r.v === 'sheet') lk.append(sheetOf(r));
   else if (r.v === 'file') fileOf(lk, r, live);
@@ -632,6 +632,23 @@ async function seePart(part, want) {
   if (keep) [lk.scrollLeft, lk.scrollTop] = keep;
   if (r.parts > 1) box.append(el(`<div class="pill"><button class="ib" data-part="-1" aria-label="Earlier" ${r.part ? '' : 'disabled'}>${I.back}</button><span>${r.label ? `${esc(r.label)}, ` : ''}${r.part + 1} of ${r.parts}</span><button class="ib fl2" data-part="1" aria-label="Next" ${r.part < r.parts - 1 ? '' : 'disabled'}>${I.back}</button></div>`));
   if (r.tabs && r.tabs.length > 1) { box.append(el(`<div class="tabs">${r.tabs.map((t, i) => `<button data-tab="${i}" class="${i === r.tab ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`)); const on = $('.tabs .on'); on.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+}
+// An artboard that moves plays over its picture, in a page shut off from this one (relay/phone/board.html). The picture
+// gives it its size, and stays when it can't be played.
+function playOf(zm, r) {
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-scripts'); f.title = r.label || 'Artboard'; f.tabIndex = -1; f.src = '/phone/board.html';
+  const fit = () => { const k = zm.clientWidth / r.w; if (k) { f.style.width = `${r.w}px`; f.style.height = `${zm.clientHeight / k}px`; f.style.transform = `scale(${k})`; } };
+  let sent = false;
+  const hear = (e) => {
+    if (!f.isConnected && sent) { removeEventListener('message', hear); return; }
+    if (e.source !== f.contentWindow || !e.data) return;
+    if (e.data.board === 'ready' && !sent) { sent = true; f.contentWindow.postMessage({ board: r.live }, '*'); }
+    if (e.data.board === 'shown') { fit(); f.classList.add('on'); removeEventListener('message', hear); }
+  };
+  addEventListener('message', hear);
+  new ResizeObserver(fit).observe(zm);
+  zm.append(f);
 }
 function sheetOf(r) {
   if (!r.rows.length) return el('<div class="one"><p>There’s nothing in this sheet yet.</p></div>');

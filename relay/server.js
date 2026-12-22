@@ -163,14 +163,18 @@ try { for (const f of fs.readdirSync(path.join(__dirname, 'phone'))) if (TYPES[p
 // Which app this is: a phone that has another one open loads this one (phone/app.js, Its own updates).
 const PHONE_V = PHONE.size ? crypto.createHash('sha256').update([...PHONE.keys()].sort().map((f) => f + crypto.createHash('sha256').update(PHONE.get(f)).digest('hex')).join('\n')).digest('hex').slice(0, 16) : '';
 if (PHONE.has('index.html')) PHONE.set('index.html', Buffer.from(String(PHONE.get('index.html')).replace('name="pylon-version" content=""', `name="pylon-version" content="${PHONE_V}"`)));
-const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+// A moving artboard is shown in a page of its own (phone/board.html), shut off from everything: its one script is
+// named by its hash, nothing loads from the network, and it's nobody's origin, also when opened by itself.
+const BOARD = PHONE.get('board.html'), BOARD_JS = BOARD && crypto.createHash('sha256').update((/<script>([\s\S]*)<\/script>/.exec(String(BOARD)) || [])[1] || '').digest('base64');
+const BOARD_CSP = `default-src 'none'; script-src 'sha256-${BOARD_JS}'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-scripts`;
 function phoneFile(req, res, name) {
   const ver = name === 'version' && PHONE_V;
   const f = name ? (path.extname(name) ? name : name + '.html') : 'index.html', b = PHONE.get(f);
   if (!b && !ver) return send(res, 404, { error: 'Not here' });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });
   if (ver) return send(res, 200, { v: PHONE_V });
-  res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'content-length': b.length, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': PHONE_CSP });
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'content-length': b.length, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-frame-options': f === 'board.html' ? 'SAMEORIGIN' : 'DENY', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': f === 'board.html' ? BOARD_CSP : PHONE_CSP });
   return res.end(req.method === 'HEAD' ? undefined : b);
 }
 

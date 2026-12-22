@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>An artboard</title></head><body><script>
+// One artboard that moves, inside Pylon on the phone (phone/app.js, playOf): the page comes from the app, once, and
+// takes this one's place. The relay's headers for this file hold for it too: no scripts but this one, no network.
+addEventListener('message', function (e) {
+  if (e.source !== parent || !e.data || typeof e.data.board !== 'string') return;
+  document.open(); document.write(e.data.board); document.close();
+  parent.postMessage({ board: 'shown' }, '*');
+});
+parent.postMessage({ board: 'ready' }, '*');
+</script></body></html>

@@ -28,7 +28,9 @@ A message has a number of its own (`mid`). One cut off half way is sent again wi
 
 ## Looking at what an agent shows
 `src/phone-view.js`, view only. Asked for by where it is in the conversation (its step and number), never by a
-path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac; a note as
+path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac. An artboard that
+moves (`playing`) also comes as its page, which plays over the picture in `relay/phone/board.html`: no scripts, no
+network, no way back to the app. A note comes as
 HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
 
