@@ -24,6 +24,8 @@ ASSET=Pylon-mac-arm64.tar.xz
 PUBLISH=${1:-}
 
 [[ -z $(git status --porcelain) ]] || { echo "Commit first: a release is built from what's committed." >&2; exit 1; }
+# The repository it goes to is origin's: gh won't choose where there's another remote beside it.
+export GH_REPO=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
 if [[ $PUBLISH == --publish ]]; then
   command -v gh >/dev/null || { echo "Needs the GitHub CLI: brew install gh, then gh auth login." >&2; exit 1; }
   if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released. Bump the version in package.json." >&2; exit 1; fi
@@ -70,7 +72,7 @@ COPYFILE_DISABLE=1 XZ_OPT="-9 -T0" tar --no-xattrs -C dist -cJf "dist/$ASSET" Py
 echo "Built dist/$ASSET ($(du -h "dist/$ASSET" | cut -f1), Pylon $VERSION)"
 
 if [[ $PUBLISH == --publish ]]; then
-  gh release create "$TAG" "dist/$ASSET" $([[ -f dist/Pylon.dmg ]] && echo dist/Pylon.dmg) --title "Pylon $VERSION" --notes "Install or update:
+  gh release create "$TAG" --target "$(git rev-parse HEAD)" "dist/$ASSET" $([[ -f dist/Pylon.dmg ]] && echo dist/Pylon.dmg) --title "Pylon $VERSION" --notes "Install or update:
 
 \`\`\`
 curl -fsSL https://raw.githubusercontent.com/ywan242/pylon/main/install.sh | sh
