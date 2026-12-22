@@ -169,7 +169,8 @@ function createCrew(o) {
       Object.assign(opts, { pyl: access(task.id, m.name), ms: 1200000 });
     } else if (m.can === 'make' && m.dir) {
       fs.mkdirSync(m.dir, { recursive: true });
-      if (KEEP.real(m.dir) !== path.join(KEEP.real(taskDir(task.id)), 'Crew', path.basename(m.dir))) throw new Error(`Its folder ${m.dir} is a link now: put a real folder there.`);
+      const at = path.join(KEEP.real(taskDir(task.id)), 'Crew', path.basename(m.dir)), is = KEEP.real(m.dir);
+      if (!KEEP.within(is, at) || !KEEP.within(at, is)) throw new Error(`Its folder ${m.dir} is a link now: put a real folder there.`);
       Object.assign(opts, { tools: 'Read,Write,Edit,Glob,Grep', cwd: m.dir, ms: 600000,
         allow: reads(m.sees.concat([m.dir])).concat([`Write(${pat(m.dir)})`, `Edit(${pat(m.dir)})`]).join(',') });
     }

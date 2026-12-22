@@ -159,7 +159,8 @@ class Connections extends EventEmitter {
       cut = true;
     }
     // Steps read from files are in tasks.json from the start, where a Pylon from before looks for them.
-    if (cut || fromFiles) { this.tasksT = 1; this.flushTasks(); }
+    // (A disk that can't be written now doesn't keep Pylon from opening: tried again in a moment.)
+    if (cut || fromFiles) { this.tasksT = 1; try { this.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); this.saveTasks(); } }
     // A region or service saved as "true" (pyl add read --region without its value, before that
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
