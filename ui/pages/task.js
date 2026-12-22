@@ -514,19 +514,15 @@ const iconSvg = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="no
 // A command the agent suggested for the person to run (a ```sh block in what it said) is an action
 // card: Run runs it in the task's terminal beside the task, and the agent gets the result in a new turn.
 const unesc = (h) => { const d = document.createElement('textarea'); d.innerHTML = h; return d.value; };
-function runnable(text) {
-  let lines = text.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  if (lines.some((l) => /^\$ /.test(l))) lines = lines.filter((l) => /^\$ /.test(l)).map((l) => l.slice(2).trim()); // a console block: its commands, not its output
-  return lines.join(' && ');
-}
 function sayHtml(text, t) {
   return md(text).replace(/<pre class="mdpre" data-sh>([\s\S]*?)<\/pre>/g, (all, code) => {
     const shown = unesc(code).trim();
     const cmd = runnable(shown);
     if (!cmd) return all;
     const r = (t.ran || {})[cmd];
-    const head = r && r.state === 'running' ? `<div class="askq wait"><span class="ui-spinner sm"></span><span>Running in Terminal…</span></div>`
-      : r ? `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>Ran in Terminal${r.code ? ` · exit ${esc(r.code)}` : ''}</div>`
+    const head = r && r.asks ? '<div class="askq wait"><span>Waiting for you in Terminal</span></div>'
+      : r && r.state === 'running' ? `<div class="askq wait"><span class="ui-spinner sm"></span><span>Running in Terminal…</span></div>`
+      : r ? `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>${r.stopped ? 'Stopped' : 'Ran'} in Terminal${r.code && !r.stopped ? ` · exit ${esc(r.code)}` : ''}</div>`
       : `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>Run this in your terminal?</div>`;
     const go = r && r.state === 'running' ? `<button class="ui-button primary" data-runshow>Show</button>` : `<button class="ui-button primary" data-runcmd>${r ? 'Run again' : 'Run'}</button>`;
     return `<div class="ask runcard" data-run="${esc(cmd)}" data-copy="${esc(shown)}">${head}<div class="askcmd">${code}</div><div class="opts">${go}<button class="ui-button" data-runcopy>Copy</button></div></div>`;

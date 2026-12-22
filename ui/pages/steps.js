@@ -196,4 +196,26 @@ function loose(text) {
     return out.join('\n');
   }).join('');
 }
-if (typeof module !== 'undefined') module.exports = { SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose };
+// A command the agent suggested for the person to run: a ```sh block in what it said. What it runs: its
+// lines one after another, each only if the one before worked; a block that is more than such lines (a
+// loop, a text of several lines) as it's written. '' when there's nothing in it to run, or when it
+// holds something that doesn't show or that a terminal takes for a key.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/;
+function runnable(text) {
+  const all = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (HIDDEN.test(all)) return '';
+  let lines = all.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  if (lines.some((l) => /^\$ /.test(l))) lines = lines.filter((l) => /^\$ /.test(l)).map((l) => l.slice(2).trim()); // a console block: its commands, not its output
+  else if (lines.length > 1 && lines.some((l, i) => /<<|(^|[;\s])(do|then|else|\{|\()$|^(done|fi|esac|\}|\)|do|then|else|elif)\b|^[})]|(\||&&|\|\||;;)$|^(\||&&|\|\|)/.test(l) || odd(l))) return all.replace(/\t/g, '  ');
+  return lines.join(' && ').replace(/\t/g, ' ');
+}
+// A quote that isn't closed on its line: it goes on on the next.
+function odd(l) {
+  let q = '';
+  for (let i = 0; i < l.length; i++) { if (l[i] === '\\' && q !== "'") i++; else if (q) { if (l[i] === q) q = ''; } else if (l[i] === '"' || l[i] === "'") q = l[i]; else if (l[i] === '#' && (!i || /\s/.test(l[i - 1]))) break; }
+  return !!q;
+}
+// The shell blocks in what it said, in order, as md.js marks them (data-sh) → [{ shown, cmd }]
+const SH = /^(sh|bash|zsh|shell|console)\n/i;
+const shells = (text) => String(text || '').split(/```/).filter((b, i) => i % 2 && SH.test(b)).map((b) => { const shown = b.replace(/^\w*\n/, '').trim(); return { shown, cmd: runnable(shown) }; });
+if (typeof module !== 'undefined') module.exports = { SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells };

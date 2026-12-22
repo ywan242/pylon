@@ -4,16 +4,19 @@
 // Unlike another Mac (home.js) a phone gets no screen of its own. It asks a few fixed things: the agents
 // and what needs the user; one conversation; say something in it, answer its card, stop it. Nothing else
 // here can be reached from it: no page, no file but those in a conversation, no key, password or card.
+// Of commands, only the ones an agent suggested in one: it says which card, never the words of a command.
 // What it looks at is sent again whenever it changes, only the part that did.
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
+const { tail } = require('./suggested');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
 const IN_USE = 5 * 60000, SOON = 200;
 const FILE_MAX = 50 * 1024 * 1024, KEPT = 60;
-const MORE = 40, STEP_CUT = 100;
+const MORE = 40, STEP_CUT = 100, OUT_MAX = 60000;
 
 /* ---------- What it sees ---------- */
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? [...s.slice(0, n)].slice(0, -1).join('') + '…' : s; };
@@ -81,6 +84,7 @@ function itemsOf(t, want) {
     }
     if (s.kind === 'plan') continue;
     done();
+    if (s.kind === 'you' && s.ran) continue; // (a command they ran: its card says so)
     if (s.kind === 'you') you(k, s);
     else if (s.kind === 'text') { if (s.text.trim()) out.push({ k, t: 'say', text: s.text }); }
     else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
@@ -97,6 +101,25 @@ function itemsOf(t, want) {
   const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
+/* ---------- Commands it suggested (a ```sh block in what it said) ---------- */
+// What's on its card, in one word: the command, and how it stands there. Run counts only for just that, so once.
+const markOf = (id, cmd, r) => crypto.createHash('sha256').update(JSON.stringify([id, cmd, r ? [r.state, r.at || 0] : 0])).digest('hex').slice(0, 24);
+const said = (t, at) => { const s = /^\d+$/.test(String(at)) ? t.steps[Number(at)] : null; return s && s.kind === 'text' && !s.sub ? STEPS.shells(s.text) : []; };
+// → { at: which words, n: which block in them, h, state: '' | 'running' | 'waiting' | 'done' | 'failed' | 'stopped', … }
+function runsOf(t, items) {
+  const out = [];
+  for (const x of items) {
+    if (x.t !== 'say') continue;
+    STEPS.shells(x.text).forEach(({ cmd }, n) => {
+      if (!cmd) return;
+      const r = (t.runs || {})[cmd], c = { at: x.k, n, h: markOf(t.id, cmd, r), state: '' };
+      if (r && r.state === 'running') Object.assign(c, { state: r.ask ? 'waiting' : 'running', since: r.at, tail: r.ask ? '' : tail(t.outOf(cmd), 5), stop: !!r.stopAt, force: !!r.force });
+      else if (r) Object.assign(c, { state: r.stopped ? 'stopped' : r.code ? 'failed' : 'done', code: r.code || 0, ms: r.ms || 0, tail: tail(r.out, 5) });
+      out.push(c);
+    });
+  }
+  return out.slice(-60);
+}
 // The one card that waits for the user. Those that need a key, a password or a card are only said: they're for the Mac.
 function cardOf(t, mac) {
   const a = t.ask;
@@ -110,14 +133,20 @@ function cardOf(t, mac) {
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
   // A step on a page, for the user: done there, or from here.
   if (t.guide) { const g = t.guide, l = g.steps.map((x, i) => (g.done[i] ? '' : g.steps.length > 1 ? `${i + 1}. ${x}` : x)).filter(Boolean); return { q: g.id, k: 'page', title: g.title || (g.steps.length > 1 ? `Your turn on ${g.name}` : g.steps[0]), detail: cut(g.steps.length > 1 || g.title ? l.join('\n') : `On ${g.name}.`, 1200), no: 'Not now' }; }
+  // A command they ran asks something. A password is never typed, or shown, on a phone.
+  const r = t.runAsk;
+  if (r && r.kind === 'yesno') return { q: r.id, k: 'run', title: 'The command asks', detail: r.lines, mono: true, yes: 'Yes', no: 'No' };
+  if (r && r.kind === 'password') return { q: r.id, k: 'mac', run: true, title: `Type your password on ${mac}`, detail: 'The command asks for it there. It can’t be typed on the phone.' };
+  if (r) return { q: r.id, k: 'mac', run: true, title: `Answer on ${mac}`, detail: r.lines, mono: true };
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
 function talkOf(t, want, mac) {
+  const l = itemsOf(t, want);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
-    queue: (t.queue || []).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })) }, itemsOf(t, want));
+    queue: (t.queue || []).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })), runs: runsOf(t, l.items) }, l);
 }
-const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment' };
+const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
@@ -140,7 +169,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
-//      stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
+//      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -190,6 +219,7 @@ class Phones extends EventEmitter {
       const does = ['look', 'tap', 'scroll', 'type', 'choose', 'back', 'code', 'box'].includes(a.does) ? a.does : 'look';
       return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
     }));
+    l.handle('run', did((a) => this.run(may(a.id), a)));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
@@ -250,6 +280,19 @@ class Phones extends EventEmitter {
   }
 
   /* ---------- What it does ---------- */
+  // A command on a card, by where the card is and what was on it (h). Another by now: it's not run, and the new one comes.
+  run(t, a) {
+    if (a.does === 'yes' || a.does === 'no') return { ok: this.o.run.answer(t.id, String(a.q || ''), a.does === 'yes') };
+    const { cmd } = said(t, a.at)[a.n | 0] || {};
+    if (!cmd) return { gone: true };
+    const r = (t.runs || {})[cmd];
+    if (a.does === 'out') { const s = this.o.run.out(t.id, cmd), cut = s.length > OUT_MAX; return { cmd, text: cut ? s.slice(-OUT_MAX) : s, cut: cut || !!(r && r.cut) }; }
+    if (markOf(t.id, cmd, r) !== a.h) return { gone: true };
+    if (a.does === 'stop' || a.does === 'force') return { ok: !!(r && r.live) && this.o.run.stop(t.id, a.does === 'force') };
+    if (a.does !== 'start') return { ok: false };
+    const x = this.o.run.start(t.id, cmd);
+    return x && x.busy ? { busy: true } : { ok: !!x };
+  }
   // A file for a message, in pieces: kept here until the message comes.
   file(p, a) {
     const f = String(a.f), d = Buffer.from(String(a.d || ''), 'base64');

@@ -2534,15 +2534,16 @@ function pingLater(t, done) {
   if (asked && macLeft() && !devices.phones.using().length) pingOut(t, t.status === 'failed' ? 'Couldn’t finish' : 'Has finished');
 }
 // (A one-off task's name is made of what was asked: not for a lock screen.)
-const pingOut = (t, text) => devices.phones.ping({ id: t.id, name: t.kind === 'agent' ? taskName(t).slice(0, 60) : 'A task', text, n: conns.tasks.filter((x) => x.status === 'needs' && !x.hidden && !x.archived).length });
+const pingOut = (t, text) => devices.phones.ping({ id: t.id, name: t.kind === 'agent' ? taskName(t).slice(0, 60) : 'A task', text, n: conns.tasks.filter((x) => needsNow(x) && !x.hidden && !x.archived).length });
+const needsNow = (t) => t.status === 'needs' || !!runAsk(t.id); // (or a command it suggested waits for them)
 function pingNow() {
   for (const [id, at] of pings) {
     const t = conns.task(id);
-    if (!t || t.status !== 'needs') { pings.delete(id); continue; }
+    if (!t || !needsNow(t)) { pings.delete(id); continue; }
     // (A sign-in is tried without them first. And a phone in use shows it itself.)
     if (!macLeft() || devices.phones.using().length || (/sign-in/.test(t.waiting) && Date.now() - at < 30000)) continue;
     pings.delete(id);
-    pingOut(t, PING[t.waiting] || 'Needs you');
+    pingOut(t, (t.status === 'needs' && PING[t.waiting]) || 'Needs you');
   }
 }
 setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
@@ -3479,6 +3480,7 @@ function pylContext(body, note) {
 // connection socket Pylon keeps, and agents' commands go over it. No native modules:
 // macOS's `script` gives ssh a terminal.
 const terms = new Map(); // conn id → { proc, buf }
+const SAID = require('./suggested'); // what a suggested command printed, and whether it waits
 // The key for a host: the connection's own, else the one the user's SSH config gives its address.
 // SSH keys live in the vault (ssh-keys.js); a connection names its key by the vault item (keyId).
 function sshKey(c) {
@@ -3684,10 +3686,15 @@ function localTermStart(taskId, cols, rows) {
     tm.seen = (tm.seen + s).slice(-Math.max(40, s.length + 20));
     const ran = tm.seen.lastIndexOf('\x1b]7772;'), ended = tm.seen.lastIndexOf('\x1b]7770;');
     if (ran >= 0 || ended >= 0) tm.running = ran > ended;
-    if (!tm.pending) return;
-    tm.pending.out = (tm.pending.out + s).slice(-40000);
-    const m = DONE_MARK.exec(tm.pending.out);
-    if (m) localTermDone(tm, Number(m[1]), tm.pending.out.slice(0, m.index));
+    const p = tm.pending;
+    if (!p) return;
+    p.out = (p.out + s).slice(-200000); p.said += s.length; p.quiet = Date.now();
+    // zsh says when it starts: what came before is the command as it was typed.
+    const b = p.began ? null : /\x1b\]7772;\x07/.exec(p.out);
+    if (b) { p.began = true; p.out = p.out.slice(b.index + b[0].length); }
+    const m = DONE_MARK.exec(p.out);
+    if (m) { localTermDone(tm, Number(m[1]), p.out.slice(0, m.index)); return; }
+    if (p.ask) { p.ask = null; runTold(tm, true); } else runTold(tm);
   };
   proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
   proc.stdout.on('data', out);
@@ -3713,27 +3720,30 @@ function localTermSend(tm, cmd) {
   // Several lines go as one command, so it's over when the last one is, not the first. What was
   // left typed at the prompt is cleared before.
   const text = cmd.trim(), many = text.includes('\n'), whole = many ? `{\n${text}\n}` : text;
-  tm.pending = { cmd, out: '', at: Date.now(), lines: whole.split('\n').length };
+  tm.pending = { cmd, out: '', said: 0, at: Date.now(), quiet: Date.now(), began: false, lines: whole.split('\n').length };
+  tm.watch = setInterval(() => runWatch(tm), 700);
   tm.write(`\x15${many && tm.zsh ? `\x1b[200~${whole}\x1b[201~` : whole}\r`);
 }
-const plainOut = (s) => String(s).replace(ANSI, '').replace(/\x1b[()][A-Z0-9]|\x1b[=>]/g, '').replace(/\r\n/g, '\n').split('\n')
-  .map((l) => l.replace(/^.*\r(?!$)/, '').replace(/\r/g, '').replace(/[^\n]\x08/g, '').trimEnd()).join('\n');
 // A command finished: its card says so, and the agent gets the result in a new turn (or after the
 // one it's in).
 function localTermDone(tm, code, raw) {
   const p = tm.pending;
   tm.pending = null;
+  clearInterval(tm.watch);
   const task = conns.task(tm.taskId);
   if (!task || !p) return;
-  // The shell's echo of the command is the first line; the output is what follows.
-  let text = plainOut(raw).split('\n').slice(p.lines || 1).join('\n').replace(/\n%\s*$/, '').trim();
+  let text = runText(p, raw).trim();
+  const all = text.length > OUT_KEPT ? '…\n' + text.slice(-OUT_KEPT).replace(/^[^\n]*\n/, '') : text, stopped = !!p.stopAt || code === 130;
   const lines = text.split('\n');
   if (lines.length > 80) text = '…\n' + lines.slice(-80).join('\n');
   if (text.length > 6000) text = '…' + text.slice(-6000);
-  conns.updateTask(task.id, { ran: Object.assign({}, task.ran, { [p.cmd]: { state: 'done', code, at: Date.now() } }) });
+  // What it printed is kept for the last few.
+  const ran = Object.assign({}, task.ran, { [p.cmd]: { state: 'done', code, at: Date.now(), ms: Date.now() - p.at, ...(stopped ? { stopped: true } : {}), out: all } });
+  for (const [k, v] of Object.entries(ran).filter(([, v]) => v.out).sort((a, b) => b[1].at - a[1].at).slice(OUTS)) ran[k] = Object.assign({}, v, { out: SAID.tail(v.out, 5), cut: true });
+  conns.updateTask(task.id, { ran });
   pushState();
-  const full = `[From Pylon, not the user] The user ran a command you suggested, in a terminal beside this task (in the task's folder):\n$ ${p.cmd}\nIt ended with exit code ${code}. ${text ? `Its output${lines.length > 80 || text.startsWith('…') ? ' (the end of it)' : ''}:\n${text}` : 'It printed nothing.'}\nCarry on from here: say what the result means, and what comes next if anything.`;
-  const shown = `Ran in Terminal: ${p.cmd}${code ? ` (exit ${code})` : ''}`;
+  const full = `[From Pylon, not the user] The user ran a command you suggested, in a terminal beside this task (in the task's folder):\n$ ${p.cmd}\n${stopped ? `They stopped it before it was done (exit code ${code}).` : `It ended with exit code ${code}.`} ${text ? `Its output${lines.length > 80 || text.startsWith('…') ? ' (the end of it)' : ''}:\n${text}` : 'It printed nothing.'}\nCarry on from here: say what the result means, and what comes next if anything.`;
+  const shown = `Ran in Terminal: ${p.cmd}${stopped ? ' (stopped)' : code ? ` (exit ${code})` : ''}`;
   const r = taskRunners.get(task.id);
   try {
     if (r && r.busy) toQueue(task.id, { text: shown, full });
@@ -3741,10 +3751,79 @@ function localTermDone(tm, code, raw) {
   } catch (e) { console.error('command result:', e.message); }
   pushState();
 }
-// The Run button: runs it in the task's terminal, which opens beside the task.
-function runInTaskTerm(task, cmd) {
+const OUT_KEPT = 20000, OUTS = 6;
+// What it printed so far. (bash doesn't say when it starts: the shell's echo of the command is the first lines.)
+const runText = (p, raw) => { const t = SAID.plain(raw === undefined ? p.out : raw); return p.began ? t : t.split('\n').slice(p.lines || 1).join('\n'); };
+const runNow = (id) => { const tm = terms.get(localTermId(id)); return tm && tm.proc && tm.pending ? tm : null; };
+// Something new to show of it: at most once a second, to the phones; to all when it began or stopped waiting.
+function runTold(tm, all) {
+  if (all) { sendPages('tasks', null); return; }
+  if (tm.told || !devices) return;
+  tm.told = setTimeout(() => { tm.told = null; devices.phones.tell(); }, 1000);
+}
+// Whether it waits for the person: looked at while it's silent. A question has a number of its own, which
+// changes with anything it prints or is told.
+function runWatch(tm) {
+  const p = tm.pending;
+  if (!p || !tm.tty || p.ask || Date.now() - p.quiet < 600 || (!p.began && tm.zsh)) return;
+  execFile('/bin/stty', ['-f', tm.tty, '-a'], { timeout: 2000 }, (e, out) => {
+    if (e || tm.pending !== p || p.ask) return;
+    const a = SAID.asks(p.began ? p.out : runText(p), out, Date.now() - p.quiet);
+    if (!a) return;
+    p.ask = Object.assign(a, { id: `run-${p.at.toString(36)}-${p.said}`, said: p.said });
+    runTold(tm, true);
+    if (devices && devices.phones.wants()) { pings.set(tm.taskId, Date.now()); pingNow(); }
+  });
+}
+// No or Yes, from a card that shows what it asks: only while it asks just that.
+function runAnswer(id, q, yes) {
+  const tm = runNow(id), p = tm && tm.pending;
+  if (!p || !p.ask || p.ask.id !== q || p.ask.said !== p.said || p.ask.kind !== 'yesno') return false;
+  const w = yes ? p.ask.yes : p.ask.no;
+  p.ask = null; p.quiet = Date.now(); p.said++;
+  tm.write(w + '\r');
+  runTold(tm, true);
+  return true;
+}
+// Stop: Ctrl+C. force (it went on for five seconds): what runs in front of the terminal is ended; what
+// Pylon may not end (sudo's) loses its terminal.
+function runStop(id, force) {
+  const tm = runNow(id), p = tm && tm.pending;
+  if (!p) return false;
+  if (!force || !p.stopAt) {
+    p.stopAt = p.stopAt || Date.now(); p.ask = null; tm.write('\x03');
+    setTimeout(() => { if (tm.pending === p) runTold(tm, true); }, FORCE_AFTER + 100);
+    runTold(tm, true);
+    return true;
+  }
+  if (Date.now() - p.stopAt < FORCE_AFTER) return false;
+  execFile('/bin/ps', ['-t', String(tm.tty || '').replace('/dev/', ''), '-o', 'pid=,pgid=,tpgid='], { timeout: 3000 }, (e, out) => {
+    if (tm.pending !== p) return;
+    const l = String(out || '').trim().split('\n').map((x) => x.trim().split(/\s+/).map(Number)).filter((x) => x.length === 3 && x[1] === x[2] && x[0] > 1);
+    let left = !l.length;
+    for (const [pid] of l) try { process.kill(pid, 'SIGKILL'); } catch (err) { if (err.code !== 'ESRCH') left = true; }
+    setTimeout(() => { if (tm.pending === p && tm.proc) tm.proc.kill('SIGKILL'); }, left ? 0 : 1500);
+  });
+  return true;
+}
+const FORCE_AFTER = 5000;
+// Each command it ran, as it is now: one that ran when Pylon closed was stopped by that.
+function runsNow(task) {
+  const tm = terms.get(localTermId(task.id)), p = tm && tm.pending;
+  return Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => {
+    if (v.state !== 'running') return [k, v];
+    if (p && p.cmd === k) return [k, Object.assign({}, v, { state: 'running', at: p.at, ask: p.ask || null, stopAt: p.stopAt || 0, force: !!p.stopAt && Date.now() - p.stopAt >= FORCE_AFTER, live: true })];
+    if (tm && (tm.queue || []).includes(k)) return [k, v];
+    return [k, Object.assign({}, v, { state: 'done', stopped: true })];
+  }));
+}
+const runOut = (id, cmd) => { const tm = runNow(id), t = conns.task(id), v = ((t && t.ran) || {})[cmd]; return tm && tm.pending.cmd === cmd ? runText(tm.pending) : (v && v.out) || ''; };
+const runAsk = (id) => { const tm = runNow(id); return (tm && tm.pending.ask) || null; };
+// The Run button: runs it in the task's terminal, which opens beside the task. phone: from one, when
+// nobody may be at the Mac to have that page drawn, so it starts by itself.
+function runInTaskTerm(task, cmd, phone) {
   const tm = terms.get(localTermId(task.id));
-  if (tm && tm.proc && (tm.pending || tm.running)) return { busy: true };
+  if (tm && tm.proc && (tm.pending || tm.running || tm.queue.length)) return { busy: true };
   const url = localTermUrl(task.id);
   let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
   if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
@@ -3754,7 +3833,7 @@ function runInTaskTerm(task, cmd) {
   if (t && t.proc && t.ready) localTermSend(t, cmd);
   else if (t && t.proc) t.queue.push(cmd);
   else if (t) { t.queue.push(cmd); localTermStart(task.id, t.cols, t.rows); } // ended: start it again
-  else terms.set(localTermId(task.id), { buf: '', queue: [cmd], taskId: task.id }); // the page starts it, at its size
+  else { terms.set(localTermId(task.id), { buf: '', queue: [cmd], taskId: task.id }); if (phone) localTermStart(task.id); } // (else the page starts it, at its size)
   pushState();
   return { tab: x.id };
 }
@@ -4948,7 +5027,7 @@ const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
-    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
+    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
@@ -5031,7 +5110,8 @@ function phoneBytes(id, a) {
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
-  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) })).filter((r) => r.task), task: phoneTask,
+  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask,
+  run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone),
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
@@ -8277,7 +8357,7 @@ async function pageCommand(t, cmd, arg) {
       return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
-        ran: Object.fromEntries(Object.entries(task.ran || {}).map(([k, v]) => [k, v.state === 'running' && !((terms.get(localTermId(task.id)) || {}).pending) ? Object.assign({}, v, { state: 'done' }) : v])),
+        ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
