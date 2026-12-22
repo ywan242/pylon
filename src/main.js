@@ -2865,7 +2865,8 @@ const probing = new Set();
 function probeClaude(c, alias) {
   const key = alias || '(default)';
   const have = claudeResolved()[key];
-  if (probing.has(key) || (have && Date.now() - have.at < 24 * 3600 * 1000)) return;
+  // Another Claude Code than the one that said it, whoever updated it: asked again.
+  if (probing.has(key) || (have && have.by === c.version && Date.now() - have.at < 24 * 3600 * 1000)) return;
   probing.add(key);
   const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
@@ -2873,7 +2874,7 @@ function probeClaude(c, alias) {
     if (done) return; done = true; probing.delete(key);
     try { p.kill('SIGTERM'); } catch (e) { /* gone */ }
     if (v && have && have.id && v.id && have.id !== v.id) trace('models', `${key}: ${have.id} → ${v.id}`);
-    if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now() }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
+    if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now(), by: c.version }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   };
   try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { probing.delete(key); return; }
   p.stdout.on('data', (d) => {
@@ -2906,13 +2907,15 @@ async function updateAgents() {
     if (conns.tasks.some((t) => (t.agent || 'claude') === id && Date.now() - (t.updated || 0) < 5 * 60 * 1000)) continue;
     const r = await setup.update(id).catch(() => null);
     if (r && r.changed) {
-      if (id === 'claude') { claudeResolved(); for (const k of Object.keys(claudeNames.v)) delete claudeNames.v[k]; found4agents(); reprobeClaude(); }
+      if (id === 'claude') { found4agents(); }
       if (id === 'codex') { codexModels = null; forgetCodexModels(); }
       agentStatus().then((st) => sendPages('status', st)).catch(() => {});
     }
   }
+  reprobeClaude();
 }
-// After Claude Code changed: the names again, 20 seconds apart.
+// The names a changed Claude Code (updated here, by itself or by the user) hasn't said yet, 20
+// seconds apart; those it has said aren't asked again.
 async function reprobeClaude() {
   const c = await findClaude(true).catch(() => null);
   if (c && c.ok) ['', 'fable', 'opus', 'sonnet', 'haiku'].forEach((a, i) => setTimeout(() => probeClaude(c, a), i * 20000));
@@ -7844,11 +7847,14 @@ async function pageCommand(t, cmd, arg) {
     // Home's table and panels: per connection what its memo knows, what agents must ask about,
     // and when it was last used; recent pyl activity; the agents and their settings.
     case 'home-extra': {
+      // The log is read once for all of them (it's long): its latest entry for each connection.
+      const did = pylon.activity(1000), lastOf = new Map();
+      for (const e of did) if (!lastOf.has(e.conn)) lastOf.set(e.conn, e);
       const rows = conns.list().map((c) => {
         const m = conns.memoParts(c.id);
         const n = (k) => (m[k] || []).length;
         const asks = c.production ? ['changes'] : [];
-        const last = activityFor(c.id, 1)[0];
+        const last = lastOf.get(c.id);
         return { id: c.id, fns: n('functions'), places: n('map'), facts: n('before'), pitfalls: n('pitfalls'), asks, lastAt: last ? last.at : 0,
           where: c.kind === 'app' ? (c.app === 'notes' && notes ? ((n) => `${n} note${n === 1 ? '' : 's'}`)(notes.list().length) : c.app === 'designs' && designs ? ((n) => `${n} design${n === 1 ? '' : 's'}`)(designs.list().length) : c.app === 'calendar' && calendar ? ((n) => `${n} entr${n === 1 ? 'y' : 'ies'}`)(calendar.entries.length) : c.app === 'files' && files ? ((n) => `${n} file${n === 1 ? '' : 's'}`)(files.count()) : c.app === 'sheets' && sheets ? ((n) => `${n} sheet${n === 1 ? '' : 's'}`)(sheets.list().filter((x) => x.here).length) : '') : c.kind === 'web' ? (c.url || '') : c.kind === 'api' ? (c.baseUrl || '') : `${c.user ? c.user + '@' : ''}${c.host || ''}` };
       });
@@ -7859,7 +7865,7 @@ async function pageCommand(t, cmd, arg) {
       const apps = Object.entries(APPS).filter(([id]) => !conns.list().some((c) => c.kind === 'app' && c.app === id)).map(([id, x]) => ({ id, name: x.name, icon: x.icon, about: x.blurb || '', cat: x.cat || '' }))
         .concat(catalog ? catalog.available(wsNow()) : []);
       if (catalog) catalog.refresh(false); // a look for new apps, at most once an hour
-      return { rows, agents, apps, activity: pylon.activity(300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })) };
+      return { rows, agents, apps, activity: did.slice(0, 300).filter((e) => (e.task && conns.task(e.task) ? wsOfTask(conns.task(e.task)) === wsNow() : !e.conn || inNow(conns.get(e.conn) || conns.find(e.conn)))).slice(0, 8).map((e) => ({ at: e.at, conn: e.conn, cmd: e.cmd, code: e.code, who: e.who })) };
     }
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
