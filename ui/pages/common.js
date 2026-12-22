@@ -173,7 +173,7 @@ function shareBadge(sh) {
   let W = null;
   const mount = () => {
     const h = document.querySelector('.ui-page-head h1');
-    if (!W || W.list.length < 2 || !h || h.parentNode.querySelector('.wspick')) return;
+    if (!W || W.list.length < 2 || !h || h.parentNode.querySelector('.wspick, #pbBack')) return;
     const id = params.get('ws') || W.cur, w = W.list.find((x) => x.id === id);
     if (!w) return;
     const b = document.createElement('button');
@@ -194,11 +194,32 @@ function shareBadge(sh) {
 const PB_ICON = {
   back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/></svg>',
   more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
 };
+const PB_APP = { note: 'notes', design: 'designs', dashboard: 'dashboards', file: 'files' }[location.host] || location.host;
 // o: { back: true, title, count, meta, comment: true, more: true, extra: '<html before Comment>' }
 function pageBar(o) {
-  return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`
-    + (o.comment === false ? '' : `<button class="ui-button quiet cbtn" id="comment" aria-pressed="false">${PB_ICON.comment}Comment${o.kbd === false ? '' : ' <span class="ui-kbd">C</span>'}</button>`)
+  return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<img class="appi" src="app-${PB_APP}.svg" alt="" draggable="false"><h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`
+    + (o.comment === false ? '' : `<button class="ui-button quiet cbtn" id="comment" aria-pressed="false">${PB_ICON.comment}<span>Comment</span>${o.kbd === false ? '' : '<span class="ui-kbd">C</span>'}</button>`)
     + (o.more === false ? '' : `<button class="ui-button ui-icon-button quiet" id="pbMore" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false">${PB_ICON.more}</button>`) + '</header>';
 }
+const pbSearch = (q, words) => `<label class="ui-search">${PB_ICON.search}<input id="q" class="ui-field" type="search" placeholder="${esc(words)}" value="${esc(q)}" aria-label="${esc(words)}"></label>`;
+
+// When, the same words in every app: just now, 5 min ago, 3 h ago, yesterday, Dec 18, Dec 18, 2025.
+function whenAt(t) {
+  if (!t) return '';
+  const d = new Date(t), n = new Date(), s = (n - d) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  if (new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).toDateString() === d.toDateString()) return 'yesterday';
+  return d.toLocaleDateString('en-US', Object.assign({ month: 'short', day: 'numeric' }, d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }));
+}
+// Who and when: "Assistant · 2 min ago".
+const byAt = (by, t) => [by, whenAt(t)].filter(Boolean).join(' · ');
+
+// A row in an app's list. o: { attrs, icon, name, badge: '<html>', line, end: '<html at the right>' }
+const appRow = (o) => `<div class="irow" ${o.attrs || ''} role="button" tabindex="0">${o.icon || ''}<span class="nm"><b><span class="t">${esc(o.name)}</span>${o.badge || ''}</b>${o.line ? `<small>${esc(o.line)}</small>` : ''}</span><span class="st">${o.end || ''}</span></div>`;
+// Nothing here yet, in every app: a gray icon, a title, one line.
+const emptyState = (icon, title, line) => `<div class="ui-empty">${icon}<h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ''}</div>`;

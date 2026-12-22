@@ -5,6 +5,8 @@ import TurndownService from './turndown.js';
 import { gfm } from './turndown-gfm.js';
 
 const REL = params.get('f') || '';
+$('bar').outerHTML = pageBar({ back: true });
+$('pbMeta').insertAdjacentHTML('afterend', '<span class="nwho" id="who" hidden></span>');
 const doc = $('doc');
 const S = { note: null, text: '', dirty: false, savedAt: 0, typedAt: 0, saving: null, first: true };
 
@@ -51,7 +53,6 @@ const toMd = () => {
   if (last && last.src && /\S/.test(last.src.gap)) out += last.src.gap;
   return out.replace(/\s*$/, '\n');
 };
-const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 45 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 
 // The note as a page. keep: what's there stays where it reads the same, so your cursor does too.
 function draw(n, keep) {
@@ -140,13 +141,22 @@ function chrome() {
   document.title = n.title || 'Note';
   $('pbName').textContent = document.title;
   const folder = n.rel.includes('/') ? n.rel.split('/').slice(0, -1).join('/') + ' · ' : '';
-  $('meta').textContent = n.locked ? `${folder}${n.locked.replace(/ Make a copy.*$/, '')}` : `${folder}${S.saving ? 'Saving…' : S.dirty ? 'Edited' : `Saved · ${n.by === 'You' ? 'edited' : n.by === 'Outside Pylon' ? 'edited outside Pylon' : 'edited by ' + n.by} ${ago(n.at)}`}`;
+  // Just typed: Saving…, then Saved for a minute, then who and when as everywhere.
+  const how = S.told ? 'Not saved' : S.saving || S.dirty ? 'Saving…' : Date.now() - S.savedAt < 60000 && n.by === 'You' ? 'Saved' : byAt(n.by, n.at);
+  $('pbMeta').textContent = folder + (n.locked ? n.locked.replace(/ Make a copy.*$/, '') : how);
+  titled();
   // Beside a task its name, this and the menus are the panel's bar (docs/PANEL.md); formatting stays here.
-  Frame.set({ title: document.title, meta: $('meta').textContent, actions: [
+  Frame.set({ title: document.title, meta: $('pbMeta').textContent, actions: [
     { id: 'comment', icon: 'comment', label: 'Comment', on: !!(C && C.mode) },
     { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
 }
+// The name is in the bar only when its heading isn't on screen (or it has none).
+function titled() {
+  const h = doc.querySelector(':scope > h1');
+  document.body.classList.toggle('titled', !!h && !!h.textContent.trim() && h.getBoundingClientRect().bottom > $('scroll').getBoundingClientRect().top + 4);
+}
+$('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
 const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, { id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
 Frame.on(async (id) => {

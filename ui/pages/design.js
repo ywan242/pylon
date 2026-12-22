@@ -9,7 +9,6 @@ const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4];
 const ZMIN = 0.1, ZMAX = 4;
 const FRAME = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1"/><path d="M5 1.5v2M15 1.5v2M5 16.5v2M15 16.5v2M1.5 5h2M1.5 15h2M16.5 5h2M16.5 15h2"/></svg>';
 const CHEV = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
-const emptyState = (title, line) => `<div class="ui-empty">${FRAME}<h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ''}</div>`;
 const canvas = $('canvas'), stage = $('stage');
 
 const boardOf = (id) => S.d && S.d.boards.find((b) => b.id === id);
@@ -93,7 +92,7 @@ function boards() {
   if (sig === S.sig) return;
   S.sig = sig;
   // S.h, the heights measured, stays until each artboard is measured again: the place you're at holds.
-  if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState('No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
+  if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState(FRAME, 'No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}" style="width:${b.w}px">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
     <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}${WSQ}"></iframe></div></section>`).join('');
@@ -434,7 +433,7 @@ async function load() {
     document.title = 'Design';
     $('name').textContent = 'Not found';
     $('comment').hidden = true;
-    stage.innerHTML = emptyState('Design not found', 'It was deleted or moved.');
+    stage.innerHTML = emptyState(FRAME, 'Design not found', 'It was deleted or moved.');
     S.sig = '';
     return;
   }

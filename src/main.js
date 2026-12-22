@@ -94,7 +94,7 @@ const { serveFile, mediaType } = require('./serve-file');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
-const { uri: appIconUri } = require('./app-icons');
+const { uri: appIconUri, svg: appIconSvg } = require('./app-icons');
 const { makeKeeper } = require('./vault-keep');
 const SCR = require('./screens'); // win, ui, note, tabs, pane and the rest are the current screen's: see there
 
@@ -948,7 +948,7 @@ async function readSheets() {
     sheetLine.shift();
   }
   sheetReading = false;
-  if (told) sendPages('files', { change: true });
+  if (told) { sendPages('files', { change: true }); sendPages('sheets', { list: true }); }
 }
 // Files' page: a workspace's (shown first, if it isn't), or what one agent made. open: one to show there.
 function openFiles(ws, of, open) {
@@ -8352,7 +8352,7 @@ async function pageCommand(t, cmd, arg) {
       } catch (e) { /* none */ }
       return g;
     }
-    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { about: x.here ? (sheetAbout(x.file) || {}).text || '' : '', share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
     case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
     case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
     case 'sheet-open': {
@@ -9504,6 +9504,8 @@ function internal(req) {
     if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(u.searchParams.get('ws') && workspaces.get(u.searchParams.get('ws')) ? bundle(u.searchParams.get('ws')).designs : designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
     const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
     if (name === 'system.css') return new Response(designCss(), { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' } });
+    const ic = /^app-([a-z]+)\.svg$/.exec(name); // an app's small icon, in its page's bar
+    if (ic) return new Response(appIconSvg(ic[1], true), { status: 200, headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' } });
     if (name === 'ui.js') return net.fetch(pathToFileURL(path.join(ROOT, 'ui', 'system', 'ui.js')).toString());
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);

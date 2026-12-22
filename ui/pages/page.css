@@ -116,14 +116,19 @@ body:is(.notespage, .designspage, .dashlist):not(.framed) .ui-page-head > :not(.
 .pgbar .ui-count, .pgbar .meta { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pgbar .meta { margin-left: 4px; min-width: 0; }
 .pgbar .back { margin-left: -8px; }
+.pgbar .appi { width: 20px; height: 20px; flex: none; margin-right: 2px; }
+.pgbar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 40px; }
+.pgbar .ui-search { width: 220px; flex: 0 1 220px; min-width: 90px; margin-right: 4px; }
 .pgbar .cbtn { gap: 6px; color: var(--text); }
 .pgbar .cbtn svg { color: var(--text-dim); }
 .pgbar .cbtn[aria-pressed="true"] { background: var(--pressed); }
 .pgbar .cbtn .ui-kbd { margin-left: 2px; }
+@media (max-width: 560px) { .pgbar .cbtn .ui-kbd { display: none; } .pgbar:has(.ui-search) .cbtn { font-size: 0; gap: 0; } }
 /* Beside an agent's conversation the panel's own header names it: here only Comment and …. */
-body.framed .pgbar :is(h1, .meta, .ui-count, .back) { display: none; }
+body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 
-/* An app's list (Notes, Sheets, Designs, Dashboards): rows in a 640px column, folders as small heads. */
+/* An app's list (Notes, Sheets, Designs, Dashboards): rows in a 640px column, folders as small heads.
+   A row is its name, a gray line and the time (appRow in common.js); an icon only where kinds are mixed. */
 .icol { max-width: calc(640px + 2 * var(--page-pad)); width: 100%; margin: 0 auto; padding: var(--s-6) var(--page-pad) var(--s-12); }
 .icol .ihead { margin: var(--s-6) 0 6px; font-size: var(--t-sm); line-height: 20px; font-weight: var(--w-title); color: var(--text-dim); }
 .icol .ihead:first-child { margin-top: 0; }
@@ -134,10 +139,11 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back) { display: none; }
 .irow:focus-visible { outline-offset: -2px; }
 .irow > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
 .irow .nm { flex: 1; min-width: 0; }
-.irow .nm b { display: flex; align-items: center; gap: 6px; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow .nm b { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow .nm b > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.irow .nm b > :not(.t) { flex: none; margin-left: 0; }
 .irow .nm small { display: block; margin-top: 1px; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .st { flex: none; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
-.icol .ui-search { margin-bottom: var(--s-4); max-width: none; }
 .icol .inone { color: var(--text-faint); padding: var(--s-3) 2px; }
 .icol .iempty { color: var(--text-dim); padding: var(--s-10) 0; text-align: center; }
 /* With the side panel hidden, its button sits at the bar's left (sidehid.js). */

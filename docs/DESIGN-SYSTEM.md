@@ -364,12 +364,16 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
 ### The page bar
 
 Every app page has one bar (`pageBar` in common.js, `.pgbar`, 44px, a line under it): back (inside an
-item), the name, a quiet line (who edited it and when, or a count), then Comment (C) and "…". The "…"
+item), the app's small icon in its own color (`app-<id>.svg`), the name, one quiet line ("Assistant ·
+2 min ago", `byAt`; times are `whenAt`), then Comment (C) and "…". A note's name is in it only once its
+heading has scrolled away. Beside a conversation the panel's bar names the page instead. The "…"
 holds only what takes a thing out of Pylon or looks after it: Share, Export, Show in Finder, Archive.
 No New, Add, Edit, Delete, Sort, Filter, toolbars or forms: people ask an agent. They may still type
-in a note or a sheet's cells. Search only where a list gets long (Notes past 20) and in Files.
-Lists are rows in a 640px column (`.icol`, `.irows`, `.irow`: icon, name, a small line, and when on
-the right), grouped under small heads (`.ihead`). At most one black button on a page. The Apps page
+in a note or a sheet's cells. Search (`pbSearch`, in the bar) only where a list gets long (Notes past
+20) and in Files. Lists are rows in a 640px column (`.icol`, `.irows`, `appRow`: the name, a gray line
+with what's in it, the time on the right), grouped under small heads (`.ihead`). A row has an icon only
+where kinds are mixed. Nothing yet: `emptyState` (a gray icon, a title, one line), and the bar has no
+Comment and no "…". At most one black button on a page. The Apps page
 has no bar: the left panel already says where you are.
 
 ### Messages between agents

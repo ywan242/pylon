@@ -7,8 +7,6 @@ const P = { list: [], file: '', editor: null, dir: '' };
 const XL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>';
 const PINIT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const FINDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>';
-const short = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : s < 172800 ? 'yesterday' : Math.round(s / 86400) + ' days ago'; };
-const byWords = (x) => (!x.by ? '' : x.by === 'You' ? 'You' : x.by === 'Outside Pylon' ? 'Outside Pylon' : x.by);
 function whereOf(f, dir) {
   if (f.startsWith(dir + '/')) return '';
   if (/\/Tasks\/[^/]+\//.test(f)) return 'In a task’s folder';
@@ -21,10 +19,11 @@ async function loadList() {
   if (!d) return;
   P.list = d.list; P.dir = d.dir;
   const here = d.list.filter((x) => x.here), other = d.list.filter((x) => !x.here);
-  $('lbar').innerHTML = pageBar({ title: 'Sheets', count: here.length || '' });
-  const row = (x) => `<div class="irow" data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(`Sheet “${x.name}”, ${x.file}`)}" role="button" tabindex="0">${XL}<span class="nm"><b>${esc(x.name)}${x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : ''}${shareBadge(x.share)}</b>${!x.here ? `<small>${esc(whereOf(x.file, d.dir))}</small>` : ''}</span><span class="st">${esc([byWords(x), short(x.at)].filter(Boolean).join(' · '))}</span></div>`;
-  $('body').innerHTML = '<div class="icol">' + (!d.list.length ? '<p class="iempty">No sheets yet. Ask any agent to make one.</p>'
-    : (here.length ? `<div class="irows">${here.map(row).join('')}</div>` : '') + (other.length ? `<div class="ihead">Opened lately</div><div class="irows">${other.map(row).join('')}</div>` : '')) + '</div>';
+  const none = !d.list.length;
+  $('lbar').innerHTML = pageBar({ title: 'Sheets', count: d.list.length || '', comment: !none, more: !none });
+  const row = (x) => appRow({ attrs: `data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(`Sheet “${x.name}”, ${x.file}`)}"`, name: x.name, badge: (x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : '') + shareBadge(x.share), line: x.here ? x.about : whereOf(x.file, d.dir), end: esc(whenAt(x.at)) });
+  $('body').innerHTML = none ? emptyState(XL, 'No sheets yet', 'Ask any agent to make one.') : '<div class="icol">'
+    + (here.length ? `<div class="irows">${here.map(row).join('')}</div>` : '') + (other.length ? `<div class="ihead">Opened lately</div><div class="irows">${other.map(row).join('')}</div>` : '') + '</div>';
   if (C) C.get();
 }
 
@@ -33,7 +32,7 @@ function openBook(file) {
   $('list').hidden = true; $('book').hidden = false;
   const x = P.list.find((y) => y.file === file);
   const name = x ? x.name : file.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
-  const meta = file.endsWith('.csv') ? 'CSV, values only' : x && x.share && x.share.owner ? `${x.share.owner}’s · ${x.share.role === 'edit' ? 'you can edit' : 'you can view'}` : x ? [x.by && x.by !== 'You' ? (x.by === 'Outside Pylon' ? 'Edited outside Pylon' : `Edited by ${x.by}`) : '', short(x.at)].filter(Boolean).join(' · ') : '';
+  const meta = file.endsWith('.csv') ? 'CSV, values only' : x && x.share && x.share.owner ? `${x.share.owner}’s · ${x.share.role === 'edit' ? 'you can edit' : 'you can view'}` : x ? byAt(x.by, x.at) : '';
   $('lbar').replaceChildren(); // one page bar at a time: they share their ids
   $('bbar').innerHTML = pageBar({ back: true, title: name, meta, kbd: false });
   if (x && !x.here) $('pbName').title = whereOf(file, P.dir);

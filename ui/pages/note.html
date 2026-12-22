@@ -9,15 +9,7 @@
 <link rel="stylesheet" href="notes.css">
 </head>
 <body class="notepage">
-<header class="ui-page-head pgbar ntop">
-  <button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="All notes"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
-  <h1 id="pbName"></h1>
-  <span class="meta" id="meta"></span>
-  <span class="nwho" id="who" hidden></span>
-  <span class="ui-spacer"></span>
-  <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
-  <button class="ui-button ui-icon-button quiet" id="pbMore" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
-</header>
+<div id="bar"></div>
 <div class="nscroll" id="scroll"><article class="doc" id="doc" contenteditable="true" spellcheck="true" aria-label="Note"></article></div>
 <script src="ui.js"></script>
 <script src="md.js"></script>
