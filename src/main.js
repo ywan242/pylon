@@ -566,12 +566,15 @@ function giveKeys(t) {
   keysTo = t.id;
   t.wc.focus();
 }
+let lastShown = null;
 function onShown() {
   const t = tabs.active;
   if (!t) return;
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
+  if (t !== lastShown || !t.shownWs) t.shownWs = wsNow(); // (still in front when the workspace changes: it stays the one's it was opened in)
+  lastShown = t;
   const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
   if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) { ag.openedAt = t.shownAt; conns.saveTasks(); } // (a look isn't a change: "updated" stays)
   if (isTask(t) && !t.wc.isDestroyed()) t.wc.send('page:tasks', null); // what it wasn't told while it was away
@@ -5183,29 +5186,43 @@ function screenTabs() {
   return [live(side) && { t: side, at: 'beside the conversation' }, last && { t: last, at: 'open before the conversation' }, { t, at: 'the conversation in front' }].filter(Boolean);
 }
 // Whose a page is: its workspace; a website's connection. loose: a website that isn't a connection.
+// every: it shows more than one workspace's things (Files over all of them, Assistant's conversation).
 function screenWhose(t) {
   const k = kindOf(t), task = conns.task(isTask(t) ? param(t, 'id') : param(t, 'task') || param(t, 'for'));
   const c = SEEN_KINDS.has(k) && k !== 'web' ? null : connOfTab(t); // (a website's, or the one a connection's page is of)
-  return { kind: k, conn: c ? c.id : '', loose: k === 'web' && !c, ws: pageWs(t) || (task && k !== 'web' ? wsOfTask(task) : wsNow()) };
+  const loose = k === 'web' && !c, of = k === 'files' && conns.task(param(t, 'of'));
+  // A sheet by its path: the workspace whose folder it's in. A website or an app: where the user last went to it.
+  const f = k === 'file' || k === 'sheets' ? param(t, 'sheet') || param(t, 'file') : '';
+  const at = f && workspaces.list().find((w) => f.startsWith(workspaces.dir(w.id) + path.sep));
+  return { kind: k, conn: c ? c.id : '', loose, every: !!((of && of.assistant) || (isTask(t) && task && task.assistant)), mine: isTask(t) && task ? task.id : '',
+    ws: at ? at.id : pageWs(t) || (loose ? t.shownWs || '' : task && k !== 'web' ? wsOfTask(task) : (k === 'app' && t.shownWs) || wsNow()) };
 }
 function screenLook() {
   return Promise.all(screenTabs().map(async ({ t, at }) => {
-    const p = Object.assign({ tab: t.id, at, url: t.url || '', line: viewLine(t), sel: null }, screenWhose(t));
-    if (p.loose) p.line = p.line.replace(/\?[^)\s]*\)/, ')'); // its address without what follows the ?
+    const p = Object.assign({ tab: t.id, at, line: viewLine(t), sel: null }, screenWhose(t));
+    // A website by its name and address: the site and path; only the site when it isn't a connection.
+    // Never what follows (a ? or a #), nor a name and password in it.
+    if (p.kind === 'web') {
+      let u = null;
+      try { u = new URL(t.wc.getURL()); } catch (e) { /* none yet */ }
+      const c = conns.get(p.conn);
+      p.line = `the web page “${String(t.title || '').slice(0, 120)}”${u && u.host ? ` (${u.host}${p.loose ? '' : u.pathname})` : ''}${c ? ` of the ${c.name} connection` : ''}`;
+    }
     const P = ownPage(t, p.kind);
     if (P) {
-      p.how = String(P.how || '').split(/ The (?:element|part) is /)[0]; // (how to change it; the rest is about comments)
+      p.how = String(P.how || '').split(/ The (?:element|part) (?:is|names) /)[0]; // (how to change it; the rest is about comments)
       if (P.title) p.name = P.title;
       if (P.item && ['note', 'sheet', 'file', 'design', 'dashboard'].includes(P.kind)) p.line = `the ${P.kind} “${P.title}”`;
     }
     if (!SEEN_KINDS.has(p.kind) || t.manual) return p;
-    p.sel = await SCREEN.read(t.wc, !['web', 'app'].includes(p.kind));
+    p.sel = await SCREEN.read(t.wc, !['web', 'app'].includes(p.kind), t.vaultFilled);
     // Files, with a file open beside the list: what's selected in the file.
     const f = p.sel && p.sel.tab && tabs.get(p.sel.tab);
     if (f && f.filesOf === t.id && !f.wc.isDestroyed()) {
       const s = await SCREEN.read(f.wc, true);
       if (s) p.sel = Object.assign(s, { where: [s.where, `in ${p.sel.what.replace(/^the open file /, '')}`].filter(Boolean).join(', ') });
       p.file = f.id;
+      p.fileWho = screenWhose(f);
     }
     return p;
   }));
@@ -5216,7 +5233,7 @@ function screenKeep(task, text) {
   if (voicePhone) { screenPhone(task); return; }
   const o = { at: Date.now(), said: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80), pages: screenLook().catch(() => []) };
   screenSaw.delete(task.id); screenSaw.set(task.id, o);
-  while (screenSaw.size > 20) screenSaw.delete(screenSaw.keys().next().value);
+  while (screenSaw.size > 8) screenSaw.delete(screenSaw.keys().next().value);
 }
 // They wrote from their phone: nothing is kept, as they weren't looking at the Mac.
 function screenPhone(task) { screenSaw.set(task.id, { phone: true }); }
@@ -5224,10 +5241,11 @@ function screenPhone(task) { screenSaw.set(task.id, { phone: true }); }
 // website that isn't a connection: an agent has no other way to it); 'name': only which page it is
 // (Settings, a connection's page).
 function screenMay(p, ctx) {
-  const t = conns.task(ctx.task || '');
+  const all = seesEvery(conns.task(ctx.task || '')) && !ctx.ws;
   if (p.conn) { const c = conns.get(p.conn); return c && usable(c, ctx) ? (p.kind === 'web' ? 'all' : 'name') : ''; }
   if (!SEEN_KINDS.has(p.kind)) return ['home', 'settings'].includes(p.kind) ? 'name' : '';
-  if (!(seesEvery(t) && !ctx.ws) && p.ws !== wsFor(ctx)) return '';
+  if (!all && ((p.every && p.mine !== ctx.task) || p.ws !== wsFor(ctx))) return '';
+  if (p.fileWho && !screenMay(p.fileWho, ctx)) return ''; // the file open beside Files' list, by its own workspace
   return p.loose ? 'words' : 'all';
 }
 async function screenCmd(argv, who, ctx) {
@@ -5240,7 +5258,7 @@ async function screenCmd(argv, who, ctx) {
   const pages = await (saw ? saw.pages : screenLook());
   if (!pages.length) return { out: 'Nothing is open in Pylon.', code: 0 };
   const may = pages.map((p) => screenMay(p, ctx));
-  const when = saw ? `When they wrote “${saw.said}” (${new Date(saw.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})` : last && last.phone ? 'They wrote from their phone. On the Mac, now' : 'Now';
+  const when = saw ? `When they wrote “${saw.said}” (${new Date(saw.at).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(new Date(saw.at).toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }) })})` : last && last.phone ? 'They wrote from their phone. On the Mac, now' : 'Now';
   if (n > pages.length) return { out: `There are ${pages.length} pages: pyl screen lists them.`, code: 64 };
   const no = 'That page isn’t one you can see: it’s of another workspace, or private. Ask the user about it.';
   const name = 'That’s a page of Pylon’s own: which one it is is all there is to see (pyl screen). Ask the user about it.';
@@ -5261,11 +5279,15 @@ async function screenCmd(argv, who, ctx) {
     if (i === undefined || may[i] !== 'all') return { out: why(i === undefined ? may[0] : may[i]), code: 77 };
     const p = pages[i], t = tabs.get(p.tab);
     if (!t || t.wc.isDestroyed()) return { out: 'That page was closed. pyl screen --now says what’s open.', code: 3 };
-    // The page may be another by now: whose it is, as it is.
-    if (screenMay(screenWhose(t), ctx) !== 'all') return { out: no, code: 77 };
-    if (t.vaultFilled || t.manual) return { out: 'Pylon filled in something private on that page, or the user took it over, so there’s no picture of it now.', code: 77 };
+    // The page may be another by now, and again once it's pictured: whose it is, as it is.
     const f = p.file && tabs.get(p.file), at = f && f.filesOf === t.id && !f.wc.isDestroyed() ? f : t;
-    const img = await screenShot(at);
+    const shut = () => (t.wc.isDestroyed() || at.wc.isDestroyed() ? 'That page was closed.'
+      : [t, at].some((x) => screenMay(screenWhose(x), ctx) !== 'all') ? no
+        : t.vaultFilled || t.manual ? 'Pylon filled in something private on that page, or the user took it over, so there’s no picture of it now.' : '');
+    if (shut()) return { out: shut(), code: 77 };
+    const url = at.wc.getURL(), img = await screenShot(at);
+    if (shut()) return { out: shut(), code: 77 };
+    if (at.wc.getURL() !== url) return { out: 'The page changed while it was being pictured. Try again.', code: 4 };
     if (!img) return { out: 'The page couldn’t be pictured. Try again, or pyl screen selection for what’s selected.', code: 1 };
     const dir = path.join(pylon.taskDir(ctx.task || ''), 'Shots'), file = path.join(dir, `Screen ${Date.now().toString(36)}.png`);
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, img, { flag: 'wx' });
@@ -5273,7 +5295,7 @@ async function screenCmd(argv, who, ctx) {
   }
   const list = pages.map((p, i) => (may[i] ? `${i + 1}. ${cap1(p.at)}: ${p.line}.${may[i] === 'name' ? '' : `\n   ${SCREEN.summary(p.sel)}`}` : `${i + 1}. ${cap1(p.at)}: a page you can’t see (another workspace’s, or private).`));
   const any = pages.some((p, i) => may[i] && p.sel);
-  return { out: `${when}:\n${list.join('\n')}\n\n${any ? 'pyl screen selection [<n>] gives what’s selected; ' : ''}pyl screen --shot [<n>] takes a picture of the page.`, code: 0 };
+  return { out: `${when}:\n${list.join('\n')}\n\n${any ? 'pyl screen selection [<n>] gives what’s selected. ' : ''}${may.includes('all') ? 'pyl screen --shot [<n>] takes a picture of the page.' : ''}`.trim(), code: 0 };
 }
 // A page as it's drawn, at most 1600 wide; one that isn't on screen is drawn by the debugger.
 async function screenShot(t) {
@@ -5596,6 +5618,8 @@ function planNote(t) {
 }
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
+  // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
+  { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   let r = taskRunners.get(task.id);
   // What it may read and write is set as its runner is made, so a new one is made when that changed:
@@ -8796,7 +8820,7 @@ async function pageCommand(t, cmd, arg) {
         if (!p) return null;
         const st = fs.statSync(p), name = path.basename(p);
         return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), loc: param(t, 'loc'), path: p,
-          raw: `browser://file/raw/${encodeURIComponent(name)}?f=${encodeURIComponent(rel)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
+          raw: `browser://file/raw/${encodeURIComponent(name)}?f=${encodeURIComponent(rel)}&ws=${encodeURIComponent(pageWs(t) || wsNow())}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
       }
       const id = param(t, 'task'), name = param(t, 'name'), p = taskFilePath(id, name);
       if (!p) return null;
@@ -9627,7 +9651,8 @@ function internal(req) {
     }
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;
-      const p = ok && (u.searchParams.get('f') ? filesPath(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
+      const w = u.searchParams.get('ws'), F = w && workspaces.get(w) ? bundle(w).files : files; // (its own workspace's, whichever is shown)
+      const p = ok && (u.searchParams.get('f') ? F && F.abs(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
       if (!p) return new Response('Not found', { status: 404 });
       // Pictures Chromium can't show (HEIC from an iPhone, TIFF): shown as a JPEG made of them.
       if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => net.fetch(pathToFileURL(j || p).toString()));

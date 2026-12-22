@@ -7,22 +7,26 @@ const path = require('path');
 
 const PRINT = 4000;   // characters of a selection an agent gets in the answer; more goes to a file
 const HEAD = 800;     // …with this much of its start shown
-const MOST = 5000000; // characters read from a page at most
+const MOST = 2000000; // characters read from a page at most
 
 // Read in the page: what's selected, and where. A page of Pylon's says its own (window.pylonSelected:
 // a sheet's cells, the open entry, the picked artboard); else the words selected. Never what's in a
-// password, card or one-time-code field, or drawn as dots.
-const READ = `(() => {
+// password, card or code field (by its kind, or by what its name, id, label or hint says), or drawn as
+// dots; no field at all on a page Pylon filled from the vault (noFields).
+const read1 = (noFields) => `(() => {
   const MOST = ${MOST};
   const out = (text, where) => ({ text: String(text).slice(0, MOST), cut: String(text).length > MOST, where: where || '' });
   const line = (el) => String((el && el.textContent) || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
   let a = document.activeElement;
   while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
   if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) {
+    if (${!!noFields}) return null;
     let from = 0, to = 0;
     try { from = a.selectionStart || 0; to = a.selectionEnd || 0; } catch (e) { /* a kind without one */ }
     const dots = getComputedStyle(a).webkitTextSecurity;
-    const shut = a.type === 'password' || /password|cc-|one-time-code/.test(a.autocomplete || '') || (dots && dots !== 'none');
+    const says = [a.name, a.id, a.getAttribute('autocomplete'), a.getAttribute('aria-label'), a.placeholder, a.title, a.className, ...[...(a.labels || [])].map((l) => l.textContent)].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+    const shut = a.type === 'password' || (dots && dots !== 'none')
+      || /pass.?(word|wd|code|phrase)|passwd|\\bpwd|\\bpin\\b|card.?(num|no\\b|holder)|cc.?(num|no\\b|-)|credit.?card|debit.?card|\\bcv[cv]2?|\\bcsc\\b|security.?(code|number)|expir|\\bexp\\b|one.?time|\\botp|\\b2fa|\\bmfa|verification|auth.?code|\\btoken|secret|api.?key|private.?key|\\bssn\\b|social.?security|\\biban|account.?num|routing/i.test(says);
     if (to > from && !shut) return out(a.value.slice(from, to), 'in a field' + (a.getAttribute('aria-label') || a.placeholder ? ' (' + (a.getAttribute('aria-label') || a.placeholder) + ')' : ''));
   }
   const s = getSelection();
@@ -56,7 +60,8 @@ function clean(v) {
   return r.text.trim() || r.what || r.tab ? r : null;
 }
 // own: a page of Pylon's (its own world has pylonSelected); any other is read from a world the page can't reach.
-async function read(wc, own) {
+async function read(wc, own, noFields) {
+  const READ = read1(noFields);
   const r = clean(await within(own ? wc.executeJavaScript(READ) : wc.executeJavaScriptInIsolatedWorld(1213, [{ code: READ }]), 1500));
   if (r || own) return r;
   // Words selected inside a frame of the page.
@@ -78,12 +83,12 @@ function give(s, dir, name) {
   const top = `${much(s)}${s.where ? ', ' + s.where : ''}${s.cut ? ` (the first ${(MOST / 1e6)} million characters)` : ''}`;
   if (!s.text.trim()) return `${top}.`;
   if (s.text.length <= PRINT) return `${top}:\n\n${s.text}`;
-  fs.mkdirSync(dir, { recursive: true });
   const safe = String(name || 'Selection').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 60) || 'Selection';
   const file = path.join(dir, `${safe} ${Date.now().toString(36)}.${s.table ? 'tsv' : 'txt'}`);
-  fs.writeFileSync(file, s.text, { flag: 'wx' });
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, s.text, { flag: 'wx' }); }
+  catch (e) { return `${top}. It’s long, and couldn’t be saved: something else is at ${dir}. Move that away, then ask again.`; }
   let head = s.text.split('\n', 10).join('\n').slice(0, HEAD);
   if (s.table && head.length === HEAD && head.includes('\n')) head = head.slice(0, head.lastIndexOf('\n'));
   return `${top}. All of it is in a file (${count(lines(s.text), 'line')}${s.table ? ', a tab between cells' : ''}):\n  ${file}\nRead the part you need, or work on it with a script, rather than reading it all. It starts:\n\n${head}\n…`;
 }
-module.exports = { READ, read, summary, give, clean, PRINT };
+module.exports = { read1, read, summary, give, clean, PRINT };
