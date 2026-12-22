@@ -260,7 +260,7 @@ const SKILLS = [
 ];
 
 const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
-Start with pyl list, then pyl memo <conn>. Details: pyl <command> help (pyl help all: everything).
+Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help <words> searches them all.
 
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
@@ -417,6 +417,9 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
   pyl web <conn> click <ref|"text">          click an element by ref, or the first one with that text
                                              (click, type, select and key also say what changed on the
                                              page, so there's no need to read it after; --quiet: not)
+  pyl web <conn> click "<text>" --until-gone   the same button again and again ("Load more"), each time
+                                             once what it loaded is in, until it's gone; --repeat <n>:
+                                             n times. One command, not a click each
   pyl web <conn> type <ref|"field"> "<text>" [--clear] [--submit]
                                              --clear replaces what the field holds (code editors too);
                                              --submit presses Enter after
@@ -469,7 +472,7 @@ Files and secrets:
                                              An SSH key or AWS access key .csv goes into the vault;
                                              anything else is saved in your task folder, its path
                                              printed; --for files puts it in the user's Files
-  pyl web <conn> save-secret <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
+  pyl web <conn> save-secret <ref|"label"> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
                                              a secret the page shows (a new password, a token, an
                                              AWS secret access key with --user <key id>): into the
                                              vault, unseen; read and screenshot won't show it
@@ -521,6 +524,10 @@ sees a cookie, token or key.
                                                POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
                                              Reads go straight through; the first change asks the user
                                              once for the whole run; deletes, payments and sends each time.
+  pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 2h]
+                                             the same run again until its output has the text (a pod
+                                             that's up, a job that's done): no shell loop or sleep.
+                                             Prints that run's output; exit 1 if it never came
   pyl run <conn>                             the connection's functions: scripts kept for it
   pyl run <conn> <function> [args…]          run one (from its functions/ folder); a function by
                                              that name wins over a command of the same name
@@ -673,7 +680,8 @@ by another agent, it works only in that agent's workspace.`,
                                              line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
   pyl tasks message <id> "<text>" [--attach "<name>"|<path>]
-                                             write to another task. From a task: it gets the message
+                                             write to a task you started, or one that wrote to you (to an
+                                             agent: pyl agents message). From a task: it gets the message
                                              with your task's name and sends its answer back the same
                                              way (pyl tasks new from a task: its result comes back
                                              too). Messages to you come in as a turn of your task
@@ -1395,6 +1403,51 @@ function makePylon(o) {
     tail.then(() => { if (tabTurns.get(conn.id) === tail) tabTurns.delete(conn.id); });
     return mine;
   }
+  // click "<words>" --repeat <n> | --until-gone: the same button again and again ("Load more"), each
+  // time once what it loaded is in (it's back and enabled), until it has been gone a few seconds.
+  // By its words, not a ref: a ref goes stale as the page grows.
+  async function clickOver(conn, tab, argv, who, ctx) {
+    const at = argv.indexOf('--repeat'), times = at >= 0 ? parseInt(argv[at + 1], 10) : 500;
+    if (at >= 0 && !(times > 0)) return { out: '--repeat takes a number: pyl web <conn> click "<words>" --repeat 20 (or --until-gone)', code: 64 };
+    const one = argv.filter((a, k) => a !== '--until-gone' && a !== '--repeat' && !(at >= 0 && k === at + 1));
+    const target = one.slice(1).filter((a) => !a.startsWith('--')).join(' ');
+    if (!target) return { out: 'pyl web <conn> click "<words>" --until-gone', code: 64 };
+    if (/^ref_\d+$/.test(target)) return { out: `Say it by its words (click "Load more" --until-gone): a ref goes stale as the page changes.`, code: 64 };
+    const want = target.trim().toLowerCase();
+    // 'on' (there and enabled), 'off' (there, disabled: still loading) or '' (not there).
+    const state = async () => {
+      if (tab.wc.isDestroyed()) return '';
+      const found = textOf(await tools.call('find', { query: target, tab_id: tab.id, limit: 20 }, { who, task: ctx.taskTitle }).catch(() => null));
+      const ls = String(found || '').split('\n').filter((x) => /\[ref_\d+\]/.test(x) && ((/^-\s+\S+\s+"([^"]*)"/.exec(x.trim()) || [])[1] || '').trim().toLowerCase().includes(want));
+      return ls.some((x) => !/\[disabled/.test(x)) ? 'on' : ls.length ? 'off' : '';
+    };
+    let n = 0, end = '';
+    const max = Math.min(times, 500), started = Date.now();
+    while (n < max) {
+      if (Date.now() - started > 15 * 60000) { end = 'it ran 15 minutes, the most one command does'; break; }
+      let r;
+      try { r = await webNow(conn, [...one, '--quiet'], who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      if (r.code) { if (n && /Nothing on the page matches|no longer on the page/.test(r.out)) { end = 'gone'; break; } return n ? { out: `Clicked “${target}” ${n} time${n === 1 ? '' : 's'}, then: ${r.out}`, code: r.code } : r; }
+      n++;
+      if (n >= max) break;
+      // Wait for it to be back and enabled (what it loaded is in), at most 20 s; gone for 4 s is the end.
+      const t0 = Date.now();
+      let st = '', goneSince = 0;
+      await sleep(400);
+      while (Date.now() - t0 < 20000) {
+        st = await state();
+        if (st === 'on') break;
+        if (!st) { goneSince = goneSince || Date.now(); if (Date.now() - goneSince > 4000) break; } else goneSince = 0;
+        await sleep(500);
+      }
+      if (st === 'on') continue;
+      end = st === 'off' ? 'it stayed disabled for 20 s' : 'gone';
+      break;
+    }
+    const why = end === 'gone' ? `; then it was gone` : end ? `; stopped: ${end}` : `, as asked`;
+    const outline = await outlineOf(tab, who, ctx);
+    return { out: `Clicked “${target}” ${n} time${n === 1 ? '' : 's'}${why}.${outline ? `\n\nThe page now:\n${outline.length > 4000 ? outline.slice(0, 4000) + `\n… (${outline.length - 4000} more characters: pyl web ${conn.id} read)` : outline}` : ''}`, code: 0 };
+  }
   // A question a page put up (confirm) and stopped for: told to the agent, which answers it.
   const dialogWords = (conn, d) => `The page is asking: “${clip(d.message, 600)}”. Nothing else works on it until that's answered: pyl web ${conn.id} dialog ok, or pyl web ${conn.id} dialog cancel.`;
   const alertWords = (tab) => { const s = tab.said.splice(0); return s.length ? `\nThe page said: ${s.map((x) => `“${clip(x, 500)}”`).join(', ')}` : ''; };
@@ -1516,6 +1569,7 @@ function makePylon(o) {
       return `The page opened a new tab meanwhile: ${n.id} · ${n.title || '(no title)'} · ${n.url}. Your pyl web ${conn.id} commands work in it now; when it closes, they go back to ${mt.id}.\n`;
     };
     const moved = ['read', 'text', 'find', 'screenshot'].includes(action) ? await later() : '';
+    if (action === 'click' && (argv.includes('--until-gone') || argv.includes('--repeat'))) return clickOver(conn, mt, argv, who, ctx);
     const spec = WEB[action];
     if (!spec) throw new Error(`No web action “${action}”. See: pyl help`);
     // Options that take a value: --out <file>, --max-chars <n>.
@@ -4053,7 +4107,7 @@ function makePylon(o) {
       notes.push(spec.authType === 'client'
         ? `It has no client ID and secret yet. Give it them: pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${c.id}. Pylon gets its tokens from then on, and a new one when one runs out.`
         : `It has no key yet. Give it one: pyl web <conn> download "<the key's download button>" --for ${c.id} (an AWS key's .csv), or pyl vault import <file> --for ${c.id}.`);
-      works = false;
+      // Not a failure (exit 0): it's added, and its key is what the agent does next, as it said.
     } else if (kind === 'api' && spec.authType !== 'none' && !c.secretId) {
       // Its key, asked for now (a card), so the connection is ready when this returns. An agent
       // about to hand it the key itself (--key-later) doesn't need the user asked.
@@ -4218,7 +4272,11 @@ function makePylon(o) {
     if (isHelp(verb) && name && areaOf(name)) return { out: AREA_HELP[areaOf(name)], code: 0 };
     if (appOf(verb) && isHelp(name)) return { out: APP_HELP[appOf(verb)], code: 0 };
     if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
-    if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(There's no help for “${name}”.)` : ''), code: 0 };
+    if (isHelp(verb) && name) {
+      const hits = CC.searchHelp([name, ...rest].join(' '), [['', HELP], ...Object.entries(AREA_HELP), ...Object.entries(APP_HELP).map(([k, v]) => [(APPS[k] && APPS[k].cmd) || k, v]), ...mine().filter((a) => a.help).map((a) => [a.cmd, a.help])]);
+      if (hits) return { out: hits, code: 0 };
+    }
+    if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(Nothing in any help mentions “${[name, ...rest].join(' ')}”.)` : ''), code: 0 };
     if ((verb === 'list' || verb === 'ls') && isHelp(name)) return { out: 'pyl list [<words>] — Pylon\'s apps and the connections, each with its kind, address, state and one line on what it\'s for (pyl memo <conn> about sets it).\nWith words, the connections that fit them best: by name and that line, then their memos (pyl list billing, pyl list aws s3).\n--json: the same as JSON, with every connection (not only the most used).', code: 0 };
     // pyl <app> guide: how to use one of Pylon's own apps (an app of the user's has its own guide).
     if (name === 'guide' && !rest.length && verb !== 'apps') { const k = skillFind(ctx, verb); if (k && !k.app) return { out: await skillBody(k, ctx), code: 0 }; }
@@ -4473,10 +4531,14 @@ function makePylon(o) {
   // A secret the page shows (a new password, a token, a key's secret): into the vault, unseen.
   async function keepOnPage(conn, argv, who, ctx) {
     const { pos, f } = opts(argv, ['as', 'user', 'for', 'name']);
-    const ref = pos[0];
     const as = f.as || 'password';
-    if (!/^ref_\d+$/.test(ref || '') || !['password', 'token', 'ssh-key'].includes(as)) return { out: 'pyl web <conn> save-secret <ref> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>] [--name <name>]: get the ref with find or read.', code: 64 };
+    if (!pos.length || !['password', 'token', 'ssh-key'].includes(as)) return { out: 'pyl web <conn> save-secret <ref|"field\'s label"> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>] [--name <name>]: get the ref with find or read.', code: 64 };
     const tab = await ensureWebTab(conn);
+    // By its words: the field labelled so (a field holds the secret; a heading saying "Token" doesn't).
+    let ref = pos.join(' ');
+    if (!/^ref_\d+$/.test(ref)) {
+      try { ref = await refFor(conn, tab, ref, who, ctx, true); } catch (e) { return { out: `No field labelled “${pos.join(' ')}” on the page. Find the secret's own ref: pyl web ${conn.id} find "<words near it>", then save-secret <ref>.`, code: 1 }; }
+    }
     let value;
     try { value = await readSecret(tab, ref); } catch (e) { return { out: e.message, code: 1 }; }
     return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });

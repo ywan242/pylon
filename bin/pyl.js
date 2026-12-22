@@ -97,7 +97,7 @@ function commandFor(args) {
   if (RUNNERS[ext] && fs.existsSync(first)) return [...RUNNERS[ext].split(' '), ...args];
   return args;
 }
-async function runScript(argv, body) {
+async function runScript(argv, body, capture) {
   const call = argv[0] === 'call';
   let cmd;
   if (call) {
@@ -113,7 +113,7 @@ async function runScript(argv, body) {
     // otherwise a script or a command, as before.
     if (!dash && !argv[1].includes(',') && /^[\w.-]+$/.test(rest[0]) && !fs.existsSync(rest[0])) {
       const f = await post(Object.assign({}, body, { argv: ['call-start', argv[1], rest[0]] }));
-      if (f.run) return runWith(body, f, [...f.run.cmd, ...rest.slice(1)]);
+      if (f.run) return runWith(body, f, [...f.run.cmd, ...rest.slice(1)], capture);
       if (!f.nofn) { const out = String(f.out || 'Pylon didn’t start the run.'); process.stderr.write(out.endsWith('\n') ? out : out + '\n'); process.exit(f.code || 1); }
     }
     cmd = commandFor(rest);
@@ -122,17 +122,49 @@ async function runScript(argv, body) {
   const r = await post(body);
   if (!r.run) { const out = String(r.out || 'Pylon didn’t start the run.'); process.stderr.write(out.endsWith('\n') ? out : out + '\n'); process.exit(r.code || 1); }
   if (call) cmd = [...r.run.cmd, ...argv.slice(3)];
-  return runWith(body, r, cmd);
+  return runWith(body, r, cmd, capture);
 }
-async function runWith(body, r, cmd) {
-  const child = spawn(cmd[0], cmd.slice(1), { stdio: 'inherit', env: Object.assign({}, process.env, r.run.env) });
+async function runWith(body, r, cmd, capture) {
+  // capture (--until): its output is kept to look in, and shown only at the end.
+  const child = spawn(cmd[0], cmd.slice(1), { stdio: capture ? ['inherit', 'pipe', 'pipe'] : 'inherit', env: Object.assign({}, process.env, r.run.env) });
+  let out = '';
+  if (capture) for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-200000); });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   const code = await new Promise((resolve) => {
     child.on('error', (e) => { process.stderr.write(`pyl: couldn’t start ${cmd[0]}: ${e.message}\n`); resolve(127); });
     child.on('exit', (c, sig) => resolve(typeof c === 'number' ? c : sig ? 128 + (os.constants.signals[sig] || 1) : 1));
   });
   try { await post(Object.assign({}, body, { argv: ['run-end', r.run.key, String(code)] })); } catch (e) { /* the key runs out by itself */ }
+  if (capture) return { code, out };
   process.exit(code);
+}
+// pyl run … --until "<text>" [--every 30s] [--for 2h]: the same run again until its output has the
+// text, instead of a shell loop with sleep. Only pyl's own words count (before a lone --).
+const ms = (v) => { const m = /^(\d+(?:\.\d+)?)\s*(s|m|h)?$/.exec(String(v || '').trim()); return m ? Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5 }[m[2] || 's'] : 0; };
+function takeUntil(argv) {
+  const end = argv.indexOf('--'), head = end < 0 ? argv : argv.slice(0, end), tail = end < 0 ? [] : argv.slice(end);
+  const o = {}, keep = [];
+  for (let i = 0; i < head.length; i++) {
+    const m = /^--(until|every|for)$/.exec(head[i]);
+    if (m && i + 1 < head.length) { o[m[1]] = head[++i]; continue; }
+    keep.push(head[i]);
+  }
+  if (o.until === undefined) return null;
+  if ((o.every && !ms(o.every)) || (o.for && !ms(o.for))) { process.stderr.write('--every and --for take a time: 30s, 5m, 2h\n'); process.exit(64); }
+  return { until: o.until, every: Math.max(5000, ms(o.every) || 30000), for: Math.min(12 * 36e5, ms(o.for) || 2 * 36e5), argv: keep.concat(tail) };
+}
+async function runUntil(u, body) {
+  const started = Date.now();
+  for (let n = 1; ; n++) {
+    const r = await runScript(u.argv, Object.assign({}, body), true);
+    if (r === false) { process.stderr.write('--until is for a run: pyl run <conn> <function|script> --until "<text>"\n'); process.exit(64); }
+    if (r.out.includes(u.until)) { process.stdout.write(r.out); process.stdout.write(`\n(Seen “${u.until}” on run ${n}, after ${Math.round((Date.now() - started) / 1000)} s.)\n`); process.exit(r.code); }
+    if (Date.now() - started + u.every > u.for) {
+      process.stderr.write(`${r.out.slice(-4000)}\nNot seen “${u.until}” in ${n} runs over ${Date.now() - started < 120000 ? Math.round((Date.now() - started) / 1000) + ' s' : Math.round((Date.now() - started) / 60000) + ' min'} (the last one's output is above).\n`);
+      process.exit(1);
+    }
+    await sleep(u.every);
+  }
 }
 
 // pyl agents message … --file <path> (and pyl tasks message): the files are read here, in the caller's
@@ -219,6 +251,11 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     const { rest, files, attach } = takeFiles(argv[0] === 'agents' && /^(new|add|create)$/.test(argv[1]) ? takeHandover(argv) : argv);
     body.argv = rest;
     if (files.length || attach.length) Object.assign(body, { files, attach });
+  }
+  const until = (argv[0] === 'run' || argv[0] === 'call') && takeUntil(argv);
+  if (until) {
+    try { await runUntil(until, body); } catch (e) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
+    return;
   }
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {

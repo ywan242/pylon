@@ -67,4 +67,37 @@ function unknownOption({ argv, known, said, help, verbs }) {
   return '';
 }
 
-module.exports = { distance, nearest, optionsIn, subOptions, unknownOption };
+// pyl help <words>: the parts of every help that have all the words, each under the help it's
+// from. A part is a command's line with the lines under it, or a paragraph.
+function searchHelp(words, helps, max = 12) {
+  const ws = String(words).toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  if (!ws.length) return '';
+  const hits = [];
+  for (const [area, text] of helps) {
+    const lines = String(text || '').split('\n');
+    const parts = [];
+    let cur = null, prose = false;
+    for (const l of lines) {
+      if (!l.trim()) { cur = null; continue; }
+      const isCmd = /^\s{0,4}pyl /.test(l), deep = /^\s{6,}/.test(l);
+      if (!cur || isCmd || (!deep && !prose)) { cur = [l]; parts.push(cur); prose = !isCmd && !deep; } else cur.push(l);
+    }
+    for (const p of parts) {
+      const t = p.join('\n');
+      if (!t.trim() || !ws.every((w) => t.toLowerCase().includes(w))) continue;
+      hits.push({ area, t, cmd: /^\s*pyl /.test(p[0]) });
+    }
+  }
+  if (!hits.length) return '';
+  // Commands before prose; then the order they're in.
+  hits.sort((a, b) => b.cmd - a.cmd);
+  const shown = hits.slice(0, max);
+  let out = '', last = null;
+  for (const h of shown) {
+    if (h.area !== last) { out += `${out ? '\n' : ''}[${h.area ? `pyl ${h.area} help` : 'pyl help'}]\n`; last = h.area; }
+    out += h.t.replace(/^\n+|\n+$/g, '') + '\n';
+  }
+  return out + (hits.length > max ? `\n… ${hits.length - max} more: add a word to narrow it.` : '');
+}
+
+module.exports = { distance, nearest, optionsIn, subOptions, unknownOption, searchHelp };
