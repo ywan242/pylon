@@ -4,7 +4,6 @@
 // A list to look at, and a grid to type in: making, renaming and deleting go by asking (Comment).
 /* global mountSheet, ui, pylonPageComments */
 const P = { list: [], file: '', editor: null, dir: '' };
-const XL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>';
 const PINIT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const FINDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>';
 function whereOf(f, dir) {
@@ -22,7 +21,7 @@ async function loadList() {
   const none = !d.list.length;
   $('lbar').innerHTML = pageBar({ title: 'Sheets', count: d.list.length || '', comment: !none, more: !none });
   const row = (x) => appRow({ attrs: `data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(`Sheet “${x.name}”, ${x.file}`)}"`, name: x.name, badge: (x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : '') + shareBadge(x.share), line: x.here ? x.about : whereOf(x.file, d.dir), end: esc(whenAt(x.at)) });
-  $('body').innerHTML = none ? emptyState(XL, 'No sheets yet', 'Ask any agent to make one.') : '<div class="icol">'
+  $('body').innerHTML = none ? emptyState(KIND_ICON.sheet, 'No sheets yet', 'Ask any agent to make one.') : '<div class="icol">'
     + (here.length ? `<div class="irows">${here.map(row).join('')}</div>` : '') + (other.length ? `<div class="ihead">Opened lately</div><div class="irows">${other.map(row).join('')}</div>` : '') + '</div>';
   if (C) C.get();
 }

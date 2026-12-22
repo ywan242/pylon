@@ -2,10 +2,8 @@
    motion are tokens from system.css; buttons, menus and empty states are its ui- components. */
 html, body { height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; }
-.fbar { height: 40px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); }
-body.framed .fbar { display: none; }
-.fbar .fname { font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.fbar .fmeta { color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pgbar { flex: none; }
+body.framed .pgbar { display: none; }
 .view { flex: 1; min-height: 0; overflow: auto; position: relative; display: flex; flex-direction: column; }
 .view > * { flex: none; }
 .view > .ui-empty, .view > .loading { flex: 1; }

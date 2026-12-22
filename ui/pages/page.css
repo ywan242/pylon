@@ -138,6 +138,11 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .irow:hover { background: var(--hover); }
 .irow:focus-visible { outline-offset: -2px; }
 .irow > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+.irow.sel { background: var(--accent-soft); }
+/* A thing's icon in its app's color, lighter in dark; a file or a picture stays gray. */
+.k-note { --k: var(--c-orange); } .k-sheet { --k: var(--c-green); } .k-design { --k: var(--c-pink); } .k-folder { --k: var(--accent); }
+:is(.k-note, .k-sheet, .k-design, .k-folder), .irow > svg:is(.k-note, .k-sheet, .k-design, .k-folder) { color: var(--k); fill: color-mix(in srgb, var(--k) 14%, transparent); }
+@media (prefers-color-scheme: dark) { .k-note { --k: color-mix(in srgb, var(--c-orange) 68%, #fff); } .k-sheet { --k: color-mix(in srgb, var(--c-green) 68%, #fff); } .k-design { --k: color-mix(in srgb, var(--c-pink) 68%, #fff); } }
 .irow .nm { flex: 1; min-width: 0; }
 .irow .nm b { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .nm b > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

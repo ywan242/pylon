@@ -20,19 +20,22 @@ const TEXT = ['txt', 'log', 'md', 'markdown', 'json', 'jsonl', 'ndjson', 'js', '
 const MAX_TEXT = 4 * 1024 * 1024;
 
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
+$('bar').outerHTML = pageBar({ title: '' });
 const view = $('view');
-const meta = (extra) => { $('fmeta').textContent = [info ? size(info.size) : '', extra].filter(Boolean).join(' · '); frame(); };
-// Beside a task, its header is the panel's bar (docs/PANEL.md).
+// One line about it: how many pages, lines or pixels, else its size; and when it changed.
+const meta = (extra) => { $('pbMeta').textContent = info ? [extra || size(info.size), whenAt(info.at)].filter(Boolean).join(' · ') : ''; frame(); };
+// Beside a task its bar is the panel's (docs/PANEL.md); beside Files' list, the one over it there.
 function frame() {
-  // Comment (a sheet), and … with what takes it out of Pylon: Export as …, Show in Finder.
-  const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` }));
-  Frame.set({ title: $('fname').textContent, meta: $('fmeta').textContent, actions: [
-    ...(CM && editor && fsheet ? [{ id: 'comment', icon: 'comment', label: 'Comment', on: !!CM.mode }] : []),
-    { id: 'more', icon: 'more', title: 'More', menu: [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), { id: 'reveal', label: 'Show in Finder' }] },
+  // Comment, and … with what takes it out of Pylon: Export as …, Show in Finder.
+  $('comment').hidden = !info;
+  Frame.set({ title: $('pbName').textContent, meta: $('pbMeta').textContent, actions: [
+    ...(info ? [{ id: 'comment', icon: 'comment', label: 'Comment', on: !!(CM && CM.mode) }] : []),
+    { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
-  $('export').hidden = true; // Export is in …
 }
-Frame.on((id) => { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); });
+const MORE = () => { const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })); return [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), { id: 'reveal', label: 'Show in Finder' }]; };
+function act(id) { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); }
+Frame.on(act);
 // What it exports to: a spreadsheet as Excel, CSV, TSV or PDF; a picture as PNG, JPEG, HEIC, TIFF or PDF.
 const PIC_EXPORT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
 function exportsOf() {
@@ -73,9 +76,9 @@ function layJson(s) {
 }
 async function render() {
   info = await call('file-info');
-  if (!info) { $('fname').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
+  if (!info) { $('pbName').textContent = fname || 'File'; empty('This file isn’t there any more.'); frame(); return; }
   document.title = info.name;
-  $('fname').textContent = info.name;
+  $('pbName').textContent = info.name;
   meta();
   const ext = info.ext;
   if (!info.size && !SHEET_EXT.includes(ext)) { empty('This file is empty.'); return; }
@@ -166,12 +169,7 @@ async function render() {
 document.addEventListener('click', (e) => {
   const el = (s) => e.target.closest(s);
   let b;
-  if ((b = el('#export'))) { popMenu(b, exportsOf(), exportAs); return; }
-  if ((b = el('#more'))) {
-    const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ label: `Export as ${x.label}`, run: () => exportAs(x.id) }));
-    window.ui.menu(b, [...(canReload ? [{ label: 'Reload', run: () => render() }, 'sep'] : []), ...ex, ...(ex.length ? ['sep'] : []), { label: 'Show in Finder', run: () => fileAct('reveal') }]);
-    return;
-  }
+  if ((b = el('#pbMore'))) { popMenu(b, MORE(), act); return; }
   if (el('[data-reveal]')) { fileAct('reveal'); return; }
   if ((b = el('[data-link]'))) { e.preventDefault(); call('open', { url: b.getAttribute('href') }).catch(() => {}); return; }
   const img = el('#pic img');
@@ -190,5 +188,15 @@ async function showParts() {
   if (c) requestAnimationFrame(() => c.scrollIntoView({ block: 'start' }));
 }
 render();
-// Comment on a sheet opened by its path (?sheet=): a cell; it goes to the agent that last changed it.
-var CM = fsheet && typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'sheet:' + fsheet, part: (el, x, y) => (editor && editor.partAt ? editor.partAt(x, y) : null), typed: () => true }) : null;
+
+// Comment: on a cell of a sheet; else a line of the page's text, a picture, or the page of a PDF.
+function filePart(el, x, y) {
+  if (editor) return editor.partAt ? editor.partAt(x, y) : null;
+  const pg = el.closest('.pdfViewer .page');
+  if (!pg) return el.closest('.view') && !el.matches('.view, .doc') ? el : null;
+  const line = el.closest('.textLayer span[role=presentation], .textLayer > span'), at = line || pg;
+  at.dataset.label = `Page ${pg.dataset.pageNumber}${line ? `, “${line.textContent.trim().slice(0, 60)}”` : ''}`;
+  return at;
+}
+var CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: () => frame(),
+  area: () => { const h = document.querySelector('.pdfbar') || document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; } }) : null;

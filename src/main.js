@@ -6972,6 +6972,15 @@ function ownPage(t, k) {
       how: `pyl sheet read ${shq(title)} shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
       maker: byName(m.by) || byName(m.lastAgent) || first() };
   }
+  // A file in Files, or one a conversation made: its agent's, else the first agent's.
+  if (k === 'file') {
+    const rel = param(t, 'f'), id = rel ? '' : param(t, 'task'), name = rel || param(t, 'name');
+    if (!name) return null;
+    const p = rel ? B.files.abs(rel) : taskFilePath(id, name);
+    if (!p) return null;
+    return { key: 'file:' + (id ? id + '/' : '') + name, kind: 'file', item: (id ? id + '/' : '') + name, B, t, title: path.basename(name), what: 'file', where: 'in the file',
+      how: rel ? `It is Files/${rel}: pyl files read ${shq(rel)} gives its text, pyl files path ${shq(rel)} where it is.` : `It is ${shq(p)}.`, maker: alive(id) || first() };
+  }
   const o = OWN_PAGES[k];
   if (!o) return null;
   const of = param(t, 'of');
@@ -8198,6 +8207,9 @@ async function pageCommand(t, cmd, arg) {
       t.frame = spec;
       const owner = pane && tabs.get(pane.owner);
       if (owner && !owner.wc.isDestroyed()) owner.wc.send('page:pyl', null);
+      // A file open beside Files' list: its bar is there (files.js).
+      const list = t.filesOf && tabs.get(t.filesOf);
+      if (list && !list.wc.isDestroyed()) list.wc.send('page:files', { frame: { tab: t.id, spec } });
       return true;
     }
     case 'draft-held': return devices.home.draft(t.wc);

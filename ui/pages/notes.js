@@ -3,7 +3,6 @@
 const N = { notes: [], dir: '', conn: null, q: '' };
 const svg = (d, fill) => `<svg width="16" height="16" viewBox="0 0 16 16" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true">${d}</svg>`;
 const ICON = {
-  note: svg('<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8.5h4M6 11h3"/>'),
   folder: svg('<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
 };
 
@@ -18,7 +17,7 @@ function render() {
   const folders = [...new Set(shown.map((n) => n.folder))].sort((x, y) => x.localeCompare(y));
   const none = !N.notes.length;
   let h = pageBar({ title: 'Notes', count: N.notes.length || '', comment: !none, more: !none, extra: long ? pbSearch(N.q, 'Search notes') : '' });
-  if (none) h += emptyState(ICON.note, 'No notes yet', 'Ask any agent to write one.');
+  if (none) h += emptyState(KIND_ICON.note, 'No notes yet', 'Ask any agent to write one.');
   else {
     h += '<div class="icol">';
     for (const f of folders.filter((x) => x === '').concat(folders.filter((x) => x !== ''))) h += (f ? `<div class="ihead">${esc(f)}</div>` : '') + `<div class="irows">${shown.filter((n) => n.folder === f).map(row).join('')}</div>`;

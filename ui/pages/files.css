@@ -7,61 +7,35 @@
 .fside { flex: none; width: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid transparent; transition: width var(--d-slow) var(--ease-move); }
 .fsplit.open .fleft { --page-pad: 16px; flex: none; width: clamp(380px, 42vw, 600px); }
 .fsplit.open .fside { flex: 1; width: auto; border-left-color: var(--line); }
-.fhd .askbox { flex: 0 1 240px; min-width: 120px; }
-.fsplit.open .fhd .askbox { width: auto; flex: 1 1 auto; min-width: 120px; }
-.fsplit.open .col-up, .fsplit.open .col-n { display: none; }
-.sbar { flex: none; height: 40px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-.sbar button { -webkit-app-region: no-drag; }
-.sname { font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Over an open file its own bar; the list's keeps back, its name, search (an icon) and …. */
+.fbar2 { flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.fbar2 h1 { margin: 0; } .fbar2 > :not(.ui-spacer) { -webkit-app-region: no-drag; }
 .pbody { flex: 1; min-height: 0; background: var(--bg); }
 
-/* Header: the page header (ui-page-head) */
-.fhd { -webkit-app-region: drag; }
-.fhd > * { -webkit-app-region: no-drag; }
-.fhd > .grow { -webkit-app-region: drag; }
-.fhd h1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 0 auto; max-width: 50%; }
+/* The bar (pageBar): where you are in it, and search. */
+.fhd .askbox { display: contents; }
+#find { display: none; }
+.fsplit.open .fhd:not(.finding) .askbox { display: none; }
+.fsplit.open .fhd:not(.finding) #find { display: inline-flex; }
+.fsplit.open .fhd.finding > :not(.askbox, #pbMore) { display: none; }
+.fsplit.open .fhd.finding .ui-search { flex: 1; width: auto; }
+.fhd h1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .fhd h1 > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .fhd h1 .crumb { color: var(--text-faint); cursor: default; transition: color var(--d-fast) var(--ease-out); }
 .fhd h1 .crumb:hover { color: var(--text); }
 .fhd h1 .sl { color: var(--text-off); font-weight: 400; }
-.fhd .count { white-space: nowrap; }
-.fhd .back { margin-left: -6px; }
-.fhd #hist.on { background: var(--pressed); color: var(--text); }
 .fhd h1 .who { display: inline-flex; align-items: baseline; gap: 8px; } .fhd h1 .who .ui-mark { align-self: center; }
-.wspick { display: inline-flex; align-items: center; gap: 4px; height: var(--h-sm); padding: 0 6px; border-radius: var(--r-md); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-fast) var(--ease-out); }
-.wspick[hidden] { display: none; } .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
-/* The list: a table of rows (ui-table's look, kept as a grid so a folder can be a drop target) */
-.fbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 calc(var(--page-pad) - var(--page-bar)) 120px; scrollbar-gutter: stable both-edges; }
-.about { color: var(--text-dim); margin: 0 0 var(--s-3); max-width: 70ch; }
-.rows { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
-.row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 70px 90px; column-gap: var(--s-4); align-items: center; padding: 0 var(--s-3); }
-.fsplit.open .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-@media (max-width: 700px) { .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-up, .col-n { display: none; } }
-/* Everything: by kind, with whose each is */
-.kinds { padding: 0 0 var(--s-2); }
-.shelf .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.8fr) 90px; }
-.fsplit.open .shelf .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .fsplit.open .col-f { display: none; }
-@media (max-width: 700px) { .shelf .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .col-f { display: none; } }
-.row .from { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The list: rows (appRow), some of them folders a file can be dropped on. */
+.fbody { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 72px; scrollbar-gutter: stable both-edges; }
 .row .rn { flex: 1; min-width: 0; height: 26px; margin: 0 0 0 -6px; padding: 0 5px; }
-.shelf mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
-.shelf .none { padding: var(--s-6) var(--s-3); color: var(--text-dim); } .askq { padding: var(--s-3) var(--s-1); } .askq .ui-kbd { margin-left: 6px; }
-.row { height: 36px; border-bottom: 1px solid var(--line); cursor: default; transition: background-color var(--d-fast) var(--ease-out); }
-.row:hover { background: var(--hover); }
-.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
-.row.sel { background: var(--accent-soft); }
-.row .nm { display: flex; align-items: center; gap: var(--s-2); font-weight: var(--w-label); min-width: 0; }
-.row .nm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .what { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .num, .row .up { text-align: right; }
-.row .num { color: var(--text-dim); }
-.row .up { color: var(--text-faint); white-space: nowrap; }
-.row .pinned { color: var(--text-faint); flex: none; }
-.row.target { border-radius: var(--r-md); border-bottom-color: transparent; background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-.row.target .nm, .row.target .what { color: var(--accent-text); }
-.row.target .ico { color: var(--accent); }
-.ico { flex: none; width: 16px; height: 16px; color: var(--text-dim); }
+mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+.askq { padding: var(--s-3) 0; } .askq .ui-kbd { margin-left: 6px; }
+.row .pinned { width: 12px; height: 12px; color: var(--text-faint); }
+.irow.all { width: 100%; min-height: 40px; text-align: left; color: var(--text-dim); } .irow.all svg { transform: rotate(-90deg); color: var(--text-faint); }
+.hint { margin: var(--s-3) 2px 0; font-size: var(--t-sm); color: var(--text-faint); }
+.irow.target { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.irow.target .nm, .irow.target small { color: var(--accent-text); }
 
 /* Dragging files in: the whole page is the target, or the folder under the pointer */
 .drop { position: fixed; inset: var(--s-3); border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--bg) 88%, transparent); display: grid; place-items: center; pointer-events: none; z-index: var(--z-popover); animation: ui-fade var(--d-base) var(--ease-out); }
@@ -99,7 +73,6 @@
 .done .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: var(--s-1); }
 
 /* History */
-.hlist { padding-top: var(--s-1); }
 .batch { padding: var(--s-3) var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
 .batch .bh { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-sm); }
 .batch .bh b { font-weight: var(--w-title); }
@@ -115,7 +88,7 @@
 .batch.undone { opacity: 0.6; }
 
 /* Asking */
-.askv { display: flex; flex-direction: column; gap: var(--s-4); max-width: 760px; padding-top: 2px; }
+.askv { display: flex; flex-direction: column; gap: var(--s-4); }
 .askv .q { font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); }
 .askv .wait { display: flex; align-items: center; gap: var(--s-2); color: var(--text-dim); }
 .ans { line-height: 1.6; user-select: text; }
@@ -148,16 +121,8 @@
 body.framed .fhd { display: none; }
 body.framed.searching .fhd { display: flex; height: auto; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); -webkit-app-region: no-drag; }
 body.framed.searching .fhd > :not(.askbox) { display: none; }
-body.framed.searching .fhd .askbox { flex: 1; width: auto; }
-body.framed .fbody { padding: var(--s-2) var(--s-4) 120px var(--s-5); }
-
-/* The redesign: rows in a 640px column (page.css .icol/.irow); the old grid's look is turned off. */
-.row.irow { display: flex; height: auto; border-bottom: 0; grid-template-columns: none; padding: 9px 14px; }
-.row.irow .nm { display: block; font-weight: normal; }
-.row.irow .nm b { display: flex; }
-.row.irow .ico { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+body.framed.searching .fhd .ui-search { flex: 1; width: auto; }
 .fsplit.open .icol { padding-left: var(--s-4); padding-right: var(--s-4); }
+body.framed .icol { padding-top: var(--s-4); }
 .icol .about { color: var(--text-dim); margin: 0 0 var(--s-4); }
-.icol .askq { padding: var(--s-3) 0; }
-.icol .inone { font-size: var(--t-sm); }
-.fbody:has(.icol) { padding-left: 0; padding-right: 0; }
+@media (max-width: 560px) { .fhd h1 :is(.crumb, .sl) { display: none; } }

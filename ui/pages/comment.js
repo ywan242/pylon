@@ -447,7 +447,7 @@ if (typeof pylonPart !== 'undefined' && pylonPart && !pylonPart.on) {
 // (#comment, pageBar in common.js) and C, the parts (an element with data-part and data-label, else
 // what's under the pointer), and the pins. o: { key() (the page's, as Pylon names it: ownPage in
 // main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
-// where C is typed into the page, as in a sheet: then only the button turns Comment on) }
+// where C is typed into the page, as in a sheet: then only the button turns Comment on), onMode(on) }
 function pylonPageComments(o) {
   const btn = () => document.getElementById('comment');
   const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
@@ -470,6 +470,7 @@ function pylonPageComments(o) {
     say: (e) => { if (window.ui) window.ui.toast(String((e && e.message) || e)); },
     bar: (b) => {
       if ((JSON.stringify(b) === JSON.stringify(bar) && btn() === barBtn) || !btn()) return;
+      if (o.onMode && (!bar || bar.on !== b.on)) o.onMode(b.on);
       bar = b; barBtn = btn();
       // Pointing, keys go to the box, never into a note or a cell being typed in.
       const a = document.activeElement;

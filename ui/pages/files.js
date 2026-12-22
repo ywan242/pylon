@@ -9,35 +9,24 @@
 const Q = new URLSearchParams(location.search);
 const F = { rel: Q.get('at') || '', of: Q.get('of') || '', shelf: null, show: 'all', q: '', found: null, data: null, view: 'list', ask: null, hits: null, open: null, batches: {}, min: false, hist: null, drag: null };
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function when(t) {
-  if (!t) return '';
-  const d = new Date(t), n = new Date();
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const k = Math.round((day(n) - day(d)) / 86400000);
-  if (k === 0) return 'Today';
-  if (k === 1) return 'Yesterday';
-  return d.getFullYear() === n.getFullYear() ? `${MON[d.getMonth()]} ${d.getDate()}` : `${MON[d.getMonth()]} ${d.getFullYear()}`;
-}
-const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const crumb = (rel) => String(rel || '').split('/').filter(Boolean).join(' / ');
-const FOLDER = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/></svg>';
-const FILE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>';
-const PICTURE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/></svg>';
-const TABLE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/></svg>';
-const NOTE = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>';
-const DESIGN = '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.3" r="1"/><path d="M2.5 11.5l3.2-3 2.6 2.3 2-1.8 3.2 2.8"/></svg>';
-const LOOKS = { note: NOTE, sheet: TABLE, picture: PICTURE, design: DESIGN, doc: FILE, folder: FOLDER };
 const SPIN = '<span class="ui-spinner sm"></span>';
 const PIN = '<svg class="pinned" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Pinned"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 const CHECK = '<svg class="okk" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>';
 const CROSS = '<svg class="bad" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
-// A file's icon, by kind: a table, a picture, or a page. The name says the rest.
-function extTag(name) {
-  const e = (String(name).match(/\.([a-z0-9]{1,6})$/i) || [, ''])[1].toLowerCase();
-  return /^(xlsx?|xlsm|csv|tsv|numbers|ods)$/.test(e) ? TABLE : /^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/.test(e) ? PICTURE : FILE;
+// What a file is, by its ending: its word on the right of its row, and its icon.
+const ENDS = [[/^(xlsx?|xlsm|csv|tsv|numbers|ods)$/, 'Sheet', 'sheet'], [/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/, 'Picture', 'picture'], [/^pdf$/, 'PDF'], [/^(docx?|pages|rtf|odt)$/, 'Document'],
+  [/^(pptx?|key|odp)$/, 'Slides'], [/^(txt|md|log)$/, 'Text'], [/^html?$/, 'Web page'], [/^(zip|gz|tar|7z)$/, 'Archive'], [/^(mp4|mov|m4v|webm)$/, 'Video'], [/^(mp3|m4a|wav|aac|flac|ogg)$/, 'Audio']];
+function kindOf(name) {
+  const e = (String(name).match(/\.([a-z0-9]{1,6})$/i) || [, ''])[1].toLowerCase(), k = ENDS.find((x) => x[0].test(e));
+  return { word: k ? k[1] : e.toUpperCase() || 'File', icon: KIND_ICON[(k && k[2]) || 'doc'] };
 }
+
+// The bar, once; header() below keeps it true. Search is a field, or an icon beside an open file.
+$('bar').outerHTML = pageBar({ back: true, title: 'Files', extra: `<button class="ui-button ui-icon-button quiet" id="find" aria-label="Search" title="Search">${PB_ICON.search}</button><form class="askbox" id="askform" role="search"><label class="ui-search">${PB_ICON.search}<input class="ui-field" id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Search or ask" aria-label="Search or ask"></label></form>` });
+$('pbName').closest('.pgbar').classList.add('fhd');
+$('pbMeta').insertAdjacentHTML('afterend', `<button class="wspick" id="ws" aria-haspopup="menu" aria-expanded="false" hidden><span></span>${CHEVRON}</button>`);
 
 /* ---------- Loading ---------- */
 let loading = false, again = false;
@@ -74,9 +63,12 @@ function header() {
   // Beside a file there's less room: only where you are (Back goes up).
   if ($('split').classList.contains('open') && F.view === 'list' && parts.length) h = `<span>${esc(parts[parts.length - 1])}</span>`;
   if (F.view === 'ask') h = `<span class="crumb" data-go="">Files</span><span class="sl">/</span><span>Ask</span>`;
-  $('crumbs').innerHTML = h;
-  $('back').hidden = F.view === 'list' && !F.rel;
-  $('count').textContent = !top || !d ? '' : F.q ? `${(F.found || []).length + (who ? 0 : foundFolders().length)} found` : sh.list.length || '';
+  $('pbName').innerHTML = h;
+  $('pbBack').hidden = F.view === 'list' && !F.rel;
+  // Nothing in it at all: nothing to look for, comment on or show.
+  const none = top && !who && !!F.shelf && !F.q && !sh.list.length && !sh.folders.length;
+  for (const id of ['find', 'askform', 'comment', 'pbMore']) $(id).hidden = none;
+  $('pbMeta').textContent = F.rel && F.view === 'list' && d ? d.folders.reduce((n, f) => n + f.count, d.files.length) || '' : !top || !d ? '' : F.q ? `${(F.found || []).length + (who ? 0 : foundFolders().length)} found` : sh.list.length || '';
   // Which workspace: another one's files are a click away. An agent's are its own, wherever they are.
   const ws = $('ws'), cur = sh.wss.find((w) => w.id === sh.ws);
   ws.hidden = !top || sh.wss.length < 2 || (!!who && !who.all);
@@ -93,7 +85,7 @@ function header() {
   if (F.view === 'ask') crumbs.splice(1, crumbs.length, { id: 'ask', text: 'Ask' });
   const actions = [{ id: 'search', icon: 'search', title: $('ask').placeholder, on: F.searching || F.view === 'ask' }];
   actions.push({ id: 'comment', icon: 'comment', label: 'Comment', on: !!(C && C.mode) });
-  Frame.set({ back: !$('back').hidden, crumbs, meta: $('count').textContent, actions });
+  Frame.set({ back: !$('pbBack').hidden, crumbs, meta: $('pbMeta').textContent, actions });
   document.body.classList.toggle('searching', !!F.searching || F.view === 'ask');
 }
 Frame.on(async (id) => {
@@ -101,14 +93,13 @@ Frame.on(async (id) => {
   if (id === 'back') back();
   else if (id.startsWith('go:')) go(id.slice(3));
   else if (id === 'history') openHistory();
-  else if (id === 'add') pick();
   else if (id.startsWith('m:')) { const x = moreItems().find((y) => y.id === id.slice(2)); if (x) x.run(); }
   else if (id === 'search') {
     F.searching = !(F.searching || F.view === 'ask');
     if (!F.searching && F.view === 'ask') back();
     if (!F.searching && F.q) clearSearch();
     header();
-    if (F.searching) { $('ask').focus(); $('ask').select(); }
+    if (F.searching) findNow();
   }
 });
 
@@ -124,7 +115,7 @@ function render() {
   const was = document.activeElement && document.activeElement.classList.contains('row') ? keyAt(document.activeElement) : '';
   if (!F.rel) { body.innerHTML = shelfHtml(); focusRow(was); return; }
   if (!d.folders.length && !d.files.length) {
-    body.innerHTML = emptyHtml('No files here yet', 'Drop files on Pylon and they’re sorted here.');
+    body.innerHTML = emptyState(KIND_ICON.folder, 'No files here yet', 'Drop files on Pylon and they’re sorted here.');
     return;
   }
   let h = '<div class="icol">' + (d.about ? `<p class="about">${esc(d.about)}</p>` : '');
@@ -132,8 +123,9 @@ function render() {
   if (d.files.length) {
     h += (d.folders.length ? `<div class="ihead">${plural(d.files.length, 'file')}</div>` : '') + '<div class="irows">';
     for (const f of d.files) {
-      h += `<div class="row irow${F.open && F.open.rel === f.rel ? ' sel' : ''}" tabindex="0" role="button" data-file="${esc(f.rel)}" data-part="file:${esc(f.rel)}" data-label="${esc(`File “${f.name}”, Files/${f.rel}`)}">${extTag(f.name)}<span class="nm"><b><span title="${esc(f.name)}">${esc(f.name)}</span>${pinned('doc', f.rel) ? PIN : ''}</b>`
-        + `<small class="what">${esc(f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'))}</small></span><span class="st">${esc(when(f.mtime).toLowerCase())}</span></div>`;
+      const k = kindOf(f.name);
+      h += appRow({ cls: 'row' + (F.open && F.open.rel === f.rel ? ' sel' : ''), attrs: `data-file="${esc(f.rel)}" data-part="file:${esc(f.rel)}" data-label="${esc(`File “${f.name}”, Files/${f.rel}`)}" title="${esc(f.name)}"`, icon: k.icon, name: f.name, badge: pinned('doc', f.rel) ? PIN : '',
+        line: f.summary || (!f.read ? 'Not read yet' : !f.size ? 'Empty' : f.text ? '' : 'No text in it'), end: esc([k.word, whenAt(f.mtime)].filter(Boolean).join(' · ')) });
     }
     h += '</div>';
   }
@@ -143,8 +135,8 @@ function render() {
 // A folder: its name, what's in it, how many and when it last changed.
 function folderRow(f) {
   const rel = f.rel || f.item, n = f.count, at = f.updated || f.at;
-  return `<div class="row irow" tabindex="0" role="button" data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-part="folder:${esc(rel)}" data-label="${esc(`Folder “${f.name}”, Files/${rel}`)}">${FOLDER}<span class="nm"><b><span>${marked(f.name)}</span>${f.pin || pinned('folder', rel) ? PIN : ''}</b>`
-    + `<small class="what" data-about="${esc(f.about || '')}">${marked(f.about || '')}</small></span><span class="st">${esc([n, when(at)].filter((x) => x !== '' && x != null).join(' · ').toLowerCase())}</span></div>`;
+  return appRow({ cls: 'row', attrs: `data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-about="${esc(f.about || '')}" data-part="folder:${esc(rel)}" data-label="${esc(`Folder “${f.name}”, Files/${rel}`)}"`, icon: KIND_ICON.folder, name: f.name, badge: f.pin || pinned('folder', rel) ? PIN : '',
+    line: f.about, mark: marked, end: esc([n, whenAt(at)].filter((x) => x !== '' && x != null).join(' · ')) });
 }
 // Drawn again, the row the keyboard is on stays it.
 const keyAt = (r) => r.dataset.key || r.dataset.file || r.dataset.folder || '';
@@ -170,24 +162,22 @@ function partLabel(x) {
   const where = x.kind === 'doc' ? `Files/${x.item}` : x.kind === 'shown' ? `shown by ${x.from || 'an agent'}` : x.item;
   return `${{ doc: 'File', shown: 'File', note: 'Note', sheet: 'Sheet', design: 'Design' }[x.kind] || 'Item'} “${x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title}”, ${where}`;
 }
-const KIND = { note: 'A note', sheet: 'A sheet', design: 'A design', shown: 'Shown by an agent' };
 function itemRow(x, last) {
   if (x.kind === 'folder') return folderRow(x);
-  const what = x.hit ? `“…${x.hit.trim()}…”` : near(x.about || '');
-  const from = last === 'ws' ? esc((F.shelf.wss.find((w) => w.id === x.ws) || {}).name || '') : last === 'where' ? esc(x.folder ? crumb(x.folder) : '') : '';
-  const line = [KIND[x.kind] && !x.hit ? KIND[x.kind] : '', what].filter(Boolean);
-  return `<div class="row irow${F.open && F.open.key === x.key ? ' sel' : ''}" tabindex="0" role="button" data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}">${LOOKS[x.look] || FILE}<span class="nm"><b><span title="${esc(x.name)}">${marked(x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title)}</span>${x.pin ? PIN : ''}</b>`
-    + `<small class="what" data-about="${esc(what)}">${line.map(marked).join(' · ')}</small></span><span class="st">${[from, esc(when(x.at).toLowerCase())].filter(Boolean).join(' · ')}</span></div>`;
+  const file = x.kind === 'doc' || x.kind === 'shown', k = file ? kindOf(x.name) : { word: { note: 'Note', sheet: 'Sheet', design: 'Design' }[x.kind], icon: KIND_ICON[x.kind] };
+  const from = last === 'ws' ? (F.shelf.wss.find((w) => w.id === x.ws) || {}).name : last === 'where' && x.folder ? crumb(x.folder) : '';
+  return appRow({ cls: 'row' + (F.open && F.open.key === x.key ? ' sel' : ''), attrs: `data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}" title="${esc(x.name)}"`, icon: k.icon, name: file ? x.name : x.title, badge: x.pin ? PIN : '',
+    line: x.hit ? `“…${x.hit.trim()}…”` : near(x.about || ''), mark: marked, end: [k.word, from, whenAt(x.at)].filter(Boolean).map(esc).join(' · ') });
 }
 function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }
 function shelfHtml() {
   const sh = F.shelf, of = !!F.of, q = !!F.q;
-  const DROP = '<p class="inone">Drop files on Pylon and they’re sorted here.</p>';
+  const DROP = '<p class="hint">Drop files on Pylon and they’re sorted here.</p>';
   if (!sh.list.length && !sh.folders.length) {
-    return of ? emptyHtml('No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyHtml('No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
+    return of ? emptyState(KIND_ICON.folder, 'No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyState(KIND_ICON.folder, 'No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
   }
-  const last = of ? (sh.of.all || new Set(sh.list.map((x) => x.ws)).size > 1 ? 'ws' : 'where') : q ? 'where' : 'from';
-  const group = (t, l) => (l.length ? (t ? `<div class="ihead">${t}</div>` : '') + `<div class="irows">${l.map((x) => itemRow(x, last)).join('')}</div>` : '');
+  const last = of ? (sh.of.all || new Set(sh.list.map((x) => x.ws)).size > 1 ? 'ws' : 'where') : q ? 'where' : '';
+  const group = (t, l, more) => (l.length ? (t ? `<div class="ihead">${t}</div>` : '') + `<div class="irows">${l.map((x) => itemRow(x, last)).join('')}${more || ''}</div>` : '');
   let h = '<div class="icol">';
   if (q) {
     const l = (F.found || []).concat(foundFolders());
@@ -196,16 +186,21 @@ function shelfHtml() {
     return h + '</div>';
   }
   if (of) return h + group('', sh.list) + '</div>';
-  // Pinned first; then the folders; then what's in no folder (what agents made, and files dropped loose).
+  // Pinned first; then the folders; then files in none, and the latest of what agents made (each is
+  // in its own app too, so the rest waits behind Show all).
   const pins = inOrder(sh.list.filter((x) => x.pin).concat(sh.folders.filter((f) => f.pin)));
-  const fs = sh.folders.filter((f) => !f.pin), loose = sh.list.filter((x) => !x.pin && (x.kind !== 'doc' || !x.folder));
-  const made = loose.every((x) => x.kind !== 'doc');
-  h += group(pins.length ? 'Pinned' : '', pins) + group(pins.length ? 'Folders' : '', fs) + group(made ? 'Made by agents' : 'Not in a folder', loose);
+  const fs = sh.folders.filter((f) => !f.pin), rest = sh.list.filter((x) => !x.pin), loose = rest.filter((x) => x.kind === 'doc' && !x.folder), made = rest.filter((x) => x.kind !== 'doc');
+  const few = !F.all && made.length > 4;
+  h += group(pins.length ? 'Pinned' : '', pins) + group(pins.length ? 'Folders' : '', fs) + group('Not in a folder', loose)
+    + group('Made by agents', few ? made.slice(0, 3) : made, few ? `<button class="irow all" data-act="all"><span class="nm">Show all ${made.length}</span>${CHEVRON}</button>` : '');
   return h + DROP + '</div>';
 }
 const inOrder = (l) => l.sort((a, b) => F.shelf.pins.indexOf(a.key) - F.shelf.pins.indexOf(b.key));
 // Searching as you type: names and what's inside. Return asks (an answer from the documents).
 let searchT = 0;
+// The field to type in: beside an open file it's behind its icon.
+function findNow() { document.querySelector('.fhd').classList.add('finding'); $('ask').focus(); $('ask').select(); }
+$('ask').addEventListener('blur', () => { if (!$('ask').value.trim()) document.querySelector('.fhd').classList.remove('finding'); });
 function clearSearch() { F.q = ''; F.found = null; $('ask').value = ''; render(); }
 $('ask').addEventListener('input', () => {
   clearTimeout(searchT);
@@ -226,29 +221,23 @@ async function openItem(key) {
   if (F.open && F.open.key === key) { closeSide(); return; }
   if (Frame.framed || (kind !== 'doc' && kind !== 'shown')) { await call('shelf-open', { key }); return; }
   const r = await call('shelf-view', { key });
-  if (r) showSide({ key, rel: kind === 'doc' ? key.split('|').slice(2).join('|') : '', loc: '', n: 0, tab: r.tab }, r.at || r.name);
+  if (r) showSide({ key, rel: kind === 'doc' ? key.split('|').slice(2).join('|') : '', loc: '', n: 0, tab: r.tab }, r.name);
 }
 
-// The empty state: what's missing, what to do, and one button.
-const EMPTY_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/></svg>';
 const CLOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>';
-const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
-function emptyHtml(title, line, button, icon) {
-  return `<div class="ui-empty page">${icon || EMPTY_ICON}<h2>${esc(title)}</h2><p>${esc(line)}</p>${button ? `<button class="ui-button primary" data-act="add">${PLUS}${esc(button)}</button>` : ''}</div>`;
-}
 
 /* ---------- History ---------- */
 function historyHtml() {
   const list = F.hist || [];
-  if (!list.length) return emptyHtml('No history yet', 'Files you add show here, each with a way to undo.', '', CLOCK);
-  return '<div class="hlist">' + list.map((b) => {
+  if (!list.length) return emptyState(CLOCK, 'No history yet', 'Files you add show here, each with a way to undo.');
+  return '<div class="icol hlist">' + list.map((b) => {
     const placed = b.items.filter((it) => it.to);
     const folders = [...new Set(placed.map((it) => it.folder))];
     const head = b.undone ? `Put ${plural(b.items.filter((it) => it.state === 'undone').length, 'file')} back` : b.state === 'working' ? `Sorting ${plural(b.items.length, 'file')}` : `${plural(placed.length, 'file')} into ${plural(folders.length, 'folder')}`;
     const by = b.by && b.by !== 'You' ? ` · by ${esc(b.by)}` : '';
     const its = b.items.slice(0, 40).map((it) => `<div class="bit"><span class="was" title="${esc(it.src || '')}">${esc(it.was)}</span><span class="now">${it.to && !b.undone
       ? `<a data-file="${esc(it.to)}">${esc(it.name)}</a> <span class="f">in ${esc(crumb(it.folder))}</span>` : `<span class="f">${it.state === 'undone' ? 'put back' : it.state === 'failed' ? 'couldn’t be moved' : '…'}</span>`}</span></div>`).join('');
-    return `<div class="batch${b.undone ? ' undone' : ''}"><div class="bh"><b>${head}</b><span class="when">${esc(when(b.at))} ${esc(new Date(b.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${by}${b.into ? ` · dropped on ${esc(crumb(b.into))}` : ''}</span><span class="grow"></span>${!b.undone ? `<button class="ui-button sm" data-undo="${esc(b.id)}">Undo</button>` : ''}</div>`
+    return `<div class="batch${b.undone ? ' undone' : ''}"><div class="bh"><b>${head}</b><span class="when">${esc(whenAt(b.at))}${by}${b.into ? ` · dropped on ${esc(crumb(b.into))}` : ''}</span><span class="grow"></span>${!b.undone ? `<button class="ui-button sm" data-undo="${esc(b.id)}">Undo</button>` : ''}</div>`
       + `<div class="bits">${its}${b.items.length > 40 ? `<div class="f">and ${b.items.length - 40} more</div>` : ''}</div>${b.error ? `<div class="err">${esc(b.error)}</div>` : ''}</div>`;
   }).join('') + '</div>';
 }
@@ -257,14 +246,14 @@ function historyHtml() {
 function askHtml() {
   const a = F.ask;
   if (!a) return '';
-  let h = `<div class="askv"><div class="q">${esc(a.q)}</div>`;
+  let h = `<div class="icol askv"><div class="q">${esc(a.q)}</div>`;
   if (a.busy) h += '<div class="wait"><span class="ui-spinner"></span>Reading your files…</div>';
   else if (a.error) h += `<div class="ans"><p>${esc(a.error)}</p></div>`;
   else if (a.res) {
     const cites = (html) => html.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, ns) => ns.split(/\s*,\s*/).map((n) => (a.res.sources.some((s) => s.n === +n) ? `<button class="cite${F.open && F.open.n === +n ? ' on' : ''}" data-cite="${n}">${n}</button>` : '')).join(''));
     h += `<article class="ans">${cites(md(a.res.answer || '').replace(/<a href="#" data-dlink="[^"]*">(.*?)<\/a>/g, '$1'))}</article>`;
     if (a.res.sources.length) {
-      h += '<section class="srcs" aria-label="Sources"><div class="lab">Sources</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${extTag(s.name)}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
+      h += '<section class="srcs" aria-label="Sources"><div class="lab">Sources</div>' + a.res.sources.map((s) => `<button class="src${F.open && F.open.n === s.n ? ' on' : ''}" data-cite="${s.n}"><span class="k">${s.n}</span>${kindOf(s.name).icon}<span class="sn">${esc(s.name)}</span>${s.loc ? `<span class="sl">${esc(s.loc)}</span>` : ''}<span class="sf">${esc(crumb(s.folder))}</span></button>`).join('') + '</section>';
     }
     h += '<div class="acts"><button class="ui-button" data-act="task">Ask an agent</button><button class="ui-button quiet" data-act="again">New question</button></div>';
   }
@@ -293,24 +282,44 @@ async function ask(q) {
 async function openSide(rel, loc, n) {
   const r = await call('files-open', { rel, loc: loc || '' });
   if (!r || r.beside) return; // beside a task: it opened in the task's panel
-  showSide({ rel, key: `doc|${F.shelf ? F.shelf.ws : ''}|${rel}`, loc: loc || '', n: n || 0, tab: r.tab }, [crumb(rel.split('/').slice(0, -1).join('/')), loc].filter(Boolean).join(' · '));
+  showSide({ rel, key: `doc|${F.shelf ? F.shelf.ws : ''}|${rel}`, loc: loc || '', n: n || 0, tab: r.tab }, rel.split('/').pop());
 }
 function showSide(open, name) {
   F.open = open;
   $('sname').textContent = name;
+  $('smeta').textContent = '';
   $('split').classList.add('open');
+  document.querySelector('.fhd').classList.toggle('finding', !!F.q);
+  $('smore').before($('comment')); // one Comment, over the file: it's for the list too
+  sideBar();
   render();
   sent = '';
   sendPane();
 }
 function closeSide() {
   if (!F.open) return;
-  F.open = null;
+  F.open = null; F.frame = null;
+  if (C && C.mode) C.setMode(false);
   $('split').classList.remove('open');
+  $('pbMore').before($('comment'));
   sendPane();
   call('files-close').catch(() => {});
   render();
 }
+// The open file's bar: what its page says of it (Frame in common.js; main.js passes it on), and what's
+// pressed here goes back to it.
+function sideBar() {
+  const f = F.open && F.frame && F.frame.tab === F.open.tab ? F.frame.spec : null;
+  if (!f) return;
+  if (f.title) $('sname').textContent = f.title;
+  $('smeta').textContent = f.meta || '';
+  const c = (f.actions || []).find((x) => x.id === 'comment');
+  // Comment turned on or off over the file: here too.
+  const was = !!F.over;
+  F.over = !!(c && c.on); // (first: turning it off here must not press it there again)
+  if (c && C && was !== c.on && C.mode !== c.on) C.setMode(c.on);
+}
+const sideAct = (id, at) => { const r = at && at.getBoundingClientRect(); return call('frame-act', { tab: F.open.tab, id, rect: r && { x: r.right - 200, y: r.y, height: r.height } }); };
 // Where the file goes, in this page's own coordinates (the viewer is laid over it).
 let sent = '';
 function sendPane() {
@@ -421,16 +430,18 @@ function back() {
 // only picks the subfolder and the names. Moved, not copied.
 const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
 let dragOff = 0;
+const rowSays = (row, text) => { let w = row.querySelector('small'); if (!w) { w = document.createElement('small'); row.querySelector('.nm').append(w); } w.textContent = text; };
+const unTarget = (row) => { row.classList.remove('target'); if (row.dataset.about) rowSays(row, row.dataset.about); else { const w = row.querySelector('small'); if (w) w.remove(); } };
 function dragShow(e) {
   const n = e.dataTransfer.items ? e.dataTransfer.items.length : 0;
   const row = e.target.closest && e.target.closest('[data-folder]');
   const target = row ? row.dataset.folder : '';
   const many = n ? plural(n, 'file') : 'files';
-  for (const r of document.querySelectorAll('.row.target')) if (r !== row) { r.classList.remove('target'); const w = r.querySelector('.what'); if (w) w.textContent = w.dataset.about; }
+  for (const r of document.querySelectorAll('.row.target')) if (r !== row) unTarget(r);
   if (row && !row.classList.contains('target')) {
     row.classList.add('target');
     const name = target.split('/').pop();
-    row.querySelector('.what').textContent = row.dataset.kept || (F.data && F.data.pinned) ? `Put ${many} in ${name} as they are` : `Put ${many} in ${name}`;
+    rowSays(row, row.dataset.kept || (F.data && F.data.pinned) ? `Put ${many} in ${name} as they are` : `Put ${many} in ${name}`);
   }
   const d = $('drop');
   d.classList.toggle('faint', !!row);
@@ -444,7 +455,7 @@ function dragShow(e) {
 }
 function dragHide() {
   $('drop').hidden = true;
-  for (const r of document.querySelectorAll('.row.target')) { r.classList.remove('target'); const w = r.querySelector('.what'); if (w) w.textContent = w.dataset.about; }
+  for (const r of document.querySelectorAll('.row.target')) unTarget(r);
   F.drag = null;
 }
 document.addEventListener('dragover', (e) => {
@@ -486,7 +497,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-file]'))) { if (F.open && F.open.rel === b.dataset.file && !b.dataset.loc) closeSide(); else openSide(b.dataset.file, b.dataset.loc || '', 0); return; }
   if ((b = el('[data-act]'))) {
     const act = b.dataset.act;
-    if (act === 'add') pick();
+    if (act === 'all') { F.all = true; render(); }
     else if (act === 'min') { F.min = !F.min; renderCard(); }
     else if (act === 'history') { hideDone(); openHistory(); }
     else if (act === 'ask') ask(F.q);
@@ -494,7 +505,10 @@ document.addEventListener('click', async (e) => {
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }
     return;
   }
-  if (el('#back')) { back(); return; }
+  if (el('#pbBack')) { back(); return; }
+  if (el('#find')) { findNow(); return; }
+  if ((b = el('#pbMore'))) { moreMenu(b); return; }
+  if ((b = el('#smore'))) { if (F.open) sideAct('more', b); return; }
   if (el('#sclose')) closeSide();
 });
 // The ⋯ menu: the folder you're in (or an agent's, with its working files), in Finder.
@@ -563,10 +577,6 @@ document.addEventListener('contextmenu', (e) => {
       ...(more.length ? ['sep', ...more] : [])]);
   }
 });
-async function pick() {
-  const b = await call('files-pick', { into: F.view === 'list' ? F.rel : '' });
-  if (b) onProgress(b);
-}
 $('askform').addEventListener('submit', (e) => { e.preventDefault(); if (F.of) return; clearTimeout(searchT); ask($('ask').value); $('ask').blur(); });
 document.addEventListener('keydown', (e) => {
   // The list by keyboard: up and down its rows, Enter opens one.
@@ -582,12 +592,13 @@ document.addEventListener('keydown', (e) => {
     if (F.open) closeSide();
     else back();
   }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('ask').focus(); $('ask').select(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); findNow(); }
 });
 
 let changeT = 0;
 api.on('files', (d) => {
   if (!d) return;
+  if (d.frame) { F.frame = d.frame; sideBar(); }
   if (d.open) openItem(d.open);
   if (d.moved && F.open && F.open.key === d.moved[0]) { // renamed while it's beside the list: still that one
     const [kind, , ...item] = d.moved[1].split('|');
@@ -604,4 +615,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { se
 load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
 
 // Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).
-const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow') }) : null;
+const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow'),
+  onMode: (on) => { if (F.open && F.frame && F.frame.tab === F.open.tab && !!F.over !== on) { F.over = on; sideAct('comment').catch(() => {}); } } }) : null;

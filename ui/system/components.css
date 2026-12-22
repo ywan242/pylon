@@ -223,7 +223,7 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-empty { max-width: 360px; margin: auto; padding: var(--s-6); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 /* An app with nothing in it yet: the same spot in every app, whatever is below. */
 .ui-empty.page { margin: 15vh auto var(--s-10); flex: none; }
-.ui-empty > svg { width: 20px; height: 20px; color: var(--text-faint); }
+.ui-empty > svg { width: 20px; height: 20px; color: var(--text-faint); fill: none; }
 .ui-empty h2, .ui-empty .ui-title { margin: 4px 0 0; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); }
 .ui-empty p { margin: 0; color: var(--text-dim); }
 .ui-empty .ui-button { margin-top: 8px; }

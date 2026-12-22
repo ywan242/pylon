@@ -219,7 +219,18 @@ function whenAt(t) {
 // Who and when: "Assistant · 2 min ago".
 const byAt = (by, t) => [by, whenAt(t)].filter(Boolean).join(' · ');
 
-// A row in an app's list. o: { attrs, icon, name, badge: '<html>', line, end: '<html at the right>' }
-const appRow = (o) => `<div class="irow" ${o.attrs || ''} role="button" tabindex="0">${o.icon || ''}<span class="nm"><b><span class="t">${esc(o.name)}</span>${o.badge || ''}</b>${o.line ? `<small>${esc(o.line)}</small>` : ''}</span><span class="st">${o.end || ''}</span></div>`;
+// A row in an app's list. o: { cls, attrs, icon, name, badge: '<html>', line, end: '<html at the
+// right>', mark: fn (how words are written: the ones searched for marked) }
+const appRow = (o) => { const w = o.mark || esc; return `<div class="irow${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} role="button" tabindex="0">${o.icon || ''}<span class="nm"><b><span class="t">${w(o.name)}</span>${o.badge || ''}</b>${o.line ? `<small>${w(o.line)}</small>` : ''}</span><span class="st">${o.end || ''}</span></div>`; };
+// One drawing for each kind of thing, in its app's color (.k-… in page.css); a file or a picture is gray.
+const kindIcon = (k, d) => `<svg class="k-${k}" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const KIND_ICON = {
+  note: kindIcon('note', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h3"/>'),
+  sheet: kindIcon('sheet', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>'),
+  folder: kindIcon('folder', '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
+  design: kindIcon('design', '<path d="M4.5 4.5h7v7h-7zM4.5 1.75v1M11.5 1.75v1M4.5 13.25v1M11.5 13.25v1M1.75 4.5h1M1.75 11.5h1M13.25 4.5h1M13.25 11.5h1"/>'),
+  picture: kindIcon('file', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>'),
+  doc: kindIcon('file', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'),
+};
 // Nothing here yet, in every app: a gray icon, a title, one line.
 const emptyState = (icon, title, line) => `<div class="ui-empty">${icon}<h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ''}</div>`;
