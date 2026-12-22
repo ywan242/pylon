@@ -2865,7 +2865,7 @@ const probing = new Set();
 function probeClaude(c, alias) {
   const key = alias || '(default)';
   const have = claudeResolved()[key];
-  if (probing.has(key) || (have && Date.now() - have.at < 50 * 60 * 1000)) return;
+  if (probing.has(key) || (have && Date.now() - have.at < 24 * 3600 * 1000)) return;
   probing.add(key);
   const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
@@ -2893,23 +2893,29 @@ function claudeDefaultModel() {
   const a = claudeAlias(cs.model);
   return a ? a + (/\[1m\]/i.test(cs.model) ? '[1m]' : '') : '';
 }
-// Keeps the coding agents current, every hour, when none of its tasks is running: a newer agent
-// offers the newest models (an older Claude Code takes "fable" to an older Fable). Then Claude
-// Code is asked again what each name means, so a new model shows within the hour.
+// Keeps the coding agents current, every hour, when none of its tasks has done anything for 15
+// minutes (an update replaces the program a starting task would run): a newer agent offers the
+// newest models (an older Claude Code takes "fable" to an older Fable). When Claude Code changed,
+// it's asked again what each name means, one name at a time (each ask starts it), so a new model
+// shows within the hour. Asking costs a start of Claude Code, so it isn't done otherwise.
 async function updateAgents() {
   if (!setup) return;
   for (const id of ['claude', 'codex', 'antigravity']) {
     if (Date.now() - setup.lastUpdated(id) < 50 * 60 * 1000) continue;
-    if ([...taskRunners.entries()].some(([tid, r]) => r.busy && (conns.task(tid) || {}).agent === id)) continue;
+    if ([...taskRunners.entries()].some(([tid, r]) => r.busy && ((conns.task(tid) || {}).agent || 'claude') === id)) continue;
+    if (conns.tasks.some((t) => (t.agent || 'claude') === id && Date.now() - (t.updated || 0) < 15 * 60 * 1000)) continue;
     const r = await setup.update(id).catch(() => null);
     if (r && r.changed) {
-      if (id === 'claude') { claudeResolved(); for (const k of Object.keys(claudeNames.v)) delete claudeNames.v[k]; found4agents(); }
+      if (id === 'claude') { claudeResolved(); for (const k of Object.keys(claudeNames.v)) delete claudeNames.v[k]; found4agents(); reprobeClaude(); }
       if (id === 'codex') { codexModels = null; forgetCodexModels(); }
       agentStatus().then((st) => sendPages('status', st)).catch(() => {});
     }
   }
-  const c = await findClaude().catch(() => null);
-  if (c && c.ok) for (const a of ['', 'fable', 'opus', 'sonnet', 'haiku']) probeClaude(c, a);
+}
+// After Claude Code changed: the names again, 20 seconds apart.
+async function reprobeClaude() {
+  const c = await findClaude(true).catch(() => null);
+  if (c && c.ok) ['', 'fable', 'opus', 'sonnet', 'haiku'].forEach((a, i) => setTimeout(() => probeClaude(c, a), i * 20000));
 }
 function found4agents() { Promise.all([findClaude(true), findCodex(true), findAgy(true)]).catch(() => {}); }
 // claude-fable-5-1 → Fable 5.1
