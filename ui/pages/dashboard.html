@@ -11,20 +11,23 @@
 <body class="dashpage">
 <header class="ui-page-head dtop pgbar">
   <button class="ui-button ui-icon-button back" data-act="all" aria-label="All dashboards"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
+  <img class="appi" src="app-dashboards.svg" alt="" draggable="false">
   <h1 id="name"></h1>
-  <span class="ui-count meta" id="meta"></span>
+  <span class="meta" id="meta"></span>
   <span class="ui-spacer"></span>
-  <span class="live" id="live"></span>
-  <button class="ui-button quiet" id="refresh" hidden data-tip="Refresh every tile now"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.55M13 3v3h-3"/></svg>Refresh</button>
   <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
   <button class="ui-button primary" id="ask" hidden aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>New tile</button>
+  <button class="ui-button ui-icon-button quiet" id="pbMore" aria-label="More" aria-haspopup="menu" aria-expanded="false" data-align="end"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg></button>
 </header>
-<div class="dreview" id="review" hidden></div>
-<main id="grid" class="dgrid4"></main>
+<main class="dscroll">
+  <div class="dreview" id="review" hidden></div>
+  <div id="grid" class="dgrid4"></div>
+</main>
 <script src="ui.js"></script>
 <script src="md.js"></script>
 <script src="common.js"></script>
 <script src="comment.js"></script>
 <script src="dashboard.js"></script>
+<script src="sidehid.js"></script>
 </body>
 </html>

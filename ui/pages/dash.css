@@ -4,25 +4,19 @@
 .link:hover { text-decoration: underline; }
 
 /* ---------- The list */
-.dashlist main { display: flex; flex-direction: column; min-height: 100vh; }
-.dbody { padding: var(--s-1) var(--page-pad) var(--s-10); display: flex; flex-direction: column; gap: var(--s-8); }
-.dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-4); }
+.dashlist main { display: flex; flex-direction: column; height: 100vh; }
 .dashlist .irow .new { color: var(--accent-text); font-weight: var(--w-label); }
 .dashlist .irow .bad { color: var(--bad); font-weight: var(--w-label); }
 
-/* Triggers (common.js draws them) as a section under the list. */
-
 /* ---------- A dashboard */
-.dashpage { height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--bg-soft); }
-.dtop { border-bottom: 1px solid var(--line); }
-.dtop .back { margin-left: -6px; } /* its arrow, not its button, lines up with the tiles */
-.dtop h1 { min-width: 0; }
-.dtop .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; margin-right: var(--s-1); }
+.dashpage { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
 body.framed .dtop { display: none; }
 
 /* The grid: four columns, rows of 132px (ROW and GAP in dashboard.js). */
-.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); padding: var(--s-4) calc(var(--page-pad) - var(--page-bar)) var(--s-6); align-items: stretch; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+.dgrid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row; gap: var(--s-4); align-items: stretch; }
+.dscroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; padding: var(--s-6) calc(var(--page-pad) - var(--page-bar)) var(--s-8); }
+.dscroll > * { max-width: 1120px; margin-left: auto; margin-right: auto; }
+body.framed .dscroll { padding: var(--s-4) var(--s-2) var(--s-6); }
 @media (max-width: 1000px) { .dgrid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dgrid4 .tile { grid-column: span 2 !important; } .dgrid4 .tile.w1 { grid-column: span 1 !important; } }
 @media (max-width: 620px) { .dgrid4 { grid-template-columns: minmax(0, 1fr); } .dgrid4 .tile, .dgrid4 .tile.w1 { grid-column: auto !important; } }
 .dgrid4 .dempty { grid-column: 1 / -1; grid-row: span 3; align-self: center; }
@@ -143,9 +137,12 @@ body.framed .tset { top: var(--s-4); }
 .tset .foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-4); }
 .dashpage .ui-button.cbtn[aria-pressed="true"] { background: var(--pressed); }
 
-/* The redesign: one bar over new tiles (Discard, Keep), under the page bar. */
-.dreview { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-4) var(--page-pad) 0; padding: 8px 8px 8px 14px; border-radius: var(--r-lg); background: var(--accent-soft); }
+/* Over the tiles while new ones wait: a plain row, Discard and Keep. */
+.dreview { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); min-height: 44px; padding: 6px 8px 6px var(--s-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .dreview[hidden] { display: none; }
 .dreview .rw { flex: 1; min-width: 0; color: var(--text-dim); }
 .dreview .rw b { color: var(--text); font-weight: var(--w-title); }
-.dashpage .tile.fresh { box-shadow: var(--e-0); }
+/* A tile: an outline, no shadow. */
+.dashpage .tile, .dashpage .tile.fresh { box-shadow: 0 0 0 1px var(--line); border-color: transparent; }
+.dashpage .tile.on { box-shadow: 0 0 0 2px var(--accent); }
+.dashpage .tile.broken { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }

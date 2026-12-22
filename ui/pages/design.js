@@ -46,11 +46,12 @@ function exportItems() {
 // … : Share, then Export (the artboard picked, else the whole design).
 function moreItems() {
   const sb = selBoard(), one = sb && S.d && S.d.boards.length > 1;
-  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` })))];
+  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` }))), { sep: true }, { id: 'reveal', label: 'Show in Finder' }];
 }
 function moreMenu() { popMenu($('pbMore'), moreItems(), exportPick); }
 function exportPick(id) {
   if (id === 'share') { sharePop($('pbMore'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
+  if (id === 'reveal') { call('design-reveal', { item: ITEM }); return; }
   if (id === 'all') { select(null); setTimeout(() => moreMenu(), 0); return; }
   exportAs(id);
 }
@@ -72,7 +73,7 @@ function header() {
   const d = S.d;
   document.title = d.title;
   $('name').textContent = d.title;
-  const meta = d.by ? `Edited by ${d.by === 'You' || d.by === d.me ? 'you' : d.by} · ${ago(d.at)}` : '';
+  const meta = byAt(d.by === d.me ? 'You' : d.by, d.at);
   $('meta').textContent = meta;
   Frame.set({ title: d.title, meta, actions: [...(locked() ? [] : [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }]), { id: 'more', icon: 'more', title: 'More', menu: moreItems().map((x) => (x.sep ? x : { id: 'x:' + x.id, label: x.label })) }] });
   $('list').hidden = d.boards.length < 2;
@@ -243,10 +244,6 @@ function place() {
   S.py = Math.min(canvas.clientHeight - ky, Math.max(ky - h, S.py));
   stage.style.transform = `translate(${S.px}px, ${S.py}px) scale(${S.zoom})`;
   stage.style.setProperty('--iz', String(1 / S.zoom));
-  const g = 16 * S.zoom < 8 ? 64 : 16; // dots never crowd when zoomed far out
-  canvas.style.setProperty('--gs', g * S.zoom + 'px');
-  canvas.style.setProperty('--gx', S.px + 'px');
-  canvas.style.setProperty('--gy', S.py + 'px');
 }
 function setZoom(z, at) {
   const old = S.zoom;

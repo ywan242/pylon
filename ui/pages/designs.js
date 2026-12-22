@@ -16,9 +16,10 @@ function thumb(d) {
 function fit() {
   for (const t of document.querySelectorAll('.dthumb[data-w]')) {
     const bw = +t.dataset.w, bh = +t.dataset.h;
-    const W = t.clientWidth - 48, H = t.clientHeight - 12;
+    const W = t.clientWidth - 56, H = t.clientHeight - 32;
     if (W <= 0) continue;
-    const s = Math.min(W / bw, 1), h = Math.min(H, Math.round(bh * s));
+    // All of it, unless it's a long page: that one shows its top.
+    const s = Math.min(W / bw, bh > bw * 2.2 ? 1 : H / bh, 1), h = Math.min(H, Math.round(bh * s));
     const f = t.querySelector('.tframe'), i = t.querySelector('iframe');
     Object.assign(f.style, { width: Math.round(bw * s) + 'px', height: h + 'px' });
     Object.assign(i.style, { width: bw + 'px', height: Math.ceil(h / s) + 'px', transform: `scale(${s})` });
@@ -34,18 +35,15 @@ function badges(d) {
 }
 function card(d) {
   const n = d.boards.length;
-  const bits = [`${n} artboard${n === 1 ? '' : 's'}`];
-  if (theirs(d)) bits.push(`${esc(d.share.owner)}’s`);
-  if (d.by) bits.push(d.by === 'You' ? 'By you' : 'By ' + esc(d.by));
-  bits.push(esc(ago(d.at)));
-  return `<div class="dcard ui-card open" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(`Design “${d.title}”`)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
-    <div class="dfoot"><div class="who"><span class="nm">${esc(d.title)}</span><span class="s">${bits.join(' · ')}</span></div>${badges(d)}</div></div>`;
+  const bits = n ? [`${n} artboard${n === 1 ? '' : 's'}`] : [];
+  if (theirs(d)) bits.push(`${d.share.owner}’s`);
+  return `<div class="dcard open" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(`Design “${d.title}”`)}" tabindex="0" role="button" aria-label="${esc(d.title)}">${thumb(d)}
+    <div class="dfoot"><span class="nm">${esc(d.title)}</span><span class="s">${esc(bits.join(' · '))}</span>${badges(d) || `<span class="s when">${esc(whenAt(d.at))}</span>`}</div></div>`;
 }
 function render() {
-  let h = pageBar({ title: 'Designs', count: D.list.length || '', more: false });
-  h += !D.list.length ? `<div class="ui-empty page">${FRAME}<h2>No designs yet</h2><p>Ask any agent to design a screen, a card or a page.</p></div>`
-    : `<div class="dbody"><div class="dgrid">${D.list.map(card).join('')}</div></div>`;
-  $('main').innerHTML = h;
+  const n = D.list.length;
+  putList(pageBar({ title: 'Designs', count: n || '', comment: !!n, more: !!n }),
+    n ? `<div class="icol"><div class="dgrid">${D.list.map(card).join('')}</div></div>` : emptyState(FRAME, 'No designs yet', 'Ask any agent to design a screen, a card or a page.'));
   fit();
   if (CM) CM.get();
 }
@@ -55,7 +53,9 @@ async function load() {
   render();
 }
 document.addEventListener('click', (e) => {
-  if (CM && CM.mode) return;
+  const m = e.target.closest('#pbMore');
+  if (m) { window.ui.menu(m, [{ label: 'Show in Finder', run: () => call('design-reveal', {}) }]); return; }
+  if (CM && CM.mode && !e.target.closest('.pgbar, .fbar2')) return;
   const c = e.target.closest('.dcard[data-item]');
   if (c) call('design-open', c.dataset.item);
 });

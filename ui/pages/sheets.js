@@ -55,7 +55,7 @@ async function closeBook() {
 }
 
 document.addEventListener('click', async (e) => {
-  if (C && C.mode) return;
+  if (C && C.mode && !e.target.closest('.pgbar, .fbar2')) return;
   const t = (s) => e.target.closest(s);
   let b;
   if (t('#pbBack')) { closeBook(); return; }

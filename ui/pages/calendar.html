@@ -10,16 +10,16 @@
 </head>
 <body class="calpage">
 <header class="ui-page-head chd pgbar">
+  <img class="appi" src="app-calendar.svg" alt="" draggable="false">
   <h1 id="ttl"></h1><span class="yr meta" id="yr"></span>
-  <div class="cals" id="cals" role="group" aria-label="Calendars"></div>
+  <span class="cnav" role="group" aria-label="Dates"><button class="ui-button ui-icon-button quiet" data-nav="-1" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="ui-button quiet" data-nav="0">Today</button><button class="ui-button ui-icon-button quiet" data-nav="1" aria-label="Forward"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></span>
   <span class="ui-spacer"></span>
-  <button class="ui-button ui-icon-button" data-nav="-1" aria-label="Back"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button>
-  <button class="ui-button" data-nav="0">Today</button>
-  <button class="ui-button ui-icon-button" data-nav="1" aria-label="Forward"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button>
   <div class="ui-seg views" role="group" aria-label="View"><button data-view="week">Week</button><button data-view="month">Month</button></div>
-  <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>Comment <span class="ui-kbd">C</span></button>
+  <button class="ui-button quiet cbtn" id="comment" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg><span>Comment</span><span class="ui-kbd">C</span></button>
+  <button class="ui-button ui-icon-button quiet" data-act="more" data-align="end" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg></button>
 </header>
 <main id="view" class="cview"></main>
+<footer class="cals" id="cals" role="group" aria-label="Calendars"></footer>
 <div class="ui-popover pop" id="pop" role="dialog" aria-label="Entry" hidden></div>
 <script src="ui.js"></script>
 <script src="sidehid.js"></script>

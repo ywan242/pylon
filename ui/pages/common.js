@@ -183,7 +183,7 @@ function shareBadge(sh) {
     b.innerHTML = `${esc(w.name)}${CHEVRON}`;
     b.addEventListener('click', (e) => { e.stopPropagation(); popMenu(b, W.list.map((x) => ({ id: x.id, label: x.name, hint: x.id === id ? '✓' : '' })), (to) => { if (to !== id) call('ws-here', to); }); });
     const n = h.nextElementSibling;
-    (n && n.classList.contains('ui-count') ? n : h).after(b);
+    (n && (n.classList.contains('ui-count') || n.id === 'yr') ? n : h).after(b);
   };
   api.invoke('ws-list').then((r) => { W = r; mount(); new MutationObserver(mount).observe(document.body, { childList: true, subtree: true }); }).catch(() => {});
 })();

@@ -110,13 +110,16 @@ function body(t) {
   const legend = d.series.length > 1 ? `<div class="legend">${d.series.map((s, i) => `<span><i style="background:${PAL[i % PAL.length]}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
   return legend + `<div class="chartbox" data-chart="${esc(t.id)}"></div>`;
 }
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 function srcLine(t) {
   let who = '';
   if (t.src && t.src.kind === 'sheet') who = `<span class="w">Sheets › ${esc(t.src.sheet)}${t.src.range ? ' ' + esc(t.src.range) : ''}</span>`;
   else if (t.conns && t.conns.length) who = t.conns.map((c) => chipOf(c)).join('') + `<span class="w">${t.conns.map((c) => esc(c.name)).join(', ')}</span>`;
   else who = '';
-  const when = t.busy ? '<span class="w">updating…</span>' : t.paused ? `<span class="w">paused${t.at ? ', updated ' + esc(ago(t.okAt || t.at)) : ''}</span>` : t.state === 'kept' ? `<span class="w">${esc(everyText(t.every || 900))}${t.okAt ? ' · ' + esc(ago(t.okAt)) : ''}</span>` : '';
-  return `<div class="src">${who}${who && when ? ' · ' : ''}${when}</div>`;
+  // How often and when last: on pointing at it, and in the tile's settings. The bar says it for them all.
+  const when = t.busy ? '<span class="w">updating…</span>' : t.paused ? '<span class="w">paused</span>' : '';
+  const tip = t.state === 'kept' && !t.paused ? `${cap(everyText(t.every || 900))}${t.okAt ? ', updated ' + ago(t.okAt) : ''}` : t.paused && t.at ? `Updated ${ago(t.okAt || t.at)}` : '';
+  return `<div class="src"${tip ? ` title="${esc(tip)}"` : ''}>${who}${who && when ? ' · ' : ''}${when}</div>`;
 }
 function tileHtml(t) {
   const w = Math.min(4, Math.max(1, t.w || (t.as === 'number' ? 1 : 2)));
@@ -164,14 +167,26 @@ function drawCharts() {
 }
 
 // The header, the grid, and the settings panel if one is open.
-function liveText() {
+function freshText() {
   const kept = S.d.tiles.filter((t) => t.state === 'kept');
-  const busy = S.d.tiles.some((t) => t.busy) || S.busy.size;
-  const last = Math.max(0, ...kept.map((t) => t.okAt || 0));
   if (!kept.length) return '';
-  if (busy) return '<span class="ui-spinner sm"></span>Updating…';
-  if (kept.every((t) => t.paused)) return '';
-  return `<span class="ui-dot ok"></span>Live${last ? ' · updated ' + esc(ago(last)) : ''}`;
+  if (S.d.tiles.some((t) => t.busy) || S.busy.size) return 'Updating…';
+  if (kept.every((t) => t.paused)) return 'Paused';
+  const last = Math.max(0, ...kept.map((t) => t.okAt || 0));
+  return last ? 'Updated ' + whenAt(last) : '';
+}
+// What's in …: here and in the panel's bar.
+const moreItems = () => [
+  ...(S.d.tiles.some((t) => t.state === 'kept') ? [{ id: 'refresh', label: 'Refresh now', run: refreshAll }] : []),
+  { id: 'finder', label: 'Show in Finder', run: () => call('dash-reveal', { item: ITEM }) },
+];
+function fresh() {
+  const n = S.d.tiles.length;
+  $('meta').textContent = freshText();
+  Frame.set({ title: S.d.title, meta: $('meta').textContent, actions: [
+    ...(n ? [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }] : []),
+    { id: 'more', icon: 'more', title: 'More', menu: moreItems().map((x) => ({ id: 'm:' + x.id, label: x.label })) },
+  ] });
 }
 // Resizing a tile by its corner grip: the outline snaps to whole columns and to rows of ROW px.
 const ROW = 132, GAP = 16; // as in dash.css (.dgrid4)
@@ -287,24 +302,21 @@ function review(d) {
   const by = [...new Set(fresh.map((t) => t.by).filter(Boolean))], who = by.length === 1 ? by[0] : 'An agent';
   const made = fresh.every((t) => !t.changed), n = fresh.length, ready = fresh.every((t) => t.data);
   el.innerHTML = `<span class="rw"><b>${esc(who)} ${made ? 'made' : 'changed'} ${n === 1 ? 'a tile' : n + ' tiles'}.</b> ${made ? `${n === 1 ? 'It refreshes' : 'They refresh'} once you keep ${n === 1 ? 'it' : 'them'}.` : 'Keep the change, or go back.'}</span>`
-    + `<button class="ui-button sm" data-act="discardall">${made ? 'Discard' : 'Undo'}</button><button class="ui-button sm primary" data-act="keepall"${ready ? '' : ' disabled'}>Keep</button>`;
+    + `<button class="ui-button quiet sm" data-act="discardall">${made ? 'Discard' : 'Undo'}</button><button class="ui-button sm primary" data-act="keepall"${ready ? '' : ' disabled'}>Keep</button>`;
 }
 function render() {
   if (mv && mv.on) { mv.later = true; return; }
   const d = S.d;
-  if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('refresh').hidden = $('comment').hidden = true; return; }
+  if (!d) { $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>This dashboard is gone</h2><p>It was deleted or renamed.</p></div>`; $('ask').hidden = $('pbMore').hidden = $('comment').hidden = true; $('meta').textContent = ''; return; }
   document.title = d.title;
   $('name').textContent = d.title;
   const n = d.tiles.length;
-  $('meta').textContent = n ? `${n} tile${n === 1 ? '' : 's'}` : '';
-  const lv = liveText();
-  $('live').innerHTML = lv;
-  $('live').hidden = !lv;
   $('comment').hidden = !n;
+  $('pbMore').hidden = false;
   review(d);
-  Frame.set({ title: d.title, meta: $('meta').textContent, actions: n ? [{ id: 'comment', icon: 'comment', label: bar.label, key: bar.key, on: bar.on }] : [] });
+  fresh();
   if (!n) {
-    $('grid').innerHTML = `<div class="ui-empty dempty">${CHART}<h2>No tiles yet</h2><p>Ask any agent for one in your own words, like “orders today”.</p></div>`;
+    $('grid').innerHTML = `<div class="dempty">${emptyState(CHART, 'No tiles yet', 'Ask any agent for one in your own words, like “orders today”.')}</div>`;
   } else {
     // New tiles first, so they're seen; then as the agent and the user placed them.
     $('grid').innerHTML = d.tiles.map(tileHtml).join('');
@@ -483,13 +495,11 @@ async function sendAsk() {
 document.addEventListener('keydown', (e) => { if (e.target.id === 'askText' && e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); sendAsk(); } });
 document.addEventListener('mousedown', (e) => { if (S.asking && !S.asking.el.contains(e.target) && !(S.asking.anchor && S.asking.anchor.contains && S.asking.anchor.contains(e.target))) closeAsk(); });
 
-async function refreshAll(btn) {
+async function refreshAll() {
   S.busy.add('all');
-  if (btn) btn.disabled = true;
   render();
   try { await call('dash-refresh', { item: ITEM }); } catch (e) { toast(e.message); }
   S.busy.delete('all');
-  if (btn) btn.disabled = false;
   load();
 }
 document.addEventListener('click', async (e) => {
@@ -499,7 +509,7 @@ document.addEventListener('click', async (e) => {
   if (st) { S.open = S.open === st.dataset.set ? '' : st.dataset.set; render(); if (S.open) { const f = $('tTitle'); if (f) f.focus(); } return; }
   if (e.target.closest('#comment')) { C.toggle(); return; }
   if (e.target.closest('#ask')) { openAsk($('ask')); return; }
-  if (e.target.closest('#refresh')) { refreshAll($('refresh')); return; }
+  if (e.target.closest('#pbMore')) { window.ui.menu($('pbMore'), moreItems()); return; }
   const a = e.target.closest('[data-act]');
   if (!a) return;
   const id = a.dataset.id, t = id && S.d && S.d.tiles.find((x) => x.id === id);
@@ -529,10 +539,11 @@ document.addEventListener('click', async (e) => {
   }
 });
 // Back: the list of dashboards, in this same tab (the app's tab shows one or the list).
-function toList() { location.href = `browser://dashboards/?id=${encodeURIComponent((S.d && S.d.conn) || 'dashboards')}`; }
+function toList() { call('open-list', 'dashboards'); }
 Frame.on((id) => {
   if (id === 'back') toList();
   else if (id === 'comment') C.toggle();
+  else if (id.startsWith('m:') && S.d) { const x = moreItems().find((y) => y.id === id.slice(2)); if (x) x.run(); }
 });
 
 let soon = null;
@@ -570,5 +581,5 @@ api.on('tasks', () => { if (S.d && S.d.tiles.some((t) => t.state === 'making' ||
 // Charts redraw when their box changes size (the window, a tile's width, the settings panel).
 let rz = null, lastW = 0;
 new ResizeObserver(() => { const w = $('grid').clientWidth; if (w === lastW) return; lastW = w; clearTimeout(rz); rz = setTimeout(drawCharts, 60); }).observe($('grid'));
-setInterval(() => { if (S.d && !document.hidden) { const lv = liveText(); $('live').innerHTML = lv; $('live').hidden = !lv; for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } }, 30000);
+setInterval(() => { if (S.d && !document.hidden) { fresh(); for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } }, 30000);
 load();

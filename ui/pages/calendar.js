@@ -58,10 +58,14 @@ function header() {
   for (const b of document.querySelectorAll('.chd [data-nav="-1"], .chd [data-nav="1"]')) b.setAttribute('aria-label', `${b.dataset.nav === '1' ? 'Next' : 'Previous'} ${unit}`);
   document.title = 'Calendar';
   // Beside a task this header is the panel's bar (docs/PANEL.md); its buttons press the same ones here.
-  Frame.set({ title: $('ttl').textContent, meta: $('yr').textContent, actions: [
+  const ex = calExports().filter((x) => !x.sep);
+  Frame.set({ title: $('ttl').textContent, meta: C.view === 'month' ? $('yr').textContent : '', actions: [
     { id: 'nav:-1', icon: 'back', title: 'Back', group: 'nav' }, { id: 'nav:0', label: 'Today', group: 'nav' }, { id: 'nav:1', icon: 'fwd', title: 'Forward', group: 'nav' },
-    ...['week', 'month'].map((v) => ({ id: 'view:' + v, label: v[0].toUpperCase() + v.slice(1), group: 'view', on: C.view === v })),
     { id: 'comment', icon: 'comment', label: 'Comment', on: !!(CM && CM.mode) },
+    { id: 'more', icon: 'more', title: 'More', menu: [
+      C.view === 'week' ? { id: 'view:month', label: 'Show the month' } : { id: 'view:week', label: 'Show the week' }, { sep: true },
+      ...ex.map((x) => ({ id: 'export:' + x.id, label: x.id ? `Export ${x.label} as .ics` : 'Export all calendars as .ics' })),
+    ] },
   ] });
 }
 // Export: all your calendars, or one, as an .ics file (the Agents calendar is what runs, not entries).
@@ -75,23 +79,47 @@ async function calExport(id) {
 }
 Frame.on((id) => {
   if (id === 'comment') { if (CM) CM.toggle(); return; }
-  const [k, v] = id.split(':');
-  const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : k === 'new' ? document.querySelector('.chd [data-act="new"]') : null;
+  const [k, ...rest] = id.split(':'), v = rest.join(':');
+  if (k === 'export') { calExport(v); return; }
+  const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : null;
   if (b) b.click();
 });
 function calsRow() {
   if (!C.data) return;
-  $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
-;
+  $('cals').innerHTML = C.data.cals.map((c) => `<button class="${c.hidden ? 'off' : ''}" data-cal="${esc(c.id)}" aria-pressed="${!c.hidden}" title="${c.hidden ? 'Show' : 'Hide'} ${esc(c.name)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('');
 }
 
 /* ---------- An entry, as a block or a line ---------- */
-// An agent's timer: the agent's name over the hook's.
-const ownerChip = (it) => (it.agentName ? `<small class="who">${esc(it.agentName)}</small>` : '');
 function line(it) {
   const s = parse(it.start);
-  return `<button class="chipline" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="dot" style="background:${esc(cal(it.cal).color)}"></span>${it.allDay ? '' : `<span class="tm">${hm(s)}</span>`}<span class="nm">${esc(it.title)}</span></button>`;
+  return `<button class="chipline" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="cd" style="background:${esc(cal(it.cal).color)}"></span>${it.allDay ? '' : `<span class="tm">${hm(s)}</span>`}<span class="nm">${esc(it.title)}</span></button>`;
 }
+
+/* ---------- Week, beside a conversation: a list, day by day ---------- */
+// A day with nothing on it isn't listed; days in a row with the same whole-day entries, and nothing
+// else, are one.
+const narrow = () => document.body.classList.contains('side') || document.body.classList.contains('framed');
+function weekList() {
+  const [a] = range(), today = new Date(), items = C.data.items.filter(shown);
+  const groups = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(a, i), next = addDays(d, 1), k = dk(d);
+    const on = items.filter((it) => {
+      if (it.allDay) return it.start.slice(0, 10) <= k && lastDay(it) >= k;
+      const s = parse(it.start), e = (it.end && parse(it.end)) || s;
+      return sameDay(s, d) || (it.kind !== 'agent' && s < d && e > d && s < next);
+    }).sort((x, y) => (y.allDay ? 1 : 0) - (x.allDay ? 1 : 0) || x.start.localeCompare(y.start));
+    if (!on.length) continue;
+    const same = on.every((it) => it.allDay) ? on.map((it) => it.key).join() : '', was = groups[groups.length - 1];
+    if (same && was && was.same === same && sameDay(addDays(was.days[was.days.length - 1], 1), d)) was.days.push(d);
+    else groups.push({ days: [d], on, same });
+  }
+  if (!groups.length) return emptyState(CAL_ICON, 'Nothing this week', 'Ask any agent to add something.');
+  const dayName = (d) => `${sameDay(d, today) ? 'Today, ' : ''}${d.toLocaleDateString('en-US', { weekday: 'long' })} ${d.getDate()}`;
+  const when = (it) => { if (it.allDay) return 'All day'; const s = parse(it.start), e = it.kind === 'mine' && it.end ? parse(it.end) : null; return e && e > s ? `${hm(s)} – ${hm(e)}` : hm(s); };
+  return `<div class="wlist" id="wlist">${groups.map((g) => `<section data-day="${dk(g.days[0])}"><h2${g.days.some((d) => sameDay(d, today)) ? ' class="today"' : ''}>${g.days.map(dayName).join(', ')}</h2><div class="irows">${g.on.map((it) => `<button class="irow" data-item="${esc(it.key)}" data-part="${esc(it.key)}"><span class="cd" style="background:${esc(cal(it.cal).color)}"></span><span class="tm">${when(it)}</span><span class="nm">${esc(it.title)}</span>${it.agentName ? `<span class="st">${esc(it.agentName)}</span>` : ''}</button>`).join('')}</div></section>`).join('')}</div>`;
+}
+const CAL_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5"/></svg>';
 
 /* ---------- Week ---------- */
 function week() {
@@ -137,8 +165,8 @@ function week() {
       const ht = Math.max(22, at(x.e) - top - 2);
       const w = 100 / x.n;
       const sub = it.kind === 'agent' ? `${hm(x.from)}${it.done ? (it.done.ok ? ' · done' : ' · failed') : it.on ? '' : ' · paused'}` : `${hm(x.from)} – ${hm(x.to)}`;
-      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}">
-        <div class="t">${ownerChip(it)}<span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
+      h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}"${it.agentName ? ` title="${esc(it.agentName)}"` : ''}>
+        <div class="t"><span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
     if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
     h += '</div>';
@@ -276,8 +304,15 @@ function render() {
   const keep = C.view === 'week' && $('wscroll') ? $('wscroll').scrollTop : null;
   const keepY = C.view === 'year' && $('yscroll') ? $('yscroll').scrollTop : null;
   const keepM = C.view === 'month' ? mTop() : null;
-  $('view').innerHTML = C.view === 'week' ? week() : C.view === 'month' ? month() : year();
-  if (C.view === 'week') $('wscroll').scrollTop = keep !== null ? keep : 7.5 * HPX;
+  const list = C.view === 'week' && narrow(), wk = dk(range()[0]);
+  const keepL = list && $('wlist') && C.listOf === wk ? $('wlist').scrollTop : null;
+  $('view').innerHTML = list ? weekList() : C.view === 'week' ? week() : C.view === 'month' ? month() : year();
+  C.listOf = list ? wk : '';
+  if (list && $('wlist')) {
+    const t = document.querySelector('.wlist .today');
+    $('wlist').scrollTop = keepL !== null ? keepL : t ? t.offsetTop - 20 : 0;
+  }
+  if (C.view === 'week' && !list) $('wscroll').scrollTop = keep !== null ? keep : 7.5 * HPX;
   if (C.view === 'month') {
     mSize();
     if (monthRows() !== C.mRows) { $('view').innerHTML = month(); mSize(); } // its room was a guess until it was there
@@ -328,7 +363,7 @@ function openPop(it, el) {
       <div class="acts">${POP_COMMENT}<span class="grow"></span><button class="ui-button quiet" data-pact="agent" data-id="${esc(it.agent)}">Open ${esc(it.agentName)}</button></div>`;
   } else {
     h = `<div><div class="meta"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</div><h3>${esc(it.title)}</h3></div>
-      <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Reminder</span><span>${it.remind} min before</span></div>` : ''}</div>
+      <div class="rows"><div><span class="k">When</span><span>${esc(when)}</span></div>${it.repeat ? `<div><span class="k">Repeats</span><span>${esc(REPEAT_WORDS[it.repeat])}</span></div>` : ''}${it.remind ? `<div><span class="k">Reminder</span><span>${remindWords(it.remind)}</span></div>` : ''}</div>
       ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
       <div class="acts">${POP_COMMENT}</div>`;
   }
@@ -337,9 +372,11 @@ function openPop(it, el) {
   p.innerHTML = h;
   p.hidden = false;
   const r = el.getBoundingClientRect();
-  const left = r.right + 10 + 340 < innerWidth ? r.right + 10 : Math.max(10, r.left - 350);
-  p.style.left = left + 'px';
-  p.style.top = Math.max(10, Math.min(innerHeight - p.offsetHeight - 10, r.top)) + 'px';
+  // Beside it; under it (or over it) when neither side has room.
+  const right = r.right + 10 + 340 < innerWidth, under = !right && r.left < 360;
+  p.style.left = (right ? r.right + 10 : under ? Math.max(10, Math.min(r.left, innerWidth - 350)) : r.left - 350) + 'px';
+  const top = !under ? r.top : r.bottom + 6 + p.offsetHeight < innerHeight - 10 ? r.bottom + 6 : r.top - p.offsetHeight - 6;
+  p.style.top = Math.max(10, Math.min(innerHeight - p.offsetHeight - 10, top)) + 'px';
   for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel');
   el.classList.add('sel');
 }
@@ -376,7 +413,7 @@ function endAt(date, from, to) {
   d.setDate(d.getDate() + on);
   return `${st(d).slice(0, 10)}T${to}`;
 }
-const remindWords = (m) => (m % 1440 === 0 ? `${m / 1440} days before` : m % 60 === 0 ? `${m / 60} hours before` : `${m} min before`);
+const remindWords = (m) => (m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? '' : 's'} before` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'} before` : `${m} min before`);
 function fields() {
   const allDay = $('sAll') ? $('sAll').checked : false;
   const date = $('sDate').value;
@@ -439,7 +476,7 @@ async function saveSheet() {
 
 /* ---------- Clicks and keys ---------- */
 document.addEventListener('click', async (e) => {
-  if (CM && CM.mode) return;
+  if (CM && CM.mode && !e.target.closest('.pgbar, .cals')) return;
   const el = (s) => e.target.closest(s);
   let b;
   if ((b = el('[data-scal]'))) { const f = fields(); S.cal = b.dataset.scal; S.touchedCal = true; drawSheet(f); return; }
@@ -502,8 +539,8 @@ let soon = null;
 const again = () => { clearTimeout(soon); soon = setTimeout(() => { if (!sheetOpen() && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
 api.on('calendar', again);
 setInterval(() => { if (C.view === 'week' && !sheetOpen() && $('pop').hidden) render(); }, 60000); // the now line
-// Beside a task (its panel): tighter, and Month by default, to see what it did at a glance.
-if (params.get('for')) { document.body.classList.add('side'); C.view = 'month'; }
+// Beside a task (its panel): its week as a list.
+if (params.get('for')) { document.body.classList.add('side'); }
 else try { const v = localStorage.getItem('calView'); if (['week', 'month'].includes(v)) C.view = v; } catch (e) { /* first time */ }
 load();
 // A new size: each week stays a sixth of the view, on the same month.
@@ -519,7 +556,7 @@ function calPart(el) {
     x.dataset.label = `Event “${it.title}”, ${when}, in ${cal(it.cal).name || 'a calendar'}${it.kind === 'agent' ? ' (an agent’s run)' : ''}, id ${it.id}`;
     return x;
   }
-  const d = el.closest('.wgrid .col[data-day], .mgrid .c[data-day]');
+  const d = el.closest('.wgrid .col[data-day], .mgrid .c[data-day], .wlist [data-day]');
   if (d) { d.dataset.part = 'day:' + d.dataset.day; d.dataset.label = `The day ${d.dataset.day.slice(0, 10)}`; }
   return d;
 }

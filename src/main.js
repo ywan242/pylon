@@ -8431,11 +8431,7 @@ async function pageCommand(t, cmd, arg) {
     // A folder of Files in Finder (a file is shown in its folder, never opened).
     case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) openOwn(p); else shell.showItemInFolder(p); return true; }
     case 'files-add': return files.add((Array.isArray(a.paths) ? a.paths : []).map(String), { into: String(a.into || ''), by: 'You' });
-    case 'files-pick': {
-      const r = await dialog.showOpenDialog(win, { title: 'Add files', buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections'] });
-      if (r.canceled || !r.filePaths.length) return null;
-      return files.add(r.filePaths, { into: String((a && a.into) || ''), by: 'You' });
-    }
+    case 'files-there': { const p = files && files.abs(String(a || '')); return !!(p && fs.existsSync(p)); }
     case 'files-undo': return files.undo(String(a));
     case 'files-pin': files.pin(String(a.rel), !!a.on); return true;
     case 'files-ask': return files.ask(String(a || ''));
@@ -8510,6 +8506,8 @@ async function pageCommand(t, cmd, arg) {
     case 'comment-show': { const x = conns.task(String(a.task)); return x ? commentShow(x, String(a.id)) : null; }
     case 'comment-point': { const f = commentOf(a.id); if (f) sendComments(f.B, f.b.key, { point: a.on ? String(a.id) : '' }); return true; }
     case 'design-open': openDesign(String(a)); return true;
+    // Show in Finder: a design's folder, or the folder of them all.
+    case 'design-reveal': { const p = a && a.item ? designs.full(String(a.item)) : designs.dir; if (fs.existsSync(p)) openOwn(p); return true; }
     // A link to an artboard in an agent's words, [name](design:<design>/<artboard>): in its workspace.
     case 'design-link': {
       const x = conns.task(String((a && a.task) || ''));
@@ -8523,6 +8521,7 @@ async function pageCommand(t, cmd, arg) {
     case 'dashboards-list': return { list: dashboards.list(), dir: dashboards.dir, conn: dashboardsConn() };
     case 'dash-get': return dashView(String(a || ''));
     case 'dash-open': openDashboard(String(a)); return true;
+    case 'dash-reveal': { const p = a && a.item ? dashboards.full(String(a.item)) : dashboards.dir; if (fs.existsSync(p)) openOwn(p); return true; }
     case 'dash-ask': return dashAsk(String(a.item), a.text);
     case 'dash-keep': {
       const item = String(a.item), id = String(a.id);

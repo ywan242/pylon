@@ -1,22 +1,20 @@
 /* Calendar: Week, Month, Year. Quiet: hairlines on the hours, soft tinted entries in the color of
    the calendar each belongs to. The header, buttons, menus, popover and dialog are the shared ui-
    components (system.css); an entry's --cc is its calendar's color (a data color). */
-.calpage { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.calpage { --page-side: 20px; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
 .chd { -webkit-app-region: drag; }
 .chd button, .chd h1, .chd .yr, .chd .ui-seg { -webkit-app-region: no-drag; }
 .chd .yr { font-size: var(--t-lg); line-height: 24px; color: var(--text-faint); }
 .chd .views { margin-left: var(--s-2); }
 
-/* The calendars: a square of each one's color and its name; click to hide or show it. */
-.cals { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--page-side) var(--s-2) calc(var(--page-side) - 6px); flex-wrap: wrap; min-height: 28px; }
-.cals button { height: var(--h-sm); padding: 0 6px; border-radius: var(--r-md); font-size: var(--t-sm); color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+/* The calendars, at the foot: a square of each one's color and its name; click to hide or show it. */
+.cals { flex: none; display: flex; align-items: center; gap: var(--s-1); height: 36px; padding: 0 var(--s-3); border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.cals::-webkit-scrollbar { display: none; }
+.cals button { flex: none; height: var(--h-sm); padding: 0 var(--s-2); border-radius: var(--r-md); font-size: var(--t-sm); color: var(--text-dim); display: inline-flex; align-items: center; gap: 7px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .cals button:hover { background: var(--hover); color: var(--text); }
-.cals .cd { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.cd { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .cals button.off { color: var(--text-faint); }
-.cals button.off .cd { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--text-off); }
-.cals .add { color: var(--text-faint); }
-.cals .add svg { width: 12px; height: 12px; }
-.cals .newcal { width: 160px; height: var(--h-sm); font-size: var(--t-sm); animation: ui-rise var(--d-base) var(--ease-out); }
+.cals button.off .cd { background: transparent !important; box-shadow: inset 0 0 0 1.2px var(--text-off); }
 
 .cview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -44,12 +42,12 @@
 .wgrid .now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 
 /* An entry: its calendar's color at 12% behind, the title in a deeper shade of it. */
-.ev, .adbar, .mbar { background: color-mix(in srgb, var(--cc) 12%, transparent); color: color-mix(in srgb, var(--cc) 72%, var(--text)); transition: background-color var(--d-fast) var(--ease-out); }
-.ev:hover, .adbar:hover, .mbar:hover { background: color-mix(in srgb, var(--cc) 18%, transparent); }
+.ev, .adbar, .mbar { background: color-mix(in srgb, var(--cc) 12%, var(--bg)); color: color-mix(in srgb, var(--cc) 72%, var(--text)); transition: background-color var(--d-fast) var(--ease-out); }
+.ev:hover, .adbar:hover, .mbar:hover { background: color-mix(in srgb, var(--cc) 18%, var(--bg)); }
 .ev.sel, .adbar.sel, .mbar.sel { box-shadow: inset 0 0 0 1.5px var(--cc); }
 @media (prefers-color-scheme: dark) {
-  .ev, .adbar, .mbar { background: color-mix(in srgb, var(--cc) 22%, transparent); color: color-mix(in srgb, var(--cc) 45%, var(--text)); }
-  .ev:hover, .adbar:hover, .mbar:hover { background: color-mix(in srgb, var(--cc) 30%, transparent); }
+  .ev, .adbar, .mbar { background: color-mix(in srgb, var(--cc) 22%, var(--bg)); color: color-mix(in srgb, var(--cc) 45%, var(--text)); }
+  .ev:hover, .adbar:hover, .mbar:hover { background: color-mix(in srgb, var(--cc) 30%, var(--bg)); }
 }
 .ev { position: absolute; border-radius: var(--r-md); padding: 6px var(--s-2); overflow: hidden; text-align: left; font-size: var(--t-sm); line-height: 16px; cursor: default; z-index: 2; display: flex; flex-direction: column; }
 .ev.thin { padding-left: 4px; padding-right: 2px; }
@@ -62,7 +60,6 @@
 .ev.short { flex-direction: row; align-items: center; padding-top: 0; padding-bottom: 0; }
 .ev.short .s { display: none; }
 .ev.paused { opacity: 0.5; }
-.ev .t .who { flex: none; font-size: inherit; font-weight: 400; color: var(--text-dim); }
 .chipline { display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); line-height: 18px; min-width: 0; padding: 1px 6px; border-radius: var(--r-sm); text-align: left; width: 100%; transition: background-color var(--d-fast) var(--ease-out); }
 .chipline:hover { background: var(--hover); }
 .chipline .tm { color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; }
@@ -86,7 +83,6 @@
 .mbar .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mbar.cont { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .mbar.goes { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.mgrid .c.out { background: var(--bg-soft); }
 .mgrid .c.out .n { color: var(--text-off); }
 .mgrid .c.wk:not(.out) .n { color: var(--text-faint); }
 .mgrid .c.today .n { background: var(--accent); color: var(--on-solid); border-radius: var(--r-full); min-width: 22px; text-align: center; font-weight: var(--w-title); }
@@ -142,18 +138,23 @@
 .ui-dialog:has(#sheet) .ui-actions { margin-top: var(--s-5); }
 .ui-dialog:has(#sheet) .ui-actions .danger:first-child { margin-right: auto; }
 
-/* Beside a task (in its panel): less room, so tighter. */
-body.side .chd { height: 48px; padding: 0 var(--s-4); }
-body.side .chd h1, body.side .chd .yr { font-size: var(--t-md); }
-body.side .mhead { margin: 0 var(--s-4); padding-bottom: 6px; }
-body.side .mgrid { margin: 0 var(--s-4); }
-body.side .wdays, body.side .wgrid, body.side .allday { margin-left: var(--s-4); margin-right: var(--s-4); }
-body.side .ygrid { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-6); padding: var(--s-1) var(--s-4) var(--s-8); }
-body.side .ysec h2 { padding-left: var(--s-4); }
-body.framed .chd { height: auto; border: 0; padding: var(--s-3) var(--s-4) 0; }
-body.framed .chd > :not(.cals) { display: none; }
-
-/* The redesign: one page bar (page.css .pgbar): the dates, the year, each calendar's colour, ‹ Today ›, Week and Month, Comment. */
+/* The bar: the dates, the year, back, Today and forward together. */
 .chd.pgbar .yr { font-size: var(--t-sm); line-height: 20px; }
-.chd .cals { padding: 0; margin-left: var(--s-3); min-height: 0; flex-wrap: nowrap; overflow: hidden; min-width: 0; -webkit-app-region: no-drag; }
+.cnav { display: inline-flex; align-items: center; margin-left: var(--s-1); flex: none; }
+.cnav .ui-button { padding: 0 6px; }
 .chd .views { margin-right: var(--s-1); }
+@media (max-width: 640px) { .chd .views button { padding: 0 var(--s-2); } .chd .yr { display: none; } .chd .cbtn > span:not(.ui-kbd) { display: none; } }
+
+/* Beside a conversation: the panel's bar has the dates and the buttons; the week is a list. */
+body.framed .chd, body.framed .cals { display: none; }
+.wlist { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: var(--s-4) var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: 20px; }
+.wlist h2 { margin: 0 0 var(--s-2); font-size: var(--t-sm); line-height: 20px; font-weight: var(--w-label); color: var(--text-dim); }
+.wlist h2.today { color: var(--accent-text); }
+.wlist .irows { flex: none; }
+.wlist .irow { width: 100%; min-height: 40px; text-align: left; }
+.wlist .irow .tm { flex: none; width: 84px; font-size: var(--t-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wlist .irow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
+.wlist .irow.sel { background: var(--accent-soft); }
+.cview > .ui-empty { margin: auto; }
+body.side { --page-side: var(--s-4); }
+.chipline.sel { background: var(--accent-soft); }

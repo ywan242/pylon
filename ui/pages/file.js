@@ -161,7 +161,10 @@ async function render() {
       if (ext === 'json') { try { text = layJson(text); } catch (e) { /* as it is */ } }
       const pre = document.createElement('pre');
       pre.className = 'text';
-      pre.textContent = text + (buf.byteLength > MAX_TEXT ? '\n\n… (first 4 MB only)' : '');
+      const all = text + (buf.byteLength > MAX_TEXT ? '\n\n… (first 4 MB only)' : ''), each = all.split('\n');
+      // Each line an element of its own, so a comment is on that line (not in a very long file).
+      if (each.length <= 20000) pre.append(...each.map((x, i) => { const s = document.createElement('span'); s.className = 'ln'; s.textContent = x + (i < each.length - 1 ? '\n' : ''); return s; }));
+      else pre.textContent = all;
       view.replaceChildren(pre);
       const cut = buf.byteLength > MAX_TEXT, lines = text.replace(/\n$/, '').split('\n').length;
       meta(`${cut ? 'first ' : ''}${lines.toLocaleString()} line${lines === 1 ? '' : 's'}`);
@@ -199,11 +202,21 @@ render();
 // Comment: on a cell of a sheet; else a line of the page's text, a picture, or the page of a PDF.
 function filePart(el, x, y) {
   if (editor) return editor.partAt ? editor.partAt(x, y) : null;
+  const web = document.querySelector('iframe.frame'); // a web page: all of it (what's in it is closed to this page)
+  if (web && el.closest('.view')) return web;
+  const pre = el.closest('pre.text');
+  if (pre && pre.querySelector('.ln')) { // the line at that height, wherever along it the pointer is
+    const l = pre.children;
+    let a = 0, b = l.length - 1;
+    while (a < b) { const m = (a + b) >> 1; if (l[m].getBoundingClientRect().bottom < y) a = m + 1; else b = m; }
+    l[a].dataset.label = `Line ${a + 1}${l[a].textContent.trim() ? `, “${l[a].textContent.trim().slice(0, 60)}”` : ''}`;
+    return l[a];
+  }
   const pg = el.closest('.pdfViewer .page');
   if (!pg) return el.closest('.view') && !el.matches('.view, .doc') ? el : null;
   const line = el.closest('.textLayer span[role=presentation], .textLayer > span'), at = line || pg;
   at.dataset.label = `Page ${pg.dataset.pageNumber}${line ? `, “${line.textContent.trim().slice(0, 60)}”` : ''}`;
   return at;
 }
-var CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: () => frame(),
+var CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: (on) => { document.body.classList.toggle('commenting', on); frame(); },
   area: () => { const h = document.querySelector('.pdfbar') || document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; } }) : null;

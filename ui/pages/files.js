@@ -43,6 +43,7 @@ async function load() {
     F.data = d;
     for (const b of d.active || []) F.batches[b.id] = b;
     if (F.view === 'history') F.hist = await call('files-history');
+    if (F.open && F.open.rel && !(await call('files-there', F.open.rel))) closeSide(); // deleted while it's open
     render();
     renderCard();
   } finally { loading = false; if (again) { again = false; load(); } }
@@ -483,7 +484,7 @@ document.addEventListener('drop', async (e) => {
 
 /* ---------- Clicks and keys ---------- */
 document.addEventListener('click', async (e) => {
-  if (C && C.mode) return;
+  if (C && C.mode && !e.target.closest('.pgbar, .fbar2')) return;
   const el = (s) => e.target.closest(s);
   let b;
   if ((b = el('[data-undo]'))) { undo(b.dataset.undo); return; }

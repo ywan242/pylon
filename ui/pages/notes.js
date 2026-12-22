@@ -53,7 +53,7 @@ document.addEventListener('input', (e) => {
   clearTimeout(looking); looking = setTimeout(look, 150);
 });
 document.addEventListener('click', (e) => {
-  if (C && C.mode) return;
+  if (C && C.mode && !e.target.closest('.pgbar, .fbar2')) return;
   if (e.target.closest('#pbMore')) { window.ui.menu(e.target.closest('#pbMore'), [{ label: 'Show in Finder', icon: ICON.folder, run: () => call('notes-folder') }]); return; }
   const r = e.target.closest('[data-rel]');
   if (r) call('note-open', r.dataset.rel);
