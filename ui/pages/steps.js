@@ -196,24 +196,41 @@ function loose(text) {
     return out.join('\n');
   }).join('');
 }
-// A command the agent suggested for the person to run: a ```sh block in what it said. What it runs: its
-// lines one after another, each only if the one before worked; a block that is more than such lines (a
-// loop, a text of several lines) as it's written. '' when there's nothing in it to run, or when it
-// holds something that doesn't show or that a terminal takes for a key.
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/;
+// A command the agent suggested for the person to run: a ```sh block in what it said. What it runs: a block
+// that is only simple commands, one after another, each only if the one before worked; any other (a loop, a
+// text of several lines) just as it's written. '' when there's nothing in it to run, when it isn't whole,
+// or when it holds something that doesn't show or that a terminal takes for a key.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufeff\uffa0\u{e0000}-\u{e0fff}]/u;
 function runnable(text) {
   const all = String(text || '').replace(/\r\n/g, '\n').trim();
   if (HIDDEN.test(all)) return '';
-  let lines = all.replace(/\\\n\s*/g, ' ').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  if (lines.some((l) => /^\$ /.test(l))) lines = lines.filter((l) => /^\$ /.test(l)).map((l) => l.slice(2).trim()); // a console block: its commands, not its output
-  else if (lines.length > 1 && lines.some((l, i) => /<<|(^|[;\s])(do|then|else|\{|\()$|^(done|fi|esac|\}|\)|do|then|else|elif)\b|^[})]|(\||&&|\|\||;;)$|^(\||&&|\|\|)/.test(l) || odd(l))) return all.replace(/\t/g, '  ');
-  return lines.join(' && ').replace(/\t/g, ' ');
+  const raw = all.split('\n'), first = raw.find((l) => l.trim() && !/^\s*#/.test(l)) || '';
+  if (!first) return '';
+  const here = (l) => /<</.test(l), console1 = /^\s*\$ /.test(first);
+  // A console block: its commands, not its output. One that goes on over several lines can't be told from output.
+  const from = console1 ? raw.filter((l) => /^\s*\$ /.test(l)).map((l) => l.trim().slice(2)) : raw;
+  if (console1 && from.some((l) => here(l) || /\\$/.test(l))) return '';
+  if (!from.some(here) && shellLine(from.join('\n')).open) return '';
+  // Lines a \ goes on from, put together: only where it does just that.
+  let lines = from.map((l) => l.trim()), plain = !from.some((l) => here(l) || shellLine(l).open || /\\\\$/.test(l) || (/\\$/.test(l) && shellLine(l).note >= 0));
+  if (plain) {
+    lines = from.join('\n').replace(/\\\n\s*/g, ' ').split('\n').map((l) => { const n = shellLine(l).note; return (n < 0 ? l : l.slice(0, n)).trim(); }).filter(Boolean);
+    plain = !lines.some((l) => /(^|[;\s&|(])(do|then|else|\{|\()$|^(done|fi|esac|\}|\)|do|then|else|elif)\b|^[})]|[;&|\\]$|^[;&|]/.test(l));
+  }
+  if (plain) return lines.join(' && ').replace(/\t/g, ' ');
+  return console1 ? '' : all;
 }
-// A quote that isn't closed on its line: it goes on on the next.
-function odd(l) {
-  let q = '';
-  for (let i = 0; i < l.length; i++) { if (l[i] === '\\' && q !== "'") i++; else if (q) { if (l[i] === q) q = ''; } else if (l[i] === '"' || l[i] === "'") q = l[i]; else if (l[i] === '#' && (!i || /\s/.test(l[i - 1]))) break; }
-  return !!q;
+// How a shell reads it: open, a quote that isn't closed at its end; note, where a # note begins (-1: none).
+function shellLine(l) {
+  let q = '', note = -1;
+  for (let i = 0; i < l.length; i++) {
+    const c = l[i];
+    if (c === '\\' && q !== "'") { i++; continue; }
+    if (q) { if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'" || c === '`') { q = c; continue; }
+    if (c === '#' && (!i || /[\s;&|()]/.test(l[i - 1]))) { if (note < 0) note = i; const n = l.indexOf('\n', i); if (n < 0) break; i = n; }
+  }
+  return { open: !!q, note };
 }
 // The shell blocks in what it said, in order, as md.js marks them (data-sh) → [{ shown, cmd }]
 const SH = /^(sh|bash|zsh|shell|console)\n/i;

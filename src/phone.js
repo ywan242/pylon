@@ -281,7 +281,7 @@ class Phones extends EventEmitter {
 
   /* ---------- What it does ---------- */
   // A command on a card, by where the card is and what was on it (h). Another by now: it's not run, and the new one comes.
-  run(t, a) {
+  async run(t, a) {
     if (a.does === 'yes' || a.does === 'no') return { ok: this.o.run.answer(t.id, String(a.q || ''), a.does === 'yes') };
     const { cmd } = said(t, a.at)[a.n | 0] || {};
     if (!cmd) return { gone: true };
@@ -290,7 +290,7 @@ class Phones extends EventEmitter {
     if (markOf(t.id, cmd, r) !== a.h) return { gone: true };
     if (a.does === 'stop' || a.does === 'force') return { ok: !!(r && r.live) && this.o.run.stop(t.id, a.does === 'force') };
     if (a.does !== 'start') return { ok: false };
-    const x = this.o.run.start(t.id, cmd);
+    const x = await this.o.run.start(t.id, cmd);
     return x && x.busy ? { busy: true } : { ok: !!x };
   }
   // A file for a message, in pieces: kept here until the message comes.

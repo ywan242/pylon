@@ -3637,7 +3637,8 @@ function openTermTab(conn, quiet) {
 // with the last exit code (OSC 7770), so Pylon knows when a command is done.
 const localTermId = (taskId) => 'local:' + taskId;
 const localTermUrl = (taskId) => `browser://term/?id=${encodeURIComponent(localTermId(taskId))}`;
-const DONE_MARK = /\x1b\]7770;(\d+)\x07/;
+// Its marks carry a word of their own, so nothing a command prints passes for one.
+const doneMark = (tm) => new RegExp(`\\x1b\\]7770;${tm.word};(\\d+)\\x07`);
 function localTermStart(taskId, cols, rows) {
   const id = localTermId(taskId);
   const have = terms.get(id) || { buf: '', queue: [], taskId };
@@ -3645,11 +3646,12 @@ function localTermStart(taskId, cols, rows) {
   const tm = have;
   tm.cols = Math.max(20, cols | 0) || tm.cols || 100;
   tm.rows = Math.max(5, rows | 0) || tm.rows || 30;
+  tm.word = crypto.randomBytes(9).toString('hex');
   let sh = process.env.SHELL || (os.userInfo().shell) || '/bin/zsh';
   if (!/\/(zsh|bash)$/.test(sh)) sh = '/bin/zsh';
   const hook = /zsh$/.test(sh)
-    ? `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions); __pylon_run(){ printf '\\033]7772;\\007'; }; preexec_functions+=(__pylon_run); setopt interactive_comments`
-    : `__pylon_done(){ printf '\\033]7770;%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`;
+    ? `setopt no_bang_hist; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions); __pylon_run(){ printf '\\033]7772;${tm.word}\\007'; }; preexec_functions+=(__pylon_run); setopt interactive_comments`
+    : `set +H; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`;
   const cmd = `stty cols ${tm.cols} rows ${tm.rows} 2>/dev/null; exec ${shq(sh)} -l`;
   const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
     { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -3661,15 +3663,16 @@ function localTermStart(taskId, cols, rows) {
   tm.pending = null;
   tm.write = (d) => { if (!proc.stdin.destroyed) proc.stdin.write(String(d)); };
   let tail = '';
+  const done = doneMark(tm);
   const out = (d) => {
     let s = d.toString('utf8');
     // Until the hook is in, nothing shows: the shell's start and the line that set the hook.
     if (!tm.ready) {
       tail = (tail + s).slice(-4000);
-      const m = DONE_MARK.exec(tail);
+      const m = done.exec(tail);
       if (!m) return;
-      const tty = /\x1b\]7771;(\/dev\/[\w.]+)\x07/.exec(tail);
-      if (tty) { tm.tty = tty[1]; localTermSize(tm, tm.cols, tm.rows); }
+      const tty = /\x1b\]7771;(\/dev\/[\w.]+);(\d+)\x07/.exec(tail);
+      if (tty) { tm.tty = tty[1]; tm.shell = Number(tty[2]); localTermSize(tm, tm.cols, tm.rows); }
       tm.ready = true;
       s = tail.slice(m.index + m[0].length);
       tail = '';
@@ -3683,17 +3686,21 @@ function localTermStart(taskId, cols, rows) {
     tm.buf = (tm.buf + s).slice(-200000);
     sendPages('term', { id, data: s });
     // The last mark says whether it's at its prompt (a mark can come in two pieces).
-    tm.seen = (tm.seen + s).slice(-Math.max(40, s.length + 20));
-    const ran = tm.seen.lastIndexOf('\x1b]7772;'), ended = tm.seen.lastIndexOf('\x1b]7770;');
+    tm.seen = (tm.seen + s).slice(-Math.max(80, s.length + 40));
+    const ran = tm.seen.lastIndexOf(`\x1b]7772;${tm.word}`), ended = tm.seen.lastIndexOf(`\x1b]7770;${tm.word}`);
     if (ran >= 0 || ended >= 0) tm.running = ran > ended;
+    if (ended >= 0 && tm.onPrompt && done.test(tm.seen)) tm.onPrompt();
     const p = tm.pending;
     if (!p) return;
-    p.out = (p.out + s).slice(-200000); p.said += s.length; p.quiet = Date.now();
+    // What's typed at a question for something secret isn't kept, though the terminal shows it.
+    if (p.mask) { const n = s.search(/\n|\x1b(?:\]|$)/); if (n < 0) s = ''; else { s = s.slice(n); p.mask = false; } }
+    p.out = (p.out + s).slice(-200000); p.said += d.length || 1; p.quiet = Date.now();
     // zsh says when it starts: what came before is the command as it was typed.
-    const b = p.began ? null : /\x1b\]7772;\x07/.exec(p.out);
+    const b = p.began ? null : new RegExp(`\\x1b\\]7772;${tm.word}\\x07`).exec(p.out);
     if (b) { p.began = true; p.out = p.out.slice(b.index + b[0].length); }
-    const m = DONE_MARK.exec(p.out);
+    const m = done.exec(p.out);
     if (m) { localTermDone(tm, Number(m[1]), p.out.slice(0, m.index)); return; }
+    if (s && SAID.secret(p.out)) p.mask = true;
     if (p.ask) { p.ask = null; runTold(tm, true); } else runTold(tm);
   };
   proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
@@ -3707,7 +3714,7 @@ function localTermStart(taskId, cols, rows) {
     sendPages('term', { id, exit: code });
   });
   // Its terminal's name, so a resize of the page can reach it (stty -f).
-  tm.write(` printf '\\033]7771;%s\\007' "$(tty)"; ${hook}\r`);
+  tm.write(` printf '\\033]7771;%s;%s\\007' "$(tty)" "$$"; ${hook}\r`);
   terms.set(id, tm);
   return tm;
 }
@@ -3722,7 +3729,8 @@ function localTermSend(tm, cmd) {
   const text = cmd.trim(), many = text.includes('\n'), whole = many ? `{\n${text}\n}` : text;
   tm.pending = { cmd, out: '', said: 0, at: Date.now(), quiet: Date.now(), began: false, lines: whole.split('\n').length };
   tm.watch = setInterval(() => runWatch(tm), 700);
-  tm.write(`\x15${many && tm.zsh ? `\x1b[200~${whole}\x1b[201~` : whole}\r`);
+  // Taken as pasted, so a tab in it is a tab. (bash 3 knows no pasting: Ctrl+V before each says so.)
+  tm.write(`\x15${tm.zsh ? `\x1b[200~${whole}\x1b[201~` : whole.replace(/\t/g, '\x16\t')}\r`);
 }
 // A command finished: its card says so, and the agent gets the result in a new turn (or after the
 // one it's in).
@@ -3819,11 +3827,30 @@ function runsNow(task) {
 }
 const runOut = (id, cmd) => { const tm = runNow(id), t = conns.task(id), v = ((t && t.ran) || {})[cmd]; return tm && tm.pending.cmd === cmd ? runText(tm.pending) : (v && v.out) || ''; };
 const runAsk = (id) => { const tm = runNow(id); return (tm && tm.pending.ask) || null; };
+// Whether the shell itself is in front there, at its prompt, and nothing the person started (a program, ssh to another
+// machine, a question of the shell's own). Then anything half typed is dropped, an open quote too: Ctrl+C, and a new prompt.
+async function atPrompt(tm) {
+  const ask = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 2000 }, (e, out) => ok(e ? '' : String(out))));
+  if (!tm.tty || !tm.shell) return false;
+  for (let i = 0; ; i++) {
+    const [front, tty] = await Promise.all([ask('/bin/ps', ['-o', 'tpgid=', '-p', String(tm.shell)]), ask('/bin/stty', ['-f', tm.tty, '-a'])]);
+    if (Number(front.trim()) === tm.shell && /(^|\s)-icanon\b/.test(tty)) break;
+    if (i === 3 || !tm.proc) return false;
+    await new Promise((r) => setTimeout(r, 200)); // (its prompt may be on its way)
+  }
+  const back = await new Promise((ok) => { const t = setTimeout(() => ok(false), 1500); tm.onPrompt = () => { clearTimeout(t); ok(true); }; tm.seen = ''; tm.write('\x03'); });
+  tm.onPrompt = null;
+  return back && !!tm.proc && !tm.running;
+}
 // The Run button: runs it in the task's terminal, which opens beside the task. phone: from one, when
 // nobody may be at the Mac to have that page drawn, so it starts by itself.
-function runInTaskTerm(task, cmd, phone) {
+async function runInTaskTerm(task, cmd, phone) {
   const tm = terms.get(localTermId(task.id));
-  if (tm && tm.proc && (tm.pending || tm.running || tm.queue.length)) return { busy: true };
+  if (tm && tm.proc && (tm.pending || tm.running || tm.queue.length || tm.starting)) return { busy: true };
+  if (tm && tm.proc && tm.ready) {
+    tm.starting = true;
+    try { if (!(await atPrompt(tm))) return { busy: true }; } finally { tm.starting = false; }
+  }
   const url = localTermUrl(task.id);
   let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
   if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }

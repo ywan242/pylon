@@ -44,6 +44,9 @@ result goes to the agent as on the Mac. `runs`, beside the conversation, says ho
 lines, about once a second; `does: 'out'` gets all of it (the last 60,000 characters; kept for the last six commands).
 Stop is Ctrl+C; after five seconds it may be forced (`runStop`).
 
+What is typed at a question for a password, token or code is left out of all of this, also when the terminal shows it.
+Before a command goes in, the shell itself must be in front there, at its prompt (`atPrompt`); half-typed words are dropped.
+
 Whether it waits for the person is worked out while it's silent (`asks` in `src/suggested.js`), from its last line and its
 terminal's settings: typing doesn't show = a password, only on the Mac; [y/N] or (yes/no) at the end = No and Yes, sent only
 while it asks just that; anything else = “Answer on” the Mac. The agent's row moves to Needs you, and a notification says so.
