@@ -147,7 +147,6 @@ function makeCatalog(M) {
     const fail = (msg) => M.prompt({ title: 'Couldn’t install it', detail: msg, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
     if (!e) return fail('It’s no longer in the catalog.');
     if ((e.api || 1) > APPS_API) { M.prompt({ title: `${e.name} needs a newer Pylon`, detail: 'Update Pylon, then get it again.', tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
-    asking.add(id); // one card at a time
     const S = M.appShare();
     const ws = M.wsNow();
     const St = M.bundle(ws).apps;
@@ -156,6 +155,7 @@ function makeCatalog(M) {
     const fields = Object.entries(b.meta.uses).map(([r, u]) => S.roleField(r, u));
     if (wl.length > 1) fields.push({ name: 'ws', label: 'Into', options: wl.map((w) => ({ value: w.id, label: w.name })), value: ws });
     const rows = as !== e.cmd ? [{ label: 'Installs as', value: as }] : [];
+    asking.add(id); // one card at a time
     M.prompt({ from: '', title: `Install ${e.name}?`, detail: e.blurb || '', plainRows: true, rows, fields,
       buttons: [{ id: 'install', label: 'Install', primary: true }, { id: 'no', label: 'Not now' }] }, (choice, v) => {
       asking.delete(id);
