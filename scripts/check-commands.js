@@ -49,19 +49,35 @@ if (!commandList().length) problems.push('commandList() found no commands in HEL
 // names only the commands of now: an older spelling or a refused option there becomes every
 // agent's habit (pyl tasks message was used 389 times because Pylon's own message line said it).
 const { optionSlip } = require('../src/pylon');
-const OLD = [[/^tasks (message|msg|reply|say)\b/, 'pyl agents message'], [/^(about|call|triggers?|on)\b/, 'its current form (pyl help)']];
-const said = (s) => [...s.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|“([^”]*)”|(\S+)/g)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/^\[|\]$/g, ''));
-for (const f of ['main.js', 'pylon.js', 'crew.js', 'hooks.js', 'apps-main.js', 'things.js', 'handover.js', 'assistant.js']) {
-  const p = path.join(__dirname, '../src', f);
-  if (!fs.existsSync(p)) continue;
+const OLD = [[/^tasks (message|msg|reply|say)\b/, 'pyl agents message'], [/^(about|call|triggers?|on)\b/, 'its current form (pyl help)'], [/^web \S+ keep\b/, 'save-secret']];
+// A command's words as a shell would split them: quotes kept together; it ends at a pipe, a ; or
+// the end of a sentence. (Review's pyl-said.js.)
+function said(s) {
+  const out = []; const re = /"((?:\\.|[^"\\])*)"|'([^']*)'|“([^”]*)”|‘([^’]*)’|(\S+)/g; let m;
+  while ((m = re.exec(s))) {
+    let t = m[1] ?? m[2] ?? m[3] ?? m[4]; const bare = m[5] !== undefined;
+    if (bare) { t = m[5]; if (/^(\||;|&&|\|\||→|—|–)$/.test(t) || /^[)\]]/.test(t)) break; t = t.replace(/^\[+|[\]),.:;]+$/g, ''); }
+    if (bare && /^<.*>$/.test(t)) t = 'X';
+    out.push(t);
+    if (bare && /[.;:)]$/.test(m[5]) && !/^--/.test(m[5])) break;
+  }
+  return out;
+}
+const sources = [];
+const walk = (p) => { const st = fs.statSync(p); if (st.isDirectory()) { for (const f of fs.readdirSync(p)) if (f !== 'node_modules' && !f.startsWith('.')) walk(path.join(p, f)); } else if (/\.(js|md|html|json)$/.test(p)) sources.push(p); };
+for (const d of ['src', 'templates', 'bin']) { const p = path.join(__dirname, '..', d); if (fs.existsSync(p)) walk(p); }
+for (const p of sources) {
+  const rel = path.relative(path.join(__dirname, '..'), p);
   fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) => {
-    if (/^\s*\/\//.test(line)) return; // a comment isn't said to anyone
-    for (const m of line.matchAll(/(?:^|[\s`'"(:])pyl ([a-z][a-z-]*(?: [^\n`'"|;)\\]*)?)/g)) {
-      if (/^[a-z-]+[?(\\[]/.test(m[1]) || /\$\{/.test(m[1].split(' ')[0])) continue; // a pattern that reads commands, or a name filled in
-      const old = OLD.find(([re]) => re.test(m[1]));
-      if (old) problems.push(`src/${f}:${i + 1} tells agents “pyl ${m[1].slice(0, 40)}”: say ${old[1]}`);
-      const slip = optionSlip(said(m[1]));
-      if (slip) problems.push(`src/${f}:${i + 1} tells agents “pyl ${m[1].slice(0, 50)}”, which pyl refuses: ${slip.split('.')[0]}`);
+    if (/\.js$/.test(p) && /^\s*(\/\/|\*)/.test(line)) return; // a comment isn't said to anyone
+    if (/\.js$/.test(p)) line = line.replace(/\s\/\/\s.*$/, ''); // nor one at a line's end
+    for (const m of line.matchAll(/(?:^|[\s`'"(:>\[])pyl ([a-z][^\n`]*)/g)) {
+      const a = said(m[1]);
+      if (!a.length || /\$\{|[?(\\|]/.test(a[0])) continue; // a pattern that reads commands, or a name filled in
+      const old = OLD.find(([re]) => re.test(a.join(' ')));
+      if (old) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 50)}”: say ${old[1]}`);
+      let slip = ''; try { slip = optionSlip(a); } catch (e) { slip = 'it throws: ' + e.message; }
+      if (slip) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 60)}”, which pyl refuses: ${slip.split('.')[0]}`);
     }
   });
 }

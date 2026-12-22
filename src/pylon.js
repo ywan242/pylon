@@ -68,6 +68,10 @@ in your conversation, each with the part's element, artboard and picture.
                                              default 2), a PDF with a page per artboard, SVG, or the
                                              HTML. Several artboards as pictures, SVG or HTML: a
                                              folder with a file each
+  pyl designs changes <design> [<n>] [--all] changes asked for before there were comments, and their
+                                             threads (--all: resolved ones too)
+  pyl designs reply <design> <n> "<text>" [--ask]
+                                             say something in change n's thread; --ask: a question
   pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                it goes to Designs' trash. One you made in this conversation,
@@ -768,8 +772,7 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  // designs: ask and all are for changes and reply, from before comments (still there, out of help).
-  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply', 'ask', 'all'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
+  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'],
@@ -3313,7 +3316,7 @@ function makePylon(o) {
       }
       if (sub === 'new') {
         const name = pos[0];
-        if (!name) return { out: 'pyl sheet new "<name>" [--file <rows.csv|.json|.xlsx>] [--in <folder>]', code: 64 };
+        if (!name) return { out: 'pyl sheet new "<name>" [--file <rows.csv|.json|.xlsx>] (in a folder: "<folder>/<name>")', code: 64 };
         const from = flag('--file') && /\.(xlsx|xlsm|xls|ods|numbers)$/i.test(flag('--file')) ? mayReach(path.resolve(base, flag('--file')), ctx) : '';
         const rows = !from ? rowsIn() : null;
         const dir = /[/]/.test(name) ? path.resolve(base, path.dirname(name)) : '';
