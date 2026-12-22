@@ -1669,9 +1669,13 @@ async function takeDraft() {
   box.value = text; box.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// Read again when Pylon says the agents changed: a new model shows in a conversation already open.
+const loadReady = () => call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {});
+let readySoon = null;
+api.on('status', () => { if (T.id) { clearTimeout(readySoon); readySoon = setTimeout(loadReady, 300); } });
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, found in the background.
-  if (T.id) { call('agents-ready').then((r) => { T.ready = r; if (T.task && T.built === 'task') renderTask(); }).catch(() => {}); await loadTask(); keysToBox(); takeDraft(); return; }
+  if (T.id) { loadReady(); await loadTask(); keysToBox(); takeDraft(); return; }
   [T.recent, T.start] = await Promise.all([call('tasks-recent'), call('ws-start')]);
   if (T.start) buildStart(); else call('ws-home'); // it has an agent by now
 })();
