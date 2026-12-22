@@ -56,7 +56,7 @@ function said(s) {
   const out = []; const re = /"((?:\\.|[^"\\])*)"|'([^']*)'|“([^”]*)”|‘([^’]*)’|(\S+)/g; let m;
   while ((m = re.exec(s))) {
     let t = m[1] ?? m[2] ?? m[3] ?? m[4]; const bare = m[5] !== undefined;
-    if (bare) { t = m[5]; if (/^(\||;|&&|\|\||→|—|–)$/.test(t) || /^[)\]]/.test(t)) break; t = t.replace(/^\[+|[\]),.:;]+$/g, ''); }
+    if (bare) { t = m[5]; if (/^(\||;|&&|\|\||→|—|–)$/.test(t) || /^[)\]]/.test(t)) break; t = t.replace(/^\[+|[\]),.:;"'`]+$/g, ''); } // (and the quote a JS string ends with: --bogus";)
     if (bare && /^<.*>$/.test(t)) t = 'X';
     out.push(t);
     if (bare && /[.;:)]$/.test(m[5]) && !/^--/.test(m[5])) break;
