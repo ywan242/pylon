@@ -595,7 +595,10 @@ function showBig(key) {
 
 /* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
 function see(key, name, to) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '' } }, '', location.href); moved(); }
-function closeSee() { const b = $('.see'); if (b) b.remove(); S.see = null; }
+// The one that plays is listened to until it's shown, or gone.
+let hearing = null;
+function deaf() { if (hearing) removeEventListener('message', hearing); hearing = null; }
+function closeSee() { deaf(); const b = $('.see'); if (b) b.remove(); S.see = null; }
 function drawSee() {
   const x = history.state && history.state.see;
   if (!x) { closeSee(); return; }
@@ -617,6 +620,7 @@ async function seePart(part, want) {
   try { r = await call('view', Object.assign(one(V.x), { part, want: V.want, turned: !!V.got })); } catch (e) { r = { v: 'bad', why: S.up || !/connection was lost/.test(e.message) ? e.message : `Not connected to ${mac()}. Try again when it’s back.` }; }
   clearTimeout(slow);
   if (!live()) return;
+  deaf();
   const box = $('.see'), lk = el(`<div class="lk v-${r.v}"></div>`), old = box.querySelector('.lk'), same = r.v === 'sheet' && V.got && V.got.tab === r.tab && V.want;
   if (r.name) { $('.see b').textContent = r.name; $('.see small').textContent = `${r.type} · View only`; }
   V.got = r;
@@ -641,11 +645,11 @@ function playOf(zm, r) {
   const fit = () => { const k = zm.clientWidth / r.w; if (k) { f.style.width = `${r.w}px`; f.style.height = `${zm.clientHeight / k}px`; f.style.transform = `scale(${k})`; } };
   let sent = false;
   const hear = (e) => {
-    if (!f.isConnected && sent) { removeEventListener('message', hear); return; }
     if (e.source !== f.contentWindow || !e.data) return;
     if (e.data.board === 'ready' && !sent) { sent = true; f.contentWindow.postMessage({ board: r.live }, '*'); }
-    if (e.data.board === 'shown') { fit(); f.classList.add('on'); removeEventListener('message', hear); }
+    if (e.data.board === 'shown') { fit(); f.classList.add('on'); deaf(); }
   };
+  hearing = hear;
   addEventListener('message', hear);
   new ResizeObserver(fit).observe(zm);
   zm.append(f);

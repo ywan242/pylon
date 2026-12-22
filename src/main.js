@@ -4680,6 +4680,8 @@ function attachInfo(f) {
   return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? attachThumb(f) : '' };
 }
 function attachThumb(f, side) {
+  // A GIF goes as it is, so it moves (nativeImage can't read one).
+  if (/\.gif$/i.test(f)) { try { const b = fs.statSync(f).size <= 8e6 ? fs.readFileSync(f) : ''; return b.slice(0, 4).toString('latin1') === 'GIF8' ? 'data:image/gif;base64,' + b.toString('base64') : ''; } catch (e) { return ''; } }
   const img = nativeImage.createFromPath(f);
   if (img.isEmpty()) return '';
   const { width, height } = img.getSize();

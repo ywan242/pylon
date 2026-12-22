@@ -3,7 +3,10 @@
 // takes this one's place. The relay's headers for this file hold for it too: no scripts but this one, no network.
 addEventListener('message', function (e) {
   if (e.source !== parent || !e.data || typeof e.data.board !== 'string') return;
+  // One that goes elsewhere would leave it empty: its picture stays.
+  if (new DOMParser().parseFromString(e.data.board, 'text/html').querySelector('meta[http-equiv="refresh" i]')) return;
   document.open(); document.write(e.data.board); document.close();
+  document.documentElement.style.setProperty('-webkit-text-size-adjust', '100%');
   parent.postMessage({ board: 'shown' }, '*');
 });
 parent.postMessage({ board: 'ready' }, '*');
