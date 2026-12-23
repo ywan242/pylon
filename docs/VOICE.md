@@ -52,10 +52,12 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   also what the voice could answer itself; "back to Pylon" ends that. The bar says who. Something new goes to
   Assistant, or is a task of its own without one. An agent told something in the call has its answer read out
   (`voiceWords`), wherever it is: a short one whole; of a long one the start, then "Want the rest?", and on a yes or
-  "go on" the desk's `read_on` reads all of it. Speaking over it stops it; "go on" picks up at the piece it was in.
+  "go on" the desk's `read_on` has Pylon read all of it. Speaking over it stops it; "go on" picks up at the piece it was in.
   (`src/readout.js`: the voice sums up anything over about 500 letters and drops its end, seen 23 Dec, so Pylon gives it
-  pieces of 430 bytes at most, the next once the last was said, each asked for as "Read this aloud exactly as it is
-  written": without that line it puts them in its own words.)
+  pieces of 415 bytes at most, the next once the last was said, each asked for as "Speak now, without waiting for the
+  user. Say this, word for word": without that line it puts them in its own words, or stays silent when nobody has spoken
+  yet. A piece no word was heard of in 8 seconds is sent once more.) An answer that comes while another is read waits its
+  turn; a question comes after the piece being said, and the reading waits for "go on". "Want the rest?" holds a minute.
   Everything goes through `voiceSay`: words answer an agent's question, never an approval, sign-in, key or
   payment, and go to nobody else when the agent was archived.
 - What the user would do with the mouse, the desk does itself (not as tasks): `stop_task`,

@@ -3,9 +3,10 @@
 // at once, the voice sums it up and leaves out the end; so a long text goes in pieces cut at sentence ends,
 // each sent once the one before was said. An agent's long answer: its start, then "Want the rest?".
 // send(text, line) says a piece: text is what's read, line how the voice is asked for it; did(line) is for pyl pylon log (letters, never what was said).
-const MAX = 430; // bytes: Codex passes speech on in parts of 500, with the line around it
-// Asked for like this it reads every word; given only the text it puts it its own way (both tried, 23 Dec).
-const aloud = (s) => `Read this aloud exactly as it is written, every word: "${s.replace(/"/g, "'")}"`;
+const MAX = 415; // bytes: Codex passes speech on in parts of 500, with the line around it
+// Asked for like this it reads every word, also before the user has said anything. Given only the text it puts it its own
+// way or says nothing, and "exactly as it is written" left it silent on amounts, dates and file names (all tried, 23 Dec).
+const aloud = (s) => `Speak now, without waiting for the user. Say this, word for word: ${s}`;
 const bytes = (s) => Buffer.byteLength(s);
 const REST = ' Want the rest?';
 
@@ -37,72 +38,112 @@ function heard(piece, said) {
   return end.filter((w) => last.has(w)).length >= end.length / 2 ? 'done' : 'cut';
 }
 
+const QUIET = 8000; // nothing said this long after a piece was sent: it's sent once more
+const OPEN = 60000; // how long "Want the rest?" can be answered with a bare yes, and a stop with "go on"
+const NEXT = 20000; // spoken over, the next agent's answer waits this long
+
 function setUp({ send, did }) {
-  let q = [], cur = null, timer = null;
-  let all = [], rest = [], asked = false, paused = false; // the last long answer: its pieces, those not read yet
-  const now = (x, wait) => {
-    cur = x; clearTimeout(timer);
-    // Never said (or in words of its own): on with the next after the time it takes.
-    timer = setTimeout(() => { if (x.over) back(); cur = null; pump(); }, (wait || 8000) + x.text.length * 110);
-  };
-  // The piece they spoke over is read again from its start when they want to go on.
-  const back = () => { rest.unshift(cur.text); paused = true; };
-  function pump() {
-    if (cur || !q.length) return;
-    const x = q.shift();
-    now(x);
-    const s = x.text + (x.ask ? REST : '');
-    send(s, aloud(s));
+  let q = [], cur = null, timer = null, next = null; // q: what's still to say; cur: what's being said
+  let all = [], rest = [], kept = []; // the last thing read, what of it isn't read yet, and what was left of the ones before
+  let waiting = []; // agents' answers that came while another was read
+  let open = '', until = 0; // 'asked' ("Want the rest?") or 'paused' (spoken over), and till when that holds
+  const now = () => Date.now();
+  const opens = (x) => { open = x; until = now() + OPEN; };
+  const isOpen = (x) => open === x && now() < until;
+  const reading = () => !!(cur && cur.read) || q.some((x) => x.read);
+  const line = (x) => x.text + (x.ask ? REST : '');
+  // Read again from its start when they want to go on.
+  const back = (x) => { rest.unshift(x.text); if (open !== 'question') opens('paused'); };
+  function watch(x) {
+    clearTimeout(timer);
+    // Never a word of it: sent once more. Still none: kept, not passed over.
+    timer = setTimeout(() => {
+      if (!x.began && !x.over && !x.again) { x.again = true; did('a piece wasn’t said: sent again'); send(line(x), aloud(line(x))); watch(x); return; }
+      if (x.began && !x.over && !x.late) { x.late = true; timer = setTimeout(() => end(x), line(x).length * 110); return; }
+      if (x.read && (x.over || !x.began)) { hold(); back(x); }
+      end(x);
+    }, QUIET);
   }
-  const add = (list, read) => { q.push(...list.map((text) => ({ text, read: !!read, ask: read === 'ask' }))); pump(); };
+  function end(x) { if (cur !== x) return; clearTimeout(timer); cur = null; if (x.ask) opens('asked'); pump(); }
+  function pump() {
+    if (cur) return;
+    const x = q.shift();
+    if (x) { cur = x; x.at = now(); send(line(x), aloud(line(x))); watch(x); return; }
+    if (!waiting.length || next) return;
+    const go = () => { next = null; if (cur || q.length) return; const w = waiting.shift(); if (w) begin(w.name, w.text); };
+    if (open === 'paused') next = setTimeout(go, NEXT); else go();
+  }
   // The pieces still to come wait until the user asks for them.
-  const hold = () => { const l = q.filter((x) => x.read); if (!l.length) return; rest = l.map((x) => x.text).concat(rest); q = q.filter((x) => !x.read); paused = true; };
+  function hold() {
+    const l = q.filter((x) => x.read);
+    if (!l.length) return;
+    rest = l.map((x) => x.text).concat(rest); q = q.filter((x) => !x.read);
+    if (open !== 'question') opens('paused');
+  }
+  const keep = () => { if (rest.length) kept.unshift(rest); rest = []; };
+  function begin(name, text) {
+    keep();
+    const l = pieces(`${name} says: ${text}`, MAX - REST.length), whole = l.length < 2 || (l.length === 2 && bytes(l[1]) < 200);
+    all = l.slice(); open = '';
+    did(`reading ${whole ? 'all' : l[0].length} of ${l.join(' ').length} letters`);
+    if (!whole) rest = l.slice(1);
+    q.push(...(whole ? l : [l[0]]).map((t) => ({ text: t, read: true, ask: !whole })));
+    pump();
+  }
   return {
-    clear() { clearTimeout(timer); q = []; cur = null; all = []; rest = []; asked = paused = false; },
-    tell(text) { asked = false; add(pieces(text)); },
-    // An agent's answer: a short one whole.
-    answer(name, text) {
-      q = q.filter((x) => !x.read);
-      if (cur) cur.read = false; // (the last answer's: not kept for this one)
-      const l = pieces(`${name} says: ${text}`, MAX - REST.length);
-      all = l.slice(); asked = paused = false;
-      const whole = l.length < 2 || (l.length === 2 && bytes(l[1]) < 200);
-      rest = whole ? [] : l.slice(1);
-      did(`reading ${whole ? 'all' : l[0].length} of ${l.join(' ').length} letters`);
-      add(whole ? l : [l[0]], whole || 'ask');
-      asked = !whole;
+    clear() { clearTimeout(timer); clearTimeout(next); next = null; q = []; cur = null; all = []; rest = []; kept = []; waiting = []; open = ''; },
+    // A line of Pylon's own: what's more than a piece is left out.
+    tell(text) { q.push(...pieces(text).slice(0, 1).map((t) => ({ text: t }))); pump(); },
+    // An agent's question: after the piece being said, and what's being read waits. What they say next is its answer.
+    ask(text) {
+      hold(); open = 'question';
+      all = pieces(text);
+      q.push(...all.map((t, i) => ({ text: t, more: i > 0 }))); pump();
     },
-    // The user wants the rest (or all of it again): the first piece for the desk to say, the others follow it. '': nothing is left.
+    // An agent's answer: a short one whole. One that comes while another is read waits its turn.
+    answer(name, text) { if (reading() || waiting.length) waiting.push({ name, text }); else begin(name, text); },
+    // The user wants the rest (or the last thing again): read by Pylon, not the desk (it takes seconds to copy a piece out). false: nothing is left.
     more(again) {
+      if (cur && cur.first && !cur.over && now() - cur.at < 10000) return true; // the desk asked twice
       hold();
-      if (cur && cur.read) { back(); cur = null; }
-      if (again) rest = all.slice();
-      if (!rest.length) return '';
-      const l = rest; rest = []; asked = paused = false;
+      if (cur && cur.read) { rest.unshift(cur.text); cur = null; }
+      clearTimeout(next); next = null;
+      if (again) { keep(); rest = all.slice(); } else if (!rest.length && kept.length) rest = kept.shift();
+      open = '';
+      if (!rest.length) return false;
+      const l = rest; rest = [];
       did(`reading ${again ? 'again' : 'on'}: ${l.join(' ').length} letters`);
-      now({ text: l[0], read: true, first: true }, 20000);
-      q = l.slice(1).map((text) => ({ text, read: true })).concat(q);
-      return aloud(l[0]);
-    },
-    said(role, text) {
-      // Their words may be written down only after what they asked for has begun: the piece being said goes on.
-      if (role === 'user') { if (!cur || !cur.first) { hold(); if (cur && cur.read) cur.over = true; } return; }
-      const h = cur && heard(cur.text + (cur.ask ? REST : ''), text);
-      if (!h) return;
-      const x = cur;
-      clearTimeout(timer);
-      if (h === 'cut' && x.read) { hold(); back(); }
-      cur = null;
+      q = l.map((text, i) => ({ text, read: true, first: !i })).concat(q);
       pump();
+      return true;
+    },
+    // The voice has begun to say something.
+    began() { if (cur) cur.began = true; },
+    said(role, text) {
+      if (role === 'user') {
+        // Their words may be written down only after what they asked for has begun: the piece being said goes on.
+        if (cur && cur.first) return;
+        hold(); q = q.filter((x) => !x.more);
+        if (next) { clearTimeout(next); next = null; pump(); } // they're talking: it waits anew
+        if (cur && cur.read) cur.over = true;
+        if (/^(no|nope|nah|not now|no thanks|no thank you|that s enough|that s all)\b/.test(words(text).join(' ')) && open !== 'question') open = '';
+        return;
+      }
+      const x = cur, h = x && heard(line(x), text);
+      // Told to go on, the voice may finish the piece by itself: then on with the ones after it.
+      if (!h && open === 'paused' && rest.length && heard(rest[0], text) === 'done') { const l = rest.slice(1); rest = []; open = ''; q = l.map((t) => ({ text: t, read: true })).concat(q); if (!cur) pump(); return; }
+      if (!h) return;
+      if (h === 'cut' && x.read) { hold(); back(x); x.ask = false; }
+      end(x);
     },
     // Whether these words, for an agent, are about the reading instead ("yes" to "Want the rest?").
     meant(text) {
-      const s = words(text).join(' ');
-      return (asked && /^(yes|yeah|yep|sure|ok|okay|please|yes please|sure please|the rest|yes the rest|go ahead|yes go ahead)$/.test(s))
-        || ((asked || paused) && /^(yes |ok |okay |please )?(go on|keep going|continue|carry on|keep reading|read on|continue reading|read (me )?(the rest|it all|all of it|everything))( please)?$/.test(s));
+      const s = words(text).join(' '), on = isOpen('asked') || !!(cur && cur.ask);
+      return (on && /^(yes|yeah|yep|sure|ok|okay|please|yes please|sure please|the rest|yes the rest|go ahead|yes go ahead)$/.test(s))
+        || ((on || isOpen('paused')) && /^(yes |ok |okay |please )?(go on|keep going|continue|carry on|keep reading|read on|continue reading|read (me )?(the rest|it all|all of it|everything))( please)?$/.test(s));
     },
     // Something else was said to an agent: a later "yes" is for it.
-    past() { asked = paused = false; },
+    past() { open = ''; },
   };
 }
 module.exports = { setUp, pieces, heard };
