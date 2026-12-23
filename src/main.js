@@ -5196,7 +5196,9 @@ function voiceSay(a) {
   // The same words twice, said once: the second time they'd answer what it asked since, unheard.
   const now = Date.now(), twice = voiceSent.id === t.id && voiceSent.text === text && voiceHeard < voiceSent.at + 1500;
   if (twice) return `${taskName(t)} has that already. Nothing more was sent: wait for the user to say something new.`;
-  const sent = () => { voiceSent = { id: t.id, text, at: now }; };
+  // "Yes" to "Want the rest?" is for the voice, not the agent.
+  if (voice && voice.meant(text)) return 'NOT SENT. The user wants the rest of the answer that was being read: use read_on.';
+  const sent = () => { voiceSent = { id: t.id, text, at: now }; if (voice) voice.past(); };
   const q = asks.get(t.id), n = taskName(t);
   if (q && q.type === 'question') {
     sent();
@@ -5239,7 +5241,7 @@ function voiceNew(t, text) {
 // A question, read out with its answers: what they say then answers it.
 function voiceAsks(t) {
   const q = asks.get(t.id);
-  return q && q.type === 'question' ? `${taskName(t)} asks: ${voiceWords(q.ask || q.title, 300)} ${(q.options || []).map((o) => o.label).join(', or ')}`.trim() : '';
+  return q && q.type === 'question' ? `${taskName(t)} asks: ${voiceWords(q.ask || q.title)} ${(q.options || []).map((o) => o.label).join(', or ')}`.trim() : '';
 }
 function voiceTalkTo(who) {
   if (/^\W*pylon\W*$/i.test(who) && !agentsLive().some((t) => voiceMay(t.id) && taskName(t).toLowerCase() === 'pylon')) who = '';
@@ -5250,12 +5252,9 @@ function voiceTalkTo(who) {
   if (voicePhone) voicePhone.send({ type: 'go', task: { id: t.id, name: taskName(t) } }); else { openTask(t.id); bringUp(); }
   return voiceToLine(t);
 }
-// An answer as it's read out: its words without the marks, up to a whole sentence.
-function voiceWords(text, max) {
-  const s = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:#+|[-*+]|\d+\.|>)\s+/gm, '').replace(/[*`|]+/g, ' ').replace(/\s*\n+\s*/g, '\n').replace(/([^.!?:;,])\n/g, '$1. ').replace(/\s+/g, ' ').trim();
-  if (s.length <= max) return s;
-  const c = s.slice(0, max), n = Math.max(c.lastIndexOf('. '), c.lastIndexOf('? '), c.lastIndexOf('! '));
-  return `${n > 80 ? c.slice(0, n + 1) : `${c.slice(0, c.lastIndexOf(' '))}…`} The rest is in its conversation.`;
+// An answer as it's read out: its words without the marks.
+function voiceWords(text) {
+  return String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:#+|[-*+]|\d+\.|>)\s+/gm, '').replace(/[*`|]+/g, ' ').replace(/\s*\n+\s*/g, '\n').replace(/([^.!?:;,])\n/g, '$1. ').replace(/\s+/g, ' ').trim();
 }
 function voiceTasks() {
   if (!voice || voice.state() !== 'live') return;
@@ -5267,8 +5266,8 @@ function voiceTasks() {
     if (t.hidden || was === t.status || (ph ? !phoneMay(t.id) : wsOfTask(t) !== voiceAt.run(wsNow) && t.id !== voiceTo && !voiceGave.has(t.id))) continue;
     const name = taskName(t);
     if ((t.status === 'done' && was) || t.status === 'needs' || t.status === 'failed') { const e = { type: 'about', task: { id: t.id, name }, open: t.status === 'needs' }; if (ph) ph.send(e); else voiceAt.run(() => sendVbar('voice', e)); }
-    if (t.status === 'done' && was && (t.id === voiceTo || voiceGave.has(t.id)) && String(t.answer || '').trim()) voice.tell(`${name} says: ${voiceWords(t.answer, 480)}`);
-    else if (t.status === 'done' && was) voice.tell(`${name} is done. ${String(t.answer || '').split('\n').find((l) => l.trim()) || ''}`.slice(0, 400));
+    if (t.status === 'done' && was && (t.id === voiceTo || voiceGave.has(t.id)) && String(t.answer || '').trim()) voice.answer(name, voiceWords(t.answer) || 'It’s done.');
+    else if (t.status === 'done' && was) voice.tell(`${name} is done. ${voiceWords(String(t.answer || '').split('\n').find((l) => l.trim()))}`);
     // (What it asks is there a moment after it says it waits.)
     else if (t.status === 'needs') setTimeout(() => { if (t.status === 'needs') voice.tell(t.waiting === 'sign-in' ? `${name} needs you to sign in.` : t.waiting === 'approval' ? `${name} is waiting for your approval. Open it to answer.` : voiceAsks(t) || `${name} needs you. Open it to see.`); }, 150);
     else if (t.status === 'failed') voice.tell(`${name} stopped with an error.`);
@@ -5518,8 +5517,12 @@ const PHONE_ACTS = {
   task_show: (a) => {
     const t = phoneOne(a);
     if (!t) return 'No such conversation.';
-    const words = PH.itemsOf(phoneTask(t.id), 60).items.filter((x) => x.text && (a.steps || x.t !== 'did')).slice(a.steps ? -40 : -8).map((x) => `${x.t === 'you' ? 'The user: ' : x.t === 'msg' ? `${x.to ? 'To' : 'From'} ${x.who}: ` : ''}${x.text}${x.list && x.list.length ? '\n  ' + x.list.join('\n  ') : ''}`.slice(0, 3000));
-    return `${phoneLine(t)}\n\n${words.join('\n\n')}`.slice(0, 12000);
+    const words = PH.itemsOf(phoneTask(t.id), 60).items.filter((x) => x.text && (a.steps || x.t !== 'did')).slice(a.steps ? -40 : -8).map((x) => `${x.t === 'you' ? 'The user: ' : x.t === 'msg' ? `${x.to ? 'To' : 'From'} ${x.who}: ` : ''}${x.text}${x.list && x.list.length ? '\n  ' + x.list.join('\n  ') : ''}`);
+    // The newest whole, the ones before it as far as there's room.
+    let room = 11000;
+    const out = [];
+    for (const [i, w] of words.reverse().entries()) { const x = w.slice(0, i ? Math.min(3000, room) : room); if (!x) break; out.unshift(x); room -= x.length; }
+    return `${phoneLine(t)}\n\n${out.join('\n\n')}`;
   },
   // Something new goes to Assistant, which does it or hands it to the right agent.
   new_task: (a) => {

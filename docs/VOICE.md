@@ -51,7 +51,11 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   "let me talk to Chief" (the desk's `talk_to`, an id or a name), what's said goes to that agent with `reply_task`,
   also what the voice could answer itself; "back to Pylon" ends that. The bar says who. Something new goes to
   Assistant, or is a task of its own without one. An agent told something in the call has its answer read out
-  (`voiceWords`, up to 480 letters), wherever it is.
+  (`voiceWords`), wherever it is: a short one whole; of a long one the start, then "Want the rest?", and on a yes or
+  "go on" the desk's `read_on` reads all of it. Speaking over it stops it; "go on" picks up at the piece it was in.
+  (`src/readout.js`: the voice sums up anything over about 500 letters and drops its end, seen 23 Dec, so Pylon gives it
+  pieces of 430 bytes at most, the next once the last was said, each asked for as "Read this aloud exactly as it is
+  written": without that line it puts them in its own words.)
   Everything goes through `voiceSay`: words answer an agent's question, never an approval, sign-in, key or
   payment, and go to nobody else when the agent was archived.
 - What the user would do with the mouse, the desk does itself (not as tasks): `stop_task`,
@@ -66,7 +70,7 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   voice then only says "one moment". So an update waits for a call to end (`othersBusy`), quitting ends the call first
   (reason `quit`), and a phone asks the Mac whether the call is still its own (`heard`) as someone speaks and whenever it's
   connected again; cut off for 10 seconds, the call ends too.
-- `pyl pylon log --grep voice` has what each call did: tools and how long they took, how the desk's turns ended. Never what was said.
+- `pyl pylon log --grep voice` has what each call did: tools and how long they took, how the desk's turns ended, and how much of an answer was read. Never what was said.
 
 ## Which voice
 
