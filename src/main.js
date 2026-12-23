@@ -5564,7 +5564,7 @@ const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).map((k) => [k
 async function phoneVoice(who, a) {
   const mine = voicePhone && voicePhone.id === who.id;
   // Someone speaks there. The answer says whether that call is still Pylon's: not after Pylon reopened.
-  if (a.does === 'heard') { const on = !!mine && inCall(); if (on) voiceLast = Date.now(); return on; }
+  if (a.does === 'heard') { const on = !!mine && inCall(); if (on) voiceLast = Date.now(); if (on && a.cue) trace('voice', `the notes on the phone: steady after ${a.cue}`); return on; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
   voicePhone = who; voiceGave.clear(); voiceSent = {};

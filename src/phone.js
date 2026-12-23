@@ -199,7 +199,7 @@ class Phones extends EventEmitter {
     }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
-    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || '') })));
+    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
     p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
     l.handle('away', () => { p.hush(); if (p.on) { p.on = false; this.emit('change', p); } return true; });
     l.handle('say', did((a) => this.say(p, may(a.id), a)));

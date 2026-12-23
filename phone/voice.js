@@ -4,7 +4,7 @@
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
   const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0; // there: the Mac is connected; owed: it hasn't heard yet that the call ended
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0, cued = ''; // cued: how long the sound took to be steady, for pyl pylon log; there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -31,8 +31,7 @@ function talker(o) {
   // Said on the phone itself, so they know without looking; the microphone waits for that second, or the call would hear it.
   async function cue() {
     const t = mic.getAudioTracks()[0];
-    t.enabled = false;
-    await Promise.race([say(ctx).catch(() => {}), new Promise((y) => setTimeout(y, 2500))]); // (it won't play: then without it)
+    await Promise.race([say(ctx, () => { t.enabled = false; }).catch(() => {}), new Promise((y) => setTimeout(y, 3500))]); // (it won't play: then without it)
     t.enabled = true;
   }
   // While Pylon looks something up, the voice is silent: a soft tick every few seconds says it's still at it. The
@@ -50,17 +49,37 @@ function talker(o) {
       setTimeout(() => { if (mic && mic.getAudioTracks()[0] === t) t.enabled = true; }, 350);
     }, 3000);
   }
+  // As the call's sound comes on, an iPhone sets its speaker (or headphones) up anew, and what plays meanwhile is
+  // chopped. Its clock halts or jumps then: this waits until it has run evenly for a quarter of a second, or 1.5 at most.
+  async function steady(c) {
+    const t0 = performance.now();
+    let p = t0, a = c.currentTime, ok = 0;
+    while (ok < 2 && performance.now() - t0 < 1500) {
+      await new Promise((y) => setTimeout(y, 125));
+      const p1 = performance.now(), a1 = c.currentTime, went = (a1 - a) / ((p1 - p) / 1000);
+      ok = c.state === 'running' && went > 0.7 && went < 1.3 ? ok + 1 : 0;
+      p = p1; a = a1;
+    }
+    return { ms: Math.round(performance.now() - t0), ok: ok >= 2 };
+  }
   // A sound, no words: two soft rising notes, made here.
-  async function say(c) {
+  async function say(c, begins) {
     if (c.state !== 'running') await Promise.race([c.resume(), new Promise((y) => setTimeout(y, 500))]);
-    const t = c.currentTime + 0.05;
+    // A tone too soft to hear, from before the notes until after them: headphones that sleep are awake by then.
+    const w = c.createOscillator(), wg = c.createGain();
+    wg.gain.value = 0.0005; w.connect(wg).connect(c.destination); w.start();
+    const s = await steady(c), t = c.currentTime + 0.15, late = Math.min(0.4, c.outputLatency || 0);
+    cued = `${s.ms} ms${s.ok ? '' : ', never steady'}, ${Math.round(late * 1000)} ms behind`;
+    begins();
     [[660, 0], [990, 0.13]].forEach(([hz, at]) => {
       const o = c.createOscillator(), g = c.createGain();
       o.type = 'sine'; o.frequency.value = hz;
       g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.25, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.32);
       o.connect(g).connect(c.destination); o.start(t + at); o.stop(t + at + 0.35);
     });
-    await new Promise((y) => setTimeout(y, 600));
+    // Until the last of it is heard: the microphone coming on would cut it off.
+    await new Promise((y) => setTimeout(y, 800 + late * 1000));
+    w.stop();
   }
 
   // Called in the tap itself: an iPhone lets sound begin only then.
@@ -114,7 +133,7 @@ function talker(o) {
   function over() { const mine = turn; owed = false; o.call('stop', {}).catch(() => { if (mine === turn) owed = true; }); }
   // Told that someone speaks, the Mac says whether the call is still its own. After Pylon reopened there it isn't: the
   // voice would go on, with nobody behind it.
-  function ask() { const mine = turn; heard = Date.now(); o.call('heard', {}).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
+  function ask() { const mine = turn; heard = Date.now(); setTimeout(() => { cued = ''; }, 0); o.call('heard', cued ? { cue: cued } : {}).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
   // The connection to the Mac: lost for a while, the call ends too; there again, asked at once.
   function link(up) {
     there = up;
