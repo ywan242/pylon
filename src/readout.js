@@ -40,7 +40,7 @@ function heard(piece, said) {
 
 const QUIET = 8000; // nothing said this long after a piece was sent: it's sent once more
 const OPEN = 60000; // how long "Want the rest?" can be answered with a bare yes, and a stop with "go on"
-const NEXT = 20000; // spoken over, the next agent's answer waits this long
+const NEXT = 20000; // spoken over, or asked "Want the rest?", the next agent's answer waits this long
 
 function setUp({ send, did }) {
   let q = [], cur = null, timer = null, next = null; // q: what's still to say; cur: what's being said
@@ -71,7 +71,7 @@ function setUp({ send, did }) {
     if (x) { cur = x; x.at = now(); send(line(x), aloud(line(x))); watch(x); return; }
     if (!waiting.length || next) return;
     const go = () => { next = null; if (cur || q.length) return; const w = waiting.shift(); if (w) begin(w.name, w.text); };
-    if (open === 'paused') next = setTimeout(go, NEXT); else go();
+    if (open === 'paused' || open === 'asked') next = setTimeout(go, NEXT); else go();
   }
   // The pieces still to come wait until the user asks for them.
   function hold() {
@@ -110,7 +110,7 @@ function setUp({ send, did }) {
       clearTimeout(next); next = null;
       if (again) { keep(); rest = all.slice(); } else if (!rest.length && kept.length) rest = kept.shift();
       open = '';
-      if (!rest.length) return false;
+      if (!rest.length) { const w = !again && waiting.length > 0; pump(); return w; } // (then it's the answer that waited)
       const l = rest; rest = [];
       did(`reading ${again ? 'again' : 'on'}: ${l.join(' ').length} letters`);
       q = l.map((text, i) => ({ text, read: true, first: !i })).concat(q);
@@ -121,6 +121,7 @@ function setUp({ send, did }) {
     began() { if (cur) cur.began = true; },
     said(role, text) {
       if (role === 'user') {
+        if (!words(text).length) return; // (it comes now and then with nobody speaking)
         // Their words may be written down only after what they asked for has begun: the piece being said goes on.
         if (cur && cur.first) return;
         hold(); q = q.filter((x) => !x.more);
