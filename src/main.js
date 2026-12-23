@@ -4030,6 +4030,15 @@ function sysChanges(task, r, first) {
   if (added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
   return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
 }
+// An agent with a team gives the first request to it, and then does the follow-ups itself: what it was
+// told at the start is far behind by then. So what the user writes comes with a line about the team.
+function leadNote(t, shown) {
+  if (t.kind !== 'agent') return '';
+  const from = [].concat(shown || []);
+  if (from.length && from.every((m) => m && (m.from || m.by || m.wait || m.ran))) return ''; // not the user's words
+  const team = agentTeam(t.id).filter((x) => x.parent === t.id && !x.archived);
+  return team.length ? `[Pylon: your team is ${team.map((x) => x.name).join(', ')}. First see whose job this is: what is theirs goes to them before you start, also when it follows up on earlier work.]\n\n` : '';
+}
 /* ---------- Agents: what they are, and making one ---------- */
 // An agent is a task that never ends (kind 'agent'): one long conversation about one topic, with
 // its own memory (Memory.md in its folder, ~/Pylon/<Workspace>/Agents/<name>), maybe under another
@@ -4067,7 +4076,7 @@ function agentSystem(task) {
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
     `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. What holds for every agent in the workspace goes in the workspace's memory instead. It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
-    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}` : '',
+    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}\nYou lead: what your team is for, they do and you don't. Before you begin on anything the user asks, see whose job each part of it is, and give it to them first, in the user's own words. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. That holds just as much for what comes later in the conversation: a follow-up, a change to what was made, "not good enough", a new angle. Those go to the one who did it, or, where you gather the team's views, to every one of them again, before you give yours. That it seems small, or quicker to do yourself, is no reason, and neither is an app's skill below or a subagent that could do it. Yours: what fits nobody on the team, where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.` : '',
     'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note or sheet>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
     'Other agents, in any workspace: pyl agents. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
     im ? improvePrompt(im) : '', t.assistant ? assistantSystem(t) : ''].filter(Boolean).join('\n\n');
@@ -5771,7 +5780,7 @@ function runTaskNow(task, text, first, shown) {
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
-  text = sysChanges(now, r, first) + planNote(now) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown) + text;
   lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
