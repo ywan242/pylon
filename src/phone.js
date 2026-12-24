@@ -22,7 +22,8 @@ const MORE = 40, STEP_CUT = 100, OUT_MAX = 60000;
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? [...s.slice(0, n)].slice(0, -1).join('') + '…' : s; };
 const base = (p) => String(p).split('/').pop();
 const IMG = /\.(png|jpe?g|gif|webp|heic)$/i;
-const files = (l) => (l || []).map((p) => ({ name: base(p), img: IMG.test(p) }));
+const { IS_SOUND } = require('../ui/pages/sounds');
+const files = (l) => (l || []).map((p) => ({ name: base(p), img: IMG.test(p), ...(IS_SOUND.test(p) ? { aud: true } : {}) }));
 const THING = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' };
 const things = (t, l) => (l || []).map((x) => {
   const now = (t.thingNow || {})[`${x.kind}|${x.ws}|${x.item}|${x.at}`] || { title: x.title, state: '' };
@@ -213,6 +214,7 @@ class Phones extends EventEmitter {
     const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
     l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
     l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
+    l.handle('sound', did((a) => { may(a.id); return this.o.sound(String(a.id), Object.assign(one(a), { from: Math.max(-1, a.from | 0) })); }));
     // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
     l.handle('page', did((a) => {
       may(a.id);

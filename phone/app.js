@@ -6,6 +6,7 @@
 const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
 const { gist, isLong, loose, shells } = require('../ui/pages/steps.js');
+const { soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
 const { talker } = require('./voice.js');
 
 const app = document.getElementById('app');
@@ -13,7 +14,7 @@ const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
 const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
 const apple = /^iP/.test(name);
 const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const S = { dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, picked: new Set(), pics: new Map(), busy: '', running: '' }; // running: the card whose Run is on its way
+const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, picked: new Set(), pics: new Map(), busy: '', running: '' }; // running: the card whose Run is on its way
 
 /* ---------- What's kept ---------- */
 const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* full, or not allowed */ } };
@@ -216,6 +217,7 @@ const at = () => (history.state && history.state.talk) || '';
 function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href); moved(); }
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
+  heard.stop();
   S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); look();
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
@@ -265,7 +267,14 @@ const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label
 const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
 const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<button class="fl" data-see="${esc(k)}:${n}:file">${I.file}<span>${esc(f.name)}</span></button>`);
 const thingHtml = (x, k, n) => `<button class="thing" data-see="${esc(k)}:${n}:thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>${I.right}</button>`;
-const things = (x) => ((x.things || []).length || (x.files || []).length ? `<div class="things">${(x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('')}${(x.files || []).map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : '');
+// Its sounds, a row each in one box; how long each is, and its shape, come after (fillSounds).
+const heardOf = (x) => soundBox((x.files || []).map((f, n) => (f.aud ? soundRow(`${x.k}:${n}:file`, f.name, S.auds.get(`${at()}:${x.k}:${n}:file`), { open: `data-see="${esc(x.k)}:${n}:file" data-name="${esc(f.name)}"` }) : '')).filter(Boolean));
+function things(x) {
+  if (!(x.things || []).length && !(x.files || []).length) return '';
+  const some = (is) => (x.files || []).map((f, n) => (!f.aud && is(f) ? fileHtml(f, x.k, n) : '')).join(''), cards = (x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('');
+  // Under an answer: pictures, sounds, the rest. In an agent's message: its sounds, then its cards.
+  return `<div class="things">${x.t === 'msg' ? heardOf(x) + cards + some(() => true) : some((f) => f.img) + heardOf(x) + some((f) => !f.img)}</div>`;
+}
 /* A command the agent suggested, on a card: all of it, then Run. The Mac says how it stands (S.talk.runs); it's
    told which card, never the words. */
 const runOf = (at1, n) => ((S.talk && S.talk.runs) || []).find((r) => r.at === at1 && r.n === n);
@@ -390,7 +399,7 @@ function drawTalk(from) {
   box.append(...t.items.slice(from).map(group));
   $('[data-do="earlier"]').hidden = !t.more;
   $('.tb b').textContent = t.name;
-  drawRuns(); drawTail(); drawCard(); fillPics();
+  drawRuns(); drawTail(); drawCard(); fillPics(); fillSounds();
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
   if (S.end) sc.scrollTop = sc.scrollHeight; else if (front) sc.scrollTop = sc.scrollHeight - below;
 }
@@ -586,6 +595,35 @@ function fillPics() {
     b.dataset.on = '1';
     pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
+}
+// Sounds: played here from a small copy the Mac makes, brought piece by piece at the first tap.
+const heard = soundPlayer({ tap: true, failed: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`), load: async (k) => {
+  const id = `${at()}:${k}`;
+  if (!S.tunes.has(id)) {
+    const [a, n, what] = k.split(':'), parts = [];
+    let type = '';
+    for (let from = 0, size = 1; from < size;) {
+      const p = await call('sound', { id: id.slice(0, id.length - k.length - 1), at: a, n: Number(n), what, from }), d = Uint8Array.from(atob(p.d), (c) => c.charCodeAt(0));
+      size = p.size; type = p.type; from += d.length; parts.push(d);
+      if (!d.length) break;
+    }
+    S.tunes.set(id, URL.createObjectURL(new Blob(parts, { type })));
+    if (S.tunes.size > 12) { const [old, url] = S.tunes.entries().next().value; URL.revokeObjectURL(url); S.tunes.delete(old); }
+  }
+  return S.tunes.get(id);
+} });
+function fillSounds() {
+  for (const row of app.querySelectorAll('.aud:not([data-on])')) {
+    row.dataset.on = '1';
+    const k = row.dataset.aud, id = `${at()}:${k}`, [a, n, what] = k.split(':');
+    if (S.auds.has(id)) continue;
+    call('sound', { id: at(), at: a, n: Number(n), what, from: -1 }).then((x) => {
+      S.auds.set(id, x);
+      const now = [...app.querySelectorAll('.aud')].find((y) => y.dataset.aud === k), item = S.talk && S.talk.items.find((y) => y.k === a);
+      if (now && item && id === `${at()}:${k}`) { const f = item.files[n], b = el(heardOf({ k: a, files: item.files.map((y, i) => (i === Number(n) ? f : {})) })).querySelector('.aud'); b.dataset.on = '1'; now.replaceWith(b); heard.paint(); }
+    }).catch(() => { delete row.dataset.on; });
+  }
+  heard.paint();
 }
 function closeBig() { const b = $('.view'); if (b) b.remove(); }
 function showBig(key) {
@@ -919,12 +957,14 @@ const DO = {
     if (voice.V.state !== 'off') { voice.stop(); return; }
     if (!S.up) { drop(`Not connected to ${mac()}.`); return; }
     if (document.activeElement) document.activeElement.blur();
+    heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
   }, voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
 app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
+  if (heard.click(e)) return;
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
@@ -946,7 +986,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
-  if ((b = q('[data-see]'))) { see(b.dataset.see, (b.querySelector('b') || b.querySelector('span')).textContent); return; }
+  if ((b = q('[data-see]'))) { see(b.dataset.see, b.dataset.name || (b.querySelector('b') || b.querySelector('span')).textContent); return; }
   if ((b = q('[data-choose]'))) { const V = S.see; closeSheet(); if (V && V.pick) pageCall('choose', { x: V.pick[0], y: V.pick[1], n: Number(b.dataset.choose) }).then((ok) => { if (!ok) drop('That list isn’t there any more. Tap it again.'); soonSite(V, 60); }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }
   if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }

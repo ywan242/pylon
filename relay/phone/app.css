@@ -110,6 +110,20 @@ h2.g.first { padding-top: 4px; }
 .thing .pv { width: 64px; height: 48px; border-radius: 8px; background: var(--bg-soft); overflow: hidden; flex: none; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; color: var(--text-dim); }
 .thing .pv img { width: 64px; height: 48px; object-fit: cover; object-position: top; display: block; }
 .thing .c { flex: 1; min-width: 0; } .thing b { display: block; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .thing small { font-size: 14px; color: var(--text-dim); line-height: 19px; display: block; }
+/* A sound (ui/pages/sounds.js): play, its name and time, its shape under them. */
+.auds { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-strong); min-width: 0; }
+.aud { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 44px; column-gap: 12px; row-gap: 5px; align-items: center; align-content: center; min-height: 72px; padding: 0 2px 0 12px; } .msg .aud { padding-left: 10px; }
+.aud + .aud { border-top: 1px solid var(--line); }
+.aud .pl { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); } .aud .pl svg { width: 18px; height: 18px; }
+.aud.going .pl { background: var(--accent); color: var(--bg); }
+.aud .sp { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); animation: turn .8s linear infinite; }
+.aud .nm { font-size: 15px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aud .tm { font-size: 13px; line-height: 20px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aud .wv { grid-column: 2 / 4; grid-row: 2; height: 22px; display: flex; align-items: center; justify-content: space-between; color: color-mix(in srgb, var(--text) 23%, var(--bg)); outline-offset: 4px; }
+.aud .wv i { width: 2px; border-radius: 1px; background: currentColor; } .aud .wv i.hb { background: var(--accent); }
+.aud .fi { grid-column: 4; grid-row: 1 / 3; width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-faint); } .aud .fi svg { width: 18px; height: 18px; }
+.aud .why { display: none; grid-column: 2 / 4; grid-row: 2; font-size: 13px; line-height: 18px; color: var(--text-dim); }
+.aud.no .why { display: block; } .aud.no .wv, .aud.no .tm { display: none; } .aud.no .pl { color: var(--text-faint); opacity: .6; }
 .act { align-self: flex-start; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px 6px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-dim); font-size: 15px; line-height: 20px; }
 .act span { overflow-wrap: anywhere; } .act i { font-style: normal; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .act .dot { animation: blink 1.6s ease-in-out infinite; }

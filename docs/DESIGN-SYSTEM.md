@@ -376,6 +376,13 @@ where kinds are mixed. Nothing yet: `emptyState` (a gray icon, a title, one line
 Comment and no "…". At most one black button on a page. The Apps page
 has no bar: the left panel already says where you are.
 
+### A sound in a conversation
+
+`.auds` is the box, `.aud` a row: play, name, shape, time, its file (`ui/pages/sounds.js` makes and plays them, on the
+Mac and the phone). Playing, the button and the part heard are in the accent. One plays at a time, none by itself; it
+stops when the user leaves the conversation or talks to Pylon. Under 480px wide the shape goes under the name.
+Order under an answer: pictures, sounds, other files.
+
 ### Messages between agents
 
 In a conversation only the user's own words are gray, on the right. What another agent wrote is an

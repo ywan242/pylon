@@ -93,6 +93,8 @@ const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'd
 const { makePylon, stepWords, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const VOICE = require('./voice');
 const { serveFile, mediaType } = require('./serve-file');
+const SHAPE = require('./sound-shape');
+const { IS_SOUND } = require('../ui/pages/sounds');
 const SSHCONF = require('./ssh-config');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
@@ -572,9 +574,12 @@ function giveKeys(t) {
 // opened. One that only comes forward, as the page before it closed or the workspace changed, stays as it was.
 let turning = false;
 const goneTo = (t) => { if (t) t.shownWs = wsNow(); };
+let heardIn = null;
 function onShown() {
   const t = tabs.active;
   if (!t) return;
+  if (heardIn && heardIn !== t && isTask(heardIn) && !heardIn.wc.isDestroyed()) heardIn.wc.send('page:quiet', null); // a sound played in the one left stops
+  heardIn = t;
   const src = srcOf(t);
   if (src !== curSrc) { prevSrc = curSrc; curSrc = src; }
   t.shownAt = Date.now();
@@ -4369,6 +4374,9 @@ function taskFilePath(id, name) {
 }
 // The task a file viewer is beside: the one it was opened in, else the file's own.
 const viewerOf = (x) => (param(x, 'task') ? x.taskOf || param(x, 'task') : '');
+// The file itself, for a page of Pylon's that shows or plays it.
+const rawUrl = (id, name, p) => `browser://file/raw/${encodeURIComponent(path.basename(p))}?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&k=${FILE_KEY}&v=${Math.round(fs.statSync(p).mtimeMs)}`;
+const soundOf = async (p, id, name) => Object.assign({ url: rawUrl(id, name, p) }, await SHAPE.shapeOf(p));
 const fileUrl = (id, name) => `browser://file/?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
 // Hooks (src/hooks.js): whose one is, what it listens to, and its message into the agent's conversation.
 const hookAgent = (t) => String(t.owner || '').replace(/^agent:/, '');
@@ -5150,6 +5158,18 @@ function phoneBytes(id, a) {
     return { size, d: b.toString('base64') };
   });
 }
+// A sound for a phone, which plays it in the conversation. from under 0: how long it is and its shape; else a piece
+// of a small copy of it.
+const soundFor = new Map(); // the last few small copies
+async function phoneSound(id, a) {
+  const x = phoneSeen(id, a);
+  if (x.kind !== 'file' || !IS_SOUND.test(x.file)) throw new Error('That isn’t there any more.');
+  const k = phoneOpen(x, (fd, size) => `${x.file}|${size}|${fs.fstatSync(fd).mtimeMs}`);
+  if (a.from < 0) return phoneCopy(x, (f) => SHAPE.shapeOf(f, k));
+  if (!soundFor.has(k)) { const p = phoneCopy(x, SHAPE.small); soundFor.set(k, p); p.catch(() => soundFor.delete(k)); if (soundFor.size > 4) soundFor.delete(soundFor.keys().next().value); }
+  const { data, type } = await soundFor.get(k);
+  return { size: data.length, type, d: data.subarray(a.from, a.from + 600 * 1024).toString('base64') };
+}
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask,
@@ -5159,7 +5179,7 @@ const forPhones = () => ({
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
-  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes,
+  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
   voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(),
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
@@ -8555,7 +8575,8 @@ async function pageCommand(t, cmd, arg) {
       const f = inAtt(a);
       if (!f) return null;
       const size = fs.statSync(f).size, img = IMG_EXT.test(f) ? nativeImage.createFromPath(f) : null, d = img && !img.isEmpty() ? img.getSize() : null;
-      return { pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
+      const own = IS_SOUND.test(f) && !staged(f) && attachedOf(f), sound = own ? await soundOf(f, own.id, own.name) : null;
+      return { ...(sound ? { sound } : {}), pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
     }
     case 'thing-pic': return THINGS.pic(a);
     // A card of a design, a note or a sheet, clicked: the real one, beside the conversation it's in.
@@ -8903,6 +8924,7 @@ async function pageCommand(t, cmd, arg) {
       if (!p) throw new Error('That file isn’t there any more.');
       if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
       // A picture it made, shown in the conversation: small for the grid, large when clicked.
+      if (a.act === 'sound') return IS_SOUND.test(p) ? soundOf(p, a.id, a.name) : null;
       if (a.act === 'thumb' || a.act === 'full') return IMG_EXT.test(p) ? attachThumb(p, a.act === 'full' ? 2400 : 640) : '';
       // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
       if (a.act === 'export') {
@@ -8956,7 +8978,7 @@ async function pageCommand(t, cmd, arg) {
       if (!p) return null;
       const st = fs.statSync(p);
       return { name: path.basename(p), size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p,
-        raw: `browser://file/raw/${encodeURIComponent(path.basename(p))}?task=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&k=${FILE_KEY}&v=${Math.round(st.mtimeMs)}` };
+        raw: rawUrl(id, name, p) };
     }
     case 'task-signin': {
       const w = signWaits.get(String(a.id));
@@ -9325,6 +9347,7 @@ async function command(cmd, arg) {
     case 'voice-start': {
       if (usedThere() && !usedThere().on) throw new Error('This device isn’t connected any more.');
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+      pagesHere('quiet');
       // On one Mac at a time: started here, it ends there.
       if (voicePhone) { await voice.stop('taken'); voicePhone = null; }
       if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }

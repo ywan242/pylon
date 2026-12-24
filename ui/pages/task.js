@@ -257,16 +257,25 @@ const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024
 // What an agent shows (pyl show), under its answer: pictures as pictures (click: large), other files as links
 // (click: open). Right-click either: Show in Finder, and Pin for an agent's.
 const baseOf = (n) => String(n).split('/').pop();
+// Its sounds: played here (sounds.js), until the user goes to another page or talks to Pylon.
+const heard = soundPlayer({ load: async (k) => { const x = T.cards[k] && (T.cards[k].sound || T.cards[k]); return x ? x.url : ''; } });
+api.on('quiet', () => heard.stop());
+document.addEventListener('keydown', (e) => { if (heard.keys(e)) e.stopPropagation(); }, true);
 function outFiles(files, kb) {
   const pics = files.filter((f) => IS_IMG.test(f.name));
-  const rest = files.filter((f) => !IS_IMG.test(f.name));
+  const heard = files.filter((f) => IS_SOUND.test(f.name));
+  const rest = files.filter((f) => !IS_IMG.test(f.name) && !IS_SOUND.test(f.name));
+  const sound = (f) => {
+    const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
+    return soundRow(k, f.name, cardGet(k, 'task-file', { id: T.id, name: f.name, act: 'sound' }), { attrs: `data-file="${esc(f.name)}"`, open: `data-file="${esc(f.name)}" data-fact="open"` });
+  };
   const pic = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
     const src = T.thumbs[k];
     if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; drawSoon(); }).catch(() => { T.thumbs[k] = null; }); }
     return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(baseOf(f.name))} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(baseOf(f.name))}</span></button>`;
   };
-  return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}`
+  return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}${soundBox(heard.map(sound))}`
     + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(baseOf(f.name))}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
     + '</div>';
 }
@@ -311,10 +320,13 @@ const PINI = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke
 const pinCard = (c) => `<div class="thing withpin${c.cls}"><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
 const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
 function thingsHtml(m, key, all) {
-  const l = cardsOf(m);
-  if (!l.length) return '';
+  // Its sounds as rows of their own, over the cards; one that's gone is a card that says so.
+  const file = (p) => IS_SOUND.test(p) && cardGet('file:' + p, 'attach-card', p) !== null;
+  const heard = soundBox((m.files || []).filter(file).map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"` })));
+  const l = cardsOf(Object.assign({}, m, { files: (m.files || []).filter((p) => !file(p)) }));
+  if (!l.length) return heard;
   const few = !all && l.length > 3 && !T.allCards.has(key);
-  return `<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
+  return `${heard}<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
 }
 const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini">${c.mini || c.icon}</span>` : ''; };
 // Who a message is from: an agent's letter, or a hook's mark (a bolt, a clock, Keep going's loop) and name.
@@ -1104,6 +1116,7 @@ function renderTask() {
   T.said = said;
   const tall = scroller.scrollHeight, was = T.liveWas;
   patch($('convo'), h);
+  heard.paint();
   rowsMove(was);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
@@ -1312,6 +1325,7 @@ function answer(v) {
 document.addEventListener('click', async (e) => {
   const el = (sel) => e.target.closest(sel);
   let b;
+  if (heard.click(e)) return;
   // An artboard an agent speaks of: there, beside the conversation.
   if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
   if ((b = el('[data-try]'))) { const p = $('replyText'); p.value = b.dataset.try; grow(p); sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
@@ -1362,7 +1376,7 @@ document.addEventListener('click', async (e) => {
     call('task-key', { id: T.id, q: f ? f.dataset.qid : '', choice: b.dataset.key, values });
     return;
   }
-  if ((b = el('[data-file]'))) {
+  if ((b = el('[data-file]')) && !b.matches('.aud')) {
     const act = b.dataset.fact;
     call('task-file', { id: T.id, name: b.dataset.file, act }).then((r) => { if (act === 'open' && r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {});
     return;

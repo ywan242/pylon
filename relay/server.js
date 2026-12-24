@@ -163,7 +163,7 @@ try { for (const f of fs.readdirSync(path.join(__dirname, 'phone'))) if (TYPES[p
 // Which app this is: a phone that has another one open loads this one (phone/app.js, Its own updates).
 const PHONE_V = PHONE.size ? crypto.createHash('sha256').update([...PHONE.keys()].sort().map((f) => f + crypto.createHash('sha256').update(PHONE.get(f)).digest('hex')).join('\n')).digest('hex').slice(0, 16) : '';
 if (PHONE.has('index.html')) PHONE.set('index.html', Buffer.from(String(PHONE.get('index.html')).replace('name="pylon-version" content=""', `name="pylon-version" content="${PHONE_V}"`)));
-const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const PHONE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src blob: data:; frame-src 'self'; manifest-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 // A moving artboard is shown in a page of its own (phone/board.html), shut off from everything: its one script is
 // named by its hash, nothing loads from the network, and it's nobody's origin, also when opened by itself.
 const BOARD = PHONE.get('board.html'), BOARD_JS = BOARD && crypto.createHash('sha256').update((/<script>([\s\S]*)<\/script>/.exec(String(BOARD)) || [])[1] || '').digest('base64');

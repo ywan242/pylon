@@ -34,6 +34,11 @@ network, no way back to the app. A note comes as
 HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
 
+A sound plays in the conversation (`ui/pages/sounds.js`, the Mac's too): `sound` gives its length and shape (60
+loudness values, worked out once by `src/sound-shape.js`), then, at the first tap, a small AAC copy in pieces. iOS
+lets a page make sound only from a tap, so the tap plays a silent moment and the sound follows on the same element.
+A phone whose Mac doesn't know `sound` yet gets files without `aud`, and shows them as files.
+
 ## Running a command an agent suggested
 A ```sh block in an agent's words is a card with Run, here as on the Mac (`shells` in `ui/pages/steps.js`: which blocks,
 and what they run). The phone never says the words of a command: it says which card (`at`: the step, `n`: the block) and
