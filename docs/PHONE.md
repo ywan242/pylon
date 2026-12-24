@@ -104,6 +104,14 @@ from the icon connects. If that got lost, the code under the QR code does it, wi
 What's after the # never reaches the relay, and what's said is sealed between the two. But the app itself
 comes from the relay: whoever could change its files there could change what the phone runs.
 
+## Coming back
+An iPhone stops the page in its sleep, and may wake it before the network works, over connections that died without a
+word, or without saying that it's back. So `wake` in `phone/app.js` runs when the page shows, when the network is said to be
+back, and when its own clock stood still; it cuts off what's open, tries at once and often again (`Room.soon` in
+`src/link.js`), and a request to the relay that gets no answer in 4 seconds (then 8) is given up. What it says of the
+network is as it is at that moment. If the relay still isn't reached after 20 seconds though it answers a plain request, the page
+loads itself again: not while something would be lost (`inUse`), and at most every five minutes.
+
 ## Its own updates
 An iPhone keeps a web app open for days. The relay says which app it has (`/phone/version`, made from the files there,
 and written into `index.html`). When the person comes back to Pylon and it's another one, the page loads itself again,

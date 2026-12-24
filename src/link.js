@@ -55,6 +55,7 @@ function open(key, n, s) {
 
 /* ---------- The relay ---------- */
 const QUIET_MS = 50000; // it says something every 20 s
+const ANSWER_MS = 8000; // it answers at once, with our own first note: a request that gets nothing went out over a dead connection
 // A place on the relay both listen at. 'note' (what the other sent), 'up', 'down', 'gone' (not there).
 class Room extends EventEmitter {
   constructor(base, id) { super(); this.base = String(base).replace(/\/+$/, ''); this.id = id; this.me = b64u(rand(6)); this.ended = false; this.up = false; }
@@ -75,12 +76,12 @@ class Room extends EventEmitter {
   }
   set(up) { if (this.up === up) return; this.up = up; this.emit(up ? 'up' : 'down'); }
   async listen() {
-    for (let tries = 0; !this.ended;) {
+    for (this.tries = 0; !this.ended;) {
       const stop = this.stop = new AbortController();
       let quiet = null, knock = null;
-      const alive = () => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), QUIET_MS); };
+      const alive = (ms) => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), ms || QUIET_MS); };
       try {
-        alive();
+        alive(this.tries ? ANSWER_MS : ANSWER_MS / 2); // (the first try after a sleep is the one likeliest to be dead)
         // The relay's answer starts with the first note passed on: one of our own brings it at once.
         const t0 = Date.now();
         const tap = () => { knock = setTimeout(() => { this.post({ t: 'here' }).catch(() => {}); tap(); }, Date.now() - t0 < 1000 ? 60 : 1500); };
@@ -89,7 +90,8 @@ class Room extends EventEmitter {
         clearTimeout(knock);
         if (r.status === 410) { this.emit('gone'); throw new Error('gone'); }
         if (!r.ok) throw new Error(String(r.status));
-        tries = 0;
+        this.tries = 0;
+        alive();
         this.set(true);
         const dec = new TextDecoder();
         let text = '';
@@ -112,9 +114,12 @@ class Room extends EventEmitter {
       } catch (e) { /* tried again */ }
       clearTimeout(quiet); clearTimeout(knock);
       this.set(false);
-      if (!this.ended) await new Promise((r) => { this.hurry = r; setTimeout(r, Math.min(500 * 2 ** tries++, 15000)); });
+      if (!this.ended && !this.rush) await new Promise((r) => { this.hurry = r; setTimeout(r, Math.min(500 * 2 ** this.tries++, 15000)); });
+      this.rush = false; this.hurry = null;
     }
   }
+  // Tried again at once, and often again from here on. hard: also what's open or being asked now, which may be dead.
+  soon(hard) { this.tries = 0; if (this.hurry) { this.hurry(); return; } if (hard && this.stop) { this.rush = true; this.stop.abort(); } }
   end() { this.ended = true; if (this.stop) this.stop.abort(); this.removeAllListeners(); }
 }
 
@@ -535,7 +540,7 @@ class Link extends EventEmitter {
   }
   failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }
   // Tried again at once, not at its next turn.
-  now() { this.trying = null; if (this.room.hurry) this.room.hurry(); this.beat(); }
+  now(hard) { this.trying = null; this.room.soon(hard); this.beat(); }
   lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.failCalls('The connection was lost.'); this.emit('lost'); }
   // The home disconnects this device for good: its place on the relay goes too.
   end(owner) { this.ended = true; clearInterval(this.tick); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }

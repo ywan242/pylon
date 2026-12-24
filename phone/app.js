@@ -49,7 +49,7 @@ const timeOf = (at) => { if (!at) return ''; const d = new Date(at + S.skew), t 
 let dropT = 0;
 // A word over the page, for a moment (or until drop('')).
 function drop(text, o) {
-  clearTimeout(dropT);
+  clearTimeout(dropT); lostSaid = false;
   const was = $('.drop');
   if (was) was.remove();
   if (!text) return;
@@ -121,12 +121,13 @@ function start() {
   draw();
 }
 // Lost while something is on screen: it stays, and a word over it says so.
-let lostT = 0;
+let lostT = 0, lostSaid = false; // (said now)
+const sayLost = () => { const off = navigator.onLine === false; drop(off ? 'This phone is offline' : 'Trying again…', { spin: !off, stay: true }); lostSaid = true; };
 function lost() {
   clearTimeout(lostT);
   lostT = setTimeout(() => {
     if (S.up || !S.link) return;
-    if (shown()) drop(navigator.onLine === false ? 'This phone is offline' : 'Trying again…', { spin: navigator.onLine !== false, stay: true });
+    if (shown()) sayLost();
     drawTail();
   }, S.met ? 1200 : 0);
 }
@@ -1149,9 +1150,10 @@ async function newest() {
   try { const r = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) }), v = r.ok && (await r.json()).v; if (/^[0-9a-f]{16}$/.test(v)) { newer = v === here ? '' : v; newAt = newer ? newAt || Date.now() : 0; } } catch (e) { /* asked again later */ }
 }
 const drawNew = () => { const b = $('.upd'); if (b) b.hidden = !newer || Date.now() - newAt < LONG || busyNow(); };
-function renew() {
+function renew() { brief('pylon-renewed', newer); anew(); }
+function anew() {
   if (S.page === 'home' && $('.scroll')) brief('pylon-top', $('.scroll').scrollTop);
-  brief('pylon-open', [...S.open].join('\n')); brief('pylon-renewed', newer); location.reload();
+  brief('pylon-open', [...S.open].join('\n')); location.reload();
 }
 async function cameBack() {
   const t = front = Date.now();
@@ -1164,18 +1166,40 @@ setInterval(() => { if (!document.hidden) newest(); }, 20 * 60000);
 setInterval(() => { if (!document.hidden) drawNew(); }, 5000);
 
 // Back in front: what was open may have died in the phone's sleep without a word.
-let hid = 0;
-function wake(hard) { if (!S.link) return; if (hard && !S.link.room.up && S.link.room.stop) S.link.room.stop.abort(); S.link.now(); }
+let hid = 0, ticked = Date.now(), wasOn = navigator.onLine, backT = 0;
+function wake(hard) {
+  if (!S.link) return;
+  ticked = Date.now(); wasOn = navigator.onLine;
+  S.link.now(hard);
+  if (S.up) return;
+  if (lostSaid) sayLost(); else if (S.page === 'far') draw(); // what it says of the network is as it is now
+  // Not even the relay after a while, though it answers a plain question: this page is stuck, and a new one isn't.
+  clearTimeout(backT);
+  const t = Date.now();
+  backT = setTimeout(async () => {
+    if (S.up || document.hidden || !S.link || S.link.room.up || inUse() || Date.now() - (brief('pylon-anew') || 0) < 5 * 60000) return;
+    const ok = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+    if (ok && !S.up && !S.link.room.up && !document.hidden && touched < t && !inUse()) { brief('pylon-anew', Date.now()); anew(); }
+  }, 20000);
+}
+// An iPhone doesn't always say that the page is back in front, or the network: seen by the clock that stood still, too.
+setInterval(() => {
+  const gap = Date.now() - ticked, on = navigator.onLine;
+  ticked = Date.now();
+  if (document.hidden) return;
+  if (gap > 8000 || (on && !wasOn)) wake(true); else if (on !== wasOn && !S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); }
+  wasOn = on;
+}, 2000);
+window.addEventListener('pageshow', (e) => { if (e.persisted) wake(true); });
 document.addEventListener('visibilitychange', () => {
   if (!S.link) return;
   if (document.hidden) letGo();
   if (document.hidden) { voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
-  if (Date.now() - hid > 8000 && S.link.room.stop) S.link.room.stop.abort();
-  S.link.now();
+  wake(!S.up || Date.now() - hid > 8000);
   if (S.up) { look(); pump(); }
   cameBack();
 });
-window.addEventListener('online', () => { wake(true); if (!S.up) draw(); });
+window.addEventListener('online', () => wake(true));
 window.addEventListener('offline', () => { if (S.met) lost(); else draw(); });
 window.addEventListener('popstate', () => { if (S.dev) moved(); });
 
