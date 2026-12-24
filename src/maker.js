@@ -10,26 +10,40 @@ const seatbelt = require('./seatbelt');
 const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return p; } };
 const quote = (p) => JSON.stringify(String(p));
 
-// The folder a program is in, with what it needs beside it: its node_modules' parent, or the folder over bin.
-function homeOf(file) {
-  const f = real(file), i = f.indexOf('/node_modules/');
-  if (i > 0) return path.basename(path.dirname(f.slice(0, i))) === 'lib' ? f.slice(0, i) : path.join(f.slice(0, i), 'node_modules');
-  return path.dirname(f);
+// What a program needs beside itself: its node_modules' parent, all of a version manager's folder (its bin only points into
+// it), or the folder it's in when that's a program's own (~/.something/…). Else just the file: ~/Downloads isn't opened for it.
+const MANAGERS = /^\.(volta|asdf|nvm|fnm|nodenv|proto|bun)$/;
+function beside(file) {
+  const f = real(file), home = real(os.homedir()), out = [`(literal ${quote(file)})`, `(literal ${quote(f)})`], add = (d) => out.push(`(subpath ${quote(d)})`);
+  for (const p of new Set([file, f])) {
+    const parts = path.relative(home, p).split(path.sep), i = p.indexOf('/node_modules/');
+    if (parts[0] === '..') continue; // (not in the user's folders: open as it is)
+    if (MANAGERS.test(parts[0])) add(path.join(home, parts[0]));
+    else if (parts.slice(0, 3).join('/') === '.local/share/mise') add(path.join(home, '.local/share/mise'));
+    else if (i > 0) add(path.join(p.slice(0, i), 'node_modules'));
+    else if (p === f && parts[0][0] === '.' && parts.length > 2 && !['.local', '.config', '.ssh'].includes(parts[0])) add(path.dirname(p));
+    else if (p === f && parts[0] === '.local' && parts[1] === 'share' && parts.length > 4) add(path.dirname(p));
+  }
+  return out;
 }
-// What it may read of the user's folders: itself (node too, when it's a script), and its own settings. All of /Users and
-// other disks are closed but for these, and it writes only in its settings and the folder it works in.
-function rules(c, dir, own) {
+const HERE = ['/Users', '/Volumes', '/private/tmp', '/private/var/folders']; // the user's folders, other disks, and temporary files (Pylon's SSH keys, others' work)
+// Only itself (and node, when it's a script), own (its settings and sign-in) and dir, the folder it works in. past: what's
+// in own from earlier runs: closed.
+function rules(c, dir, own, past) {
   const node = String((c.env || {}).PATH || '').split(':').map((d) => path.join(d, 'node')).find((f) => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch (e) { return false; } });
-  const programs = [c.path, node].filter(Boolean).flatMap((f) => [`(literal ${quote(f)})`, `(subpath ${quote(homeOf(f))})`]);
-  const mine = own.concat(dir).map((p) => `(subpath ${quote(real(p))})`);
-  return ['(version 1)', '(allow default)', '(deny file-read-data (subpath "/Users") (subpath "/Volumes"))', '(deny file-write* (subpath "/Users") (subpath "/Volumes"))',
-    `(allow file-read-data ${programs.concat(mine).join(' ')})`, `(allow file-write* ${mine.join(' ')})`].join('\n');
+  const sub = (l) => l.map((p) => `(subpath ${quote(real(p))})`).join(' ');
+  // macOS keeps an index of the Keychain among its temporary files; asked for at each sign-in.
+  const mds = path.join(path.dirname(real(os.tmpdir())), 'C', 'mds');
+  return ['(version 1)', '(allow default)', `(deny file-read-data ${sub(HERE)})`, `(deny file-write* ${sub(HERE)})`,
+    `(allow file-read-data ${[c.path, node].filter(Boolean).flatMap(beside).join(' ')} ${sub(own.concat(mds))})`, `(allow file-write* ${sub(own.concat(mds))})`,
+    ...((past || []).length ? [`(deny file-read-data ${sub(past)})`] : []), `(allow file-read-data ${sub([dir])})`, `(allow file-write* ${sub([dir])})`].join('\n');
 }
-// [command, args], shut in. own: the folders with its settings and sign-in.
-function shut(c, args, dir, own) {
+// { cmd, args, env } to start it with, shut in.
+function shut(c, args, dir, own, past) {
   if (!seatbelt.available()) throw new Error('This Mac has no sandbox to make it in.');
-  return [seatbelt.EXEC, ['-p', rules(c, dir, own), c.path, ...args]];
+  return { cmd: seatbelt.EXEC, args: ['-p', rules(c, dir, own, past), c.path, ...args], env: Object.assign({}, c.env, { TMPDIR: real(dir) + '/' }) };
 }
+const inside = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };
 
 // Codex with one tool: no shell, no files, no browser, none of the user's plugins, servers or connected apps.
 const OFF = ['shell_tool', 'unified_exec', 'view_image', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use', 'multi_agent', 'hooks', 'tool_suggest', 'skill_mcp_dependency_install', 'goals', 'shell_snapshot', 'workspace_dependencies'];
@@ -40,7 +54,19 @@ function codex(c, dir, o) {
     '-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"'];
   if (o.model) args.push('-m', o.model);
   if (o.like) args.push('-i', o.like, '--'); // (-i takes several: -- ends them, or the prompt is read as another)
-  return shut(c, args.concat(o.prompt), dir, [codexHome(c)]);
+  const h = codexHome(c);
+  return shut(c, args.concat(o.prompt), dir, [h], inside(path.join(h, 'generated_images')).concat(path.join(h, 'sessions'), path.join(h, 'memories')));
+}
+
+// Gemini (agy) with its picture tool: files, commands, pages and servers all refused, whatever its settings allow. In its
+// own process: a server it shares with the user's other sessions would be outside the sandbox.
+const agyHome = () => path.join(os.homedir(), '.gemini');
+const agyPics = (id) => path.join(agyHome(), 'antigravity-cli', 'brain', id || '');
+function agy(c, dir, o) {
+  if (!c.alone) throw new Error('Antigravity is too old for this: update it (agy update).');
+  const set = { toolPermission: 'request-review', allowNonWorkspaceAccess: false, permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] } };
+  return shut(c, ['-p', o.prompt, '--no-server', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', JSON.stringify(set)], dir,
+    [agyHome(), path.join(os.homedir(), 'Library', 'Keychains')], inside(agyPics()));
 }
 
 // Why it wasn't made, in our words, told from what it said.
@@ -48,9 +74,10 @@ function why(text) {
   const t = String(text || '');
   if (/usage limit|rate.?limit|quota|too many requests|\b429\b/i.test(t)) return 'The plan’s limit is reached for now. Try again later.';
   if (/not (signed|logged) in|unauthori[sz]ed|\b401\b|sign in again|log ?in again/i.test(t)) return 'It needs signing in again, in Settings › Agents.';
-  if (/ENOENT|EACCES|not permitted|spawn /i.test(t)) return 'It didn’t start.';
+  if (/ENOENT|EACCES|EPERM|not permitted|spawn |cannot execute|command not found|cannot find module/i.test(t)) return 'It didn’t start.';
+  if (/too old for this/.test(t)) return 'Antigravity is too old for this: update it (agy update).';
   if (/network|connection|timed? ?out|stream disconnected|\b50[234]\b/i.test(t)) return 'It couldn’t be reached. Try again.';
   if (/polic|blocked|refus|not allowed|can.t help|copyright|safety/i.test(t)) return 'It was turned down: ask for something else.';
   return '';
 }
-module.exports = { codex, codexHome, shut, rules, why };
+module.exports = { codex, codexHome, agy, agyPics, shut, rules, why };

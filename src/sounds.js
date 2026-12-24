@@ -74,14 +74,15 @@ function setUp({ findCodex, codexAuth, liveModel }) {
   function run(c, model, prompt, dir, signal) {
     return new Promise((resolve) => {
       const got = { sounds: new Map(), said: '', error: '', asked: false };
-      let p, buf = '', hard = null;
-      try { const [cmd, args] = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(cmd, args, { cwd: dir, env: c.env, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { got.error = e.message; resolve(got); return; }
+      let p, buf = '', err = '', hard = null;
+      try { const m = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(m.cmd, m.args, { cwd: dir, env: m.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { got.error = e.message; resolve(got); return; }
       const end = () => { p.kill('SIGTERM'); hard = hard || setTimeout(() => p.kill('SIGKILL'), 5000); };
       const timer = setTimeout(() => { got.error = 'Not done after 10 minutes.'; end(); }, 600000);
       if (signal) { if (signal.aborted) end(); signal.addEventListener('abort', end); }
+      p.stderr.setEncoding('utf8'); p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
       p.stdout.setEncoding('utf8');
       p.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { read(buf.slice(0, n), got); buf = buf.slice(n + 1); } });
-      const done = () => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); resolve(got); };
+      const done = (code) => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); if (code && !got.said && !got.error) got.error = err; resolve(got); };
       p.on('error', (e) => { got.error = e.message; done(); });
       p.on('close', done);
     });

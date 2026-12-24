@@ -36,7 +36,9 @@ async function findAgy(force) {
     try { fs.accessSync(c, fs.constants.X_OK); } catch (e) { continue; }
     const v = await sh(c, ['--version'], { env, timeout: 15000 });
     const ver = ((v.stdout + v.stderr).match(/\d+\.\d+\.\d+\S*/) || [''])[0];
-    found = { ok: true, path: c, version: ver || '?', env };
+    // --no-server: alone in its own process, so inside Pylon's sandbox whatever else of it runs on this Mac.
+    const h = await sh(c, ['--help'], { env, timeout: 15000 });
+    found = { ok: true, path: c, version: ver || '?', env, alone: /--no-server\b/.test(h.stdout + h.stderr) };
     return found;
   }
   found = { ok: false, env };
@@ -101,6 +103,7 @@ class AntigravityRunner extends Base {
     // ("auto") they're tried in its terminal sandbox first, where pyl can't run, so each first try
     // failed.
     const args = ['-p', prompt, '--output-format', 'stream-json', '--print-timeout', '60m', '--disable-slash-commands', '--mode', 'accept-edits'];
+    if (own && c.alone) args.push('--no-server');
     if (own) args.push('--settings', JSON.stringify({ toolPermission: 'always-proceed', allowNonWorkspaceAccess: true, enableTerminalSandbox: false,
       permissions: { allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)'], deny: ['command(ssh)', 'command(scp)', 'command(sftp)', 'command(security)'] } }));
     if (o.model) args.push('--model', o.model);

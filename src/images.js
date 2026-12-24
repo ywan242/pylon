@@ -50,7 +50,7 @@ function run(cmd, args, o) {
     if (sig && sig.aborted) { resolve({ code: -1, out: 'Stopped.' }); return; }
     try { p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, out: e.message }); return; }
     let session = '';
-    const take = (d) => { out += d; if (!session) session = (/"thread_id":"([0-9a-f-]{20,})"/i.exec(out) || [])[1] || ''; out = out.slice(-20000); };
+    const take = (d) => { out += d; if (!session) session = (/"(?:thread|conversation)_id":"([0-9a-f-]{20,})"/i.exec(out) || [])[1] || ''; out = out.slice(-20000); };
     for (const s of [p.stdout, p.stderr]) { s.setEncoding('utf8'); s.on('data', take); }
     const end = () => { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } if (!hard) hard = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 5000); };
     const ms = o.ms || 4 * 60 * 1000;
@@ -92,9 +92,9 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     const c = await findCodex();
     const model = await liveModel(c).catch(() => '');
     const started = Date.now();
-    let cmd, args;
-    try { [cmd, args] = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
-    const r = await run(cmd, args, { cwd: dir, env: c.env, signal: o.signal });
+    let m;
+    try { m = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
+    const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
     // Its own conversation's folder, so two pictures made at the same time don't get swapped.
     const own = r.session && path.join(MAKER.codexHome(c), 'generated_images', r.session);
     const got = own && fs.existsSync(own) ? newPics(own, started, 1) : [];
@@ -103,12 +103,11 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   async function viaAgy(prompt, o, dir) {
     const g = await findAgy();
     const started = Date.now();
-    let cmd, args;
-    try { [cmd, args] = MAKER.shut(g, ['-p', ask(prompt, o, 'Save it as image.png in the current folder if you can.'), '--output-format', 'text'], dir, [path.join(os.homedir(), '.gemini'), path.join(os.homedir(), 'Library', 'Keychains')]); } catch (e) { return { file: '', out: e.message }; }
-    const r = await run(cmd, args, { cwd: dir, env: g.env, signal: o.signal });
-    // It keeps what it makes in its own folder, and says where.
-    const said = (r.out.match(/\/[^\s)`'"]+\.(?:png|jpe?g|webp)/gi) || []).filter((p) => { try { const at = fs.realpathSync(p); return [dir, path.join(os.homedir(), '.gemini')].some((d) => at.startsWith(fs.realpathSync(d) + path.sep)) && fs.statSync(at).mtimeMs >= started; } catch (e) { return false; } });
-    const got = said.concat(newPics(dir, started, 1), newPics(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'), started, 3));
+    let m;
+    try { m = MAKER.agy(g, dir, { prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
+    const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
+    // Only this conversation's own pictures: another's may be made at the same time.
+    const got = r.session ? newPics(MAKER.agyPics(r.session), started, 0) : [];
     return { file: got[0] || '', out: r.out };
   }
 
