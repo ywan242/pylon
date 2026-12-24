@@ -166,6 +166,48 @@ function ing(text) {
   const n = ING[l] || (/ied$/.test(l) ? w.slice(0, -3) + 'ying' : /[a-z]{2}ed$/.test(l) && !/eed$/.test(l) ? w.slice(0, -2) + 'ing' : w);
   return n + m[2];
 }
+/* ---------- What runs now ---------- */
+// How long something has run: 0:42, from ten minutes on 14 min.
+const lasting = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m >= 10 ? `${m} min` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+const doingText = (cmd, desc) => ing(cmd || desc ? describe(cmd || '', '', desc).text : 'Ran a command');
+// Everything that runs in a conversation at work, the longest first: its commands, its helpers (subagents), and
+// what it left in the background (t.left: src/claude.js). key: s, a or b, and its step or its id there.
+function runningOf(t) {
+  if (t.status !== 'running') return [];
+  const out = [], bg = (t.left || {}).list || [];
+  t.steps.forEach((s, i) => {
+    if (s.sub || s.state !== 'run') return;
+    if (s.kind === 'cmd') out.push({ key: 's' + i, kind: 'cmd', text: doingText(s.cmd, s.desc), since: s.at || 0 });
+    else if (s.kind === 'agent') {
+      const last = [...t.steps].reverse().find((x) => x.sub === s.id && x.kind === 'cmd');
+      out.push({ key: 'a' + i, kind: 'helper', id: s.id, text: s.title, since: s.at || 0, sub: last ? doingText(last.cmd, last.desc) : 'Starting' });
+    }
+  });
+  for (const x of bg) if (!out.some((y) => y.id && y.id === x.tool)) out.push({ key: 'b' + x.id, kind: x.helper ? 'helper' : 'left', text: x.helper ? x.desc || 'A helper' : doingText(x.cmd, x.desc), since: x.since });
+  return out.sort((a, b) => a.since - b.since);
+}
+// The same in one line: { text, since, over: its turn is over and it waits for what still runs }.
+function nowOf(t) {
+  if (t.status !== 'running') return null;
+  const all = runningOf(t), of = (k) => all.filter((x) => x.kind === k), cmds = of('cmd'), help = of('helper'), left = of('left');
+  if (cmds.length) return { text: cmds.length > 1 ? `${cmds.length} commands running` : cmds[0].text, since: cmds[0].since };
+  if (help.length) return { text: help.length > 1 ? `${help.length} helpers at work` : '1 helper at work', since: help[0].since };
+  if (left.length && t.left.over) return { text: left.length > 1 ? `${left.length} commands still running` : `Still running: ${left[0].text.replace(/^[A-Z](?=[a-z]+ing\b)/, (c) => c.toLowerCase())}`, since: left[0].since, over: true };
+  const L = t.live, last = t.steps.filter((s) => !s.sub).pop();
+  if (L) return { text: String(L.label || 'Thinking').replace(/…$/, '').replace(/^Working$/, 'Thinking'), since: L.since || 0 };
+  return !last || last.kind === 'you' ? { text: 'Starting', since: 0 } : { text: 'Thinking', since: (last.at || 0) + (last.ms || 0) };
+}
+// The last steps of this turn that are over, the newest first.
+function beforeOf(t, n) {
+  const out = [], on = new Set(((t.left || {}).list || []).map((x) => x.cmd).filter(Boolean));
+  for (let i = t.steps.length - 1; i >= 0 && out.length < n && t.steps[i].kind !== 'you'; i--) {
+    const s = t.steps[i];
+    if (s.sub || s.state === 'run' || (s.kind === 'cmd' && on.has(s.cmd))) continue;
+    if (s.kind === 'cmd') out.push({ text: describe(s.cmd || '', s.out, s.desc).text, bad: s.state === 'error', at: s.at || 0 });
+    else if (s.kind === 'agent') out.push({ text: `${s.title}, a helper`, bad: s.state === 'error', at: s.at || 0 });
+  }
+  return out;
+}
 const plain = (l) => l.replace(/^\s*(#{1,6}\s+|[-*]\s+|>\s?)/, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').trim();
 const CAPS = (l) => /^[^a-z]{4,70}$/.test(l) && /[A-Z]{3}/.test(l); // a heading, as agents write them
 // Its first line (a long one: its first sentence), and what comes after in one run of words.
@@ -235,4 +277,4 @@ function shellLine(l) {
 // The shell blocks in what it said, in order, as md.js marks them (data-sh) → [{ shown, cmd }]
 const SH = /^(sh|bash|zsh|shell|console)\n/i;
 const shells = (text) => String(text || '').split(/```/).filter((b, i) => i % 2 && SH.test(b)).map((b) => { const shown = b.replace(/^\w*\n/, '').trim(); return { shown, cmd: runnable(shown) }; });
-if (typeof module !== 'undefined') module.exports = { SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells };
+if (typeof module !== 'undefined') module.exports = { SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, lasting, runningOf, nowOf, beforeOf };

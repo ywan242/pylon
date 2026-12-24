@@ -14,7 +14,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `push`, `off`:
+`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `doing`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page or path
 it can reach, and no command but those an agent suggested (below). A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -38,6 +38,14 @@ A sound plays in the conversation (`ui/pages/sounds.js`, the Mac's too): `sound`
 loudness values, worked out once by `src/sound-shape.js`), then, at the first tap, a small AAC copy in pieces. iOS
 lets a page make sound only from a tap, so the tap plays a silent moment and the sound follows on the same element.
 A phone whose Mac doesn't know `sound` yet gets files without `aud`, and shows them as files.
+
+## What's running
+The row under a conversation at work says what goes on (`nowOf` in `ui/pages/steps.js`, the Mac's too): a command, helpers
+(subagents), thinking or writing, or, when the turn is over, the commands the agent left in the background (`left` in
+`src/claude.js`; Claude Code tells which), with a ring for a dot. Tapped, `doing` gives everything that runs, the last three
+lines each printed, and the last three steps; with `one` (a key of that list) all of it, and the command. It's asked again
+every two seconds while it's open. Only commands left in the background have output while they run: `leftOut` in `src/main.js`
+reads Claude Code's own file of it, never through a link. A Mac with an older Pylon sends no `look`, and the row can't be tapped.
 
 ## Running a command an agent suggested
 A ```sh block in an agent's words is a card with Run, here as on the Mac (`shells` in `ui/pages/steps.js`: which blocks,

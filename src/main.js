@@ -5076,7 +5076,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
-  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
+  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: asks.get(id) || null, key: w(keyWaits), pay: w(payWaits),
     signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
@@ -5823,6 +5823,24 @@ function subReport(t) {
 // What a task's agent is doing between steps (see the runner's 'live' items): a short line for
 // its page ("Drawing an artboard · 14 KB"), and an artboard it's writing, drawn on its design as
 // it comes. The page gets 'tasklive' events; a design's page 'designlive'.
+// What its agent left running in the background (src/claude.js, left), for its page and a phone: not where its output is.
+const leftOf = (id) => { const l = (taskRunners.get(id) || {}).left; return l ? { over: l.over, stops: l.stops, list: l.list.map(({ file, ...x }) => x) } : null; };
+// What one of those printed, the end of it. Claude Code keeps it in a file of its own among its temporary ones, where
+// the agent may write too: only that very file is read, never what a link there leads to.
+const LEFT_MAX = 128 * 1024;
+function leftOut(id, one) {
+  const x = (((taskRunners.get(id) || {}).left || {}).list || []).find((y) => y.id === one);
+  const root = `/private/tmp/claude-${process.getuid()}`, f = (x && x.file) || '';
+  if (!f || path.normalize(f) !== f || !f.startsWith(root + '/') || path.basename(f) !== `${one}.output`) return '';
+  try {
+    if (KEEP.real(root) !== root) return '';
+    return SAID.plain(phoneOpen({ file: f, root }, (fd, size) => {
+      if (fs.fstatSync(fd).nlink !== 1) return '';
+      const from = Math.max(0, size - LEFT_MAX), b = Buffer.alloc(size - from), n = fs.readSync(fd, b, 0, b.length, from), s = b.toString('utf8', 0, n);
+      return from ? s.slice(s.indexOf('\n') + 1) : s;
+    })).trimEnd();
+  } catch (e) { return ''; }
+}
 const taskLive = new Map(); // task id → { doing, label, kb, since }
 const designDrafts = new Map(); // design folder → { board, html, task, w, n }
 // A string field of a JSON object still being written: what of its value has come so far.
@@ -5934,6 +5952,7 @@ async function endCheck(id) {
 }
 let quitting = false;
 function wireTask(id, r) {
+  r.on('left', () => sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }));
   r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
@@ -8419,7 +8438,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
@@ -8989,6 +9008,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
     case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : 'page']: !!a.on }); return true; }
+    case 'task-doing': { const task = conns.task(String(a.id)); return task ? PH.doingOf(Object.assign({}, task, { left: leftOf(task.id), leftOut: (x) => leftOut(task.id, x) }), String(a.one || '')) : null; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     case 'agents-ready': {

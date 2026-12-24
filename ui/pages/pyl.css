@@ -450,6 +450,7 @@ button.act.live:hover { --row: color-mix(in srgb, var(--text) 5%, var(--bg)); ba
 .amk { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
 .amk i { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 .amk i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--agent); opacity: 0; animation: act-ring 1.8s ease-out infinite; }
+.amk.on i::after, .act.live.over .amk i::after { display: none; } .act.live.over .amk i { background: none; box-shadow: inset 0 0 0 1.5px var(--agent); } .act.live.over .alv::after { display: none; }
 @keyframes act-light { from { transform: translateX(-154%); } to { transform: translateX(221%); } }
 @keyframes act-ring { 0% { transform: scale(0.5); opacity: 0.7; } 100% { transform: scale(1.25); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .act .alv::after { display: none; } .amk i::after { animation: none; } }

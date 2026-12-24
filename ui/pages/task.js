@@ -9,6 +9,7 @@ const T = {
   recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
   msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
+  doing: { open: false, on: new Set(), cmds: new Set(), got: {} }, // what runs now, opened (doingRow)
   openChanges: new Set(), att: [], attWait: 0, thumbs: {}, // files for the message being written, and their thumbnails
 };
 // The floating conversation over an expanded panel (?float=1): a view of its own that main lays
@@ -164,33 +165,23 @@ function fitMenu() {
   if (m.classList.contains('howmenu')) m.style.maxHeight = `${Math.round(Math.min(480, top - 16))}px`;
   m.style.right = `${Math.min(-6, Math.round(by.right - 8 - m.offsetWidth))}px`;
 }
-const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 // What the row of the work going on says: the step running, else what the agent is doing between steps.
 function nowText(t) {
   const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && !s.sub && s.state === 'run');
-  if (run && !/^pyl\s+crew\b/.test(pylPart(run.cmd))) {
+  const several = run && t.steps.filter((s) => s.kind === 'cmd' && !s.sub && s.state === 'run').length > 1;
+  if (run && !several && !/^pyl\s+crew\b/.test(pylPart(run.cmd))) {
     const ms = Date.now() - (run.at || Date.now());
     const ids = (t.stepUses || {})[t.steps.indexOf(run)] || [], u = (t.used || {})[ids[ids.length - 1]];
     const said = ing(describe(run.cmd, run.out, run.desc).text);
-    return { text: u && !u.app && !said.toLowerCase().includes(u.name.toLowerCase()) ? `${said} · ${u.name}` : said, time: ms > 2000 ? clock(ms) : '', mark: u ? useChips(t, [t.steps.indexOf(run)]).replace(/^.*(<span class="ause")/, '$1') : '' };
+    return { text: u && !u.app && !said.toLowerCase().includes(u.name.toLowerCase()) ? `${said} · ${u.name}` : said, time: ms > 2000 ? lasting(ms) : '', mark: u ? useChips(t, [t.steps.indexOf(run)]).replace(/^.*(<span class="ause")/, '$1') : '' };
   }
   // A crew member at work: its face, and what it's doing.
   if (run && t.live) {
     const m = ((t.crew && t.crew.members) || []).find((x) => x.now);
     return { text: t.live.label, time: '', mark: m ? `<span class="ause" data-member="${esc(m.name)}" title="Open ${esc(m.name)}">${crewFace(m.name, 'busy')}</span>` : '' };
   }
-  const [text, ...rest] = liveText(t).split(' · ');
-  return { text: text.replace(/…$/, '').replace(/^Working$/, 'Thinking'), time: rest.join(' · ') };
-}
-function liveText(t) {
-  const L = t.live;
-  if (!t.steps.length && !L) return 'Starting…';
-  if (!L) {
-    const last = Math.max(T.liveIdle || 0, ...t.steps.map((x) => x.at || 0));
-    return last && Date.now() - last > 3000 ? `Working · ${clock(Date.now() - last)}` : 'Working…';
-  }
-  const took = Date.now() - (L.since || Date.now());
-  return [L.label, L.kb, took > 2000 ? clock(took) : ''].filter(Boolean).join(' · ');
+  const n = nowOf(t) || { text: 'Thinking', since: 0 }, ms = n.since ? Date.now() - n.since : 0;
+  return { text: n.text, over: n.over, time: [t.live && !n.over && n.text === String(t.live.label).replace(/…$/, '') ? t.live.kb : '', ms > 2000 ? lasting(ms) : ''].filter(Boolean).join(' · ') };
 }
 /* ---------- Files attached to a message ---------- */
 // Dropped, pasted or picked: main keeps a copy and the agent gets its path. Images show small.
@@ -637,6 +628,44 @@ function sumParts(items) {
 // The row itself: what the work going on is (filled in by tickLive, in place), or what it came to.
 const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr || ''}><span class="amk"><i></i></span><span class="alv"></span><span class="atm"></span>${attr ? CHEV : ''}</${attr ? 'button' : 'div'}>`;
+// The same row under its words, while something runs: opened, each of those, what it printed so far, and its command
+// (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
+function doingRow(t) {
+  const D = T.doing, l = runningOf(t), open = D.open;
+  if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; return `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; }
+  return `<div class="sgroup now${open ? ' gopen' : ''}"><div class="ahd">${liveRow(`data-doing="" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} what’s running"`)}</div>${open ? `<div class="sbox">${l.map((x) => {
+    const on = D.on.has(x.key), g = D.got[x.key];
+    let b = '';
+    if (on) {
+      b = '<div class="sdet">';
+      if (!g) b += '<span class="ui-spinner sm"></span>';
+      else if (g.did) b += g.did.length ? `<ol class="sdid">${g.did.map((y) => `<li>${esc(y)}</li>`).join('')}</ol>` : '<div class="slab">It’s starting.</div>';
+      else b += (g.out ? `<div class="sout" data-end="${esc(x.key)}">${g.cut ? '…\n' : ''}${esc(tildes(g.out))}</div>` : '<div class="slab">Nothing printed yet.</div>')
+        + (D.cmds.has(x.key) ? `<div class="slab">Command</div><div class="scmd">${esc(tildes(g.cmd))}</div>` : '')
+        + (g.cmd ? `<div class="sfoot"><button class="ui-button quiet sm" data-dcmd="${esc(x.key)}">${D.cmds.has(x.key) ? 'Hide' : 'Show'} the command</button></div>` : '');
+      b += '</div>';
+    }
+    return `<div class="srow${on ? ' open' : ''}"><button class="srb" data-doing="${esc(x.key)}" aria-expanded="${on}"><span class="amk on"><i></i></span><span class="stx">${esc(x.text)}</span><span class="sgist">${esc(x.sub || '')}</span><span class="atm" data-took="${x.since}">${x.since ? lasting(Date.now() - x.since) : ''}</span>${CHEV}</button>${b}</div>`;
+  }).join('')}</div>` : ''}</div>`;
+}
+// What's open there, asked for again: only while it shows.
+async function doingLoad() {
+  const D = T.doing, id = T.id;
+  if (D.busy || !D.open || !D.on.size || !T.task || document.hidden) return;
+  D.busy = true;
+  let news = false;
+  for (const { key } of runningOf(T.task).filter((x) => D.on.has(x.key))) {
+    const g = await call('task-doing', { id, one: key }).catch(() => null);
+    if (g && JSON.stringify(g) !== JSON.stringify(D.got[key])) { D.got[key] = g; news = true; }
+  }
+  D.busy = false;
+  if (!news) return;
+  // What's read at its end stays there as more comes.
+  const ends = new Set([...document.querySelectorAll('[data-end]')].filter((e) => e.scrollHeight - e.scrollTop - e.clientHeight > 30).map((e) => e.dataset.end)), was = Object.fromEntries([...document.querySelectorAll('[data-end]')].map((e) => [e.dataset.end, e.scrollTop]));
+  renderTask();
+  for (const e of document.querySelectorAll('[data-end]')) e.scrollTop = ends.has(e.dataset.end) ? was[e.dataset.end] : e.scrollHeight;
+}
+setInterval(doingLoad, 2000);
 // A subagent the agent started: one card with what it did (its steps, folded into a line) and, open,
 // each step and its answer. While it works, the card shows what it's doing now.
 const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
@@ -775,7 +804,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
+    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy && t.left && t.left.stops ? 'A message stops what’s running' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
@@ -1092,7 +1121,7 @@ function renderTask() {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
     h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
   } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
-  else if (t.status === 'running' && !T.liveAt) { h += `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; T.liveAt = 'end'; }
+  else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
@@ -1399,6 +1428,16 @@ document.addEventListener('click', async (e) => {
     foldStep(b, `[data-grp="${g}"], .act[data-exp="${g}"]`, on);
     return;
   }
+  if ((b = el('[data-doing]'))) {
+    const k = b.dataset.doing, D = T.doing, on = k ? !D.on.has(k) : !D.open;
+    if (!k) { D.open = on; const l = runningOf(T.task); if (on && l.length === 1) D.on.add(l[0].key); } else if (on) D.on.add(k); else D.on.delete(k);
+    foldStep(b, `[data-doing="${k}"]`, on);
+    // It's the last thing there: what opened shows whole, not behind the message box.
+    if (on) { const sc = $('scroller'); T.atEnd = true; sc.scrollTop = sc.scrollHeight; }
+    doingLoad();
+    return;
+  }
+  if ((b = el('[data-dcmd]'))) { const k = b.dataset.dcmd, D = T.doing; if (D.cmds.has(k)) D.cmds.delete(k); else D.cmds.add(k); foldStep(b, `[data-dcmd="${k}"]`, false); return; }
   if ((b = el('[data-scmd]'))) { const i = Number(b.dataset.scmd); if (T.cmds.has(i)) T.cmds.delete(i); else T.cmds.add(i); foldStep(b, `[data-scmd="${i}"]`, false); return; }
   if ((b = el('[data-scopy]'))) {
     const s = T.task.steps[Number(b.dataset.scopy)], f = s && /^(?:read|edit|write) ([\s\S]+)$/.exec(s.cmd);
@@ -1630,12 +1669,13 @@ api.on('changefocus', (m) => {
 });
 // What the agent is doing right now, and for how long: so a long step (writing a whole page)
 // doesn't look stuck. The line ticks every second.
-api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (!m.live) T.liveIdle = Date.now(); tickLive(); } });
+api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
 setInterval(tickLive, 1000);
 // "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.
 setInterval(() => { if (T.task) renderTask(); }, 30000);
 function tickLive() {
   if (!T.task || T.task.status !== 'running') return;
+  for (const e of document.querySelectorAll('[data-took]')) { const a = Number(e.dataset.took); if (a) e.textContent = lasting(Date.now() - a); }
   const row = document.querySelector('.act.live');
   if (!row) return;
   const now = nowText(T.task), tx = row.querySelector('.alv'), tm = row.querySelector('.atm');
@@ -1652,6 +1692,7 @@ function tickLive() {
     mk.classList.toggle('in', !!mark);
     if (had && mark && !still()) mk.firstChild.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
   }
+  row.classList.toggle('over', !!now.over); // its turn is over: a ring, as it only waits
   if (tm.textContent !== (wait > 0 ? '' : now.time)) tm.textContent = wait > 0 ? '' : now.time;
   if (had === text) return;
   tx.textContent = text;

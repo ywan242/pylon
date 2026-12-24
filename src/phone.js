@@ -30,16 +30,8 @@ const things = (t, l) => (l || []).map((x) => {
   return { kind: x.kind, name: now.title, sub: [THING[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : ''].filter(Boolean).join(' · '), pic: !!x.pic };
 });
 
-// What an agent at work is doing, in a few words, and since when.
-function nowOf(t) {
-  if (t.status !== 'running') return null;
-  for (let i = t.steps.length - 1; i >= 0 && i > t.steps.length - 60; i--) {
-    const s = t.steps[i];
-    if (s.kind === 'cmd' && !s.sub && s.state === 'run') return { text: STEPS.ing(STEPS.describe(s.cmd, s.out, s.desc).text), since: s.at || 0 };
-  }
-  const L = t.live;
-  return L ? { text: String(L.label || 'Working').replace(/…$/, ''), since: L.since || 0 } : { text: 'Working', since: 0 };
-}
+// What an agent at work is doing, in a few words, and since when. look: it can be opened (doing).
+const nowOf = (t) => { const n = STEPS.nowOf(t); return n && Object.assign(n, { look: true }); };
 // Its last words, as a row of the list says them.
 function lineOf(t) {
   const now = nowOf(t);
@@ -143,7 +135,7 @@ function cardOf(t, mac) {
 }
 function talkOf(t, want, mac) {
   const l = itemsOf(t, want);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })), runs: runsOf(t, l.items) }, l);
 }
@@ -159,6 +151,19 @@ function homeOf(rows, spaces, mac) {
     return { name: w.name, rows: out };
   }).filter((g) => g.rows.length);
   return { mac, needs, groups };
+}
+
+/* ---------- What runs now, opened ---------- */
+// t: a task, with what it left running (left) and leftOut(id): what one of those printed. → what the row
+// opens; one: a key of runningOf, all of it. What's gone by now: null.
+function doingOf(t, one) {
+  const all = STEPS.runningOf(t);
+  if (!one) return { now: STEPS.nowOf(t), list: all.map(({ key, text, since, sub }) => ({ key, text, since, sub: sub || '', tail: key[0] === 'b' ? tail(t.leftOut(key.slice(1)), 3) : '' })), before: STEPS.beforeOf(t, 3) };
+  const x = all.find((y) => y.key === one);
+  if (!x) return null;
+  if (x.kind === 'helper') return { text: x.text, since: x.since, did: t.steps.filter((s) => s.sub === x.id && x.id && (s.kind === 'cmd' || s.kind === 'text')).slice(-60).map((s) => (s.kind === 'text' ? cut(STEPS.gist(s.text).first, 200) : STEPS.describe(s.cmd || '', s.out, s.desc).text)) };
+  const b = one[0] === 'b' ? t.left.list.find((y) => 'b' + y.id === one) : t.steps[Number(one.slice(1))], out = one[0] === 'b' ? t.leftOut(b.id) : '';
+  return { text: x.text, since: x.since, out: out.slice(-OUT_MAX), cut: out.length > OUT_MAX, cmd: cut(b.cmd, 20000) };
 }
 
 /* ---------- Each phone ---------- */
@@ -222,6 +227,7 @@ class Phones extends EventEmitter {
       return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
     }));
     l.handle('run', did((a) => this.run(may(a.id), a)));
+    l.handle('doing', did((a) => { const t = may(a.id), one = String(a.one || ''); return doingOf(t, one) || { gone: true }; }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
@@ -327,4 +333,4 @@ class Phones extends EventEmitter {
     return true;
   }
 }
-module.exports = { Phones, homeOf, talkOf, itemsOf, cardOf, lineOf };
+module.exports = { Phones, doingOf, homeOf, talkOf, itemsOf, cardOf, lineOf };

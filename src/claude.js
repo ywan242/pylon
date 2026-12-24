@@ -197,7 +197,7 @@ class Runner extends Base {
     if (this.halted()) return;
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.began(proc);
-    this.bg = []; this.ended = this.said = null; this.spent = 0;
+    this.bg = []; this.bgOf = new Map(); this.cmds = new Map(); this.ended = this.said = null; this.spent = 0;
     let buf = '', err = '', gotResult = false;
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
@@ -211,12 +211,13 @@ class Runner extends Base {
         try { ev = JSON.parse(lineText); } catch (e) { continue; }
         if (ev.type === 'result') gotResult = true;
         this.onEvent(ev);
+        this.bgSay();
       }
     });
     proc.stderr.on('data', (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
     proc.on('error', (e) => { err += e.message; });
     proc.on('close', (code) => {
-      this.proc = null;
+      this.proc = null; this.bgSay();
       // What its last turn said is the end only now: it may have gone on after it by itself, when
       // something in the background finished. Said sooner, the conversation would show Done while it works.
       // (Stopped while it waited for something of its own: that won't come, so it's Stopped, not Done.)
@@ -286,11 +287,14 @@ class Runner extends Base {
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
-        else if (c.type === 'tool_use') this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' });
+        else if (c.type === 'tool_use') { if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
         if (c.type !== 'tool_result') continue;
+        // A command left running in the background: where Claude Code writes what it prints.
+        const to = ev.tool_use_result;
+        if (to && to.backgroundTaskId) this.bgAdd(to.backgroundTaskId, { tool: c.tool_use_id, file: String(to.backgroundOutputPath || '') });
         if (this.planMade && this.planMade.has(c.tool_use_id)) {
           // TaskCreate's answer names the new item's id: "Task #3 created…".
           const m = /#(\S+?)\b/.exec(JSON.stringify(c.content || ''));
@@ -312,6 +316,8 @@ class Runner extends Base {
       this.emit('item', { kind: 'bg-end', id: ev.tool_use_id, failed: /fail|error|kill|stop/i.test(String(ev.status || '')), summary: String(ev.summary || '') });
     } else if (ev.type === 'system' && ev.subtype === 'background_tasks_changed') {
       this.bg = Array.isArray(ev.tasks) ? ev.tasks : [];
+    } else if (ev.type === 'system' && ev.subtype === 'task_started' && ev.task_id) {
+      if (ev.tool_use_id) this.bgAdd(ev.task_id, { tool: ev.tool_use_id });
     } else if (ev.type === 'result') {
       // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
       // turn error_during_execution. It isn't a failure; the close says Stopped.
@@ -324,6 +330,18 @@ class Runner extends Base {
       if (this.idle) this.emit('idle');
     }
   }
+  bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }
+  // What it left running in the background: { over: its turn is over, stops: a message stops them (queueNow),
+  // list: [{ id, tool: the call that started it, helper, cmd, desc, since, file: what it prints }] }, or null.
+  get left() {
+    if (!this.proc || !this.bg.length) return null;
+    return { over: !!this.ended, stops: this.idle, list: this.bg.map((x) => {
+      const b = this.bgOf.get(x.task_id) || {}, c = this.cmds.get(b.tool) || {};
+      return { id: String(x.task_id), tool: b.tool || '', helper: x.task_type !== 'local_bash', cmd: c.cmd || '', desc: c.desc || String(x.description || '').slice(0, 140), since: x.start_time || 0, file: b.file || '' };
+    }) };
+  }
+  // Told ('left') when that changes.
+  bgSay() { const s = JSON.stringify(this.left); if (s !== (this.bgWas || 'null')) { this.bgWas = s; this.emit('left'); } }
   // Its turn is over, and it's there only for commands of its own in the background to end (not for
   // subagents: their work would be lost). A message needn't wait for those.
   get idle() { return !!(this.proc && this.ended && this.bg.length && this.bg.every((x) => x.task_type === 'local_bash')); }

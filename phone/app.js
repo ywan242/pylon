@@ -5,7 +5,7 @@
 // being written, and messages that wait to go. scripts/build-phone.js makes relay/phone/app.js of it.
 const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
-const { gist, isLong, loose, shells } = require('../ui/pages/steps.js');
+const { gist, isLong, loose, shells, lasting } = require('../ui/pages/steps.js');
 const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
 const { talker } = require('./voice.js');
 
@@ -46,7 +46,6 @@ const mac = () => (S.dev && S.dev.name) || 'your Mac';
 const now = () => Date.now() - S.skew; // the Mac's clock
 const agoOf = (at) => { const m = Math.max(0, now() - at) / 60000; return m < 1 ? 'now' : m < 60 ? `${Math.floor(m)} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`; };
 const timeOf = (at) => { if (!at) return ''; const d = new Date(at + S.skew), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`; };
-const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 let dropT = 0;
 // A word over the page, for a moment (or until drop('')).
 function drop(text, o) {
@@ -409,7 +408,8 @@ function drawTail() {
   if (S.page !== 'talk' || !S.talk) return;
   const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
   let h = '';
-  if (t.now) h += `<div class="act"><span class="dot"></span><span>${esc(t.now.text)}</span><i data-since="${t.now.since || ''}"></i></div>`;
+  // Tapped, it shows what runs (a Mac with an older Pylon can't say).
+  if (t.now) { const w = `<span class="dot${t.now.over ? ' bg' : ''}"></span><span>${esc(t.now.text)}</span><i data-since="${t.now.since || ''}"></i>`; h += t.now.look ? `<button class="act" data-do="doing">${w}${I.right}</button>` : `<div class="act">${w}</div>`; }
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
@@ -428,10 +428,74 @@ function drawTail() {
   ticks(); drawSend(); fillPics();
 }
 function ticks() {
-  for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? clock(ms) : ''; }
+  for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? lasting(ms) : ''; }
   for (const i of app.querySelectorAll('[data-run]')) i.textContent = span(now() - Number(i.dataset.run));
 }
 setInterval(() => { if (!document.hidden) { ticks(); for (const i of app.querySelectorAll('[data-ago]')) i.textContent = agoOf(Number(i.dataset.ago)); } }, 1000);
+
+/* What runs now: the row tapped */
+const rowTime = (x) => `<time data-since="${x.since || ''}"></time>`;
+function doingHtml(x) {
+  const n = x.now, l = x.list, one = l[0] && l[0].sub ? 'helper' : '';
+  const was = x.before.length ? `<div class="bef">Before that</div>${x.before.map((b) => `<div class="rwas">${b.bad ? I.x(16) : I.tick(16)}<span>${esc(b.text)}${b.bad ? '<em>failed</em>' : ''}</span><time>${esc(timeOf(b.at))}</time></div>`).join('')}` : '';
+  if (!l.length) {
+    const s = n && n.since ? Math.max(1, Math.round((now() - n.since) / 1000)) : 0;
+    const [h, p] = !n ? ['All done', 'Nothing is running.'] : n.text === 'Starting' ? ['Just started', 'Its first step shows here.'] : [n.text, `${s ? `For ${s < 60 ? `${s} second${s > 1 ? 's' : ''}` : lasting(now() - n.since)}. ` : ''}Nothing else is running.`];
+    return `<h3>${esc(h)}</h3><p class="none">${esc(p)}</p>${was}`;
+  }
+  return `<h3>${n && n.over ? 'Still running' : one && l.every((y) => y.sub) ? `${l.length === 1 ? '1 helper' : `${l.length} helpers`} at work` : 'Running now'}</h3>`
+    + l.map((y) => `<button class="rnow" data-doing="${esc(y.key)}"><span class="dot"></span><b>${esc(y.text)}</b>${rowTime(y)}${I.right}<small>${esc(y.sub || (y.since ? `Since ${timeOf(y.since)}` : ''))}</small>${y.tail ? `<pre>${esc(y.tail)}</pre>` : ''}</button>`).join('') + was;
+}
+// It keeps up while it's open.
+async function running() {
+  const id = at();
+  if (!S.up) { drop(`Not connected to ${mac()}.`); return; }
+  let s = null;
+  const go1 = async () => {
+    let x = null;
+    try { x = await call('doing', { id }); } catch (e) { if (!s) { drop(S.up ? e.message : `Not connected to ${mac()}.`); return; } }
+    if (at() !== id || (s && !s.isConnected) || S.see) return;
+    if (x) {
+      const h = doingHtml(x);
+      if (!s) { upSheet(`<div class="dgs">${h}</div>`); s = $('.sh'); s.was = h; } else if (s.was !== h) { s.was = h; const b = s.querySelector('.dgs'), y = b.scrollTop; b.innerHTML = h; b.scrollTop = y; }
+      ticks();
+    }
+    setTimeout(go1, 2000);
+  };
+  go1();
+}
+// One of them: all it printed, then the command; a helper: what it did.
+function openDoing(key) {
+  const V = S.see = { doing: key, end: true };
+  app.append(el(`<div class="see" role="dialog" aria-label="What’s running"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b></b><small></small></span></div><div class="lk"><div class="pt2"><span class="spin"></span></div></div></div>`));
+  // At what it printed last, the command (which may be long) under it: it stays there as more comes, not when read elsewhere.
+  const lk = $('.see .lk'), last = () => Math.max(0, lk.querySelector('.pt2').offsetHeight - lk.clientHeight + 90);
+  lk.addEventListener('scroll', () => { V.end = Math.abs(lk.scrollTop - last()) < 60; }, { passive: true });
+  const id = at();
+  const load = async () => {
+    let x = null;
+    try { x = await call('doing', { id, one: key }); } catch (e) { if (!V.x) $('.see .pt2').textContent = S.up ? e.message : `Not connected to ${mac()}. It shows once it’s back.`; }
+    if (S.see !== V) return;
+    if (x && x.gone) {
+      if (!V.x) { $('.see .tb b').textContent = 'It has ended'; $('.see .pt2').textContent = 'What came of it is in the conversation.'; } else $('.see small').textContent = 'It has ended';
+      return;
+    }
+    if (x) {
+      const h = JSON.stringify(x);
+      if (!V.x) { $('.see .tb b').textContent = x.text; $('.see small').innerHTML = `${rowTime(x)}${x.since ? `, since ${esc(timeOf(x.since))}` : ''}`; }
+      if (V.x !== h) {
+        V.x = h;
+        const out = x.did ? x.did.join('\n\n') : x.out;
+        const follow = V.end, top = lk.scrollTop;
+        lk.innerHTML = `<div class="pt2${x.did ? ' words' : ''}"><span>${x.cut ? '…\n' : ''}${esc(out || (x.did ? 'It’s starting.' : 'Nothing printed yet.'))}</span></div>${x.cmd ? `<div class="cmdat"><h4>The command</h4><pre>${esc(x.cmd)}</pre></div>` : ''}`;
+        lk.scrollTop = follow ? last() : top;
+      }
+      ticks();
+    }
+    setTimeout(load, 2000);
+  };
+  load();
+}
 
 /* The card that asks */
 function drawCard() {
@@ -491,7 +555,7 @@ function grow() { const t = $('#text'); t.style.height = '44px'; t.style.height 
 function drawSend() {
   if (S.page !== 'talk' || !S.talk) return;
   const t = S.talk, c = t.card, has = !!(draft().trim() || (S.files[t.id] || []).length), stop = !has && t.status === 'running' && t.working, b = $('.snd');
-  $('#text').placeholder = c && c.k !== 'run' && !c.run ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
+  $('#text').placeholder = c && c.k !== 'run' && !c.run ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
   $('.mc').hidden = has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
@@ -646,9 +710,10 @@ function closeSee() { deaf(); const b = $('.see'); if (b) b.remove(); S.see = nu
 function drawSee() {
   const x = history.state && history.state.see;
   if (!x) { closeSee(); return; }
-  if (S.see && (x.site ? S.see.site : x.out ? S.see.out === x.out : S.see.x.key === x.key && S.see.x.to === x.to)) return;
+  if (S.see && (x.site ? S.see.site : x.out ? S.see.out === x.out : x.doing ? S.see.doing === x.doing : S.see.x && S.see.x.key === x.key && S.see.x.to === x.to)) return;
   closeSee();
   if (x.site) { openSite(); return; }
+  if (x.doing) { openDoing(x.doing); return; }
   if (x.out) { if (cardAt(x.out).r) openOut(x.out); return; }
   S.see = { x, part: 0, want: 0, n: 0 };
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
@@ -941,11 +1006,15 @@ function sheet(sure) {
   closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
     : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+  upSheet(body);
+}
+function upSheet(body) {
+  closeSheet();
   app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
   // It goes with a swipe down.
-  const s = $('.sh'); let y0 = 0, y = 0;
-  s.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; y = 0; }, { passive: true });
-  s.addEventListener('touchmove', (e) => { y = Math.max(0, e.touches[0].clientY - y0); s.style.transform = `translateY(${y}px)`; }, { passive: true });
+  const s = $('.sh'); let y0 = 0, y = 0, in1 = 0; // (down in a long list first scrolls that)
+  s.addEventListener('touchstart', (e) => { const b = e.target.closest('.dgs'); in1 = b ? b.scrollTop : 0; y0 = e.touches[0].clientY; y = 0; }, { passive: true });
+  s.addEventListener('touchmove', (e) => { y = in1 > 0 ? 0 : Math.max(0, e.touches[0].clientY - y0); s.style.transform = `translateY(${y}px)`; }, { passive: true });
   s.addEventListener('touchend', () => { if (y > 60) closeSheet(); else s.style.transform = ''; });
 }
 
@@ -955,7 +1024,7 @@ const DO = {
   try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
-  back: () => history.back(), mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
+  back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
@@ -979,6 +1048,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-rgo]'))) { runDo(b.dataset.rgo, 'start'); return; }
   if ((b = q('[data-rstop]'))) { const { r } = cardAt(b.dataset.rstop); if (r) { b.disabled = true; runDo(b.dataset.rstop, r.force ? 'force' : 'stop').finally(() => { b.disabled = false; }); } return; }
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }
+  if ((b = q('[data-doing]'))) { history.pushState({ talk: at(), see: { doing: b.dataset.doing } }, '', location.href); moved(); return; }
   if ((b = q('[data-rout]'))) { history.pushState({ talk: at(), see: { out: b.dataset.rout } }, '', location.href); moved(); return; }
   if ((b = q('[data-rcopy]'))) { const [k, n] = b.dataset.rcopy.split(':'), x = S.talk.items.find((y) => y.k === k); navigator.clipboard.writeText(shells(x.text)[Number(n)].shown).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => drop('Couldn’t copy it.')); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
