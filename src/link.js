@@ -55,10 +55,12 @@ function open(key, n, s) {
 
 /* ---------- The relay ---------- */
 const QUIET_MS = 50000; // it says something every 20 s
-const ANSWER_MS = 8000; // it answers at once, with our own first note: a request that gets nothing went out over a dead connection
+// It answers at once, with our own first note; a request over a dead connection never gets one, and is given up. After a
+// sleep soon (4 s), then after twice as long each time, so a slow line gets there too (Room.slow: how many times).
+const ANSWER_MS = 4000;
 // A place on the relay both listen at. 'note' (what the other sent), 'up', 'down', 'gone' (not there).
 class Room extends EventEmitter {
-  constructor(base, id) { super(); this.base = String(base).replace(/\/+$/, ''); this.id = id; this.me = b64u(rand(6)); this.ended = false; this.up = false; }
+  constructor(base, id) { super(); this.base = String(base).replace(/\/+$/, ''); this.id = id; this.me = b64u(rand(6)); this.ended = false; this.up = false; this.slow = 2; }
   url(what) { return `${this.base}/v1/s/${this.id}${what || ''}`; }
   // Made by the home; the other side only comes to it. False: somebody has it already.
   async make(owner) {
@@ -78,10 +80,10 @@ class Room extends EventEmitter {
   async listen() {
     for (this.tries = 0; !this.ended;) {
       const stop = this.stop = new AbortController();
-      let quiet = null, knock = null;
-      const alive = (ms) => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), ms || QUIET_MS); };
+      let quiet = null, knock = null, late = false;
+      const alive = (ms) => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => { late = !!ms; stop.abort(); }, ms || QUIET_MS); };
       try {
-        alive(this.tries ? ANSWER_MS : ANSWER_MS / 2); // (the first try after a sleep is the one likeliest to be dead)
+        alive(Math.min(ANSWER_MS * 2 ** this.slow, QUIET_MS));
         // The relay's answer starts with the first note passed on: one of our own brings it at once.
         const t0 = Date.now();
         const tap = () => { knock = setTimeout(() => { this.post({ t: 'here' }).catch(() => {}); tap(); }, Date.now() - t0 < 1000 ? 60 : 1500); };
@@ -90,7 +92,7 @@ class Room extends EventEmitter {
         clearTimeout(knock);
         if (r.status === 410) { this.emit('gone'); throw new Error('gone'); }
         if (!r.ok) throw new Error(String(r.status));
-        this.tries = 0;
+        this.tries = 0; this.slow = 1;
         alive();
         this.set(true);
         const dec = new TextDecoder();
@@ -113,13 +115,14 @@ class Room extends EventEmitter {
         }
       } catch (e) { /* tried again */ }
       clearTimeout(quiet); clearTimeout(knock);
+      if (late) this.slow++;
       this.set(false);
       if (!this.ended && !this.rush) await new Promise((r) => { this.hurry = r; setTimeout(r, Math.min(500 * 2 ** this.tries++, 15000)); });
       this.rush = false; this.hurry = null;
     }
   }
   // Tried again at once, and often again from here on. hard: also what's open or being asked now, which may be dead.
-  soon(hard) { this.tries = 0; if (this.hurry) { this.hurry(); return; } if (hard && this.stop) { this.rush = true; this.stop.abort(); } }
+  soon(hard) { this.tries = 0; if (hard) this.slow = 0; if (this.hurry) { this.hurry(); return; } if (hard && this.stop) { this.rush = true; this.stop.abort(); } }
   end() { this.ended = true; if (this.stop) this.stop.abort(); this.removeAllListeners(); }
 }
 
@@ -539,11 +542,19 @@ class Link extends EventEmitter {
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
   }
   failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }
-  // Tried again at once, not at its next turn.
-  now(hard) { this.trying = null; this.room.soon(hard); this.beat(); }
+  // Tried again at once, not at its next turn. hard: what's open may be dead, and is cut; ask: only when it doesn't
+  // answer, as calls under way would be lost with it.
+  now(hard, ask) {
+    this.trying = null;
+    const t = Date.now(), asks = hard && ask && this.isOpen && this.room.up;
+    if (hard) clearTimeout(this.askT);
+    this.room.soon(hard && !asks);
+    if (asks) { this.had(); this.askT = setTimeout(() => { if (!this.ended && this.room.up && this.room.last < t) this.room.soon(true); }, 2500); }
+    this.beat();
+  }
   lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.failCalls('The connection was lost.'); this.emit('lost'); }
   // The home disconnects this device for good: its place on the relay goes too.
-  end(owner) { this.ended = true; clearInterval(this.tick); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
+  end(owner) { this.ended = true; clearInterval(this.tick); clearTimeout(this.askT); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
 }
 
 // What pages and Pylon say to each other may hold bytes (a pasted picture): kept through JSON.

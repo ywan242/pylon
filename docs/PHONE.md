@@ -108,7 +108,7 @@ comes from the relay: whoever could change its files there could change what the
 An iPhone stops the page in its sleep, and may wake it before the network works, over connections that died without a
 word, or without saying that it's back. So `wake` in `phone/app.js` runs when the page shows, when the network is said to be
 back, and when its own clock stood still; it cuts off what's open, tries at once and often again (`Room.soon` in
-`src/link.js`), and a request to the relay that gets no answer in 4 seconds (then 8) is given up. What it says of the
+`src/link.js`), and a request to the relay that gets no answer in 4 seconds is given up, the next after twice as long. When only the network changed and it's still connected, it asks first, so calls under way aren't lost. What it says of the
 network is as it is at that moment. If the relay still isn't reached after 20 seconds though it answers a plain request, the page
 loads itself again: not while something would be lost (`inUse`), and at most every five minutes.
 

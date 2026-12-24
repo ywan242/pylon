@@ -1142,7 +1142,7 @@ for (const k of ['touchstart', 'pointerdown']) app.addEventListener(k, () => { t
 app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = 0; }, true);
 // What's written, and not kept on this phone (it's full): only this page has it.
 const unkept = () => S.out.some((m) => !m.gone && !m.safe) || JSON.stringify(kept('pylon-drafts') || {}) !== JSON.stringify(S.drafts);
-const busyNow = () => voice.V.state !== 'off' || Date.now() - picking < 5 * 60000 || unkept() || adding > 0 || !!S.pumping || !!S.busy || !!S.running || Object.values(S.files).some((l) => l.length);
+const busyNow = () => voice.V.state !== 'off' || ['play', 'wait'].includes(heard.state) || Date.now() - picking < 5 * 60000 || unkept() || adding > 0 || !!S.pumping || !!S.busy || !!S.running || Object.values(S.files).some((l) => l.length);
 const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || busyNow() || S.picked.size > 0 || !!S.see || !!$('.sh, .view')
   || (S.page === 'talk' && (!S.end || (S.talk && S.talk.card && S.talk.card.k === 'code')));
 async function newest() {
@@ -1167,17 +1167,16 @@ setInterval(() => { if (!document.hidden) drawNew(); }, 5000);
 
 // Back in front: what was open may have died in the phone's sleep without a word.
 let hid = 0, ticked = Date.now(), wasOn = navigator.onLine, backT = 0;
-function wake(hard) {
+function wake(hard, ask) {
   if (!S.link) return;
   ticked = Date.now(); wasOn = navigator.onLine;
-  S.link.now(hard);
-  if (S.up) return;
-  if (lostSaid) sayLost(); else if (S.page === 'far') draw(); // what it says of the network is as it is now
+  S.link.now(hard, ask);
+  if (!S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); } // what it says of the network is as it is now
   // Not even the relay after a while, though it answers a plain question: this page is stuck, and a new one isn't.
   clearTimeout(backT);
   const t = Date.now();
   backT = setTimeout(async () => {
-    if (S.up || document.hidden || !S.link || S.link.room.up || inUse() || Date.now() - (brief('pylon-anew') || 0) < 5 * 60000) return;
+    if (S.up || S.gone || document.hidden || !S.link || S.link.room.up || inUse() || Date.now() - (brief('pylon-anew') || 0) < 5 * 60000) return;
     const ok = await fetch('/phone/version', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
     if (ok && !S.up && !S.link.room.up && !document.hidden && touched < t && !inUse()) { brief('pylon-anew', Date.now()); anew(); }
   }, 20000);
@@ -1187,7 +1186,7 @@ setInterval(() => {
   const gap = Date.now() - ticked, on = navigator.onLine;
   ticked = Date.now();
   if (document.hidden) return;
-  if (gap > 8000 || (on && !wasOn)) wake(true); else if (on !== wasOn && !S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); }
+  if (gap > 8000) wake(true); else if (on && !wasOn) wake(true, true); else if (on !== wasOn && !S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); }
   wasOn = on;
 }, 2000);
 window.addEventListener('pageshow', (e) => { if (e.persisted) wake(true); });
@@ -1199,7 +1198,7 @@ document.addEventListener('visibilitychange', () => {
   if (S.up) { look(); pump(); }
   cameBack();
 });
-window.addEventListener('online', () => wake(true));
+window.addEventListener('online', () => wake(true, true));
 window.addEventListener('offline', () => { if (S.met) lost(); else draw(); });
 window.addEventListener('popstate', () => { if (S.dev) moved(); });
 
