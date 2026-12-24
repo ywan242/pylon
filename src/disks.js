@@ -15,8 +15,16 @@ function externalOf(said) {
   if (!own.size) return []; // which is this Mac's own isn't known
   return all.filter((x) => x.disk && !own.has(x.disk) && /^\/Volumes\/[^/]+$/.test(x.at) && x.how.includes('local') && !x.how.includes('read-only')).map((x) => x.at);
 }
-const isBackup = (d) => ['Backups.backupdb', 'backup_manifest.plist', '.com.apple.timemachine.supported'].some((n) => fs.existsSync(path.join(d, n)));
+// A backup's own files; one that may not be looked for counts as there.
+const there = (f) => { try { fs.lstatSync(f); return true; } catch (e) { return e.code !== 'ENOENT'; } };
+const isBackup = (d) => ['Backups.backupdb', 'backup_manifest.plist', '.com.apple.timemachine.supported'].some((n) => there(path.join(d, n)));
+// Looked for once for as long as the same disks are there: a sleeping one takes seconds to answer.
+// (A disk with [ ] in its name can't be written: Claude Code reads those as a pattern.)
+let was = '', found = [];
 function external() {
-  try { return externalOf(execFileSync('/sbin/mount', { encoding: 'utf8', timeout: 2000 })).filter((d) => !isBackup(d)); } catch (e) { return []; }
+  let said;
+  try { said = execFileSync('/sbin/mount', { encoding: 'utf8', timeout: 2000 }); } catch (e) { return []; }
+  if (said !== was) { found = externalOf(said).filter((d) => !isBackup(d)); was = said; }
+  return found.slice();
 }
 module.exports = { external, externalOf };
