@@ -483,7 +483,8 @@ function openDoing(key) {
     if (x) {
       const h = JSON.stringify(x);
       if (!V.x) { $('.see .tb b').textContent = x.text; $('.see small').innerHTML = `${rowTime(x)}${x.since ? `, since ${esc(timeOf(x.since))}` : ''}`; }
-      if (V.x !== h) {
+      const sel = getSelection(), picked = !sel.isCollapsed && lk.contains(sel.anchorNode); // (text selected there stays so)
+      if (V.x !== h && !picked) {
         V.x = h;
         const out = x.did ? x.did.join('\n\n') : x.out;
         const follow = V.end, top = lk.scrollTop;
@@ -709,7 +710,7 @@ function deaf() { if (hearing) removeEventListener('message', hearing); hearing 
 function closeSee() { deaf(); const b = $('.see'); if (b) b.remove(); S.see = null; }
 function drawSee() {
   const x = history.state && history.state.see;
-  if (!x) { closeSee(); return; }
+  if (!x) { const from = S.see && S.see.doing; closeSee(); if (from) running(); return; } // (back from one that runs: to all of them)
   if (S.see && (x.site ? S.see.site : x.out ? S.see.out === x.out : x.doing ? S.see.doing === x.doing : S.see.x && S.see.x.key === x.key && S.see.x.to === x.to)) return;
   closeSee();
   if (x.site) { openSite(); return; }

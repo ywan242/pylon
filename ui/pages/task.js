@@ -652,6 +652,8 @@ function doingRow(t) {
 async function doingLoad() {
   const D = T.doing, id = T.id;
   if (D.busy || !D.open || !D.on.size || !T.task || document.hidden) return;
+  const sel = getSelection(), n = !sel.isCollapsed && sel.anchorNode;
+  if (n && (n.closest ? n : n.parentElement).closest('[data-end]')) return; // text selected there, to copy: it stays
   D.busy = true;
   let news = false;
   for (const { key } of runningOf(T.task).filter((x) => D.on.has(x.key))) {
