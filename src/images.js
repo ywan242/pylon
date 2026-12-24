@@ -152,7 +152,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
           const dest = await save(r.file, out);
           return { file: dest, with: k, name: SOURCES[k].name, ms: Date.now() - started };
         }
-        tried.push(`${SOURCES[k].name}: ${MAKER.why(r.out) || 'No picture came back. Say it another way.'}`);
+        tried.push(`${SOURCES[k].name}: ${MAKER.why(MAKER.answerOf(r.out), r.out) || 'No picture came back. Say it another way.'}`);
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
       if (o.signal && o.signal.aborted) break;
     }

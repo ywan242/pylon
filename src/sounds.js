@@ -75,15 +75,15 @@ function setUp({ findCodex, codexAuth, liveModel }) {
     return new Promise((resolve) => {
       const got = { sounds: new Map(), said: '', error: '', asked: false };
       let p, buf = '', err = '', hard = null;
-      try { const m = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(m.cmd, m.args, { cwd: dir, env: m.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { got.error = e.message; resolve(got); return; }
+      try { const m = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(m.cmd, m.args, { cwd: dir, env: m.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { got.printed = e.message; resolve(got); return; }
       const end = () => { p.kill('SIGTERM'); hard = hard || setTimeout(() => p.kill('SIGKILL'), 5000); };
       const timer = setTimeout(() => { got.error = 'Not done after 10 minutes.'; end(); }, 600000);
       if (signal) { if (signal.aborted) end(); signal.addEventListener('abort', end); }
       p.stderr.setEncoding('utf8'); p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
       p.stdout.setEncoding('utf8');
       p.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { read(buf.slice(0, n), got); buf = buf.slice(n + 1); } });
-      const done = (code) => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); if (code && !got.said && !got.error) got.error = err; resolve(got); };
-      p.on('error', (e) => { got.error = e.message; done(); });
+      const done = () => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); got.printed = got.printed || err; resolve(got); };
+      p.on('error', (e) => { got.printed = e.message; done(); });
       p.on('close', done);
     });
   }
@@ -101,7 +101,7 @@ function setUp({ findCodex, codexAuth, liveModel }) {
       try { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.accessSync(path.dirname(out), fs.constants.W_OK); } catch (e) { throw new Error(`Couldn’t save it at ${out}.`); }
       const got = await run(c, await liveModel(c).catch(() => ''), ask(what, o), dir, o.signal);
       if (o.signal && o.signal.aborted) throw new Error('Stopped.');
-      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${MAKER.why(got.error) || MAKER.why(got.said) || (!got.asked ? 'It needs a paid ChatGPT plan and a recent Codex. If you have both, say the sound another way (for spoken words, use --say).' : 'Say it another way: no singing, no real person’s voice, no artist’s style.')}`);
+      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${MAKER.why([got.error, got.said].filter(Boolean).join('\n'), got.printed) || (!got.asked ? 'It needs a paid ChatGPT plan and a recent Codex. If you have both, say the sound another way (for spoken words, use --say).' : 'Say it another way: no singing, no real person’s voice, no artist’s style.')}`);
       const ext = path.extname(out).toLowerCase(), stem = out.slice(0, -ext.length), files = [];
       let silent = 0;
       for (const x of [...got.sounds.values()].slice(0, o.takes)) {

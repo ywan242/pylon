@@ -13,20 +13,21 @@ const quote = (p) => JSON.stringify(String(p));
 // What a program needs beside itself: its node_modules' parent, all of a version manager's folder (its bin only points into
 // it), or the folder it's in when that's a program's own (~/.something/…). Else just the file: ~/Downloads isn't opened for it.
 const MANAGERS = /^\.(volta|asdf|nvm|fnm|nodenv|proto|bun)$/;
+const OTHERS = ['.local/share/mise', '.local/share/pnpm', 'Library/pnpm'];
 function beside(file) {
   const f = real(file), home = real(os.homedir()), out = [`(literal ${quote(file)})`, `(literal ${quote(f)})`], add = (d) => out.push(`(subpath ${quote(d)})`);
   for (const p of new Set([file, f])) {
     const parts = path.relative(home, p).split(path.sep), i = p.indexOf('/node_modules/');
     if (parts[0] === '..') continue; // (not in the user's folders: open as it is)
     if (MANAGERS.test(parts[0])) add(path.join(home, parts[0]));
-    else if (parts.slice(0, 3).join('/') === '.local/share/mise') add(path.join(home, '.local/share/mise'));
+    else if (OTHERS.some((d) => p.startsWith(path.join(home, d) + path.sep))) add(path.join(home, OTHERS.find((d) => p.startsWith(path.join(home, d) + path.sep))));
     else if (i > 0) add(path.join(p.slice(0, i), 'node_modules'));
     else if (p === f && parts[0][0] === '.' && parts.length > 2 && !['.local', '.config', '.ssh'].includes(parts[0])) add(path.dirname(p));
     else if (p === f && parts[0] === '.local' && parts[1] === 'share' && parts.length > 4) add(path.dirname(p));
   }
   return out;
 }
-const HERE = ['/Users', '/Volumes', '/private/tmp', '/private/var/folders']; // the user's folders, other disks, and temporary files (Pylon's SSH keys, others' work)
+const HERE = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders']; // the user's folders, other disks, and temporary files (Pylon's SSH keys, others' work)
 // Only itself (and node, when it's a script), own (its settings and sign-in) and dir, the folder it works in. past: what's
 // in own from earlier runs: closed.
 function rules(c, dir, own, past) {
@@ -69,15 +70,28 @@ function agy(c, dir, o) {
     [agyHome(), path.join(os.homedir(), 'Library', 'Keychains')], inside(agyPics()));
 }
 
-// Why it wasn't made, in our words, told from what it said.
-function why(text) {
-  const t = String(text || '');
-  if (/usage limit|rate.?limit|quota|too many requests|\b429\b/i.test(t)) return 'The plan’s limit is reached for now. Try again later.';
+// What it answered, of all it printed (JSON lines): its last words and any error. '' when it gave no answer.
+function answerOf(out) {
+  let said = '', error = '';
+  for (const line of String(out || '').split('\n')) {
+    let e; try { e = JSON.parse(line); } catch (x) { continue; }
+    if (!e || typeof e !== 'object') continue;
+    if (e.type === 'item.completed' && e.item && e.item.type === 'agent_message') said = e.item.text || said;
+    if (e.type === 'error' || e.type === 'turn.failed') error = e.message || (e.error && e.error.message) || error;
+    if (e.event === 'result' && e.result) { said = e.result.response || said; error = typeof e.result.error === 'string' ? e.result.error : (e.result.error && e.result.error.message) || error; }
+  }
+  return [error, said].filter(Boolean).join('\n');
+}
+// Why it wasn't made, in our words: told from what it answered, or, when it gave no answer, from what else it printed.
+function why(answer, printed) {
+  const t = String(answer || printed || '');
+  if (/usage limit|rate.?limit|limit (was |is |has been )?reached|quota|resource.?exhausted|too many requests|\b429\b/i.test(t)) return 'The plan’s limit is reached for now. Try again later.';
   if (/not (signed|logged) in|unauthori[sz]ed|\b401\b|sign in again|log ?in again/i.test(t)) return 'It needs signing in again, in Settings › Agents.';
-  if (/ENOENT|EACCES|EPERM|not permitted|spawn |cannot execute|command not found|cannot find module/i.test(t)) return 'It didn’t start.';
+  if (/^Not done after \d+ minutes/m.test(t)) return 'It took too long. Try again.';
   if (/too old for this/.test(t)) return 'Antigravity is too old for this: update it (agy update).';
-  if (/network|connection|timed? ?out|stream disconnected|\b50[234]\b/i.test(t)) return 'It couldn’t be reached. Try again.';
-  if (/polic|blocked|refus|not allowed|can.t help|copyright|safety/i.test(t)) return 'It was turned down: ask for something else.';
+  if (!answer) return /ENOENT|EACCES|EPERM|not permitted|spawn |cannot execute|command not found|cannot find module/i.test(t) ? 'It didn’t start.' : /could not resolve|connection (refused|reset|failed)|stream disconnected|timed out/i.test(t) ? 'It couldn’t be reached. Try again.' : '';
+  if (/connection (refused|reset|failed|error|lost)|network error|timed? ?out|stream disconnected|\b50[234]\b/i.test(t)) return 'It couldn’t be reached. Try again.';
+  if (/polic(y|ies)|blocked|refus|not allowed|denied|can.t help|cannot|can.t|copyright|safety/i.test(t)) return 'It was turned down: ask for something else.';
   return '';
 }
-module.exports = { codex, codexHome, agy, agyPics, shut, rules, why };
+module.exports = { codex, codexHome, agy, agyPics, shut, rules, why, answerOf };
