@@ -258,7 +258,9 @@ const kbOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024
 // (click: open). Right-click either: Show in Finder, and Pin for an agent's.
 const baseOf = (n) => String(n).split('/').pop();
 // Its sounds: played here (sounds.js), until the user goes to another page or talks to Pylon.
-const heard = soundPlayer({ load: async (k) => { const x = T.cards[k] && (T.cards[k].sound || T.cards[k]); return x ? x.url : ''; } });
+const soundAt = {}; // where each can be asked for: played before its shape is known, too
+const soundUrl = (k) => { const x = T.cards[k] && (T.cards[k].sound || T.cards[k]); return x && x.url ? x.url : soundAt[k] ? call(...soundAt[k]) : ''; };
+const heard = soundPlayer({ load: (k) => soundUrl(k) });
 api.on('quiet', () => heard.stop());
 document.addEventListener('keydown', (e) => { if (heard.keys(e)) e.stopPropagation(); }, true);
 function outFiles(files, kb) {
@@ -267,7 +269,8 @@ function outFiles(files, kb) {
   const rest = files.filter((f) => !IS_IMG.test(f.name) && !IS_SOUND.test(f.name));
   const sound = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
-    return soundRow(k, f.name, cardGet(k, 'task-file', { id: T.id, name: f.name, act: 'sound' }), { attrs: `data-file="${esc(f.name)}"`, open: `data-file="${esc(f.name)}" data-fact="open"` });
+    soundAt[k] = ['task-file', { id: T.id, name: f.name, act: 'hear' }];
+    return soundRow(k, f.name, cardGet(k, 'task-file', { id: T.id, name: f.name, act: 'sound' }), { attrs: `data-file="${esc(f.name)}"`, open: `data-file="${esc(f.name)}" data-fact="open"`, full: twins(heard.map((x) => x.name), f.name) });
   };
   const pic = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
@@ -322,7 +325,9 @@ const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}" ${c.
 function thingsHtml(m, key, all) {
   // Its sounds as rows of their own, over the cards; one that's gone is a card that says so.
   const file = (p) => IS_SOUND.test(p) && cardGet('file:' + p, 'attach-card', p) !== null;
-  const heard = soundBox((m.files || []).filter(file).map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"` })));
+  const own = (m.files || []).filter(file);
+  for (const p of own) soundAt[`file:${p}`] = ['attach-hear', p];
+  const heard = soundBox(own.map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"`, full: twins(own, p) })));
   const l = cardsOf(Object.assign({}, m, { files: (m.files || []).filter((p) => !file(p)) }));
   if (!l.length) return heard;
   const few = !all && l.length > 3 && !T.allCards.has(key);

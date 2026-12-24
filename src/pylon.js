@@ -370,8 +370,9 @@ Each takes about a minute and counts against their plan: make what the task need
                                              Up to 180 seconds. --takes: that many versions to choose
                                              from. Saved in your task folder (or --out). Say what
                                              makes the sound, how near it is, and how it ends. No
-                                             singing, no one's own voice, no artist's style. You
-                                             can't hear it: tell the user so, and pyl show it
+                                             singing, no one's own voice, no artist's style; spoken
+                                             words only with --say. You can't hear it: tell the
+                                             user so, and pyl show it
   pyl sound status                           whether it's ready`,
 
   tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Tools).

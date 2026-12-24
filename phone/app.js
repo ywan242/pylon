@@ -6,7 +6,7 @@
 const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
 const { gist, isLong, loose, shells } = require('../ui/pages/steps.js');
-const { soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
+const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
 const { talker } = require('./voice.js');
 
 const app = document.getElementById('app');
@@ -268,7 +268,8 @@ const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:
 const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<button class="fl" data-see="${esc(k)}:${n}:file">${I.file}<span>${esc(f.name)}</span></button>`);
 const thingHtml = (x, k, n) => `<button class="thing" data-see="${esc(k)}:${n}:thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>${I.right}</button>`;
 // Its sounds, a row each in one box; how long each is, and its shape, come after (fillSounds).
-const heardOf = (x) => soundBox((x.files || []).map((f, n) => (f.aud ? soundRow(`${x.k}:${n}:file`, f.name, S.auds.get(`${at()}:${x.k}:${n}:file`), { open: `data-see="${esc(x.k)}:${n}:file" data-name="${esc(f.name)}"` }) : '')).filter(Boolean));
+const heardRow = (x, n) => { const f = x.files[n]; return soundRow(`${x.k}:${n}:file`, f.name, S.auds.get(`${at()}:${x.k}:${n}:file`), { open: `data-see="${esc(x.k)}:${n}:file" data-name="${esc(f.name)}"`, full: twins(x.files.filter((y) => y.aud).map((y) => y.name), f.name) }); };
+const heardOf = (x) => soundBox((x.files || []).map((f, n) => (f.aud ? heardRow(x, n) : '')).filter(Boolean));
 function things(x) {
   if (!(x.things || []).length && !(x.files || []).length) return '';
   const some = (is) => (x.files || []).map((f, n) => (!f.aud && is(f) ? fileHtml(f, x.k, n) : '')).join(''), cards = (x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('');
@@ -596,19 +597,24 @@ function fillPics() {
     pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
 }
+async function tune(id, k) {
+  const [a, n, what] = k.split(':'), parts = [];
+  let type = '';
+  for (let from = 0, size = 1; from < size;) {
+    const p = await call('sound', { id: id.slice(0, id.length - k.length - 1), at: a, n: Number(n), what, from }), d = Uint8Array.from(atob(p.d), (c) => c.charCodeAt(0));
+    size = p.size; type = p.type; from += d.length; parts.push(d);
+    if (!d.length) break;
+  }
+  return URL.createObjectURL(new Blob(parts, { type }));
+}
 // Sounds: played here from a small copy the Mac makes, brought piece by piece at the first tap.
-const heard = soundPlayer({ tap: true, failed: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`), load: async (k) => {
+const heard = soundPlayer({ tap: true, failed: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`), load: (k) => {
   const id = `${at()}:${k}`;
   if (!S.tunes.has(id)) {
-    const [a, n, what] = k.split(':'), parts = [];
-    let type = '';
-    for (let from = 0, size = 1; from < size;) {
-      const p = await call('sound', { id: id.slice(0, id.length - k.length - 1), at: a, n: Number(n), what, from }), d = Uint8Array.from(atob(p.d), (c) => c.charCodeAt(0));
-      size = p.size; type = p.type; from += d.length; parts.push(d);
-      if (!d.length) break;
-    }
-    S.tunes.set(id, URL.createObjectURL(new Blob(parts, { type })));
-    if (S.tunes.size > 12) { const [old, url] = S.tunes.entries().next().value; URL.revokeObjectURL(url); S.tunes.delete(old); }
+    const p = tune(id, k);
+    S.tunes.set(id, p); // one download, however often it's tapped
+    p.catch(() => S.tunes.delete(id));
+    if (S.tunes.size > 12) { const [old, was] = S.tunes.entries().next().value; S.tunes.delete(old); was.then((u) => URL.revokeObjectURL(u), () => {}); }
   }
   return S.tunes.get(id);
 } });
@@ -620,7 +626,7 @@ function fillSounds() {
     call('sound', { id: at(), at: a, n: Number(n), what, from: -1 }).then((x) => {
       S.auds.set(id, x);
       const now = [...app.querySelectorAll('.aud')].find((y) => y.dataset.aud === k), item = S.talk && S.talk.items.find((y) => y.k === a);
-      if (now && item && id === `${at()}:${k}`) { const f = item.files[n], b = el(heardOf({ k: a, files: item.files.map((y, i) => (i === Number(n) ? f : {})) })).querySelector('.aud'); b.dataset.on = '1'; now.replaceWith(b); heard.paint(); }
+      if (now && item && id === `${at()}:${k}`) { const b = el(heardRow(item, Number(n))); b.dataset.on = '1'; now.replaceWith(b); heard.paint(); }
     }).catch(() => { delete row.dataset.on; });
   }
   heard.paint();

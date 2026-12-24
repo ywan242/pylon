@@ -7,6 +7,7 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const MAKER = require('./maker');
 
 const SOURCES = {
   openai: { name: 'OpenAI', via: 'Codex', agent: 'codex', sign: 'ChatGPT' },
@@ -49,7 +50,7 @@ function run(cmd, args, o) {
     if (sig && sig.aborted) { resolve({ code: -1, out: 'Stopped.' }); return; }
     try { p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, out: e.message }); return; }
     let session = '';
-    const take = (d) => { out += d; if (!session) session = (/session id: ([0-9a-f-]{20,})/i.exec(out) || [])[1] || ''; out = out.slice(-20000); };
+    const take = (d) => { out += d; if (!session) session = (/"thread_id":"([0-9a-f-]{20,})"/i.exec(out) || [])[1] || ''; out = out.slice(-20000); };
     for (const s of [p.stdout, p.stderr]) { s.setEncoding('utf8'); s.on('data', take); }
     const end = () => { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } if (!hard) hard = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 5000); };
     const ms = o.ms || 4 * 60 * 1000;
@@ -90,24 +91,23 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   async function viaCodex(prompt, o, dir) {
     const c = await findCodex();
     const model = await liveModel(c).catch(() => '');
-    const args = ['exec', '--skip-git-repo-check', '-s', 'workspace-write', '-C', dir, '-c', 'model_reasoning_effort="low"'];
-    if (model) args.push('-m', model);
-    // -i takes several pictures: -- ends them, or the prompt is read as another.
-    if (o.like) args.push('-i', o.like, '--');
-    args.push(ask(prompt, o, 'Save it in the current folder as image.png.'));
     const started = Date.now();
-    const r = await run(c.path, args, { cwd: dir, env: c.env, signal: o.signal });
+    let cmd, args;
+    try { [cmd, args] = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
+    const r = await run(cmd, args, { cwd: dir, env: c.env, signal: o.signal });
     // Its own conversation's folder, so two pictures made at the same time don't get swapped.
-    const kept = path.join(os.homedir(), '.codex', 'generated_images'), own = r.session && path.join(kept, r.session);
-    const got = newPics(dir, started, 1).concat(own && fs.existsSync(own) ? newPics(own, started, 1) : newPics(kept, started, 2));
+    const own = r.session && path.join(MAKER.codexHome(c), 'generated_images', r.session);
+    const got = own && fs.existsSync(own) ? newPics(own, started, 1) : [];
     return { file: got[0] || '', out: r.out };
   }
   async function viaAgy(prompt, o, dir) {
     const g = await findAgy();
     const started = Date.now();
-    const r = await run(g.path, ['-p', ask(prompt, o, 'Save it as image.png in the current folder if you can.'), '--output-format', 'text'], { cwd: dir, env: g.env, signal: o.signal });
+    let cmd, args;
+    try { [cmd, args] = MAKER.shut(g, ['-p', ask(prompt, o, 'Save it as image.png in the current folder if you can.'), '--output-format', 'text'], dir, [path.join(os.homedir(), '.gemini'), path.join(os.homedir(), 'Library', 'Keychains')]); } catch (e) { return { file: '', out: e.message }; }
+    const r = await run(cmd, args, { cwd: dir, env: g.env, signal: o.signal });
     // It keeps what it makes in its own folder, and says where.
-    const said = (r.out.match(/\/[^\s)`'"]+\.(?:png|jpe?g|webp)/gi) || []).filter((p) => { try { return fs.statSync(p).mtimeMs >= started; } catch (e) { return false; } });
+    const said = (r.out.match(/\/[^\s)`'"]+\.(?:png|jpe?g|webp)/gi) || []).filter((p) => { try { const at = fs.realpathSync(p); return [dir, path.join(os.homedir(), '.gemini')].some((d) => at.startsWith(fs.realpathSync(d) + path.sep)) && fs.statSync(at).mtimeMs >= started; } catch (e) { return false; } });
     const got = said.concat(newPics(dir, started, 1), newPics(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'), started, 3));
     return { file: got[0] || '', out: r.out };
   }
@@ -135,7 +135,8 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   // Makes a picture and saves it at out. o: { size, like,
   // with: 'openai' | 'nanobanana', signal }. Tries the other source when the first fails.
   async function make(prompt, out, o) {
-    o = o || {};
+    o = Object.assign({}, o);
+    const like = o.like;
     prompt = String(prompt || '').trim().slice(0, 4000);
     if (!prompt) throw new Error('Say what the picture shows.');
     const order = await pick(o.with);
@@ -145,18 +146,19 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-image-'));
       try {
         const started = Date.now();
+        // The picture to start from, as a copy beside it: it can open no other file.
+        if (o.like) { const to = path.join(dir, 'reference' + path.extname(like).toLowerCase()); fs.copyFileSync(like, to); o.like = to; }
         const r = k === 'openai' ? await viaCodex(prompt, o, dir) : await viaAgy(prompt, o, dir);
         if (r.file) {
           const dest = await save(r.file, out);
           return { file: dest, with: k, name: SOURCES[k].name, ms: Date.now() - started };
         }
-        tried.push(`${SOURCES[k].name}: ${lastLine(r.out) || 'no picture came back'}`);
+        tried.push(`${SOURCES[k].name}: ${MAKER.why(r.out) || 'No picture came back. Say it another way.'}`);
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
       if (o.signal && o.signal.aborted) break;
     }
     throw new Error('Couldn’t make the picture. ' + tried.join(' · '));
   }
-  const lastLine = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => /error|limit|quota|not |can.t|unable|refus/i.test(l)).pop() || '';
 
   return { ready, make, pick };
 }

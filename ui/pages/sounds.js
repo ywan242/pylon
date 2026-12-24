@@ -13,9 +13,12 @@ const NO = 'Can’t be played here. Open the file instead.';
 const at = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
 const long = (s) => (s ? at(Math.max(1, Math.round(s))) : '');
 
-// One row. key: which sound; x: { seconds, bars } once known; o: { attrs: the row's, open: the file button's attributes }
+const stem = (f) => String(f).split('/').pop().replace(/\.[^.]+$/, '');
+// Two of one name in a box (ok.wav, ok.mp3): their endings tell them apart.
+const twins = (files, f) => files.filter((x) => stem(x) === stem(f)).length > 1;
+// One row. key: which sound; x: { seconds, bars } once known; o: { attrs: the row's, open: the file button's attributes, full: with its ending }
 function soundRow(key, file, x, o) {
-  const name = String(file).split('/').pop().replace(/\.[^.]+$/, ''), bars = x && x.bars && x.bars.length ? x.bars : FLAT;
+  const name = o.full ? String(file).split('/').pop() : stem(file), bars = x && x.bars && x.bars.length ? x.bars : FLAT;
   return `<div class="aud" data-aud="${X(key)}" data-s="${(x && x.seconds) || 0}" data-n="${X(name)}" ${o.attrs || ''}><button class="pl" aria-label="Play ${X(name)}">${PLAY}</button><span class="nm" title="${X(String(file).split('/').pop())}">${X(name)}</span>`
     + `<span class="wv" role="slider" tabindex="0" aria-label="Place in ${X(name)}" aria-valuemin="0" aria-valuemax="${Math.round((x && x.seconds) || 0)}" aria-valuenow="0">${bars.map((v) => `<i data-v="${Math.max(9, Math.round(v * 90))}"></i>`).join('')}</span>`
     + `<span class="tm">${long(x && x.seconds)}</span><span class="why">${NO}</span><button class="fi" ${o.open || ''} aria-label="Open the file" title="Open the file">${FILE}</button></div>`;
@@ -107,6 +110,6 @@ function soundPlayer(o) {
   }
   return { paint, click, keys, stop: () => { if (key) rest(); }, get key() { return key; }, get state() { return state; }, get time() { return place(); } };
 }
-if (typeof module !== 'undefined') module.exports = { IS_SOUND, soundRow, soundBox, soundPlayer };
-else Object.assign(window, { IS_SOUND, soundRow, soundBox, soundPlayer });
+if (typeof module !== 'undefined') module.exports = { IS_SOUND, twins, soundRow, soundBox, soundPlayer };
+else Object.assign(window, { IS_SOUND, twins, soundRow, soundBox, soundPlayer });
 }

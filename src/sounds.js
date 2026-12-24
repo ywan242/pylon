@@ -7,6 +7,7 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const MAKER = require('./maker');
 
 const LONGEST = 180, TAKES = 4, MOST = 116e6; // seconds in one sound; takes at once; bytes (the plugin's own limit)
 const clean = (s) => String(s || '').replace(/https?:\/\/\S+/g, '(link)').replace(/\s+/g, ' ').trim();
@@ -68,15 +69,13 @@ function setUp({ findCodex, codexAuth, liveModel }) {
     if (o.say && !o.seconds) o = Object.assign({}, o, { seconds: Math.min(LONGEST, Math.ceil(o.say.split(/\s+/).length / 2.3 + 1.5)) });
     const many = o.takes > 1 ? `Make ${o.takes} different takes of it, each with one call and a seed of its own.` : 'Make one take, with one call.';
     const say = o.say ? ` It is speech. The exact words, nothing added: ${JSON.stringify(o.say)}. Choose one fitting voice from the VoiceCaster library by its profile, without auditions, and use it with extend_audio for a single take; don't save a new voice. Give every transcript row a start and an end in seconds, the first at 0 and the last half a second before the sound ends; never "throughout" (it comes out silent).` : '';
-    return `Use $audiogen:generate-audio to make this sound: ${what}.${o.seconds ? ` It lasts ${o.seconds} seconds.` : ' Choose the length that fits it.'}${say} ${many} Wait until it's completed. Don't save, download, convert or check any file: the program that runs you takes it from the tool's result. Don't ask questions. Reply only "done", or in one plain sentence why it couldn't be made.`;
+    return `With the Sound app's tools (generate_audio; for speech extend_audio), make this sound: ${JSON.stringify(what)}.${o.seconds ? ` It lasts ${o.seconds} seconds.` : ' Choose the length that fits it.'}${say} ${many} Wait until it's completed. Don't save, download, convert or check any file: the program that runs you takes it from the tool's result. Don't ask questions. Reply only "done", or in one plain sentence why it couldn't be made.`;
   }
   function run(c, model, prompt, dir, signal) {
     return new Promise((resolve) => {
       const got = { sounds: new Map(), said: '', error: '', asked: false };
-      const args = ['exec', '--json', '--skip-git-repo-check', '-s', 'read-only', '-C', dir, '-c', 'model_reasoning_effort="low"'];
-      if (model) args.push('-m', model);
       let p, buf = '', hard = null;
-      try { p = spawn(c.path, args.concat(prompt), { cwd: dir, env: c.env, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { got.error = e.message; resolve(got); return; }
+      try { const [cmd, args] = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(cmd, args, { cwd: dir, env: c.env, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { got.error = e.message; resolve(got); return; }
       const end = () => { p.kill('SIGTERM'); hard = hard || setTimeout(() => p.kill('SIGKILL'), 5000); };
       const timer = setTimeout(() => { got.error = 'Not done after 10 minutes.'; end(); }, 600000);
       if (signal) { if (signal.aborted) end(); signal.addEventListener('abort', end); }
@@ -97,12 +96,13 @@ function setUp({ findCodex, codexAuth, liveModel }) {
     if (!r.signedIn) throw new Error(r.installed ? 'Sounds need Codex signed in with ChatGPT (Settings › Agents), on a paid plan.' : 'Sounds are made through Codex, which isn’t on this Mac: install it in Settings › Agents, and sign in with ChatGPT.');
     const c = await findCodex(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
     try {
+      // Somewhere it can be saved, before it's made and paid for.
+      try { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.accessSync(path.dirname(out), fs.constants.W_OK); } catch (e) { throw new Error(`Couldn’t save it at ${out}.`); }
       const got = await run(c, await liveModel(c).catch(() => ''), ask(what, o), dir, o.signal);
       if (o.signal && o.signal.aborted) throw new Error('Stopped.');
-      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${got.error || (!got.asked && !got.said ? 'Codex’s Sound plugin didn’t answer: it needs a paid ChatGPT plan and a recent Codex.' : got.said)}`.trim());
+      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${MAKER.why(got.error) || MAKER.why(got.said) || (!got.asked ? 'It needs a paid ChatGPT plan and a recent Codex. If you have both, say the sound another way (for spoken words, use --say).' : 'Say it another way: no singing, no real person’s voice, no artist’s style.')}`);
       const ext = path.extname(out).toLowerCase(), stem = out.slice(0, -ext.length), files = [];
       let silent = 0;
-      fs.mkdirSync(path.dirname(out), { recursive: true });
       for (const x of [...got.sounds.values()].slice(0, o.takes)) {
         const wav = path.join(dir, `${files.length}.wav`);
         await download(x, wav, o.signal);
@@ -110,8 +110,9 @@ function setUp({ findCodex, codexAuth, liveModel }) {
         if (o.say) louder(wav);
         let to = files.length ? `${stem}-${files.length + 1}${ext}` : out;
         for (let n = files.length + 2; files.length && fs.existsSync(to); n++) to = `${stem}-${n}${ext}`; // (never over another file)
-        if (ext === '.m4a') await new Promise((y, n) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '192000', wav, to], { timeout: 60000 }, (e) => (e ? n(new Error('Couldn’t save it as .m4a.')) : y())));
-        else fs.copyFileSync(wav, to);
+        let from = wav;
+        if (ext === '.m4a') { from = path.join(dir, `${files.length}.m4a`); await new Promise((y, n) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '192000', wav, from], { timeout: 60000 }, (e) => (e ? n(new Error('Couldn’t save it as .m4a.')) : y()))); }
+        try { fs.copyFileSync(from, to); } catch (e) { throw new Error(`Couldn’t save it at ${to}.`); }
         files.push({ file: to, seconds: Math.round(lengthOf(wav) * 10) / 10 });
       }
       if (!files.length) throw new Error('It came out silent, so nothing was saved. Try again, or say it another way.');

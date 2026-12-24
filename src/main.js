@@ -8578,6 +8578,7 @@ async function pageCommand(t, cmd, arg) {
       const own = IS_SOUND.test(f) && !staged(f) && attachedOf(f), sound = own ? await soundOf(f, own.id, own.name) : null;
       return { ...(sound ? { sound } : {}), pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
     }
+    case 'attach-hear': { const f = inAtt(a), own = f && !staged(f) && IS_SOUND.test(f) && attachedOf(f); return own ? rawUrl(own.id, own.name, f) : ''; }
     case 'thing-pic': return THINGS.pic(a);
     // A card of a design, a note or a sheet, clicked: the real one, beside the conversation it's in.
     case 'thing-open': {
@@ -8925,6 +8926,7 @@ async function pageCommand(t, cmd, arg) {
       if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
       // A picture it made, shown in the conversation: small for the grid, large when clicked.
       if (a.act === 'sound') return IS_SOUND.test(p) ? soundOf(p, a.id, a.name) : null;
+      if (a.act === 'hear') return IS_SOUND.test(p) ? rawUrl(a.id, a.name, p) : ''; // (at once: the shape of a long one takes a while)
       if (a.act === 'thumb' || a.act === 'full') return IMG_EXT.test(p) ? attachThumb(p, a.act === 'full' ? 2400 : 640) : '';
       // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
       if (a.act === 'export') {

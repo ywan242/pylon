@@ -24,4 +24,4 @@ function wrap(cmd, args, rules) {
   return [EXEC, ['-p', profile(rules), cmd, ...args]];
 }
 
-module.exports = { wrap, profile, available };
+module.exports = { wrap, profile, available, EXEC };
