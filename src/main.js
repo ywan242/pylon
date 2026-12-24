@@ -6,6 +6,7 @@ const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboa
 const path = require('path');
 const fs = require('fs');
 const KEEP = require('./keep');
+const DISKS = require('./disks');
 const COMMENTS = require('./comments');
 const GUARD = require('./guard');
 GUARD.install(fs); // no link leads Pylon into a closed place
@@ -4305,7 +4306,7 @@ function newRunner(agent, task) {
     'ListAgents', ...sourcesShut(im).flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`])];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
-  // sessions, and writes only in the task's workspace, the connection folders and temp; so any
+  // sessions, and writes only in the home folder, on external disks (those there as its turn begins) and temp; so any
   // ordinary command may run, not only the ones named above (those stay, should a Mac not sandbox:
   // then it doesn't run at all). pyl runs inside it too, and reaches Pylon by its socket only.
   // One rule for every agent: read and write anywhere (package caches, Downloads, other projects),
@@ -4318,7 +4319,7 @@ function newRunner(agent, task) {
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
-      filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(imp ? [real(im.src), real(im.gitDir()), real(im.base)] : [])] },
+      filesystem: { denyRead: closed, denyWrite: noWrite, allowWrite: [real(home), real(mine), real(cdir), real(dir), '/private/tmp', '/private/var/folders', real(os.tmpdir()), ...(agent === 'claude' ? DISKS.external() : []), ...(imp ? [real(im.src), real(im.gitDir()), real(im.base)] : [])] },
       // Local ports too: pyl run gives a script PYL_URL, a local address into Pylon.
       network: { allowedDomains: ['*'], allowLocalBinding: true, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
     permissions: { allow: ['WebFetch(domain:*)'] },
@@ -5773,8 +5774,9 @@ function runTaskNow(task, text, first, shown) {
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   let r = taskRunners.get(task.id);
   // What it may read and write is set as its runner is made, so a new one is made when that changed:
-  // Can change Pylon turned on or off, or a workspace made, renamed or moved since (closed to it only then).
-  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders()]);
+  // Can change Pylon turned on or off, a workspace made, renamed or moved since
+  // (closed to it only then), or an external disk plugged in or taken out.
+  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), task.agent === 'claude' ? DISKS.external() : []]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
