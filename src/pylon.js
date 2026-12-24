@@ -285,13 +285,13 @@ More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl agents [list | new | message …]        the user's agents: write to one, or suggest a new one
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
-  pyl hooks add "<when>" "<what to tell you>" an agent's own: a message to it on a schedule
-                                             or when something happens (pyl hooks help)
+  pyl hooks add "<when>" "<what to tell you>" an agent's own: messages by schedule or event (pyl hooks help)
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
   pyl look …                                 Pylon's look, when the user asks to change it (pyl look help)
   pyl tools [install | add …]                developer tools on this Mac (git, node, python…): what's here
   pyl image make | edit …                    make a picture, or change one (pyl image help)
+  pyl sound make …                           a sound: an effect, music, speech (pyl sound help)
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
@@ -359,6 +359,20 @@ Each takes tens of seconds and counts against their plan: make what the task nee
                                              format and path). Crops, resizes and exact colors are
                                              quicker in code
   pyl image status                           which makers are ready`,
+
+  sound: `pyl sound — sounds, made with the user's own ChatGPT sign-in, through Codex (a paid plan).
+Each takes about a minute and counts against their plan: make what the task needs, not drafts.
+
+  pyl sound make "<what you hear>" [--seconds <n>] [--say "<the exact words>"] [--takes <1-4>]
+                 [--out <file.wav | file.m4a>]
+                                             an effect, ambience, instrumental music, or with --say
+                                             spoken words (then the text says who speaks, and how).
+                                             Up to 180 seconds. --takes: that many versions to choose
+                                             from. Saved in your task folder (or --out). Say what
+                                             makes the sound, how near it is, and how it ends. No
+                                             singing, no one's own voice, no artist's style. You
+                                             can't hear it: tell the user so, and pyl show it
+  pyl sound status                           whether it's ready`,
 
   tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Tools).
 
@@ -4389,6 +4403,7 @@ function makePylon(o) {
       if (!c) return { out: noConn(name, ctx, '', 'pyl limit <conn> …'), code: 64 };
       return logged(() => limitCmd(c, rest, who, ctx), c.id);
     }
+    if (verb === 'sound') return logged(() => o.soundCmd ? o.soundCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'image' || verb === 'images') return logged(() => o.imageCmd ? o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'crew') return logged(() => o.crewCmd ? o.crewCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'skills' || verb === 'skill') return skillsCmd(argv.slice(1), ctx);

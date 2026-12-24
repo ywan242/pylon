@@ -37,10 +37,12 @@ const UPD = require('./updater');
 const CHROME = require('./chrome');
 const SETUP = require('./setup');
 const IMAGES = require('./images');
+const SOUNDS = require('./sounds');
 let updater = null;
 const SETTING_UP = require('./settingup');
 let settingUp = null; // src/settingup.js: who is setting up a connection, and how far it is
 let setup = null; // src/setup.js: developer tools and agents to install
+let sounds = null; // src/sounds.js: sounds, made through Codex
 let images = null; // src/images.js: pictures, made by the coding agents the person signed in to
 const { Notes } = require('./notes');
 const { mergeText } = require('./merge-text');
@@ -3909,6 +3911,7 @@ const TASK_SYSTEM = [
   'task\'s folder, and sends you its exit code and output in a new turn.',
   'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"`, and change one with `pyl image edit <picture> "<the change>"` (pyl image help):',
   'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
+  'For a sound (an effect, ambience, instrumental music, spoken words): `pyl sound make "<what you hear>"` (pyl sound help), from the user\'s own ChatGPT sign-in.',
   'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
   'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
   'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
@@ -9632,6 +9635,35 @@ async function imageCmd(argv, who, ctx) {
     return { out: `Made it with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; }
 }
+// pyl sound: a sound made with the person's own ChatGPT sign-in, through Codex (src/sounds.js).
+async function soundCmd(argv, who, ctx) {
+  const [sub, ...rest] = argv;
+  if (!sub || sub === 'help' || sub === '--help') return { out: AREA_HELP.sound, code: sub ? 0 : 64 };
+  if (sub === 'status') { const r = await sounds.ready(); return { out: r.signedIn ? 'Ready (OpenAI, through Codex; needs a paid ChatGPT plan).' : r.installed ? 'Codex needs signing in with ChatGPT.' : 'Needs Codex, signed in with ChatGPT.', code: 0 }; }
+  if (sub !== 'make') return { out: `No pyl sound ${sub}.\n\n${AREA_HELP.sound}`, code: 64 };
+  const o = {}, words = [];
+  for (let i = 0; i < rest.length; i++) {
+    const m = /^--(.+)$/.exec(rest[i]);
+    if (!m) { words.push(rest[i]); continue; }
+    if (!['seconds', 'say', 'takes', 'out'].includes(m[1])) return { out: `No option ${rest[i]}. There are --seconds, --say, --takes and --out.`, code: 64 };
+    if (rest[i + 1] === undefined) return { out: `${rest[i]} needs a value.`, code: 64 };
+    o[m[1]] = String(rest[++i]);
+  }
+  const what = words.join(' ').trim().slice(0, 4000);
+  if (!what) return { out: 'Say what one hears: pyl sound make "<what you hear>"', code: 64 };
+  const seconds = o.seconds === undefined ? 0 : Number(o.seconds), takes = o.takes === undefined ? 1 : Number(o.takes);
+  if (o.seconds !== undefined && !(seconds >= 0.5 && seconds <= SOUNDS.LONGEST)) return { out: `--seconds is 0.5 to ${SOUNDS.LONGEST}.`, code: 64 };
+  if (!Number.isInteger(takes) || takes < 1 || takes > SOUNDS.TAKES) return { out: `--takes is 1 to ${SOUNDS.TAKES}.`, code: 64 };
+  const task = ctx.task ? conns.task(ctx.task) : null, base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Sounds'));
+  let out = o.out ? path.resolve(base, o.out) : '';
+  if (out && !/\.(wav|m4a)$/i.test(out)) return { out: '--out ends in .wav or .m4a.', code: 64 };
+  if (!out) { const n = path.join(base, SOUNDS.nameOf(what)); out = `${n}.wav`; for (let i = 2; fs.existsSync(out); i++) out = `${n} ${i}.wav`; }
+  pylon.mayReach(out, ctx, true);
+  try {
+    const r = await sounds.make(what, out, { seconds: seconds ? Math.round(seconds * 10) / 10 : 0, say: (o.say || '').trim().slice(0, 3000), takes, signal: ctx.signal });
+    return { out: `Made in ${Math.round(r.ms / 1000)} s:\n${r.files.map((x) => `${x.file} (${x.seconds} s)`).join('\n')}${r.silent ? `\n${r.silent} came out silent and ${r.silent > 1 ? 'were' : 'was'} left out.` : ''}`, code: 0 };
+  } catch (e) { return { out: e.message, code: 1 }; }
+}
 // pyl image edit <picture> "<the change>": the same picture with only that changed, saved next to
 // it (<name>-edited.png) or over it (--in-place, kept in its own format so references still work).
 async function imageEdit(rest, flag, ctx) {
@@ -10205,7 +10237,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -10342,6 +10374,7 @@ async function start() {
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
+  sounds = SOUNDS.setUp({ findCodex, codexAuth, liveModel: codexLiveModel });
   images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });
   setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
     const l = setup.list();
