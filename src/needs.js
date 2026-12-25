@@ -15,15 +15,15 @@ function optsOf(q) {
 // Ones only its page can settle (steps marked on a site, a command in its terminal) are k 'open'.
 function cardsOf(w) {
   const out = [];
-  for (const s of w.signs) out.push({ q: s.id, k: 'signin', title: s.card.title || 'Sign in', watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
+  for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
   for (const a of w.asks) out.push(a.type === 'question'
-    ? { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '' })), multi: !!a.multi, ...(a.auto ? { auto: a.auto } : {}), at: a.at }
-    : { q: a.id, k: 'approve', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), at: a.at });
-  for (const k of w.keys) out.push({ q: k.id, k: 'key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
-  for (const p of w.pays) out.push({ q: p.id, k: 'pay', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
-  if (w.guide) { const g = w.guide, l = g.steps.filter((x, i) => !g.done[i]); out.push({ q: g.id, k: 'open', title: g.title || `Your turn on ${g.name}`, detail: l.join('\n'), go: 'Show the page' }); }
-  if (w.runAsk) out.push({ q: w.runAsk.id, k: 'open', title: w.runAsk.kind === 'password' ? 'A command asks for your password' : 'A command asks you something', detail: w.runAsk.kind === 'password' ? '' : w.runAsk.lines || '', mono: true, go: 'Open' });
-  if (!out.length && w.page) out.push({ q: 'needs', k: 'open', title: w.page, detail: '', go: 'Open' });
+    ? { q: a.id, k: 'question', what: 'an answer to a question', ...(a.told ? { told: a.told } : {}), title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '' })), multi: !!a.multi, ...(a.auto ? { auto: a.auto } : {}), at: a.at }
+    : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), at: a.at });
+  for (const k of w.keys) out.push({ q: k.id, k: 'key', what: 'a key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
+  for (const p of w.pays) out.push({ q: p.id, k: 'pay', what: 'a payment', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
+  if (w.guide) { const g = w.guide, l = g.steps.filter((x, i) => !g.done[i]); out.push({ q: g.id, k: 'open', what: 'the steps marked for them on a page', title: g.title || `Your turn on ${g.name}`, detail: l.join('\n'), go: 'Show the page' }); }
+  if (w.runAsk) out.push({ q: w.runAsk.id, k: 'open', what: 'an answer to a command in the terminal', title: w.runAsk.kind === 'password' ? 'A command asks for your password' : 'A command asks you something', detail: w.runAsk.kind === 'password' ? '' : w.runAsk.lines || '', mono: true, go: 'Open' });
+  if (!out.length && w.page) out.push({ q: 'needs', k: 'open', what: 'the page they are driving, handed back', title: w.page, detail: '', go: 'Open' });
   return out;
 }
 
@@ -48,25 +48,21 @@ function wordsOf(p, choice, values) {
   return b ? `You chose ${b.label}` : '';
 }
 
-// The agents a message names that have something waiting. text: its words; list: [{ id, name, near }]
-// (near: of the same workspace). The whole name, written as it's written: "Design" isn't in "Designs" or "design".
+// The agents a message names. text: its words; list: every agent, [{ id, name, near }] (near: of the same
+// workspace). The whole name, written as it's written: "Design" isn't in "Designs" or "design", nor in a
+// heading, code or a link. Two of one name: the near ones; neither near: nobody can tell, so none.
+// (Chinese, Japanese and Korean have no space around a name.)
+const EDGE = '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}])[\\p{L}\\p{N}_]';
 function named(text, list) {
-  const words = String(text || '').replace(/```[\s\S]*?```/g, ' ');
-  const at = new Map();
-  for (const a of list) {
-    const n = line(a.name);
-    if (!n) continue;
-    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}_])`, 'gu');
-    // Inside a longer agent's name it's that one that's meant ("Review" in "Shop Review").
-    const longer = list.filter((b) => b !== a && b.name.length > n.length && b.name.includes(n)).map((b) => b.name);
-    let s = words;
-    for (const l of longer) s = s.split(l).join(' '.repeat(l.length));
-    const m = re.exec(s);
-    if (m) at.set(a, m.index);
+  const words = String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/!?\[[^\]\n]*\]\([^)\n]*\)/g, ' ').replace(/^ {0,3}#{1,6} .*$/gm, ' ').replace(/https?:\/\/\S+/g, ' ');
+  const names = [...new Set(list.map((a) => line(a.name)).filter(Boolean))].sort((a, b) => b.length - a.length), at = new Map();
+  let s = words;
+  // The longest first, each taken out once found: inside a longer agent's name it's that one that's meant.
+  for (const n of names) {
+    const re = new RegExp(`(?<!${EDGE})${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?!${EDGE})`, 'gu');
+    s = s.replace(re, (m, ...r) => { const i = r.find((x) => typeof x === 'number'); if (!at.has(n)) at.set(n, i); return '\u0000'.repeat(m.length); });
   }
-  // Two of one name: the one near.
-  const l = [...at.keys()].filter((a) => a.near || ![...at.keys()].some((b) => b.near && b.name === a.name));
-  return l.sort((a, b) => at.get(a) - at.get(b)).map((a) => a.id);
+  return [...at.keys()].sort((a, b) => at.get(a) - at.get(b)).flatMap((n) => { const l = list.filter((a) => line(a.name) === n), near = l.filter((a) => a.near); return near.length ? near : l.length === 1 ? l : []; }).map((a) => a.id);
 }
 
 module.exports = { cardsOf, optsOf, wordsOf, named };

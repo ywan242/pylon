@@ -1433,6 +1433,7 @@ function makePylon(o) {
       else if (!gone) goneFor = 0;
     }
     if (guides.get(ctx.task) === G) guides.delete(ctx.task);
+    if (ctx.task && o.closed && ['done', 'said', 'went', 'closed'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'closed' ? 'You chose Not now' : 'You did it');
     if (ctx.onResume) ctx.onResume();
     const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${left[i] ? ': not touched (it was already filled in or ticked when the guide began). Check that it\'s as you wanted' : d[i] ? ' ✓' : ''}`).join('\n');
     // The frames' rings go now; the note (in the tab) finishes on its own.
@@ -3112,11 +3113,11 @@ function makePylon(o) {
     const me = ctx.task ? conns.task(ctx.task) : null;
     if (!sub || sub === 'list' || sub === 'ls') {
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
-      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && (!me || (t.ws || '') === (me.ws || '')) && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
-        const q = asking ? asking(t.id) : '', state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (q ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : '') : ''}`;
+        const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
         return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n'), code: 0 };

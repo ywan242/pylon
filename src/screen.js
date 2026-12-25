@@ -17,7 +17,10 @@ const read1 = (noFields) => `(() => {
   const MOST = ${MOST};
   const out = (text, where) => ({ text: String(text).slice(0, MOST), cut: String(text).length > MOST, where: where || '' });
   const line = (el) => String((el && el.textContent) || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+  // In a conversation, another agent's card (ui/pages/needs.js) is for the user only: read as if it weren't there.
+  const own1 = location.protocol === 'browser:', cards = own1 ? [...document.querySelectorAll('.needc, .needsaid')] : [];
   let a = document.activeElement;
+  if (a && own1 && a.closest('.needc')) return null;
   while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
   if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) {
     if (${!!noFields}) return null;
@@ -29,8 +32,10 @@ const read1 = (noFields) => `(() => {
       || /pass.?(word|wd|code|phrase)|passwd|\\bpwd|\\bpin\\d?\\b|card.?(num|no\\b|holder|code)|\\bcc.?(num|name|no\\b|exp|c?[cs]vc?)|credit.?card|debit.?card|\\bcv[cv]2?|\\bcsc\\b|security.?(code|number)|expir|\\bexp\\b|one.?time|\\botp|\\b2fa|\\bmfa|verification|\\b(auth|verify|sms|login|sign.?in|access|confirm(ation)?|backup|recovery|reset|device|email|phone|text).?code|passkey|token\\b|\\btoken|secret|api.?key|private.?key|\\bssn\\b|social.?security|\\biban|account.?num|routing/i.test(says);
     if (to > from && !shut) return out(a.value.slice(from, to), 'in a field' + (a.getAttribute('aria-label') || a.placeholder ? ' (' + (a.getAttribute('aria-label') || a.placeholder) + ')' : ''));
   }
-  const s = getSelection();
+  const s = getSelection(), was = cards.map((x) => x.style.display);
+  for (const x of cards) x.style.setProperty('display', 'none', 'important');
   const text = s && s.rangeCount && !s.isCollapsed ? s.toString() : '';
+  cards.forEach((x, i) => { x.style.display = was[i]; });
   if (text.trim()) {
     const r = s.getRangeAt(0), of = (n) => (n.nodeType === 1 ? n : n.parentElement);
     const x = of(r.startContainer), y = of(r.endContainer);

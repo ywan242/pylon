@@ -2652,7 +2652,7 @@ const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, co
    goes to the agent as a message. It changes nothing about the agent, which is done, or at work on
    something else: only its card is there, in Needs you always, on its own page while it's at rest. */
 const openOf = (task) => (conns.task(task) || {}).open || [];
-function keepAsk(task, q) { conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== q.id && x.ask !== q.ask).concat([{ id: q.id, ask: q.ask, options: q.options, multi: q.multi, from: q.from, at: Date.now() }]) }); }
+function keepAsk(task, q) { conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== q.id && x.ask !== q.ask).concat([{ id: q.id, ask: q.ask, options: q.options, multi: q.multi, from: q.from, at: Date.now(), ...(q.told ? { told: q.told } : {}) }]) }); }
 function dropAsk(task, id) {
   asks.drop(task, id);
   if (openOf(task).some((x) => x.id === id)) conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== id) });
@@ -2694,8 +2694,9 @@ function closed(task, id, kind, said) {
 function cardsNamed(task) {
   const at = task.steps.map((s) => s.kind === 'text' && !s.sub).lastIndexOf(true), s = task.steps[at];
   if (!s || s.at < (task.turnAt || 0)) return;
-  const l = needsList().filter((c) => c.task !== task.id), who = new Map(l.map((c) => [c.task, { id: c.task, name: c.name, near: wsOfTask(conns.task(c.task)) === wsOfTask(task) }]));
-  const ids = l.length ? NEEDS.named(s.text, [...who.values()]) : [];
+  const l = needsList().filter((c) => c.task !== task.id);
+  // (Every agent there is, not only those that wait: a name may be another one's.)
+  const ids = l.length ? NEEDS.named(s.text, conns.tasks.filter((x) => (x.kind === 'agent' || l.some((c) => c.task === x.id)) && phoneMay(x.id)).map((x) => ({ id: x.id, name: taskName(x), near: wsOfTask(x) === wsOfTask(task) }))) : [];
   const needs = ids.flatMap((id) => l.filter((c) => c.task === id)).slice(0, 4).map((c) => ({ task: c.task, q: c.q, k: c.k, name: c.name, at: Date.now() }));
   if (needs.length) conns.updateTask(task.id, { steps: task.steps.map((x, i) => (i === at ? Object.assign({}, x, { needs }) : x)) });
 }
@@ -2708,12 +2709,12 @@ function needsIn(task) {
     if (!l.length) continue;
     out[i] = l.map((n) => {
       seen.add(key(n));
-      const t = phoneMay(n.task), one = n.k === 'question' || n.k === 'approve', x = { task: n.task, name: t ? taskName(t) : n.name };
+      const t = phoneMay(n.task), one = n.k === 'question' || n.k === 'approve', x = { task: n.task, name: (t ? taskName(t) : n.name) + (t && wsOfTask(t) !== wsOfTask(task) ? ` in ${workspaces.of(wsOfTask(t)).name}` : '') };
       // (A sign-in, a key or a payment asked again is another card for the same thing.)
       const c = t && cardsWait(t).find((y) => (one ? y.q === n.q : y.k === n.k));
       if (c) return Object.assign(x, { card: c });
-      const was = ((t || conns.task(n.task) || {}).closed || []).filter((y) => (one ? y.id === n.q : y.kind === n.k && y.at >= n.at)).pop();
-      return Object.assign(x, { said: was ? was.said : 'No longer needed' });
+      const was = ((t || conns.task(n.task) || {}).closed || []).filter((y) => (one || n.k === 'open' ? y.id === n.q : y.kind === n.k && y.at >= n.at)).pop();
+      return Object.assign(x, { said: was ? was.said : n.k === 'open' ? 'It went on' : 'No longer needed' });
     });
   }
   return out;
@@ -2840,7 +2841,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep }) {
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
-      for (const x of asks.line(task)) if (x.left && x.ask === question) asks.drop(task, x.id); // asked again
+      for (const x of asks.line(task)) if (x.left && x.ask === question) { ask.told = x.told; asks.drop(task, x.id); } // asked again
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
       if (auto) {
@@ -5211,46 +5212,56 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
 // not while they have this task in front, whoever gave the job gets a message from it and tells them.
 // Only the user answers the card. One answered before the message was read is taken back.
 const STUCK_MS = 30000;
-const stuck = new Map(); // task id → { key: what it waits on, at: since when, told, to: whom }
-const over = new Map(); // task id → the names of those it was told of that no longer wait
-function overNote(id) { const l = over.get(id); over.delete(id); return l ? `[From Pylon: ${[...new Set(l)].join(' and ')} no longer wait${new Set(l).size > 1 ? '' : 's'} for the user. Don't send them there for it.]\n\n` : ''; }
+const stuck = new Map(); // a card (waitKey) → { id: whose, at: since when, told, to: whom }
+const over = new Map(); // task id → the agents it was told of whose card has gone since
+// Read as it's said: one that waits for something else by then isn't "no longer waiting".
+function overNote(id) {
+  const l = [...new Set(over.get(id) || [])].map((x) => conns.task(x)).filter((t) => t && !t.archived && !cardsWait(t).length).map(taskName);
+  over.delete(id);
+  return l.length ? `[From Pylon: ${l.join(' and ')} no longer wait${l.length > 1 ? '' : 's'} for the user. Don't send them there for it.]\n\n` : '';
+}
+// (A sign-in, a key or a payment asked again is the same wait.)
+const waitKey = (t, c) => `${t.id} ${['signin', 'key', 'pay'].includes(c.k) ? c.k : c.q}`;
 // What it waits on, for another task to read: in another workspace, only what kind of thing it is.
-function waitWords(t, away) {
-  const q = askShown(t.id) || asks.get(t.id), k = keyWaits.get(t.id), p = payWaits.get(t.id), g = signWaits.get(t.id);
-  const line = (...l) => l.filter(Boolean).join(': ').replace(/\?: /g, '? ').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const kind = g ? 'a sign-in' : q ? (q.type === 'question' ? 'an answer to a question' : 'an approval') : k ? 'a key' : p ? 'a payment'
-    : { 'sign-in': 'a sign-in', approval: 'an approval', question: 'an answer to a question', key: 'a key', manual: 'the page they are driving, handed back', guide: 'the steps marked for them on a page' }[t.waiting] || 'an answer';
-  const what = away ? '' : g ? line((g.card || {}).title) : q ? line(q.ask || q.title, q.type === 'question' ? '' : q.detail) : k ? line(k.title) : p ? line(p.title) : '';
-  return { kind, what, key: `${t.id} ${(g || q || k || p || {}).id || t.waiting || 'needs'}` };
+function waitWords(c, away) {
+  const what = away ? '' : [c.title, c.k === 'approve' ? c.detail : ''].filter(Boolean).join(': ').replace(/\?: /g, '? ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return { kind: c.what || 'an answer', what };
 }
 function tellStuck() {
-  const needs = new Map(conns.tasks.filter((t) => (t.status === 'needs' || asks.has(t.id)) && !t.archived).map((t) => [t.id, t]));
-  for (const [id, x] of stuck) {
-    const t = needs.get(id);
-    if (t && waitWords(t).key === x.key) continue;
-    stuck.delete(id);
+  const now = new Map();
+  for (const t of conns.tasks) {
+    if (t.archived || (t.status !== 'needs' && !asks.has(t.id))) continue;
+    const l = cardsWait(t);
+    // (A sign-in tried without them first has no card yet.)
+    for (const c of l.length || t.status !== 'needs' ? l : [{ q: '', k: 'signin', title: '', what: 'a sign-in' }]) now.set(waitKey(t, c), { t, c });
+  }
+  for (const [key, x] of stuck) {
+    if (now.has(key)) continue;
+    stuck.delete(key);
     // Told, and not read yet: taken back. Read: it hears it's over, before it sends the user there.
     if (x.told) for (const o of conns.tasks) {
-      if ((o.queue || []).some((m) => m.wait === x.key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== x.key) });
-      else if ((x.to || []).includes(o.id)) over.set(o.id, (over.get(o.id) || []).concat(taskName(conns.task(id) || { name: 'It' })));
+      if ((o.queue || []).some((m) => m.wait === key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== key) });
+      else if (x.to.includes(o.id)) over.set(o.id, (over.get(o.id) || []).concat(x.id));
     }
   }
-  for (const t of needs.values()) {
-    const x = stuck.get(t.id);
-    if (!x) { stuck.set(t.id, { key: waitWords(t).key, at: Date.now(), told: false }); continue; }
+  for (const [key, { t, c }] of now) {
+    const x = stuck.get(key);
+    // (One told of before Pylon restarted isn't told again.)
+    if (!x) { stuck.set(key, { id: t.id, at: Date.now(), told: !!c.told, to: c.told || [] }); continue; }
     if (x.told) continue;
     if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
     if (Date.now() - x.at < STUCK_MS) continue;
-    x.told = true; x.to = [];
-    for (const id of askers(t, (a) => (conns.task(a) || {}).parent || '')) {
-      const to = conns.task(id);
-      if (!to || to.archived) continue;
-      const from = fromOf(t), w = waitWords(t, wsOfTask(t) !== wsOfTask(to));
+    x.told = true;
+    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '').filter((id) => conns.task(id) && !conns.task(id).archived);
+    const q = asks.one(t.id, c.q);
+    if (q) q.told = x.to;
+    if (openOf(t.id).some((y) => y.id === c.q)) conns.updateTask(t.id, { open: openOf(t.id).map((y) => (y.id === c.q ? Object.assign({}, y, { told: x.to }) : y)) });
+    for (const id of x.to) {
+      const to = conns.task(id), from = fromOf(t), w = waitWords(c, wsOfTask(t) !== wsOfTask(to));
       const text = `Waiting for the user: ${w.what || w.kind}`;
       const full = `[From Pylon, not the user: “${from.name}” (${from.id}), on a job you gave it, waits for the user and can't go on until they answer.]\nIt needs ${w.kind}${w.what ? `: ${w.what}` : ''}\n\n[Tell the user now, in a line or two: that ${from.name} waits for them, for what, and what it holds up. Say its name just so: Pylon puts the card to answer right under your words. Don't send them anywhere to find it. When you can judge it, say what you would answer and why. Only the user answers it: don't do that step yourself or find a way around it. If this is part of a job another agent gave you, tell that one too. Then end your turn, or carry on with what doesn't depend on it.]`;
-      const m = Object.assign({ text, from, wait: x.key }, to.assistant ? { reach: reachFrom(t, to, true) } : {});
+      const m = Object.assign({ text, from, wait: key }, to.assistant ? { reach: reachFrom(t, to, true) } : {});
       trace('stuck ' + t.id, { waiting: t.waiting || '', told: id });
-      x.to.push(id);
       try {
         if ((taskRunners.get(id) || {}).busy) toQueue(id, Object.assign({ full }, m));
         else runTask(to, full, false, m);
@@ -5531,8 +5542,9 @@ function voiceSay(a) {
   // "Yes" to "Want the rest?" is for the voice, not the agent.
   if (voice && voice.meant(text)) return 'NOT SENT. The user wants the rest of the answer that was being read: use read_on.';
   const sent = () => { voiceSent = { id: t.id, text, at: now }; if (voice) voice.past(); };
-  const q = askShown(t.id), n = taskName(t);
-  const o = q && q.type === 'question' && (q.options || []).find((x) => x.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase());
+  const n = taskName(t), fits = (y) => y && y.type === 'question' && (y.options || []).find((x) => x.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase());
+  // (At work on something else, an old question isn't on show: only the very words of one of its answers, and more than a yes, are for it.)
+  const q = askShown(t.id) || (/\s/.test(text) && asks.line(t.id).find((y) => y.left && fits(y))) || null, o = fits(q);
   // (One left open earlier takes only one of its answers: other words are something new for the agent.)
   if (q && q.type === 'question' && (o || !q.left)) {
     sent();
@@ -5743,15 +5755,30 @@ async function screenCmd(argv, who, ctx) {
   const any = pages.some((p, i) => may[i] && p.sel);
   return { out: `${when}:\n${list.join('\n')}\n\n${any ? 'pyl screen selection [<n>] gives what’s selected. ' : ''}${may.includes('all') ? 'pyl screen --shot [<n>] takes a picture of the page.' : ''}`.trim(), code: 0 };
 }
+// Other agents' cards in a conversation are for the user: painted over in an agent's picture of it, where
+// they were before it was taken and after. (pyl screen selection leaves them out: screen.js.)
+const cardsAt = (t) => (!t.isInternal() ? Promise.resolve([]) : t.wc.executeJavaScript('[...document.querySelectorAll(".needc, .needsaid")].map((x) => { const r = x.getBoundingClientRect(); return [r.left / innerWidth, r.top / innerHeight, r.right / innerWidth, r.bottom / innerHeight]; })'));
+const GRAY = Buffer.from([0x80, 0x80, 0x80, 0xff]);
+function cover(img, spots) {
+  if (!spots.length) return img;
+  const one = nativeImage.createFromBuffer(img.toPNG()), { width: w, height: h } = one.getSize(), b = Buffer.from(one.toBitmap());
+  for (const [l, t, r, d] of spots) {
+    const x = Math.max(0, Math.floor(l * w) - 2), n = Math.min(w, Math.ceil(r * w) + 2) - x;
+    for (let y = Math.max(0, Math.floor(t * h) - 2); n > 0 && y < Math.min(h, Math.ceil(d * h) + 2); y++) b.fill(GRAY, (y * w + x) * 4, (y * w + x + n) * 4);
+  }
+  return nativeImage.createFromBitmap(b, { width: w, height: h });
+}
 // A page as it's drawn, at most 1600 wide; one that isn't on screen is drawn by the debugger.
 async function screenShot(t) {
   const none = () => nativeImage.createEmpty(), late = (p, ms) => Promise.race([p.catch(none), new Promise((r) => setTimeout(r, ms, none()))]);
+  const spots = await cardsAt(t);
   let img = await late(t.wc.capturePage(), 3000);
   if (img.isEmpty()) {
     const r = await Promise.race([Promise.resolve().then(() => t.cdp('Page.captureScreenshot', { format: 'png' })).catch(() => null), new Promise((r2) => setTimeout(r2, 8000, null))]);
     if (r && r.data) img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
   }
   if (img.isEmpty()) return null;
+  img = cover(img, spots.concat(await cardsAt(t)));
   if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'good' });
   return img.toPNG();
 }
@@ -10615,7 +10642,7 @@ async function start() {
   pylon = makePylon({
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
-    conns, vault, settings, approve, approveWhy, askUser, cancelAsk, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, cancelAsk, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, buildsPylon: (t) => buildsPylon(t), pylonAgent,

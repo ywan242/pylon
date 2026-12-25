@@ -34,6 +34,7 @@ function needCard(c, o) {
 const needsUnder = (l) => (l || []).map((n) => (n.card ? needCard(Object.assign({}, n.card, { task: n.task }), { from: n.name })
   : `<div class="did needsaid">${NTICK}<span class="dw"><b>${esc(n.name)}</b> · ${esc(n.said)}</span></div>`)).join('');
 
+const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {
   const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.qi .ql')].map((x) => x.textContent);
   if (v === 'go') { window.browser.invoke('open-task', id); return; }
@@ -65,7 +66,7 @@ document.addEventListener('click', (e) => {
   const box = e.target.closest('.needc'), b = box && e.target.closest('[data-nd], [data-ni]');
   if (!box) return;
   e.stopImmediatePropagation();
-  if (b) needDo(box, b.dataset.nd, b.dataset.ni === undefined ? undefined : Number(b.dataset.ni));
+  if (b && !needHeld(box)) needDo(box, b.dataset.nd, b.dataset.ni === undefined ? undefined : Number(b.dataset.ni));
 });
 document.addEventListener('submit', (e) => {
   const box = e.target.closest('.needc');

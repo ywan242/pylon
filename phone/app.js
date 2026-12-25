@@ -7,6 +7,7 @@ const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
 const { gist, isLong, loose, shells, lasting } = require('../ui/pages/steps.js');
 const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
+const { steady } = require('../ui/pages/steady.js');
 const { talker } = require('./voice.js');
 
 const app = document.getElementById('app');
@@ -446,11 +447,11 @@ async function outLoad(V) {
 }
 // The card of another agent, under the words that speak of it: answered here as in its own conversation.
 // (A key, a payment, a sign-in or a step on a page: there.) Over, it's a line in its place.
-const NEAR = new Map(); // its item → what's ticked, in one with several to pick
+const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 function needHtml(x) {
-  const c = x.card, on = NEAR.get(x.k) || new Set();
+  const c = x.card, on = NEAR.get(x.card && x.card.q) || new Set();
   if (!c) return `<div class="did said">${I.tick(16)}<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span></div>`;
-  let h = `<div class="ask near"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
+  let h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
   if (c.k === 'question') h += `<div class="ops">${c.options.map((o, i) => `<button class="op${on.has(i) ? ' on' : ''}" data-near="${i}" ${c.multi ? `aria-pressed="${on.has(i)}"` : ''}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
   h += '</div>';
   if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-near="deny">${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-near="allow">${esc(c.yes)}</button></div>`;
@@ -458,13 +459,14 @@ function needHtml(x) {
   else if (c.k !== 'question' || !c.options.length) h += `<div class="bs"><button class="bt p" data-visit="${esc(x.id)}">Open</button></div>`;
   return h + '</div>';
 }
+const nearHeld = steady('.near', (x) => x.dataset.q);
 async function nearDo(b) {
   const k = b.closest('.list-in').dataset.k, x = S.talk.items.find((y) => y.k === k), c = x && x.card, v = b.dataset.near;
-  if (!c) return;
-  const on = NEAR.get(k) || new Set(), i = Number(v);
+  if (!c || nearHeld(b.closest('.near'))) return;
+  const on = NEAR.get(c.q) || new Set(), i = Number(v);
   let a = { choice: v };
   if (c.k === 'question') {
-    if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(k, on); b.classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
+    if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
     if (c.multi && !on.size) { drop('Pick at least one.'); return; }
     a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
   }
