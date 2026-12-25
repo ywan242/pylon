@@ -141,6 +141,9 @@ pylon.jobs.on('render', async (args) => { … })                 // work its fun
 pylon.jobs.hidden                                              // true in the hidden copy that runs them
 ```
 
+What agents play, picture or run as a page job is a copy of the page with a store of its own, so it doesn't see what
+the user's page keeps (localStorage, IndexedDB), nor change it: what a job needs goes in `data/` or its arguments.
+
 **By default** the page can:
 - run its own scripts (from `page/`, with no outside scripts and no `eval`),
 - draw with canvas and WebGL,

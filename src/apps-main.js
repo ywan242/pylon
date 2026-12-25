@@ -30,6 +30,8 @@ function setupApps(M) {
     storeWs.set(require('electron').session.fromPartition(p), sp);
     return p;
   }
+  // (Nor does a window one opens come up on the user's screen.)
+  const shutWindows = (w) => { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
@@ -39,7 +41,7 @@ function setupApps(M) {
       if (level < 2 || wc.jobPage) return;
       const m = /^app:\/\/([a-z0-9-]+)\//.exec(String(wc.getURL() || ''));
       if (!m) return;
-      const ws = M.wsNow();
+      const ws = wsOfPage(wc.session);
       log(ws, m[1], { level: 'error', text: `page: ${String(text).slice(0, 1500)}${src ? ` (${String(src).replace(/^app:\/\/[^/]+\//, '')}:${line})` : ''}` });
     });
   });
@@ -137,7 +139,7 @@ function setupApps(M) {
     let j = jobPages.get(k);
     if (j && !j.w.isDestroyed()) return j;
     const { BrowserWindow } = require('electron');
-    const w = new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: ownSession(sp), sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } });
+    const w = shutWindows(new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: ownSession(sp), sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } }));
     w.webContents.jobPage = true;
     j = { w, idle: null };
     j.ready = w.loadURL(urlOf(cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
@@ -289,7 +291,7 @@ function setupApps(M) {
   async function shot(ws, cmd, width, ctx) {
     const { BrowserWindow } = require('electron');
     const vh = width <= 500 ? 844 : 900;
-    const w = new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    const w = shutWindows(new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } }));
     const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
     fs.mkdirSync(dir, { recursive: true });
     const out = [];
@@ -324,7 +326,7 @@ function setupApps(M) {
     if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
-      const w = new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } });
+      const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } }));
       p = { w, logs: [], width: o.width };
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
