@@ -4154,6 +4154,7 @@ function openProject(id) {
   if (!p || p.archived) return false;
   if (p.ws !== wsNow()) switchWs(p.ws);
   openPage(`browser://project/?id=${p.id}`);
+  sendPages('project', p.id); // one open already looks again
   return true;
 }
 function projectNew(ws, name) {

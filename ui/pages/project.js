@@ -103,4 +103,6 @@ let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
 api.on('project', (id) => { if (!id || id === ID) later(); });
 api.on('tasks', later);
+window.addEventListener('focus', later); // renamed or changed in the Finder meanwhile
+document.addEventListener('visibilitychange', () => { if (!document.hidden) later(); });
 load();

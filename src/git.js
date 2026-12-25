@@ -10,10 +10,8 @@ const hasOwn = () => { try { fs.accessSync(path.join(OWN, 'git'), fs.constants.X
 const TOOLS = ['/Library/Developer/CommandLineTools/usr/bin/git', '/Applications/Xcode.app/Contents/Developer/usr/bin/git'];
 const there = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch (e) { return false; } };
 // Apple's tools, wherever they were put (xcode-select's link).
-function apple() {
-  if (TOOLS.some(there)) return true;
-  try { return there(path.join(fs.readlinkSync('/var/db/xcode_select_link'), 'usr/bin/git')); } catch (e) { return false; }
-}
+const linked = () => { try { return [path.join(fs.readlinkSync('/var/db/xcode_select_link'), 'usr/bin/git')]; } catch (e) { return []; } };
+const apple = () => TOOLS.concat(linked()).some(there);
 // The Mac's git in a PATH; '' when there's none but the stand-in.
 function onMac(PATH) {
   for (const d of String(PATH || '').split(':')) {
@@ -25,6 +23,8 @@ function onMac(PATH) {
 }
 // The PATH agents and terminals get: Pylon's git first, only where the Mac has none.
 const withGit = (PATH) => (onMac(PATH) || !hasOwn() ? PATH : `${OWN}:${PATH}`);
-// The program to run for Pylon's own use; '' when there's none at all.
-const find = (PATH) => onMac(PATH) || (hasOwn() ? path.join(OWN, 'git') : '');
+// The program to run for Pylon's own use; '' when there's none at all. Apple's is started itself, not by its
+// stand-in: that one looks it up each time and keeps what it found in a temporary file, closed to git's sandbox.
+const real = (f) => (f !== '/usr/bin/git' ? f : TOOLS.concat(linked()).find(there) || f);
+const find = (PATH) => real(onMac(PATH)) || (hasOwn() ? path.join(OWN, 'git') : '');
 module.exports = { find, withGit, onMac, OWN };

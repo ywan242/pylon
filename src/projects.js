@@ -248,7 +248,7 @@ class Projects {
       await this.commit(id, by, (called && called.name) || w.name, (called && called.about) || w.about);
       return true;
     }).then((x) => { if (this.trouble.delete(id)) this.o.changed(id, 'versions'); return x; }, (e) => {
-      if (this.get(id) && !this.missing(id)) { this.trouble.set(id, e.message); this.o.changed(id, 'versions'); } // (said on its page; the next turn tries again)
+      if (this.get(id) && !this.missing(id)) { this.trouble.set(id, e.message.replace(/^(fatal|error): /, '')); this.o.changed(id, 'versions'); } // (said on its page; the next turn tries again)
       throw e;
     });
   }
