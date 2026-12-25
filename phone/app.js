@@ -799,7 +799,7 @@ function fillPics() {
     b.dataset.on = '1';
     const k = `card:${b.dataset.cpic}`, [id, q, n, what] = b.dataset.cpic.split('|');
     if (!S.pics.has(k)) { const p = call('pic', { id, at: q, n: Number(n), what, big: false }); S.pics.set(k, p); p.catch(() => S.pics.delete(k)); if (S.pics.size > 80) S.pics.delete(S.pics.keys().next().value); }
-    S.pics.get(k).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } }).catch(() => { delete b.dataset.on; });
+    S.pics.get(k).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.onload = () => i.classList.toggle('tall', i.naturalHeight > i.naturalWidth); i.src = src; b.replaceChildren(i); } }).catch(() => { delete b.dataset.on; });
   }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';

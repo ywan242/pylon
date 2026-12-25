@@ -14,6 +14,8 @@ function askPic(id) {
   if (!NP.has(id)) { NP.set(id, ''); window.browser.invoke('thing-pic', id).then((s) => { NP.set(id, s || ''); if (typeof drawSoon === 'function') drawSoon(); else renderNeeds(); }).catch(() => {}); }
   return NP.get(id) ? `<img src="${esc(NP.get(id))}" alt="">` : '';
 }
+// A tall one is shown whole: cut to its middle, two phone screens look alike.
+document.addEventListener('load', (e) => { const i = e.target; if (i.matches && i.matches('.qpic img')) i.classList.toggle('tall', i.naturalHeight > i.naturalWidth); }, true);
 const withPics = (c) => c.options.length > 1 && c.options.every((x) => x.pic);
 // attr: the answers' buttons' own (data-qi, data-ni); keys: numbers in front; on: what's ticked.
 function askPics(c, attr, keys, on) {

@@ -337,7 +337,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qpics.n2, .qpics.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s-4); }
 .qpics > div { min-width: 0; }
 .qpic { display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--ask-well); cursor: zoom-in; box-shadow: 0 0 0 1px var(--line); }
-.qpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qpic img { width: 100%; height: 100%; object-fit: cover; display: block; } .qpic img.tall { object-fit: contain; }
 .ask .qpics .ui-button { width: 100%; height: auto; min-height: 30px; line-height: 18px; margin-top: var(--s-2); padding: 5px 10px; white-space: normal; overflow-wrap: anywhere; }
 .qpics .k { color: var(--ask-dim); font-weight: 400; margin-right: 6px; } .qpics .k:empty { display: none; }
 .ask .qpics .ui-button.sel, .ask .qpics .ui-button.on { background: var(--ask-hover); box-shadow: inset 0 0 0 1px var(--ask-dim); }

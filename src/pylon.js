@@ -596,7 +596,7 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
                                              the user can always type their own instead. An answer
                                              can carry a note after |: --option "staging|safe to try"
       --option "<answer>|<note>|<picture>"   what they choose between can be seen: a picture for every
-                                             answer (a path to a PNG or JPEG), shown on the card. For a
+                                             answer (a path to its file), shown on the card. For a
                                              design: pyl designs shot "<name>" makes one
       … --attach "<name>" or --attach <path> the one thing it's about: a design, note or sheet by its
                                              name, or a file. It's on the card, and a click opens it
@@ -2036,7 +2036,7 @@ function makePylon(o) {
     }
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
     const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
-    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')), ...(IS_PICTURE.test(local) ? { shows: [local] } : {}) }
+    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')), ...(IS_PICTURE.test(local) ? { shows: [{ name: path.basename(local), data }] } : {}) }
       : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(`${remote}\n${local}`) }
         : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run', also: hash(cmd) };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });

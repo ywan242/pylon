@@ -5248,24 +5248,35 @@ async function askShow(c, pics) {
   const t = c.task && conns.task(c.task), out = { pics: [], things: [], files: [] };
   if (!t) return out;
   const no = (m) => Object.assign(new Error(`${m} The user wasn't asked.`), { code: 64 });
-  const keep = (f) => {
-    fs.mkdirSync(ATT_DIR, { recursive: true });
-    const dir = fs.mkdtempSync(path.join(ATT_DIR, 'ask-')), to = path.join(dir, 'p' + path.extname(f.name).toLowerCase());
-    try { fs.writeFileSync(to, Buffer.from(f.data, 'base64')); return THINGS.keep(to, String(f.name).slice(0, 120)); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  };
-  for (const f of pics) { const x = keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }
-  for (const f of c.files || []) { const x = IMG_EXT.test(f.name) ? keep(f) : null; if (x) out.things.push(x); else out.files.push(...attachSent(t, [f])); }
+  // (An iPhone's HEIC, a WebP or a GIF: made a PNG first, by the Mac's own sips.)
+  const keep = (f) => keptFrom(f.name, Buffer.from(f.data, 'base64'), async (from, dir) => {
+    const png = path.join(dir, 'as.png');
+    await new Promise((res) => require('child_process').execFile('/usr/bin/sips', ['-s', 'format', 'png', from, '--out', png], { timeout: 30000 }, () => res()));
+    return fs.existsSync(png) ? THINGS.keep(png, String(f.name).slice(0, 120)) : null;
+  });
+  for (const f of pics) { const x = await keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }
+  for (const f of c.files || []) { const x = IMG_EXT.test(f.name) ? await keep(f) : null; if (x) out.things.push(x); else out.files.push(...attachSent(t, [f])); }
   if ((c.attach || []).length) {
     const ws = (t.assistant && c.ws) || wsOfTask(t);
     try { out.things.push(...(await THINGS.ready(c.attach.map((n) => THINGS.find(n, ws)), false)).map((x) => x.thing)); } catch (e) { throw no(String(e.message).replace(/\s*Nothing was sent\./, '')); }
   }
   return out;
 }
-// A file an approval is about, on its card: put there by Pylon, not by the agent.
+// A picture kept from what's in it, not from a path that may hold another by then. else: tried when it can't be read as it is.
+function keptFrom(name, data, other) {
+  fs.mkdirSync(ATT_DIR, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(ATT_DIR, 'ask-')), to = path.join(dir, 'p' + path.extname(name).toLowerCase()), gone = () => fs.rmSync(dir, { recursive: true, force: true });
+  let x = null;
+  try { fs.writeFileSync(to, data); x = THINGS.keep(to, String(name).slice(0, 120)); } catch (e) { gone(); throw e; }
+  if (x || !other) { gone(); return x; }
+  return other(to, dir).finally(gone);
+}
+// A file an approval is about, on its card: put there by Pylon, not by the agent. f: its path, or { name, data } when
+// what goes out was read already.
 function fileShown(f, i) {
   try {
-    const x = IMG_EXT.test(f) ? THINGS.keep(f, path.basename(f)) : null, size = fs.statSync(f).size;
-    return x || { kind: 'pic', ws: '', item: `f${i}`, title: path.basename(f), sub: size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B', at: Date.now() };
+    const name = f.data ? f.name : path.basename(f), x = !IMG_EXT.test(name) ? null : f.data ? keptFrom(name, f.data) : THINGS.keep(f, name), size = f.data ? f.data.length : fs.statSync(f).size;
+    return x || { kind: 'pic', ws: '', item: `f${i}`, title: name, sub: size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B', at: Date.now() };
   } catch (e) { return null; }
 }
 // What the receiver is told of each: how to read it here, or where its copy is.
