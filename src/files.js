@@ -219,6 +219,21 @@ class Files extends EventEmitter {
     return { rel, folders, files, pinned: !!this.pinnedIn(rel), about: rel ? this.folderRow(rel).about : '', total: tot, folderCount: this.countFolders() };
   }
   all() { return this.db.prepare('select rel, name, size, mtime, summary from files').all(); }
+  // For an agent, before it begins: what's here (since: only what came or changed after that time, ms).
+  // Few files: each, with what it is. Many: the folders, and the newest. A name is one line, cut short;
+  // what may hold a key isn't listed.
+  brief(since) {
+    const one = (x, n) => { const t = String(x || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    const line = (f) => `- ${one(f.rel, 200)}${f.summary ? ': ' + one(f.summary, 140) : ''}`;
+    const where = 'summary <> ? and (added > ? or (mtime > ? and mtime <= ?))', args = [KEPT_UNREAD, since || 0, since || 0, now()];
+    const n = this.db.prepare(`select count(*) n from files where ${where}`).get(...args).n;
+    if (!n) return '';
+    const newest = (k) => this.db.prepare(`select rel, summary from files where ${where} order by max(added, mtime) desc limit ?`).all(...args, k).map(line);
+    if (n <= 30) return newest(30).join('\n');
+    if (since) return newest(15).concat(`- and ${n - 15} more`).join('\n');
+    const tops = this.tree(2).filter((f) => f.count), dirs = tops.slice(0, 30).map((f) => `- ${one(f.rel, 200)}/ (${f.count})${f.about ? ': ' + one(f.about, 100) : ''}`);
+    return [`${n} files. Folders:`].concat(dirs, tops.length > 30 ? [`- and ${tops.length - 30} more folders`] : [], 'The newest:', newest(10)).join('\n');
+  }
   count() { return this.db.prepare('select count(*) n from files').get().n; }
   countFolders() {
     let n = 0;

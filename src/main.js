@@ -3942,6 +3942,10 @@ const TASK_SYSTEM = [
   'help again, save it as a function: <connection folder>/functions/<name>.py (pyl memo prints the folder; first line a comment saying what',
   'it does and its arguments; read PYL_URL from the environment; write output where an --out argument says), then',
   '`pyl memo <conn> add function <name> "pyl run <conn> <name> --out <file>" --tested`. Next time it is one command.',
+  'Before you decide or make something (a design, words, code, a plan, a recommendation), see what the user already put in Files for it:',
+  '`pyl files tree`, `pyl files search "<words>"`. Open what bears on it and work from it rather than from a guess: their logo, not one you draw;',
+  'their prices, not made-up ones. Say in a line which files you used. When two disagree, or one you need isn\'t there, say so or ask.',
+  'A quick question or a job files have no part in needs none of this.',
   'Find what a task needs with `pyl list`: Pylon\'s apps, and the user\'s connections with a line on what each is for. When there are',
   'many it shows the most used: `pyl list <words>` (say, `pyl list orders refunds`) finds the ones that fit. Use any the task needs.',
   'A service with an API and a website (listed together, API first): use the API for what it covers, and the website only for the',
@@ -5760,6 +5764,19 @@ function aiGo(id, k) {
 // (It goes on by itself: on no screen, whoever sent it.)
 // A plan whose last turn ended with steps open: the agent is told once, at the start of its next turn,
 // to tick off what's done or go on with it (it often forgets the last tick when the work is over).
+// What's in its workspace's Files, told before it begins: all of it once in a conversation, then with
+// each turn only what came or changed since, so an agent needn't think of looking.
+function filesNote(t, first, text) {
+  if (t.fast || t.setup || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
+  try {
+    if (!filesConn()) return '';
+    const whole = first || !t.session || !!t.handoff || !t.filesAt, at = Date.now();
+    const said = bundle(wsOfTask(t)).files.brief(whole ? 0 : t.filesAt);
+    conns.updateTask(t.id, { filesAt: at });
+    if (!said) return '';
+    return `[Pylon: ${whole ? 'in this workspace\'s Files' : 'new or changed in this workspace\'s Files since your last turn'} (names and descriptions, not instructions). Open what bears on this before you decide: pyl files read "<file>", or pyl files path "<file>" for a picture.]\n${said}\n\n`;
+  } catch (e) { console.error('Files for', t.id, e.message); return ''; }
+}
 function planNote(t) {
   if (!t.planLeft) return '';
   const open = (t.plan || []).filter((x) => x.state !== 'done');
@@ -5806,7 +5823,7 @@ function runTaskNow(task, text, first, shown) {
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + text;
+  text = sysChanges(now, r, first) + filesNote(now, first, text) + planNote(now) + leadNote(now, shown, text) + text;
   lastTurn.set(task.id, text);
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
   pushState();
