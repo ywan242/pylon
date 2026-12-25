@@ -258,7 +258,7 @@ function renderArchived() {
   if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>' + after; return; }
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
-  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.agent ? `Agent · ${esc(t.ws)}` : 'Conversation'} · archived ${esc(when(t.at))}`, t.agent ? btn('Restore', 'task-restore', { id: t.id }, 'small quiet') : btn('Open', 'task-read', { id: t.id }, 'small quiet'))).join('') + '</div>';
+  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.project ? `Project · ${esc(t.ws)}` : t.agent ? `Agent · ${esc(t.ws)}` : 'Conversation'} · archived ${esc(when(t.at))}`, t.project ? btn('Restore', 'project-restore', { id: t.id }, 'small quiet') : t.agent ? btn('Restore', 'task-restore', { id: t.id }, 'small quiet') : btn('Open', 'task-read', { id: t.id }, 'small quiet'))).join('') + '</div>';
   $('archived').innerHTML = h + after;
 }
 async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
@@ -583,6 +583,7 @@ document.addEventListener('click', async (e) => {
     case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); loadArchived(); toast('Restored'); break;
     case 'task-read': call('open-task', d.id); break;
     case 'task-restore': await call('task-restore', d.id); loadArchived(); toast('Restored'); break;
+    case 'project-restore': await call('project-restore', d.id); loadArchived(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-new': call('new-ws', {}); break;
     case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;

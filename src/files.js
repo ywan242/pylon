@@ -182,7 +182,9 @@ class Files extends EventEmitter {
     this.saveHistory();
     this.soon();
   }
-  soon() { clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
+  // Its folder is about to move: nothing here holds on to it.
+  close() { this.shut = true; clearTimeout(this.scanTimer); clearTimeout(this.chTimer); try { if (this.watcher) this.watcher.close(); } catch (e) { /* closed */ } Promise.resolve(this.scanning).catch(() => {}).then(() => { try { this.db.close(); } catch (e) { /* closed */ } }); }
+  soon() { if (this.shut) return; clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
   saveHistory() { KEEP.writeJson(this.histFile, this.history.slice(-200).map((b) => Object.assign({}, b, { items: (b.items || []).map((it) => Object.assign({}, it, { parts: undefined })) }))); }
   changed() { clearTimeout(this.chTimer); this.chTimer = setTimeout(() => this.emit('change'), 150); }
 

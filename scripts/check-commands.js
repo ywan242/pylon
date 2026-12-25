@@ -13,7 +13,7 @@ const words = (re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
 // Other spellings of a listed command, and the ones bin/pyl.js sends for itself.
 const UNLISTED = new Set(['help', '--help', '-h', 'ls', 'rm', 'skill', 'cal', 'sheets', 'design', 'dashboard', 'trigger', 'triggers', 'hook', 'ping', 'run-start', 'run-end', 'call-start',
   // Older spellings that still work: pyl call is pyl run <conn> <function>; pyl about is pyl memo <conn> about.
-  'call', 'about', 'on', 'app', 'card', 'images', 'file', 'note',
+  'call', 'about', 'on', 'app', 'card', 'images', 'file', 'note', 'project', 'version',
   // Run by the agent's own hooks after each edit, not by hand.
   'check-edits']);
 // Older spellings of web actions: keep is save-secret.
@@ -42,7 +42,7 @@ for (const k of Object.keys(AREA_HELP)) {
   if (!verbs.includes(k)) problems.push(`AREA_HELP.${k} is for a command pyl doesn't take`);
   if (!new RegExp(`^  pyl ${k}\\b`, 'm').test(HELP)) problems.push(`pyl help (the map) doesn't point at pyl ${k}`);
 }
-if (HELP.split('\n').length > 45) problems.push(`pyl help is ${HELP.split('\n').length} lines: keep the map short and put details in an area's help`);
+if (HELP.split('\n').length > 46) problems.push(`pyl help is ${HELP.split('\n').length} lines: keep the map short and put details in an area's help`);
 if (!commandList().length) problems.push('commandList() found no commands in HELP');
 
 // What Pylon itself tells agents (their instructions, the lines it adds to messages, its answers)

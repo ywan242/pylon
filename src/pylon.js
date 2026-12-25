@@ -180,6 +180,11 @@ added files are named and sorted into folders by the agent):
   pyl files history                          recent sorts
   pyl files folder                           to reorganise many files at once: asks the user once, then
                                              gives the folder; make folders, move and rename with any tool
+On a project (pyl projects), these look in its Resources first, then in Files: a file's place starts
+with Resources/ (the project's) or Shared/ (the workspace's). Without either, the project's is taken.
+  pyl files add <path…> [--into <folder>] [--shared]
+                                             a copy goes into Resources, for everyone on the project;
+                                             --shared: into Files, for the whole workspace (as above)
 `,
   sheets: `Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you
 edit; in a task the sheet shows beside it). <sheet> is a sheet's name in Sheets or a path to any
@@ -285,6 +290,7 @@ More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl agents [list | new | message …]        the user's agents: write to one, or suggest a new one
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
+  pyl projects [new | versions …]            what's being made here: its files, versions and agents
   pyl hooks add "<when>" "<what to tell you>" an agent's own: messages by schedule or event (pyl hooks help)
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
@@ -672,7 +678,7 @@ any other, in any workspace.
                                              If it has to wait for the user, you get a message saying
                                              for what: tell them
   pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
-      [--in <workspace>] [--under <agent>] [--attach "<name>"|<path>]
+      [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>]
                                              suggest a new agent: the user sees it on a card and
                                              decides. Suggest one only for a topic that will go on.
                                              --handover is its first message, from you, and it says
@@ -692,6 +698,22 @@ any other, in any workspace.
 Assistant, the agent Pylon comes with, works in every workspace when the user asks it: it ends a
 command with --ws "<workspace>" to say where (any pyl command; without it, its own workspace). Asked
 by another agent, it works only in that agent's workspace.`,
+
+  projects: `pyl projects — what's being made in this workspace (a site, an app, a book). A project is a place:
+its Resources (what the user gave it), its Code (what's being made, each change kept as a version)
+and the agents on it. Nobody writes to a project: you write to an agent on it.
+
+  pyl projects [list] [--json]               the projects here, and who is on each
+  pyl projects new "<name>"                  make one, when the user asks for it: they approve it on a card.
+                                             An agent for it: pyl agents new "<name>" --project "<project>" …
+
+On a project, pyl files has its Resources first, then the files the workspace shares (pyl files help).
+Its versions, one after each turn that changed Code:
+  pyl versions [list] [--json]               newest first, with who made each
+  pyl versions name "<what changed>" [--about "<one sentence>"]
+                                             names the one this turn makes, in plain words
+  pyl versions back <id>                     Code as it was then, when the user asks for it; what's there
+                                             now is kept as a version too`,
 
   workspaces: `pyl workspaces — the user's workspaces. Each has its own agents, files, notes and connections.
 
@@ -746,7 +768,7 @@ each item with an "id" that stays the same (and a "title"; its other keys come w
   pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
 // Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
-const AREA_OF = { workspace: 'workspaces', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+const AREA_OF = { workspace: 'workspaces', project: 'projects', versions: 'projects', version: 'projects', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -934,7 +956,7 @@ function makePylon(o) {
   }
   function mayReach(file, ctx, writing) {
     const p = mayTouch(file, writing);
-    if (o.shutTo && o.shutTo(ctx, writing).some((d) => within(p, real(d)))) throw new Error(`${file} is in another workspace, which this one's agents can't ${writing ? 'write to' : 'read'}.`);
+    if (o.shutTo && o.shutTo(ctx, writing).some((d) => within(p, real(d)))) throw new Error(`${file} is in ${/\/Projects\//.test(p) ? 'a project you’re not on, or ' : ''}another workspace, which this one's agents can't ${writing ? 'write to' : 'read'}.`);
     return p;
   }
   function outPath(file, ctx) {
@@ -3044,7 +3066,7 @@ function makePylon(o) {
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3081,12 +3103,12 @@ function makePylon(o) {
     const me = ctx.task ? conns.task(ctx.task) : null;
     if (!sub || sub === 'list' || sub === 'ls') {
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
-      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' : '';
-        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n'), code: 0 };
     }
@@ -3114,8 +3136,9 @@ function makePylon(o) {
     }
     if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
     if (sub === 'new' || sub === 'add' || sub === 'create') {
-      const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
-      const opt = /^--(about|in|under|handover)$/;
+      const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), project = valueOf(argv, '--project'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
+      const opt = /^--(about|in|under|project|handover)$/;
+      if (project && under) return { out: 'Under an agent, it’s on that agent’s project: give --under or --project, not both.', code: 64 };
       const rest = argv.slice(1), name = rest.filter((a, i) => !opt.test(a) && !opt.test(rest[i - 1] || '')).join(' ').trim();
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL.replace('Nothing was sent', 'No agent was made'), code: 64 };
       if (!name || !about) return { out: `Give it a name and say what it's for: ${AGENTS_USAGE}`, code: 64 };
@@ -3126,7 +3149,7 @@ function makePylon(o) {
       if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
-      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', handover }, who, ctx);
+      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
     }
     if (sub === 'archive' || sub === 'restore') {
       const t = agentBy(argv[1], sub === 'restore');
@@ -3560,7 +3583,83 @@ function makePylon(o) {
   }
 
   const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | sorting <folder> on|off | suggest "<name>" | history';
+  /* ---------- Projects: pyl projects, pyl versions, and their part of pyl files ---------- */
+  const NO_PROJECT = { out: 'You’re not on a project (pyl projects lists those here).', code: 64 };
+  async function projectsCmd(argv, who, ctx) {
+    const sub = argv[0] || 'list';
+    if (!o.project) return { out: 'Projects aren’t available here.', code: 3 };
+    if (sub === 'versions') return versionsCmd(argv.slice(1), who, ctx);
+    if (sub === 'list' || sub === 'ls') {
+      const l = o.project.list(ctx), mine = o.project.of(ctx);
+      if (argv.includes('--json')) return { out: JSON.stringify(l.map((p) => ({ name: p.name, agents: p.agents, yours: (mine && mine.id === p.id) || undefined }))), code: 0 };
+      return { out: l.length ? l.map((p) => `${p.name}${mine && mine.id === p.id ? ' · yours' : ''} · ${p.agents.length ? p.agents.join(', ') : 'no agents yet'}`).join('\n') : 'No projects here yet.', code: 0 };
+    }
+    if (sub === 'new' || sub === 'add' || sub === 'create') {
+      const name = argv.slice(1).join(' ').trim();
+      return name ? o.project.create(name, who, ctx) : { out: 'pyl projects new "<name>"', code: 64 };
+    }
+    return { out: AREA_HELP.projects, code: 64 };
+  }
+  async function versionsCmd(argv, who, ctx) {
+    const p = o.project && o.project.of(ctx), sub = argv[0] || 'list';
+    if (!p) return NO_PROJECT;
+    try {
+      if (sub === 'name') {
+        const about = valueOf(argv, '--about') || '', name = argv.slice(1).filter((a, i, l) => a !== '--about' && l[i - 1] !== '--about').join(' ').trim();
+        if (!name) return { out: 'pyl versions name "<what changed>" [--about "<one sentence>"]', code: 64 };
+        o.project.name(ctx.task, name, about);
+        return { out: 'When this turn ends, what it changed in Code is kept under that name.', code: 0 };
+      }
+      const l = await o.project.versions(p);
+      if (sub === 'list' || sub === 'ls') {
+        if (argv.includes('--json')) return { out: JSON.stringify(l.map((v, i) => ({ id: v.id.slice(0, 10), name: v.name, about: v.about || undefined, by: v.by, at: new Date(v.at).toISOString(), current: i === 0 || undefined }))), code: 0 };
+        return { out: l.length ? l.map((v, i) => `${v.id.slice(0, 10)}  ${v.name}  (${v.by}, ${day(v.at)})${i ? '' : '  current'}${v.about && v.about !== v.name ? `\n            ${v.about}` : ''}`).join('\n') : 'No versions yet: each turn that changes Code makes one.', code: 0 };
+      }
+      if (sub === 'back') {
+        const v = argv[1] && l.filter((x) => x.id.startsWith(argv[1]));
+        if (!v || v.length !== 1 || argv[1].length < 4) return { out: 'Say which, by its id: pyl versions back <id> (pyl versions lists them).', code: 64 };
+        await o.project.back(p, v[0].id, ctx);
+        return { out: `Code is as it was in “${v[0].name}”. What was there before is kept as a version too.`, code: 0 };
+      }
+    } catch (e) { return { out: e.message, code: 1 }; }
+    return { out: AREA_HELP.projects, code: 64 };
+  }
+  // One way to all the files an agent has: on a project, its Resources first, then the workspace's Files.
+  const RES = /^Resources(\/|$)/i, SHARED = /^Shared(\/|$)/i;
   async function filesCmd(argv, who, ctx) {
+    const p = o.project && o.project.of(ctx);
+    if (!p || !o.files) return oneFilesCmd(argv, who, ctx);
+    const sub = argv[0] || 'list', rest = argv.slice(1), at = rest.findIndex((a, i) => !a.startsWith('--') && !/^--(loc|page|limit|into|name)$/.test(rest[i - 1] || '')), said = at < 0 ? '' : rest[at];
+    const mine = Object.assign({}, ctx, { resources: p.id }), named = (word, bare) => [sub === 'ls' ? 'list' : sub].concat(rest.map((a, i) => (i === at ? bare : a)).filter((a, i) => i !== at || a));
+    const own = (r) => (r.code === 64 && /^No (file|folder) /.test(r.out) ? { out: r.out.replace(/ in Files\. /, ` in ${p.name}’s Resources. `), code: 64 } : r);
+    if (sub === 'add') {
+      if (rest.includes('--shared')) return oneFilesCmd(argv.filter((a) => a !== '--shared'), who, ctx);
+      const into = String(valueOf(rest, '--into') || '').replace(RES, ''), paths = rest.filter((a, i) => a !== '--into' && rest[i - 1] !== '--into');
+      if (!paths.length || paths.some((x) => x.startsWith('--'))) return { out: 'pyl files add <path…> [--into <folder>] [--shared]', code: 64 };
+      try {
+        const n = await o.project.add(p, paths.map((x) => { const f = inPath(x, ctx); if (!fs.existsSync(f)) throw Object.assign(new Error(`No file ${x}.`), { code: 64 }); return f; }), ctx.task, into);
+        return { out: n ? `Copied ${n === 1 ? '1 item' : `${n} items`} into ${p.name}’s Resources: everyone on the project has ${n === 1 ? 'it' : 'them'}.` : 'Nothing was added.', code: n ? 0 : 1 };
+      } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }
+    }
+    if (!['list', 'ls', 'tree', 'search', 'ask', 'read', 'path'].includes(sub)) return oneFilesCmd(argv.map((a, i) => (i === at + 1 ? a.replace(SHARED, '') : a)), who, ctx);
+    if (sub === 'ask') { // the project's answer, and the workspace's when it has none
+      const r = await oneFilesCmd(argv, who, mine);
+      return r.code || /\n\nSources:\n/.test(r.out) || !o.files(ctx) ? r : oneFilesCmd(argv, who, ctx);
+    }
+    // Said which: only there.
+    if (sub !== 'search' && SHARED.test(said)) return oneFilesCmd(named('Shared', said.replace(SHARED, '')), who, ctx);
+    if (sub !== 'search' && RES.test(said)) return own(await oneFilesCmd(named('Resources', said.replace(RES, '')), who, mine));
+    if (sub === 'read' || sub === 'path' || said && sub !== 'search') {
+      const r = await oneFilesCmd(argv, who, mine);
+      return r.code === 64 && said ? oneFilesCmd(argv, who, ctx) : r;
+    }
+    // Both, each under its name.
+    const a = await oneFilesCmd(argv, who, mine);
+    if (a.code) return a;
+    const b = o.files(ctx) ? await oneFilesCmd(argv, who, ctx) : { out: '', code: 0 };
+    return { out: `Resources/ (${p.name}’s own)\n${a.out}${b.code || !b.out ? '' : `\n\nShared/ (the whole workspace’s)\n${b.out}`}`, code: 0 };
+  }
+  async function oneFilesCmd(argv, who, ctx) {
     const api = o.files && o.files(ctx);
     if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const store = api.store, conn = api.conn;
@@ -3569,7 +3668,7 @@ function makePylon(o) {
     const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
     const flag = (n) => valueOf(rest, n);
     const no = { out: 'The user said no.', code: 2 };
-    const readOk = () => allowed(conn, 'read', who, { ask: `Let ${who} read your files?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
+    const readOk = async () => !!ctx.resources || allowed(conn, 'read', who, { ask: `Let ${who} read your files?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
     const file = (q) => { const rel = store.resolve(q); if (!rel) throw Object.assign(new Error(`No file “${q || ''}” in Files. pyl files search finds one.`), { code: 64 }); return rel; };
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
     try {
@@ -4400,6 +4499,8 @@ function makePylon(o) {
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
+    if (verb === 'projects' || verb === 'project') return logged(() => projectsCmd(argv.slice(1), who, ctx));
+    if (verb === 'versions' || verb === 'version') return logged(() => versionsCmd(argv.slice(1), who, ctx));
     if (verb === 'agents') return logged(() => agentsCmd(argv.slice(1), who, ctx));
     if (verb === 'tasks') return logged(() => tasksCmd(argv.slice(1), who, ctx));
     if (verb === 'browse') return logged(() => browseCmd(argv.slice(1), who, ctx));

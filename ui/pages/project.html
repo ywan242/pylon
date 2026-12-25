@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Project</title>
+<link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="page.css">
+<style>
+  /* A project (docs/PROJECTS.md): a place with its files, its versions and the agents working on it. */
+  html, body { height: 100%; }
+  body { background: var(--bg); }
+  .pjbody { padding: 8px var(--page-pad) var(--s-10); flex: 1; }
+  .pjrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+  .pjrow:hover { background: var(--hover); }
+  .ui-rows > :first-child, .ui-rows > :first-child > .pjrow { border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .ui-rows > :last-child, .ui-rows > :last-child > .pjrow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .ui-rows > :only-child, .ui-rows > :only-child > .pjrow:only-child { border-radius: var(--r-lg); }
+  .pjrow .lico { width: 18px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
+  .pjrow .nm { font-weight: var(--w-label); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjrow .wh { margin-left: auto; color: var(--text-dim); flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjopen { padding: 0 12px 12px 42px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .pjopen p { margin: 0; max-width: var(--page-read); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pjnone { margin: 0; color: var(--text-dim); }
+  .pjup { border: 0; background: none; padding: 0; color: var(--text-dim); font: inherit; cursor: default; }
+  .pjup:hover { color: var(--text); }
+  body.dropping .pjres .ui-rows, body.dropping .pjres .pjnone { background: var(--accent-soft); box-shadow: 0 0 0 1.5px var(--accent); border-radius: var(--r-lg); }
+  body.dropping .pjres .pjnone { padding: 12px; }
+</style>
+</head>
+<body class="ui-page ui-scroll">
+<div id="app" style="display: contents"></div>
+<script src="ui.js"></script>
+<script src="sidehid.js"></script>
+<script src="md.js"></script>
+<script src="common.js"></script>
+<script src="project.js"></script>
+</body>
+</html>

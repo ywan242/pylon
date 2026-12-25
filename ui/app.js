@@ -77,6 +77,7 @@ const MI = {
   trash: '<path d="M3 4.5h10M6 4.5V4a2 2 0 0 1 4 0v.5M4 4.5l.55 7.65A2 2 0 0 0 6.55 14h2.9a2 2 0 0 0 2-1.85L12 4.5"/>',
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
+  box: '<path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1zM3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
   archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6M6.5 9h3"/>',
@@ -96,7 +97,7 @@ function menuItems() {
   const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
   if (RM.kind === 'multi') return multiItems(mi, sep);
-  if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection') + sep + mi('device', 'mac', 'Connect a device…'); // the + at the top
+  if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-project', 'box', 'New project') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection') + sep + mi('device', 'mac', 'Connect a device…'); // the + at the top
   if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
   if (RM.kind === 'conn') {
     const c = S.conns.find((x) => x.id === RM.id);
@@ -112,9 +113,15 @@ function menuItems() {
     if (!w) return '';
     if (RM.confirm === 'pylon') return conf(`Let agents in <b>${esc(w.name)}</b> change Pylon? Each gets its own copy of Pylon's source and a test Pylon, sees every workspace and connection, and can put changes into the Pylon you use.`, 'ws-pylon-yes', 'Allow');
     if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived brings it back.`, 'ws-archive-yes', 'Archive');
-    return mi('agent-new', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
+    return mi('agent-new', 'plus', 'New agent here') + mi('project-new', 'box', 'New project here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
       + sep + mi('ws-pylon', 'code', 'Can change Pylon', w.pylon ? '✓' : '')
       + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
+  }
+  if (RM.kind === 'project') {
+    const p = projectBy(RM.id);
+    if (!p) return '';
+    if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and versions are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
+    return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
   if (RM.kind === 'file') {
     const x = fileOf(RM.id);
@@ -124,9 +131,9 @@ function menuItems() {
   if (!t) return '';
   if (RM.kind === 'agent') {
     if (RM.confirm) return conf(`Archive <b>${esc(t.title)}</b>? It leaves the list${(S.tasks || []).some((x) => x.parent === t.id) ? ', with the agents under it' : ''}. Nothing is deleted: its conversation, memory and files are kept.`, 'delete-yes', 'Archive');
-    const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
+    const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : act === 'project' ? 'box' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
     return mi('rename', 'pen', 'Rename') + mi('agent-memory', 'memo', 'Memory') + mi('files', 'folder', 'Show files')
-      + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
+      + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + (projectsOf(t.ws).length && !t.assistant ? subm('project', 'Put in a project') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
       + sep + mi('delete', 'archive', 'Archive agent…');
   }
   return '';
@@ -247,6 +254,8 @@ function agentSubItems() {
   const all = S.tasks || [], me = all.find((x) => x.id === RM.id);
   if (!me) return '';
   if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span></button>`).join('');
+  if (RM.sub === 'project') return (me.project ? '<button class="wsi" role="menuitem" data-ract="project:"><span class="name">No project</span></button><div class="sep"></div>' : '')
+    + projectsOf(me.ws).map((p) => `<button class="wsi" role="menuitem" data-ract="project:${esc(p.id)}"${p.id === me.project && !me.parent ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.box}</svg><span class="name">${esc(p.name)}</span>${p.id === me.project ? '<span class="k">Now</span>' : ''}</button>`).join('');
   const team = new Set([me.id]);
   for (let grew = true; grew;) { grew = false; for (const x of all) if (x.agent && team.has(x.parent) && !team.has(x.id)) { team.add(x.id); grew = true; } }
   const can = all.filter((x) => x.agent && x.ws === me.ws && !team.has(x.id));
@@ -327,7 +336,7 @@ document.addEventListener('contextmenu', (e) => {
   renderSide();
 });
 function startRename(kind, id) {
-  const x = kind === 'file' ? fileOf(id) : kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'file' ? fileOf(id) : kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : kind === 'project' ? projectBy(id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
   Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' || kind === 'file' ? x.title : x.name, err: '', fresh: true });
@@ -338,10 +347,10 @@ async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'file' ? (fileOf(id) || {}).title : kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'file' ? (fileOf(id) || {}).title : kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : kind === 'project' ? (projectBy(id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
+    try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
     catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
@@ -359,6 +368,7 @@ async function rowAct(act) {
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; }
   const err = (e) => sideToast(String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, ''));
   if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
+  if (ok === 'project' && act.includes(':')) { closeMenu(); api.invoke('agent-project', { id, project: v || '' }).catch(err); return; }
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   // Letting a workspace's agents change Pylon asks first; taking it back doesn't.
@@ -376,6 +386,11 @@ async function rowAct(act) {
   else if (act === 'agent-memory') api.invoke('agent-memory', id);
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
   else if (act === 'agent-new') newAgent(id, '');
+  else if (act === 'project-new') newProject(id);
+  else if (act === 'new-project') newProject(S.ws.cur);
+  else if (act === 'project-agent') { const p = projectBy(id); if (p) newAgent(p.ws, '', '', p.id); }
+  else if (act === 'project-reveal') api.invoke('project-reveal', id).catch(err);
+  else if (act === 'project-archive-yes') api.invoke('project-archive', id).catch(err);
   else if (act === 'ws-memory') api.invoke('ws-memory', id);
   else if (act === 'ws-conns') api.invoke('conns-filter', id).then(() => api.invoke('show-src', 'allconns')); // its tab of Connections; the workspace shown stays
   else if (act === 'ws-reveal') api.invoke('ws-reveal', id);
@@ -450,11 +465,21 @@ function agentRow(t, depth) {
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
-function agentTree(list) {
+const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
+const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
+// A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
+function projectRow(p) {
+  const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(MI.box, 16)}</span>`;
+  if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${dots('project', p.id)}</button>`;
+}
+// A workspace's projects, each followed by the agents on it; then the agents on none.
+const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
+function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
   const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
   const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
-  walk('', 0);
+  walk('', from || 0);
   return out.join('');
 }
 function wsGroups() {
@@ -467,7 +492,7 @@ function wsGroups() {
       : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
     const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${agentTree(agents)}${agents.length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${wsTree(w.id, agents)}${agents.length || projectsOf(w.id).length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
   }).join('');
   return h;
 }
@@ -475,20 +500,27 @@ function wsGroups() {
 const sideKeys = (on) => api.invoke('side-keys', on).catch(() => {});
 // A new agent: a form over the window. The + of a workspace and "New agent under it" fill in where it
 // goes; only the name is needed. Return creates it, wherever the keys are; Escape puts it away.
-function agUnder(ws, parent) {
+function agUnder(ws, parent, project) {
+  const ps = projectsOf(ws), group = (label, h) => (ps.length ? `<optgroup label="${label}">${h}</optgroup>` : h);
   const list = (S.tasks || []).filter((t) => t.agent && t.ws === ws).sort((a, b) => a.title.localeCompare(b.title));
-  $('agUnder').innerHTML = '<option value="">No one</option>' + list.map((t) => `<option value="${esc(t.id)}"${t.id === parent ? ' selected' : ''}>${esc(t.title)}</option>`).join('');
+  $('agUnder').innerHTML = `<option value="">${ps.length ? 'Nothing' : 'No one'}</option>` + (ps.length ? group('Projects', ps.map((p) => `<option value="${esc(p.id)}"${p.id === project ? ' selected' : ''}>${esc(p.name)}</option>`).join('')) : '')
+    + (list.length ? group('Agents', list.map((t) => `<option value="${esc(t.id)}"${t.id === parent ? ' selected' : ''}>${esc(t.title)}</option>`).join('')) : '');
 }
 const agErr = (s) => { $('agErr').textContent = s || ''; $('agErr').hidden = !s; $('agName').classList.toggle('error', !!s); };
 const agCan = () => { $('agOk').disabled = AG.busy || !$('agName').value.trim(); };
-const AG = { busy: false };
-function newAgent(ws, parent, page) {
+const AG = { busy: false, project: false }; // project: the same form makes a project: a name and a workspace
+function newProject(ws) { newAgent(ws, '', '', '', true); }
+function newAgent(ws, parent, page, project, isProject) {
   closeWs();
+  AG.project = !!isProject;
+  $('agTitle').textContent = isProject ? 'New project' : 'New agent'; $('agOk').textContent = isProject ? 'Create project' : 'Create agent';
+  $('agName').placeholder = isProject ? 'For example, Website' : 'For example, Bookkeeping';
+  $('agAboutBox').hidden = $('agUnderBox').hidden = !!isProject; $('agPlace').hidden = !isProject; $('agTwo').classList.toggle('two', !isProject);
   AG.page = page || ''; // the page its comments come from, when made there
   $('agName').value = ''; $('agAbout').value = ''; agErr('');
   AG.busy = false; agCan();
   $('agWs').innerHTML = S.ws.list.map((w) => `<option value="${esc(w.id)}"${w.id === ws ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
-  agUnder($('agWs').value, parent || '');
+  agUnder($('agWs').value, parent || '', project || '');
   $('agModal').hidden = false;
   document.body.classList.add('over');
   api.invoke('overlay', { on: true, keep: true, keys: true });
@@ -506,7 +538,8 @@ $('agForm').addEventListener('submit', async (e) => {
   AG.busy = true; agCan();
   const ws = $('agWs').value;
   try {
-    await api.invoke('agent-new', { ws, parent: $('agUnder').value, name: $('agName').value, about: $('agAbout').value, page: AG.page });
+    if (AG.project) await api.invoke('project-new', { ws, name: $('agName').value });
+    else await api.invoke('agent-new', { ws, ...(projectBy($('agUnder').value) ? { project: $('agUnder').value } : { parent: $('agUnder').value }), name: $('agName').value, about: $('agAbout').value, page: AG.page });
     fold(ws, false); closeAgent(); renderSide();
   } catch (err) { agErr(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')); $('agName').focus(); $('agName').select(); }
   AG.busy = false; agCan();
@@ -806,35 +839,40 @@ $('tasks').addEventListener('click', (e) => {
   api.invoke('shelf-files', { ws: w.dataset.filesof });
 });
 api.on('side-toast', (p) => sideToast(p.text, p.pin ? [['Undo', () => api.invoke('shelf-pin', p.pin)]] : []));
-// Files from the Mac dropped on a workspace's name go into its Files.
+// Files from the Mac dropped on a workspace's name go into its Files; on a project, into its Resources.
 const macFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
 const offFiles = () => document.querySelectorAll('.dropf').forEach((x) => x.classList.remove('dropf'));
 document.addEventListener('dragend', offFiles);
 document.addEventListener('dragover', (e) => {
-  const mac = macFiles(e), t = mac ? e.target.closest && e.target.closest('[data-wsl]') : null;
+  const mac = macFiles(e), t = mac ? e.target.closest && e.target.closest('[data-wsl], [data-project]') : null;
   document.querySelectorAll('.dropf').forEach((x) => { if (x !== t) offFiles(); });
   if (mac) e.preventDefault(); // dropped anywhere else here, nothing happens
   if (mac && !t) e.dataTransfer.dropEffect = 'none';
   if (!t) return;
   e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
+  e.dataTransfer.dropEffect = t.dataset.project ? 'copy' : 'move';
   t.classList.add('dropf');
 });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) offFiles(); });
 document.addEventListener('drop', (e) => {
   if (!macFiles(e)) return;
   e.preventDefault();
-  const t = e.target.closest && e.target.closest('[data-wsl]');
+  const t = e.target.closest && e.target.closest('[data-wsl], [data-project]');
   offFiles();
   if (!t) return;
   const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
+  if (t.dataset.project) {
+    const p = projectBy(t.dataset.project);
+    api.invoke('project-drop', { id: t.dataset.project, paths }).then((n) => sideToast(n ? `Added ${n === 1 ? '1 item' : `${n} items`} to ${p ? p.name : 'the project'}` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
+    return;
+  }
   api.invoke('shelf-drop', { ws: t.dataset.wsl, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
 });
-// Dragging an agent onto another puts it under that one; onto a workspace's label, at its top level.
+// Dragging an agent onto another puts it under that one; onto a project, on it; onto a workspace's label, at its top level.
 let dragId = '';
 document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
 document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon')); });
-const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-wsl]') : null);
+const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-project], [data-wsl]') : null);
 document.addEventListener('dragover', (e) => {
   const t = dropAt(e);
   document.querySelectorAll('.dropon').forEach((x) => { if (x !== t) x.classList.remove('dropon'); });
@@ -848,9 +886,10 @@ document.addEventListener('drop', (e) => {
   const id = dragId; dragId = '';
   document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
   const me = (S.tasks || []).find((x) => x.id === id);
-  if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
+  if (t.dataset.project) api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err)));
+  else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
   else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
-  else api.invoke('agent-under', { id, parent: '' });
+  else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
 });
 function renderSide() {
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
@@ -1252,6 +1291,7 @@ document.addEventListener('click', async (e) => {
   if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
   if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
+  if ((el = q('[data-project]'))) { api.invoke('project-open', el.dataset.project).catch((err) => sideToast(plainErr(err))); return; }
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   // Connections at the top: all of them, in every workspace.
   if ((el = q('[data-src]'))) { if (el.dataset.src === 'allconns') api.invoke('conns-filter', ''); api.invoke('show-src', el.dataset.src); return; }
@@ -1284,7 +1324,7 @@ document.addEventListener('keydown', (e) => {
 api.on('pyl', (st) => { S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
 api.on('add-conn', (p) => openAdd(p));
-api.on('agent-window', (p) => newAgent(p.ws, '', p.page));
+api.on('agent-window', (p) => newAgent(p.ws, '', p.page, p.project));
 api.on('new-ws', (p) => newWs(p && p.conns));
 api.on('choose-conns', (p) => chooseConns(p.ws));
 api.on('focus-address', startEdit);

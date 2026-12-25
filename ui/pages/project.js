@@ -1,0 +1,104 @@
+'use strict';
+// A project (docs/PROJECTS.md): its Resources, its versions and the agents on it. A place, not
+// someone to talk to: a click on an agent opens its conversation.
+const ID = params.get('id') || '';
+const P = { d: null, rel: '', open: '', going: false };
+const svg = (d, n) => `<svg width="${n || 16}" height="${n || 16}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const I = {
+  file: 'M4 2.500h5l3 3v8H4z M9 2.500v3h3',
+  folder: 'M2 4.700c0-.7.5-1.200 1.200-1.200h2.900l1.500 1.700h5.200c.7 0 1.200.5 1.200 1.200v5.100c0 .7-.5 1.200-1.200 1.200H3.200c-.7 0-1.200-.5-1.200-1.200z',
+  version: 'M2.800 8a5.200 5.200 0 1 0 1.700-3.850M2.800 2.800v2.400h2.400M8 5.200V8l2 1.300',
+  plus: 'M8 3v10M3 8h10',
+};
+const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
+const dayOf = (t) => (!t ? '' : isToday(t) ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }));
+const timeOf = (t) => (isToday(t) ? 'today ' + new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayOf(t));
+const plainErr = (e) => String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+
+const row = (attrs, icon, name, right, more) => `<button class="pjrow" ${attrs}>${icon}<span class="nm">${esc(name)}</span><span class="wh">${esc(right || '')}</span>${more || ''}</button>`;
+const ico = (d) => `<span class="lico">${svg(d)}</span>`;
+const section = (cls, title, n, btn, body) => `<section class="ui-section ${cls}"><div class="ui-section-head"><h2>${title}</h2>${n ? `<span class="ui-count">${n}</span>` : ''}<span class="ui-spacer"></span>${btn}</div>${body}</section>`;
+const button = (act, label) => `<button class="ui-button sm" data-act="${act}">${svg(I.plus, 12)}${label}</button>`;
+const rowsOr = (rows, none) => (rows.length ? `<div class="ui-rows">${rows.join('')}</div>` : `<p class="pjnone">${none}</p>`);
+
+function versionRow(v, i, d) {
+  const open = P.open === v.id;
+  const wait = d.busy ? `When ${d.busy} is done` : '';
+  const back = i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>Go back to this version</button>` : '';
+  return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, `${v.by}, ${timeOf(v.at)}`)}${open ? `<div class="pjopen"><p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'The version you have now.'))}</p>${back}</div>` : ''}</div>`;
+}
+// What an agent is doing, or that it waits for the user.
+const doing = (a) => (a.status === 'needs' ? 'Needs you' : a.line || '');
+const working = (a) => a.busy && a.status !== 'needs';
+function draw() {
+  const d = P.d;
+  if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived brings it back.</p></div>'; return; }
+  document.title = d.name;
+  const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at)));
+  const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';
+  const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
+  $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
+    + section('pjres', 'Resources', d.items.length, button('add', 'Add files'), up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
+    + section('', 'Versions', d.versions.length, '', rowsOr(d.versions.map((v, i) => versionRow(v, i, d)), 'No versions yet.'))
+    + section('', 'Agents', d.agents.length, button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"`, `<span class="ui-mark">${esc((a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
+    + '</div>';
+  document.scrollingElement.scrollTop = at;
+  const k = Object.keys(focus)[0], was = k && [...document.querySelectorAll(`[data-${k}]`)].find((x) => x.dataset[k] === focus[k]);
+  if (was) was.focus({ preventScroll: true });
+}
+let turn = 0;
+async function load() {
+  const n = ++turn, d = await call('project-get', { id: ID, rel: P.rel }).catch(() => null);
+  if (n !== turn) return;
+  if (d) P.rel = d.rel;
+  const s = JSON.stringify(d);
+  if (s === P.was) return;
+  P.was = s; P.d = d;
+  draw();
+}
+const added = (n) => toast(n ? `Added ${n === 1 ? '1 item' : `${n} items`}` : 'Those can’t be added.');
+
+document.addEventListener('click', async (e) => {
+  const q = (s) => e.target.closest(s);
+  let b;
+  try {
+    if ((b = q('[data-back]'))) {
+      if (b.getAttribute('aria-disabled') || P.going) return;
+      P.going = true; draw();
+      try { await call('project-back', { id: ID, to: b.dataset.back }); P.open = ''; toast('Went back. The newer versions are still in the list.'); }
+      finally { P.going = false; P.was = ''; await load(); }
+      return;
+    }
+    if ((b = q('[data-version]'))) { P.open = P.open === b.dataset.version ? '' : b.dataset.version; draw(); return; }
+    if ((b = q('[data-folder]'))) { P.rel = b.dataset.folder; await load(); return; }
+    if ((b = q('[data-file]'))) { await call('project-open', { id: ID, rel: b.dataset.file }); return; }
+    if ((b = q('[data-agent]'))) { await call('open-task', b.dataset.agent); return; }
+    if ((b = q('[data-act]'))) {
+      if (b.dataset.act === 'agent') { await call('project-agent', ID); return; }
+      const n = await call('project-add', { id: ID, rel: P.rel, pick: true });
+      if (n) { added(n); load(); }
+    }
+  } catch (err) { toast(plainErr(err)); }
+});
+
+// Files dropped anywhere on the page go into the folder that shows.
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+let off = null;
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e) || !P.d) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  document.body.classList.add('dropping');
+  clearTimeout(off); off = setTimeout(() => document.body.classList.remove('dropping'), 200);
+});
+document.addEventListener('drop', async (e) => {
+  if (!hasFiles(e) || !P.d) return;
+  e.preventDefault(); clearTimeout(off); document.body.classList.remove('dropping');
+  const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
+  try { added(paths.length ? await call('project-add', { id: ID, rel: P.rel, paths }) : 0); load(); } catch (err) { toast(plainErr(err)); }
+});
+
+let soon = null;
+const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
+api.on('project', (id) => { if (!id || id === ID) later(); });
+api.on('tasks', later);
+load();
