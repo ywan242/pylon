@@ -126,6 +126,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+// A stuck graphics process is started again (gpu.js). Without this Chromium gives up on the card at
+// the third time in an hour or so, and ends Pylon at the sixth; gpu.js keeps count instead.
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+app.disableDomainBlockingFor3DAPIs(); // (else no page gets the card for some minutes after two in a row)
 // Pylon's own pages: browser://connection, task, term, settings, home.
 // Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -10582,6 +10586,7 @@ async function start() {
   // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
   try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
   apps = setupApps({
+    trace,
     note: (o) => devices.home.note(o),
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot,

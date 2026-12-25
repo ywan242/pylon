@@ -442,9 +442,12 @@ shot and play try it, and its page opens beside the task for the person to look 
 
 Between two calls of play the page stands still: `requestAnimationFrame` waits for the next call, so
 pages left open don't take the graphics card from the others. Timers and the clock go on, so cap the
-time step (`Math.min(dt, 0.1)`), as for any tab that was hidden. When WebGPU has stopped answering
+time step (`Math.min(dt, 0.1)`), as for any tab that was hidden. All pages share one graphics process: compile
+shaders with `createRenderPipelineAsync` (three's `renderer.compileAsync`), a few at a time, as many
+at once the other way keep every page from starting until they're done. When WebGPU has stopped answering
 (`requestAdapter()` never comes back), play starts the graphics process again as it opens the page
-(`--new` to open it again), once an hour at most, and says so. That ends the 3D of every open page:
+(`--new` to open it again), 8 times an hour at most, and says so;
+`pyl pylon log --grep gpu` has what it was busy with. That ends the 3D of every open page:
 a played one says so in its next call, and the user is told to reload an app that looks frozen.
 
 ### Testing

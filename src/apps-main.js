@@ -354,6 +354,7 @@ function setupApps(M) {
   // (A page that hangs never answers: not waited for.)
   const pause = (p, v) => p && !p.w.isDestroyed() && Promise.race([p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   // The graphics process ended: the 3D of every open page is gone, and a page seldom says so.
+  gpu.traceTo(M.trace);
   gpu.onEnd(async () => {
     for (const p of plays.values()) if (p.open && !p.w.isDestroyed()) p.logs.push('error: the graphics process was started again, so this page’s 3D is gone: open it again with --new');
     for (const j of [...jobPages.values()]) if (![...jobWaits.values()].some((x) => x.j === j)) { try { j.w.destroy(); } catch (e) { /* gone */ } } // the next job opens it again
@@ -376,17 +377,20 @@ function setupApps(M) {
         await w.webContents.executeJavaScript(PAUSE).catch(() => {});
         if (!playing.get(key)) pause(p, true);
       });
-      // Opened again when the graphics process ended meanwhile: it may have got no WebGPU.
-      const GPU_BACK = 'note: the graphics process was started again as this page opened, so Pylon loaded the page again';
+      let bad = await gpu.stuck();
+      M.trace('gpu', `${cmd} opened by ${ctx.task || 'the user'}${bad ? ': WebGPU stuck' : ''} · ${plays.size} open · graphics process ${gpu.size()} MB`);
+      if (bad) {
+        bad = !(await gpu.restart()) && await gpu.stuck();
+        p.logs.push(bad ? 'error: WebGPU doesn’t answer: navigator.gpu.requestAdapter() never comes back, most likely as a page has it compile many shaders at once. Pylon started the graphics process again less than 2 minutes ago, or 8 times this hour: wait 2 minutes, then --new.'
+          : 'note: WebGPU didn’t answer for 20 s, so Pylon started the graphics process again before it loaded this page');
+      }
+      // Loaded again when the graphics process ended meanwhile: it may have got no WebGPU.
       for (let i = 0; i < 3; i++) {
         const at = Date.now();
         await w.loadURL(urlOf(cmd));
         await new Promise((r) => setTimeout(r, 900));
-        const bad = await gpu.stuck(w.webContents);
-        const again = await gpu.endedSince(at) || (bad && await gpu.restart());
-        if (again && i < 2) { p.logs = [GPU_BACK]; continue; }
-        if (bad && await gpu.stuck(w.webContents)) p.logs.push('error: WebGPU doesn’t answer: navigator.gpu.requestAdapter() never comes back. Pylon starts the graphics process again once an hour at most, and it ended less than an hour ago: it takes reopening Pylon (ask the user).');
-        break;
+        if (!(await gpu.endedSince(at))) break;
+        p.logs = ['note: the graphics process was started again as this page opened, so Pylon loaded the page again'];
       }
       p.open = true;
     }
@@ -548,8 +552,8 @@ function setupApps(M) {
       else throw new Error(`No step "${verb}". Steps: key <Key> [<ms>] [x<times>], down <Key>, up <Key>, type <text>, click|rclick|dclick <x> <y>, move <x> <y> [<ms>], drag <x1> <y1> <x2> <y2> [<ms>], look <dx> <dy> [<ms>], wheel <dy>, pad <button> [<ms>], stick left|right <x> <y> [<ms>], read <expr, …>, perf [<ms>], clip [<ms>] [<frames>], wait <ms>, shot.`);
     }
     for (const k of held) wc.sendInputEvent({ type: 'keyUp', keyCode: k }); // nothing stays held after the call
-    await sleep(150);
-    await snap();
+    // Only values read: no picture.
+    if (!list.length || !list.every((st) => /^(read|perf)\b/i.test(st))) { await sleep(150); await snap(); }
     const logs = p.logs.splice(0);
     return { shots, logs, started, said };
   }
@@ -771,7 +775,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const width = Math.max(320, Math.min(1920, Number(flag('width')) || 960)), height = Math.max(320, Math.min(1200, Number(flag('height')) || 640));
       const steps = argv.slice(2).filter((x, i, a) => !/^--/.test(x) && !/^--(width|height)$/.test(a[i - 1] || '')).join(' ');
       const r = await play(ws, cmd, steps, { width, height, fresh: argv.includes('--new') }, ctx);
-      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.${r.said && r.said.length ? `\n\n${r.said.join('\n')}` : ''}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
+      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${[r.shots.length ? `${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.` : '', (r.said || []).join('\n')].filter(Boolean).join('\n\n')}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
     }
     if (sub === 'logs') {
       const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));

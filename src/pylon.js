@@ -339,6 +339,7 @@ pyl apps guide has the whole spec.
                                                  to judge motion); shot; wait <ms>
                                              It stays open between calls, standing still (no new
                                              frames) until the next; each ends with a picture
+                                             (none when it only reads or measures)
                                              and what the page printed ("down Up; down Right; wait
                                              800; up Right; up Up; read game.score; perf 2000")
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
