@@ -144,6 +144,8 @@ function makeHandover({ conns, vault, approveWhy, waitMs, podSite }) {
   const scopeWords = (g) => g.links
     ? `${g.links.length} link${g.links.length === 1 ? '' : 's'} in ${g.bucket}: ${[['get', 'download'], ['put', 'upload']].map(([m, w]) => { const n = g.links.filter((l) => l.method === m).length; return n ? `${w} ${n}` : ''; }).filter(Boolean).join(', ')}${g.wide ? ' (any file in their folders: too many to name)' : ''}`
     : `${g.read ? 'read only' : 'read and write'} in ${g.bucket}${g.prefix ? '/' + g.prefix : ''}`;
+  // The files the links are for, by name.
+  const linkNames = (l) => l.slice(0, 8).map((x) => `${x.method === 'put' ? 'Upload' : 'Download'} ${x.object}`).concat(l.length > 8 ? [`and ${l.length - 8} more`] : []).join('\n');
   const hoursWords = (h) => (h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`);
 
   // The placeholders in what's about to go to `dest`, filled in. `via` says how it goes ("POST
@@ -172,8 +174,10 @@ function makeHandover({ conns, vault, approveWhy, waitMs, podSite }) {
       if (((src.handover || {}).to || []).includes(place.site)) continue;
       if (!approveWhy) throw Object.assign(new Error(`Keys from ${src.name} can't go to ${place.name} without the user's yes.`), { code: 2 });
       if (ctx && ctx.onWait) ctx.onWait('approval');
-      const what = `Pylon makes ${gs.length > 1 ? 'new temporary keys' : gs[0].links ? 'temporary links' : 'a new temporary key'} and sends ${gs.length > 1 || gs[0].links ? 'them' : 'it'} to ${dest.name} (${via}); the agent never sees ${gs.length > 1 || gs[0].links ? 'them' : 'it'}. ` + gs.map((g) => `${g.links ? 'Links' : 'Key'}: ${scopeWords(g)} only, for ${hoursWords(g.hours)}.`).join(' ');
+      const what = `Pylon makes ${gs.length > 1 ? 'new temporary keys' : gs[0].links ? 'temporary links' : 'a new temporary key'} and sends ${gs.length > 1 || gs[0].links ? 'them' : 'it'} to ${dest.name} (${via}); the agent never sees ${gs.length > 1 || gs[0].links ? 'them' : 'it'}. ` + gs.map((g) => `${g.links ? 'Links' : 'Key'}: ${scopeWords(g)} only, for ${hoursWords(g.hours)}.${g.links ? `\n${linkNames(g.links)}` : ''}`).join('\n');
       const r = await approveWhy({ kind: 'handover', who: ctx && ctx.who, host: '', ms: waitMs ? waitMs() : undefined, task: ctx && ctx.task, conn: src.id,
+        // (What a later yes is for: all of what's sent, where, and what each key or link opens.)
+        also: crypto.createHash('sha256').update(JSON.stringify([dest.id, dest.baseUrl || dest.host || '', via, text, gs.map((g) => [g.bucket, g.prefix, g.read, g.hours, g.links])])).digest('hex'),
         ask: `Let ${place.name} receive keys from ${src.name}?`, what, always: `Always allow ${place.name}`, yes: 'Just this once', no: 'Don’t send' });
       if (ctx && ctx.onResume) ctx.onResume();
       if (r === 'none') throw Object.assign(new Error(`No answer from the user about handing keys from ${src.name} to ${place.name} (the card ran out of time). That isn't a no: ask them, then try again.`), { code: 6 });

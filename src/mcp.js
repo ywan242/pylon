@@ -39,9 +39,12 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
       const chunks = [];
       let n = 0;
       for await (const c of req) { n += c.length; if (n > 50e6) return reply(413, { error: 'Too large' }); chunks.push(c); }
+      const gone = new AbortController();
+      res.on('close', () => { if (!res.writableEnded) gone.abort(); }); // its script was stopped
       let r;
-      try { r = await proxy(xm[1], decodeURIComponent(xm[2]), { method: req.method, path: xm[3] || '/', headers: req.headers, body: Buffer.concat(chunks) }); }
+      try { r = await proxy(xm[1], decodeURIComponent(xm[2]), { method: req.method, path: xm[3] || '/', headers: req.headers, body: Buffer.concat(chunks), signal: gone.signal }); }
       catch (e) { r = { status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: e.message })) }; }
+      if (res.destroyed) return;
       res.writeHead(r.status || 502, Object.assign({ 'Cache-Control': 'no-store' }, r.headers || {}));
       return res.end(r.body);
     }

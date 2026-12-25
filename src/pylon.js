@@ -1340,7 +1340,7 @@ function makePylon(o) {
       } catch (e) { return false; }
     } : null;
     showTab(tab, (ctx && ctx.task) || '');
-    return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press });
+    return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press, button });
   }
 
   const guides = new Map(); // task → the guide the user is at now: { id, tab, conn, name, title, steps, done, end: how it was ended elsewhere (a phone, a message) }
@@ -1720,7 +1720,7 @@ function makePylon(o) {
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
     }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
     // (What a later yes is for: this step on this page. Not the ref: it may be another thing's by then.)
-    card.exact = [tab.wc.getURL(), action, detail, args.text || '', args.keys || '', args.value || '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
+    card.exact = [tab.wc.getURL(), action, card.ask, card.what, detail, args.text || '', args.keys || '', args.value || '', args.sig ? Object.assign({}, args.sig, { at: 0 }) : '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
@@ -1791,7 +1791,7 @@ function makePylon(o) {
     if (!underBase(conn.baseUrl, url)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
     const cls = classifyApi(method, p);
     const reads = cls === 'read';
-    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send' };
+    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send', also: body ? hash(body) : '' };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${method} ${p} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${method} ${p}`, code: 2 });
     // No key yet: the user is asked for it (a card), and the call waits.
     const auth0 = conn.auth || {};
@@ -2025,7 +2025,7 @@ function makePylon(o) {
     }
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
     const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
-    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
+    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')) }
       : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
         : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
@@ -2192,7 +2192,7 @@ function makePylon(o) {
     const card = cls === 'change'
       ? { ask: `Let a script change things on ${conn.name}?`, what, mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
       : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
-    card.exact = cls === 'change' ? ['run', run.stamp || '', cls] : ['run', run.stamp || '', method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
+    card.exact = cls === 'change' ? ['run', run.stamp || run.key, cls] : ['run', run.stamp || run.key, method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
     const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
     if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
     return p;
@@ -2377,7 +2377,7 @@ function makePylon(o) {
     let body = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body : undefined;
     let masks = [];
     if (body && handover.has(body.toString('utf8'))) {
-      try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
+      try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { if (e.code === 6 && run.ctx.task) { run.late = `${method} ${url}`; return refused(method, url, run); } return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
     }
     let secret = null;
     const send = async () => {

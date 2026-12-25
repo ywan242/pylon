@@ -309,7 +309,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .askq.wait { display: flex; align-items: center; gap: var(--s-2); white-space: normal; }
 .askfrom { color: var(--ask-dim); }
 .askfrom b { color: var(--bad); font-weight: var(--w-label); }
-.askwhat { color: var(--ask-dim); padding: 0 2px; overflow-wrap: anywhere; }
+.askwhat { color: var(--ask-dim); padding: 0 2px; overflow-wrap: anywhere; white-space: pre-line; }
 .askcmd { margin-top: var(--s-2); background: var(--ask-well); color: var(--ask-text); border-radius: var(--r-lg); padding: 7px 10px; font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; user-select: text; }
 .ask .ui-spinner { border-color: color-mix(in srgb, var(--ask-text) 25%, transparent); border-top-color: var(--ask-text); }
 .opts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); }

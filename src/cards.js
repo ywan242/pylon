@@ -38,6 +38,14 @@ const SCAN = `(() => {
   const labelOf = (el) => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.getAttribute('data-placeholder') || '').slice(0, 80);
   return Array.from(${FIELDS}).map((el, i) => ({ i, tag: el.tagName, type: el.type || '', name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: labelOf(el), placeholder: el.placeholder || '', maxLength: el.maxLength, shown: vis(el), filled: el.tagName !== 'SELECT' && !!el.value, ship: /ship|deliver/i.test((el.getAttribute('autocomplete') || '') + ' ' + el.name + ' ' + el.id) }));
 })()`;
+const SAYS = `(() => {
+  const text = document.body ? document.body.innerText : '';
+  const amounts = text.match(/(?:[$€£¥₹]|\\b[A-Z]{3}\\b)\\s?\\d[\\d.,' ]*|\\d[\\d.,']*\\s?(?:[€£¥₹$]|\\b(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|kr|zł)\\b)|\\d[\\d.,']*[.,]\\d{2}(?!\\d)/g) || [];
+  const card = /\\bcc-|card|cvc|cvv|csc|expir/i;
+  const filled = Array.from(document.querySelectorAll('input, select, textarea')).filter((el) => !['hidden', 'password', 'submit', 'button', 'image', 'file'].includes(el.type) && !card.test([el.name, el.id, el.autocomplete, el.placeholder].join(' ')))
+    .map((el) => (['checkbox', 'radio'].includes(el.type) ? (el.checked ? el.name + '=' + el.value : '') : el.value ? (el.name || el.id) + ':' + String(el.value).slice(0, 200) : '')).filter(Boolean);
+  return { amounts: amounts.map((x) => x.trim()), filled };
+})()`;
 const focusIn = (i) => `(() => { const el = ${FIELDS}[${i}]; if (!el) return false; el.focus(); if (el.select) { try { el.select(); } catch (e) { /* not text */ } } return document.activeElement === el; })()`;
 const lengthIn = (i) => `(() => { const el = ${FIELDS}[${i}]; return el ? String(el.value || '').replace(/\\s/g, '').length : -1; })()`;
 // The page's own value setter and events, for a box that didn't take typing, and for selects.
@@ -129,6 +137,19 @@ class Cards {
   static line(a) { const f = a.fields || {}; return [[f.line1, f.line2].filter(Boolean).join(', '), f.city, [f.region, f.postal].filter(Boolean).join(' '), f.country].filter(Boolean).join(', '); }
 
   // The card fields on a tab's page, in every frame: [{ frame, i, g, maxLength }].
+  // What the page asks for, in every frame: the amounts it shows, and what's filled in or ticked (never the
+  // card's own boxes). To tell whether it is still the page the user said yes to.
+  async pageSays(wc) {
+    const out = { amounts: [], filled: [] };
+    let frames = [];
+    try { frames = wc.mainFrame.framesInSubtree; } catch (e) { return out; }
+    for (const frame of frames) {
+      let r;
+      try { r = await run(frame, SAYS); } catch (e) { continue; }
+      out.amounts.push(...r.amounts); out.filled.push(...r.filled);
+    }
+    return out;
+  }
   async fieldsOn(wc) {
     const out = [];
     let frames = [];
