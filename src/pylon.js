@@ -3041,7 +3041,9 @@ function makePylon(o) {
 
   /* ---------- Agents: pyl agents ---------- */
   // Agents are tasks that never end (kind 'agent'): their own conversation, memory and folder, in a
-  // workspace, maybe under another agent. Any agent reaches any other, whatever its workspace.
+  // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
+  // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
+  // team is reached through that agent, which leads it (mayWrite).
   const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
@@ -3057,16 +3059,34 @@ function makePylon(o) {
     const all = agentsAll().filter((t) => !t.archived === !archived);
     return all.find((t) => t.id === k) || all.find((t) => String(t.name || '').toLowerCase() === k) || null;
   };
+  // Whether one conversation may write to an agent. It may always answer who wrote to it lately.
+  const WROTE_MS = 7 * 86400000;
+  const wroteMe = (me, id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS);
+  const near = (me, t) => {
+    const lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
+    const mine = me && me.kind === 'agent' ? lead(me) : '';
+    return !me || t.kind !== 'agent' || t.id === me.id || lead(t) === mine || lead(t) === me.id || t.id === mine;
+  };
+  // '' when it may, else why not, and whom to ask instead.
+  function mayWrite(me, t) {
+    if (near(me, t) || wroteMe(me, t.id)) return '';
+    const up = me.kind === 'agent' && me.parent && conns.task(me.parent);
+    if (up && !up.archived) return `${t.name} isn’t in your team. ${up.name} leads it, and is the one to ask: pyl agents message "${up.name}" "<what you need, and from whom>". Nothing was sent.`;
+    let top = t; const seen = new Set();
+    while (!near(me, top) && top.parent && !seen.has(top.id)) { seen.add(top.id); top = conns.task(top.parent) || top; }
+    return `${t.name} works for ${top.name}, which gives it its jobs. Ask ${top.name}: pyl agents message "${top.name}" "<the job>". Nothing was sent.`;
+  }
   async function agentsCmd(argv, who, ctx) {
     let sub = argv[0];
+    const me = ctx.task ? conns.task(ctx.task) : null;
     if (!sub || sub === 'list' || sub === 'ls') {
-      const live = agentsAll().filter((t) => !t.archived);
-      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
+      const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' : '';
-        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n'), code: 0 };
     }
@@ -3079,6 +3099,8 @@ function makePylon(o) {
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
+      const no = mayWrite(me, t);
+      if (no) return { out: no, code: 77 };
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl agents message "${t.name}" "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to agents isn’t available here.', code: 3 };
@@ -3099,6 +3121,7 @@ function makePylon(o) {
       if (!name || !about) return { out: `Give it a name and say what it's for: ${AGENTS_USAGE}`, code: 64 };
       const up = under ? agentBy(under) : null;
       if (under && !up) return { out: `No agent “${under}” to put it under. pyl agents lists them.`, code: 64 };
+      if (up && !near(me, up)) return { out: `${up.name} isn’t yours to give an agent to. Ask ${(conns.task(up.parent) || up).name}, which leads it. No agent was made.`, code: 77 };
       // Made by an agent, it gets what that one knows: it would begin cold otherwise, and so would the user.
       if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
@@ -3108,6 +3131,7 @@ function makePylon(o) {
     if (sub === 'archive' || sub === 'restore') {
       const t = agentBy(argv[1], sub === 'restore');
       if (!t) return { out: argv[1] ? `No ${sub === 'restore' ? 'archived ' : ''}agent “${argv[1]}”.` : `Say which agent: pyl agents ${sub} <agent>`, code: 64 };
+      if (!near(me, t)) return { out: `${t.name} works for ${(conns.task(t.parent) || t).name}: that’s for ${(conns.task(t.parent) || t).name}, or the user, to do.`, code: 77 };
       return o.agents[sub](t, who, ctx);
     }
     return { out: AGENTS_USAGE, code: 64 };
@@ -3195,12 +3219,13 @@ function makePylon(o) {
       // From another workspace: an agent, or a task that wrote to this one, so it gets its answer.
       // Only to write to; its record (show) stays its workspace's.
       const me = ctx.task && conns.task(ctx.task);
-      const wroteMe = (id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id);
       const t = toPylon ? o.pylonAgent() : seen.find((x) => x.id === argv[1])
-        || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(x.id))) || agentBy(argv[1]) || null; // an agent by its name too
+        || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(me, x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
+      const no = toPylon ? '' : mayWrite(me, t); // (a change to Pylon: anyone may ask)
+      if (no) return { out: no, code: 77 };
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl agents message ${t.id} "<text>"`, code: 64 };
       if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };

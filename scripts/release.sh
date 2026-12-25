@@ -42,6 +42,9 @@ find "$STAGE/node_modules" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts'
 # Pylon serves PDF.js's viewer build only (see /pdfjs/ in main.js), not its Node or type builds.
 rm -rf "$STAGE/node_modules/pdfjs-dist/"{legacy,types,image_decoders}
 
+# Git, for a Mac without Apple's developer tools (src/git.js).
+zsh scripts/get-git.sh "$STAGE/vendor/git"
+
 mkdir -p dist
 rm -rf dist/Pylon.app "dist/$ASSET" dist/Pylon.dmg
 DEVID=${PYLON_DEVID:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}

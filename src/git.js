@@ -1,0 +1,30 @@
+'use strict';
+// Which git to use. The Mac's own when it has one (Apple's developer tools, Homebrew); else the one
+// that ships in Pylon (vendor/git, from scripts/get-git.sh). On a Mac without the tools, /usr/bin/git
+// is only a stand-in that opens Apple's installer: never run it to find out.
+const fs = require('fs');
+const path = require('path');
+
+const OWN = path.join(__dirname, '..', 'vendor', 'git', 'cmd');
+const hasOwn = () => { try { fs.accessSync(path.join(OWN, 'git'), fs.constants.X_OK); return true; } catch (e) { return false; } };
+const TOOLS = ['/Library/Developer/CommandLineTools/usr/bin/git', '/Applications/Xcode.app/Contents/Developer/usr/bin/git'];
+const there = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch (e) { return false; } };
+// Apple's tools, wherever they were put (xcode-select's link).
+function apple() {
+  if (TOOLS.some(there)) return true;
+  try { return there(path.join(fs.readlinkSync('/var/db/xcode_select_link'), 'usr/bin/git')); } catch (e) { return false; }
+}
+// The Mac's git in a PATH; '' when there's none but the stand-in.
+function onMac(PATH) {
+  for (const d of String(PATH || '').split(':')) {
+    if (!d || d === OWN || !path.isAbsolute(d)) continue;
+    const f = path.join(d, 'git');
+    if (there(f) && (d !== '/usr/bin' || apple())) return f;
+  }
+  return '';
+}
+// The PATH agents and terminals get: Pylon's git first, only where the Mac has none.
+const withGit = (PATH) => (onMac(PATH) || !hasOwn() ? PATH : `${OWN}:${PATH}`);
+// The program to run for Pylon's own use; '' when there's none at all.
+const find = (PATH) => onMac(PATH) || (hasOwn() ? path.join(OWN, 'git') : '');
+module.exports = { find, withGit, onMac, OWN };

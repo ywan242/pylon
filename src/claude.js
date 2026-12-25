@@ -101,7 +101,7 @@ function cleanEnv(login) {
   if (!login) delete env.ANTHROPIC_BASE_URL;
   const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', ...managerBins()]
     .filter(Boolean).join(':').split(':');
-  env.PATH = Array.from(new Set(parts.filter(Boolean))).join(':');
+  env.PATH = require('./git').withGit(Array.from(new Set(parts.filter(Boolean))).join(':')); // Pylon's own git, where the Mac has none
   return env;
 }
 
