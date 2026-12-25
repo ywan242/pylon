@@ -704,7 +704,8 @@ its Resources (what the user gave it), its Code (what's being made, each change 
 and the agents on it. Nobody writes to a project: you write to an agent on it.
 
   pyl projects [list] [--json]               the projects here, and who is on each
-  pyl projects new "<name>"                  make one, when the user asks for it: they approve it on a card.
+  pyl projects new "<name>" [--in <workspace>]
+                                             make one, when the user asks for it: they approve it on a card.
                                              An agent for it: pyl agents new "<name>" --project "<project>" …
 
 On a project, pyl files has its Resources first, then the files the workspace shares (pyl files help).
@@ -3600,8 +3601,8 @@ function makePylon(o) {
       return { out: l.length ? l.map((p) => `${p.name}${mine && mine.id === p.id ? ' · yours' : ''} · ${p.agents.length ? p.agents.join(', ') : 'no agents yet'}`).join('\n') : 'No projects here yet.', code: 0 };
     }
     if (sub === 'new' || sub === 'add' || sub === 'create') {
-      const name = argv.slice(1).join(' ').trim();
-      return name ? o.project.create(name, who, ctx) : { out: 'pyl projects new "<name>"', code: 64 };
+      const at = argv.indexOf('--in'), ws = at > 0 ? argv[at + 1] || '' : '', name = argv.slice(1).filter((a, i) => at < 0 || (i + 1 !== at && i !== at)).join(' ').trim();
+      return name && (at < 0 || ws) ? o.project.create(name, who, ctx, ws) : { out: 'pyl projects new "<name>" [--in <workspace>]', code: 64 };
     }
     return { out: AREA_HELP.projects, code: 64 };
   }

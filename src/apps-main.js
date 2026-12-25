@@ -21,6 +21,17 @@ function setupApps(M) {
   const S = () => store(M.wsNow());
   const urlOf = (cmd) => `app://${cmd}/`;
 
+  // Its page where nobody looks (played, pictured, or at a job): in a store of its own that knows its workspace,
+  // whichever one is shown. One for each agent, so what it saves playing isn't the user's, nor another agent's.
+  const storeWs = new WeakMap(); // session → its workspace
+  function ownSession(sp, who) {
+    const p = `app-${sp}-${who || 'jobs'}`; // (kept in memory: gone when Pylon closes)
+    M.readySession(p);
+    storeWs.set(require('electron').session.fromPartition(p), sp);
+    return p;
+  }
+  const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
+
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {
     if (wc.jobPage) return;
@@ -126,8 +137,7 @@ function setupApps(M) {
     let j = jobPages.get(k);
     if (j && !j.w.isDestroyed()) return j;
     const { BrowserWindow } = require('electron');
-    const { PARTITION } = require('./tabs');
-    const w = new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } });
+    const w = new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: ownSession(sp), sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } });
     w.webContents.jobPage = true;
     j = { w, idle: null };
     j.ready = w.loadURL(urlOf(cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
@@ -166,7 +176,7 @@ function setupApps(M) {
     if (a.error) w.rej(new Error(String(a.error).slice(0, 2000))); else w.res(a.value === undefined ? null : a.value);
     return true;
   }
-  function stopJobs(cmd) { for (const [k, j] of jobPages) if (!cmd || k.endsWith(':' + cmd)) { try { j.w.destroy(); } catch (e) { /* gone */ } jobPages.delete(k); } }
+  function stopJobs(cmd, sp) { for (const [k, j] of jobPages) if (!cmd || k === `${sp}:${cmd}`) { try { j.w.destroy(); } catch (e) { /* gone */ } jobPages.delete(k); } }
 
   const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
 
@@ -183,9 +193,9 @@ function setupApps(M) {
   const checkData = (sp, cmd, files) => runner.checkData(sp, cmd, files);
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd, sp);
     if (sp !== M.wsNow()) return;
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) wc.reloadIgnoringCache();
-    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd);
     M.pushState();
   }
 
@@ -206,9 +216,9 @@ function setupApps(M) {
     '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon',
     '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
-  async function serve(req) {
+  async function serve(req, ses) {
     const u = new URL(req.url);
-    const { cmd, sp } = pageOf(req.url, M.wsNow());
+    const { cmd, sp } = pageOf(req.url, wsOfPage(ses));
     const St = store(sp);
     let app;
     try { app = St.get(cmd); } catch (e) {
@@ -243,7 +253,7 @@ function setupApps(M) {
   // The pylon object's requests (page-preload.js): only from an app's own page, at its top.
   async function ipc(e, op, a) {
     const fr = e.senderFrame;
-    const { cmd, sp: ws } = fr && !fr.parent ? pageOf(fr.url, M.wsNow()) : {};
+    const { cmd, sp: ws } = fr && !fr.parent ? pageOf(fr.url, wsOfPage(e.sender.session)) : {};
     if (!cmd) throw new Error('Not allowed');
     const app = store(ws).get(cmd);
     if (op === 'call') {
@@ -274,14 +284,12 @@ function setupApps(M) {
     throw new Error('Not allowed');
   }
 
-  // Pictures of its page as it runs: in a hidden window with a tab's session and preload, so it's
-  // the page as anyone sees it (its own data, its functions); a screen at a time down the page.
+  // Pictures of its page as it runs: in a hidden window with a tab's preload, so it's
+  // the page as anyone sees it (its own data, its functions), but for what the user's own page keeps; a screen at a time down the page.
   async function shot(ws, cmd, width, ctx) {
-    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
-    const { PARTITION } = require('./tabs');
     const vh = width <= 500 ? 844 : 900;
-    const w = new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
+    const w = new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
     const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
     fs.mkdirSync(dir, { recursive: true });
     const out = [];
@@ -307,18 +315,16 @@ function setupApps(M) {
   // Playing it: its page in a hidden window that stays open between calls (10 minutes idle), so a
   // game keeps its state from one call to the next. Steps: key <Key> [<ms held>], type <text>,
   // click <x> <y>, wait <ms>, shot. Each call ends with a picture, and what the page printed.
-  const plays = new Map(); // `${task}:${cmd}` → { w, logs, timer }
+  const plays = new Map(); // ws:task:cmd → { w, logs, timer }
   const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace', control: 'Control', ctrl: 'Control', alt: 'Alt', option: 'Alt', cmd: 'Meta', meta: 'Meta', delete: 'Delete' };
   async function play(ws, cmd, steps, o, ctx) {
-    if (ws !== M.wsNow()) throw new Error('That app is in another workspace.');
     const { BrowserWindow } = require('electron');
-    const { PARTITION } = require('./tabs');
-    const key = `${ctx.task || ''}:${cmd}`;
+    const key = `${ws}:${ctx.task || ''}:${cmd}`;
     let p = plays.get(key);
     if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
-      const w = new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } });
+      const w = new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } });
       p = { w, logs: [], width: o.width };
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
@@ -697,7 +703,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     }
     // A tool has no page to open, picture or play.
     if (['open', 'shot', 'screenshot', 'play'].includes(sub)) { try { if (!St.get(cmd).page) return { out: `${cmd} has no page: it's a tool, used through pyl ${cmd} (pyl ${cmd} help).`, code: 1 }; } catch (e) { /* its problems, below */ } }
-    if (sub === 'open') { if (ws !== M.wsNow()) return { out: 'That app is in another workspace.', code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
+    if (sub === 'open') { if (ws !== M.wsNow()) return { out: `The user is in another workspace, so ${cmd} wasn’t opened. They find it in ${M.wsName(ws)}, under Apps. To see it yourself: pyl apps shot ${cmd}, pyl apps play ${cmd}.`, code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
       const files = await shot(ws, cmd, width, ctx);

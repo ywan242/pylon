@@ -4406,14 +4406,15 @@ const PROJECT_API = {
   versions: (p) => projects().versions(p.id),
   name: (task, name, about) => projects().names.set(task, { name, about }),
   back: (p, to, ctx) => projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task),
-  async create(name, who, ctx) {
-    const w = workspaces.of(wsFor(ctx));
+  async create(name, who, ctx, ws) {
+    const w = ws ? wsByName(ws) : workspaces.of(wsFor(ctx));
+    if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
     let n = '';
     try { n = projects().fresh(name, w.id); } catch (e) { return { out: e.message, code: 64 }; }
     const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the project “${n}”?`, what: `In ${w.name}. A place for its files and versions, and the agents working on it.`, yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the project (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the project.', code: 2 };
-    try { const p = projectNew(w.id, n); return { out: `Made the project “${p.name}” in ${w.name}. An agent for it: pyl agents new "<name>" --project "${p.name}" --about "…" --handover "…"`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
+    try { const p = projectNew(w.id, n); return { out: `Made the project “${p.name}” in ${w.name}. An agent for it: pyl agents new "<name>"${ws ? ` --in "${w.name}"` : ''} --project "${p.name}" --about "…" --handover "…"`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
   },
 };
 const taskRunners = new Map(); // task id → runner
@@ -10074,7 +10075,7 @@ function watchDesign() {
 }
 
 function serveInternal() {
-  eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req) : new Response('Not found', { status: 404 }))));
+  eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req, ses) : new Response('Not found', { status: 404 }))));
   eachSession((ses) => ses.protocol.handle('browser', internal));
 }
 function internal(req) {
@@ -10586,6 +10587,7 @@ async function start() {
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, askAgentReply, sendAsks, askFocus: (cmd, id) => { const f = askOf(id); const h = f && askHome(f.x.home); if (h) sendPages('changefocus', { task: h.id, item: 'app:' + cmd, id }); return !!h; }, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
+    readySession, wsName: (id) => workspaces.of(id).name,
     onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
     web: appWeb,
     ai: appAI,
