@@ -69,6 +69,8 @@ function readText(abs, max) {
 // agent. By its name, then by what's in it.
 const SECRET_NAME = /^\.?env(\..*)?$|\.env$|^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)|\.(pem|key|p12|pfx|ppk|kdbx?|jks|keystore|p8|asc|gpg|ovpn|agilekeychain|1pux|keychain(-db)?)$|^\.?(credentials?|secrets?|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)(\.[a-z]+)?$|access_?keys?( \(\d+\))?\.csv$|^rootkey.*\.csv$/i;
 const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File|\bsecret access key\s*(?:[,|\t]|$)|\baws_secret_access_key\s*[=:]|\b(?:sk-(?:ant|proj)-|sk_live_|rk_live_|ghp_|github_pat_|glpat-|xox[abp]-|AIza)[\w-]{16,}/im;
+// Types with no text to read here.
+const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns']);
 const KEPT_UNREAD = 'Not read: it may hold a key or a password';
 // The types Files knows: a new name ending in one of these has its type already.
 const KNOWN = (ext) => PLAIN.has(ext) || SHEETS.has(ext) || IMAGES.has(ext) || TEXTUTIL.has(ext) || /^(pdf|docx|pptx|ppt|pages|key|zip|gz|tar|dmg|pkg|mp3|m4a|wav|mp4|mov|m4v|webm|svg|epub|ics|vcf|psd|ai)$/.test(ext);
@@ -125,15 +127,19 @@ class Files extends EventEmitter {
       create table if not exists folders (rel text primary key, about text default '', pinned int default 0);
       create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
     this.db.exec("delete from parts where text like '%PRIVATE KEY-----%'"); // read before keys were left out
-    // secret: it may hold a key; seen: when it was last read here; by: the task that put it here then.
+    // secret: it may hold a key, 1 for what's in it (judged again when it changes), 2 for a name it has
+    // or had (for good); seen: when it was last read here; by: the task that put it here then.
     const cols = new Set(this.db.prepare('pragma table_info(files)').all().map((c) => c.name));
     if (!cols.has('seen')) {
+      this.db.exec('begin');
       for (const c of ['secret int default 0', 'seen int default 0', "by text default ''"]) if (!cols.has(c.split(' ')[0])) this.db.exec(`alter table files add column ${c}`);
-      // From before: one with no text may have been left unread for a key in it. Looked at again (mtime -1: not listed till then).
-      for (const f of this.db.prepare('select rel, name, ext, parts, summary from files').all()) {
-        if (SECRET_NAME.test(f.name) || f.summary === KEPT_UNREAD) this.db.prepare('update files set secret = 1 where rel = ?').run(f.rel);
-        else if (!f.parts && !IMAGES.has(f.ext) && f.ext !== 'pdf') this.db.prepare('update files set mtime = -1 where rel = ?').run(f.rel);
+      // From before: one without text may have been left unread for a key, under a name it no longer has.
+      // Taken as one, never read again to find out; but for types that never have text.
+      for (const f of this.db.prepare('select rel, name, ext, size, parts, summary from files').all()) {
+        const k = SECRET_NAME.test(f.name) || f.summary === KEPT_UNREAD ? 2 : f.parts || !f.size || NO_TEXT.has(f.ext) ? 0 : IMAGES.has(f.ext) || f.ext === 'pdf' ? 1 : 2;
+        if (k) this.db.prepare('update files set secret = ? where rel = ?').run(k, f.rel);
       }
+      this.db.exec('commit');
     }
     this.histFile = path.join(this.meta, 'history.json');
     this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
@@ -237,7 +243,7 @@ class Files extends EventEmitter {
     const flat = (x) => String(x || '').replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ');
     const about = (x, n) => { const t = flat(x).trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
     const line = (f) => `- ${flat(f.rel)}${f.summary ? ': ' + about(f.summary, 140) : ''}`;
-    const where = "secret = 0 and mtime >= 0 and (? = 0 or (seen > ? and (by = '' or by <> ?)))", args = [since || 0, since || 0, String(not || '')];
+    const where = "secret = 0 and (? = 0 or (seen > ? and (by = '' or by <> ?)))", args = [since || 0, since || 0, String(not || '')];
     const n = this.db.prepare(`select count(*) n from files where ${where}`).get(...args).n;
     if (!n) return '';
     const newest = (k) => this.db.prepare(`select rel, summary from files where ${where} order by max(added, seen) desc limit ?`).all(...args, k).map(line);
@@ -396,9 +402,12 @@ class Files extends EventEmitter {
     const abs = this.abs(rel);
     if (!abs || !fs.existsSync(abs)) { this.forget(rel); return null; }
     const st = fs.statSync(abs);
-    const parts = (o && o.parts) || await this.extract(abs);
     const old = this.db.prepare('select summary, added, secret from files where rel = ?').get(rel);
     const name = path.basename(abs);
+    // A name that says it holds a key counts for good: under a clearer one it's still not read.
+    const named = (old && old.secret === 2) || (o && o.secret) || SECRET_NAME.test(name) || SECRET_NAME.test((o && o.was) || '');
+    const parts = named ? [] : (o && o.parts) || await this.extract(abs);
+    const secret = named ? 2 : parts.secret ? 1 : 0, was = old && (secret || old.summary !== KEPT_UNREAD) ? old.summary : '';
     this.db.exec('begin'); // all at once: a long file's parts one by one hold everything up
     try {
     this.db.prepare('delete from parts where rel = ?').run(rel);
@@ -406,7 +415,7 @@ class Files extends EventEmitter {
     ins.run(rel, '', name.replace(/[._-]+/g, ' '), '');
     for (const p of parts) ins.run(rel, p.loc, '', p.text);
     this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added, secret, seen, by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || (parts.secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now(), parts.secret || SECRET_NAME.test(name) || (old && old.secret) ? 1 : 0, now(), (o && o.by) || '');
+      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || was || (secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now(), secret, now(), (o && o.by) || '');
     this.db.exec('commit');
     } catch (e) { this.db.exec('rollback'); throw e; }
     return parts;
@@ -435,13 +444,15 @@ class Files extends EventEmitter {
           let st;
           try { st = fs.statSync(p); } catch (err) { continue; }
           const row = this.db.prepare('select size, mtime from files where rel = ?').get(rel);
-          if (!row || row.size !== st.size || Math.abs(row.mtime - st.mtimeMs) > 1500) todo.push(rel);
+          if (!row || row.size !== st.size || Math.abs(row.mtime - st.mtimeMs) > 1500) todo.push([rel, st]);
         }
       };
       walk(this.dir);
       let gone = 0;
-      for (const r of this.db.prepare('select rel from files').all()) if (!seen.has(r.rel)) { this.forget(r.rel); gone++; }
-      for (const rel of todo) await this.index(rel);
+      // One not read for its name, renamed outside Pylon: the same size and date under a new name.
+      const keys = [];
+      for (const r of this.db.prepare('select rel, size, mtime, secret from files').all()) if (!seen.has(r.rel)) { if (r.secret === 2) keys.push(r); this.forget(r.rel); gone++; }
+      for (const [rel, st] of todo) await this.index(rel, { secret: keys.some((k) => k.size === st.size && Math.abs(k.mtime - st.mtimeMs) <= 1500) });
       // Folders' notes for folders that are no longer there.
       for (const f of this.db.prepare('select rel from folders').all()) if (!fs.existsSync(path.join(this.dir, f.rel))) this.db.prepare('delete from folders where rel = ?').run(f.rel);
       if (todo.length || gone) this.changed();
@@ -567,7 +578,7 @@ class Files extends EventEmitter {
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
       const rel = this.rel(to);
-      try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task }); } catch (e) { console.error('Files: not read:', rel, e.message); }
+      try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task, was: it.was }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
       this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by, task: b.task || '', trigger: b.trigger || '' });
       this.emit('progress', this.view(b));

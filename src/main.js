@@ -5769,6 +5769,7 @@ function aiGo(id, k) {
 // once the agent has done something with the turn (filesTold): one that never started hears it again.
 const filesAt = new Map(); // task id → up to when this turn's note goes
 function filesNote(t, first, text) {
+  filesAt.delete(t.id);
   if (t.fast || t.setup || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
   try {
     if (!filesConn()) return '';
