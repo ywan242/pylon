@@ -314,6 +314,20 @@ function setupApps(M) {
     return out;
   }
 
+  // Split at commas, but not those in brackets or quotes: read near(1, 2), game.hp
+  function commas(s) {
+    const out = [''];
+    let deep = 0, quote = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) { if (c === '\\') out[out.length - 1] += s[i++]; else if (c === quote) quote = ''; } else if (/["'`]/.test(c)) quote = c;
+      else if (/[([{]/.test(c)) deep++; else if (/[)\]}]/.test(c)) deep--;
+      else if (c === ',' && deep <= 0) { out.push(''); continue; }
+      out[out.length - 1] += s[i] || '';
+    }
+    return out;
+  }
+
   // Playing it: its page in a hidden window that stays open between calls (10 minutes idle), so a
   // game keeps its state from one call to the next. Steps: key <Key> [<ms held>], type <text>,
   // click <x> <y>, wait <ms>, shot. Each call ends with a picture, and what the page printed.
@@ -450,7 +464,7 @@ function setupApps(M) {
         await padSet(`pad.axes[${i}] = 0; pad.axes[${i + 1}] = 0`);
       } else if (v === 'read') {
         // read <expressions, split by commas>: values from the page (what the game puts on window).
-        const exprs = st.slice(verb.length).split(',').map((x) => x.trim()).filter(Boolean);
+        const exprs = commas(st.slice(verb.length)).map((x) => x.trim()).filter(Boolean);
         for (const e of exprs) {
           let out;
           try { out = await js(`(() => { try { const v = (${e}); return v === undefined ? 'undefined' : JSON.stringify(v, (k, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x)).slice(0, 400); } catch (err) { return 'error: ' + err.message; } })()`); }

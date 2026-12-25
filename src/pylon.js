@@ -183,7 +183,8 @@ added files are named and sorted into folders by the agent):
 On a project (pyl projects), these look in its Resources first, then in Files: a file's place starts
 with Resources/ (the project's) or Shared/ (the workspace's). Without either, the project's is taken.
   pyl files add <path…> [--into <folder>] [--shared]
-                                             a copy goes into Resources, for everyone on the project;
+                                             a copy goes into Resources, for everyone on the project
+                                             (--into: a folder there, made when it isn't there yet);
                                              --shared: into Files, for the whole workspace (as above)
 `,
   sheets: `Sheets (spreadsheets in Pylon's Sheets app: real .xlsx files the user sees change live as you

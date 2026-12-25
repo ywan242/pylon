@@ -123,6 +123,7 @@ class Projects {
   // shut: what's closed to the agent that asked; none for the user, who may add any file of theirs.
   async put(id, paths, by, into, shut) {
     const s = this.store(id), dir = into ? s.abs(into) : s.dir;
+    if (into && dir) await this.folder(id, s.dir, dir);
     if (!dir || !this.plain(id, dir)) throw new Error('No such folder in Resources.');
     const real = KEEP.real(s.dir);
     let n = 0;
@@ -140,6 +141,15 @@ class Projects {
     }
     if (n) { await s.scan(); s.changed(); }
     return n;
+  }
+  // A folder in Resources that isn't there yet: made, shut in, so a link swapped in on the way leads nowhere.
+  async folder(id, root, dir) {
+    const steps = path.relative(root, dir).split(path.sep);
+    if (fs.existsSync(dir) || steps.some((x) => !x || x.startsWith('.') || x.length > 100) || steps.length > 8) return;
+    let up = dir;
+    while (up !== root && !fs.existsSync(up)) up = path.dirname(up);
+    if (!this.plain(id, up)) return;
+    await this.run('/bin/mkdir', ['-p', dir], this.o.closed ? { closed: this.o.closed(null).map(KEEP.real), open: [KEEP.real(root)], writes: [KEEP.real(root)] } : null, { cwd: '/' });
   }
   // By cp, shut in: a folder an agent swaps for a link while it's copied leads nowhere closed.
   async copy(src, to, into, shut) {
