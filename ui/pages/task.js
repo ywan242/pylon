@@ -773,7 +773,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     T.opt = 0;
     draw('');
   }
-  T.waitCard = qq ? '' : q ? 'approve' : t.key ? 'key' : t.pay ? 'pay' : t.signin ? 'signin' : '';
+  T.waitCard = qq ? '' : q ? (q.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : ''; // (one whose command has gone stays when they write)
   {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText';

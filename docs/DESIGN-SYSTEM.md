@@ -543,5 +543,6 @@ card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers the
 agent's words when it names another one that waits (`cardsNamed`, kept in the step as `needs`); answered, a line
 says so in its place. Never send the user to look for a card: name the agent, and it's there.
 
-A question (`pyl ask`) outlives its command, its turn and a restart (`open` on the task). It never changes the
-agent's status: an agent with one open is done, or at work on something else.
+A question (`pyl ask`) and an approval outlive their command, their turn and a restart (`open` on the task). They never
+change the agent's status: an agent with one open is done, or at work on something else. The answer goes to it as a
+message, and a late yes lets that very thing through once (`okd`). A key and a payment stay too, until Pylon restarts.

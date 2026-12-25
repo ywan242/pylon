@@ -14,6 +14,7 @@ const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
+const { LATE } = require('./needs');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
@@ -860,7 +861,7 @@ function optionSlip(argv) {
 }
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, cancelAsk, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
+  const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -1523,7 +1524,7 @@ function makePylon(o) {
     if (!['ok', 'cancel'].includes(how)) return { out: d ? dialogWords(conn, d) : `${conn.name}'s page isn't asking anything. (pyl web ${conn.id} dialog ok|cancel)`, code: d ? 4 : 64 };
     if (!d || d.done) return { out: `${conn.name}'s page isn't asking anything now.`, code: 1 };
     // Asked of you first, like the click on a button that says it.
-    if (how === 'ok' && DANGER_WORDS.test(d.message) && !(await cardFirst(conn, 'danger', who, { ask: `Answer OK on ${conn.name}?`, what: clip(d.message, 300), yes: 'OK', no: 'Don’t' }, ctx))) return { out: ctx.noAnswer ? `No answer from the user about it (the card ran out of time). That isn't a no: ask them, then try again.` : `The user said no. Answer it with: pyl web ${conn.id} dialog cancel`, code: ctx.noAnswer ? 6 : 2 };
+    if (how === 'ok' && DANGER_WORDS.test(d.message) && !(await cardFirst(conn, 'danger', who, { ask: `Answer OK on ${conn.name}?`, what: clip(d.message, 300), yes: 'OK', no: 'Don’t', exact: [tab.wc.getURL(), 'dialog', d.message] }, ctx))) return { out: ctx.noAnswer ? `No answer from the user about it (the card ran out of time). That isn't a no: ask them, then try again.` : `The user said no. Answer it with: pyl web ${conn.id} dialog cancel`, code: ctx.noAnswer ? 6 : 2 };
     if (d.done) return { out: 'It was answered meanwhile. Read the page.', code: 4 };
     return busyIn(conn, tab, async () => { d.answer(how === 'ok'); await sleep(500); if (!tab.wc.isDestroyed() && tab.wc.isLoading()) await tab.waitLoad(12000); return { out: `Answered ${how === 'ok' ? 'OK' : 'Cancel'}. Read the page to see where it is now.`, code: 0 }; });
   }
@@ -1718,6 +1719,8 @@ function makePylon(o) {
       key: { ask: press ? `Press “${short(press.name)}”?` : `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
     }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
+    // (What a later yes is for: this step on this page. Not the ref: it may be another thing's by then.)
+    card.exact = [tab.wc.getURL(), action, detail, args.text || '', args.keys || '', args.value || '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
@@ -2094,7 +2097,7 @@ function makePylon(o) {
       if (!(await allowed(c, 'read', who, { ask: `Let a script use ${c.name}?`, what: label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to running ${label} with ${c.name}.`, code: 2 };
     }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set() });
+    runs.set(key, { key, stamp: cmdStamp ? cmdStamp() : '', conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set() });
     const env = { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) };
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { out: '', code: 0, run: { key, env } };
@@ -2183,15 +2186,18 @@ function makePylon(o) {
     const k = conn.id + ' ' + cls;
     if (cls === 'change' && run.ok.has(k)) return true;
     if (cls === 'change' && run.asking.has(k)) return run.asking.get(k);
+    // One of its cards had no answer: it stays, and the rest of the script leaves no more of them.
+    if (run.late) return false;
     const what = `${run.label}\n${method} ${url}${body && body.length ? '\n' + clip(body.toString('utf8'), 300) : ''}`;
     const card = cls === 'change'
       ? { ask: `Let a script change things on ${conn.name}?`, what, mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
       : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
-    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); return ok; });
+    card.exact = cls === 'change' ? ['run', run.stamp || '', cls] : ['run', run.stamp || '', method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
+    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
     if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
     return p;
   }
-  const refused = (method, url, run) => ans(403, { error: run && run.deniedWhy ? run.deniedWhy : run && run.readOnly ? `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` : `The user said no to: ${method} ${url}` });
+  const refused = (method, url, run) => ans(403, { error: run && run.late && run.ctx.task ? `No answer yet from the user about: ${run.late}. Stop the script here. ${LATE}` : run && run.deniedWhy ? run.deniedWhy : run && run.readOnly ? `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` : `The user said no to: ${method} ${url}` });
   const siteOf = (u) => hostOf(u).split('.').slice(-2).join('.');
   const sameSite = (a, b) => !!siteOf(a) && siteOf(a) === siteOf(b);
   // Headers the site's own page sends with its API calls: its CSRF token (and Authorization, for

@@ -1691,7 +1691,7 @@ function taskList(keep) {
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || (openNow(t) ? 'question' : ''), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || openKind(t), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
       ...(t.kind === 'agent' ? { agent: true, ...(t.assistant ? { assistant: true } : {}), project: (projectOf(t) || { id: '' }).id, parent: t.parent || '', about: t.about || '' } : {}) }));
 }
 function tabView(t) {
@@ -2416,7 +2416,7 @@ function prompt(p, onAnswer, ms) {
   const scope = cmdScope.getStore();
   // A sign-in outlives the command that asked for it (the agent's call ran out of time, or was
   // stopped): the user may be halfway through, and the next command joins the same wait.
-  if (scope && p.type !== 'signin') scope.prompts.add(id);
+  if (scope && p.type !== 'signin' && !p.lasts) scope.prompts.add(id);
   // of: the screen it's on: the one that asked, or the one with its tab. None: every one, and the first answer counts.
   const entry = { onAnswer, p, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
   prompts.set(id, entry);
@@ -2630,6 +2630,8 @@ class Waits {
   // (One left open, see keepAsk, comes after those a command waits for.)
   get(task) { const l = this.line(task); return l.find((x) => !x.left) || l[0]; }
   has(task) { return this.line(task).length > 0; }
+  // The one a command waits for now.
+  live(task) { return this.line(task).find((x) => !x.left); }
   // The one a screen says it answers; it may not be the first by now.
   one(task, id) { return id ? this.line(task).find((x) => x.id === id) : this.get(task); }
   // The same card again (a newer one of it, same `key`) takes the place it has.
@@ -2637,7 +2639,7 @@ class Waits {
   drop(task, which) { const l = this.line(task), left = l.filter((x) => x.id !== which && x.key !== which); if (left.length) this.m.set(task, left); else this.m.delete(task); if (left.length < l.length) needsMoved(); return left.length < l.length; }
 }
 // What a task still waits on, if anything: one wait ending doesn't end the others.
-const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.has(task) ? 'key' : payWaits.has(task) ? 'pay' : '');
+const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.live(task) ? 'key' : payWaits.live(task) ? 'pay' : '');
 function waitDone(task, ran) {
   const now = task && conns.task(task);
   if (!now || now.status !== 'needs') return;
@@ -2646,25 +2648,61 @@ function waitDone(task, ran) {
   else if (ran && ['approval', 'question'].includes(now.waiting)) conns.updateTask(task, { status: 'running', waiting: '' });
 }
 const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, conn, always }
-/* A question (pyl ask) outlives the command that asked it: when that one runs out of time, is cut
-   off, or Pylon restarts, the question stays (left) until the user answers or skips it, or the
+/* A question (pyl ask) and an approval outlive the command that asked: when that one runs out of
+   time, is cut off, or Pylon restarts, the card stays (left) until the user answers it, or the
    agent takes it back. It's kept with the task (its `open`). With no command waiting, the answer
-   goes to the agent as a message. It changes nothing about the agent, which is done, or at work on
-   something else: only its card is there, in Needs you always, on its own page while it's at rest. */
+   goes to the agent as a message; a yes also lets that very thing through, once (see okd). It
+   changes nothing about the agent, which is done, or at work on something else: only its card is
+   there, in Needs you always, on its own page while it's at rest. A key and a payment stay too, but
+   not past a restart. */
 const openOf = (task) => (conns.task(task) || {}).open || [];
-function keepAsk(task, q) { conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== q.id && x.ask !== q.ask).concat([{ id: q.id, ask: q.ask, options: q.options, multi: q.multi, from: q.from, at: Date.now(), ...(q.told ? { told: q.told } : {}) }]) }); }
+const sameAsk = (x, q) => x.id === q.id || (q.okey || x.okey ? x.okey === q.okey : x.ask === q.ask);
+function keepAsk(task, q) {
+  const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi };
+  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now(), ...(q.told ? { told: q.told } : {}) }]) });
+}
+// The user stopped the agent themself: they're done with what it asked.
+const userStopped = (task) => !!(taskRunners.get(task) || {}).stopped && !sendNowAt.has(task);
+/* What an approval is for, to the letter: the card's words, where it goes, and the whole command as it
+   was typed, with the files it names as they are now (`exact` instead, for a step on a page or a
+   script's call). A yes given after its command had gone counts for that alone, once, for OK_MS. */
+const OK_MS = 2 * 3600000;
+function stampOf(s) {
+  if (!s || !s.argv) return '';
+  const files = [...new Set(s.argv.flatMap((a) => [a].concat(a.length < 4000 ? a.split(/[\s=@]+/) : [])))].filter((a) => a && a.length < 1000).slice(0, 200).flatMap((a) => { try { const f = path.resolve(s.cwd || '/', a.replace(/^~(?=\/)/, os.homedir())), st = fs.statSync(f); return st.isFile() ? [[f, st.size, st.mtimeMs]] : []; } catch (e) { return []; } });
+  return JSON.stringify([s.argv, files]);
+}
+function okeyOf(words, conn, exact) {
+  const c = (conn && conns.get(conn)) || {};
+  return crypto.createHash('sha256').update(JSON.stringify([exact ? words[0] : words, conn || '', c.url || '', c.baseUrl || '', c.host || '', c.user || '', c.port || '', exact || stampOf(cmdScope.getStore())])).digest('hex');
+}
+const oksOf = (task) => ((conns.task(task) || {}).oks || []).filter((x) => Date.now() - x.at < OK_MS);
+function okd(task, okey) {
+  const x = oksOf(task).find((y) => y.key === okey);
+  if (x) conns.updateTask(task, { oks: oksOf(task).filter((y) => y.key !== okey) });
+  return x ? x.choice : '';
+}
+const keepOk = (task, key, choice) => conns.updateTask(task, { oks: oksOf(task).filter((y) => y.key !== key).concat([{ key, choice, at: Date.now() }]).slice(-20) });
+// What came of a card after its command had gone, told to the agent: the user's click, as their message.
+function lateSaid(task, words, full) {
+  const t = conns.task(task);
+  if (t && !t.archived) replyTask(t, words, [], { full, late: true });
+}
 function dropAsk(task, id) {
   asks.drop(task, id);
   if (openOf(task).some((x) => x.id === id)) conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== id) });
 }
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
 const atRest = (t) => !!t && !t.archived && ['done', 'failed', 'stopped'].includes(t.status) && !busyTask(t.id);
-const openNow = (t) => atRest(t) && asks.has(t.id);
+const openNow = (t) => atRest(t) && (asks.has(t.id) || keyWaits.has(t.id) || payWaits.has(t.id));
+const openKind = (t) => (!openNow(t) ? '' : asks.has(t.id) ? (asks.get(t.id).type === 'question' ? 'question' : 'approval') : keyWaits.has(t.id) ? 'key' : 'pay');
+// The key or payment card its own page shows (W): as askShown, below.
+const waitShown = (W, t) => (t.status === 'needs' && W.live(t.id)) || (atRest(t) && W.get(t.id)) || null;
 // The question or approval its own page shows: one a command waits for, else one left open while it's at rest.
 const askShown = (id) => asks.line(id).find((x) => !x.left) || (atRest(conns.task(id)) && asks.line(id)[0]) || null;
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
-  for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, { ...q, type: 'question', options: q.options || [], why: '', left: true });
+  for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true });
 }
 /* Everything that waits for the user, newest first: every card of every agent, in every workspace. */
 const openSince = new Map(); // what has no card of its own (steps on a page, a command): since when
@@ -2719,12 +2757,14 @@ function needsIn(task) {
   }
   return out;
 }
-// pyl ask --cancel: the agent takes one back (its words), or all of its.
+// pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 function cancelAsk(task, words) {
-  const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (!w || x.ask.toLowerCase().includes(w)));
+  const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
   for (const q of l) dropAsk(task, q.id);
-  if (l.length) sendPages('tasks', null);
-  return l.map((q) => q.ask);
+  const cards = w ? [keyWaits, payWaits].flatMap((W) => W.line(task).filter((x) => x.left && x.title.toLowerCase().includes(w))) : [];
+  for (const x of cards) answer(x.id, null);
+  if (l.length || cards.length) sendPages('tasks', null);
+  return l.map((q) => q.ask).concat(cards.map((x) => x.title));
 }
 // A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
 const signWaits = new Waits(); // task id → { id: the card's prompt id, card: its words and buttons }
@@ -2746,7 +2786,13 @@ function whyOf(kind, task, conn) {
 function approve(o) { return approveWhy(o).then((r) => r === 'allow'); }
 const approvalWait = () => { const m = (settings.get('gate') || {}).wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
 // `always`: a third answer, first and primary ("Always allow Runpod"), resolving to 'always'.
-function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel }) {
+function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel, exact }) {
+  const scope = cmdScope.getStore() || {};
+  const okey = task && conns.task(task) ? okeyOf([kind, host || '', ask || title || '', what !== undefined ? what : detail || ''], conn, exact) : '';
+  // Said yes to after its last command had gone.
+  const had = okey && okd(task, okey);
+  const say = (r) => { if (r === 'deny') scope.no = true; else if (r !== 'none' && okey && !exact) (scope.oks = scope.oks || []).push([task, okey, r]); return r; };
+  if (had) return Promise.resolve(say(had));
   return new Promise((resolve) => {
     const name = agentName(who);
     const risky = kind === 'danger' || kind === 'sudo';
@@ -2762,14 +2808,21 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     const ran = wasRunning || (!!task && asks.line(task).some((x) => x.ran));
     if (wasRunning) conns.updateTask(task, { status: 'needs', waiting: 'approval' });
     const id = prompt(p, (c) => {
-      if (task && asks.drop(task, id)) sendPages('tasks', null);
+      const x = okey && asks.line(task).find((y) => y.id === id);
+      // No answer (out of time, or its command was cut off): the card stays.
+      if (x && !['always', 'allow', 'deny'].includes(c) && !userStopped(task)) { x.left = true; x.ran = false; scope.kept = true; sendPages('tasks', null); } else if (x && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
-      resolve(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none');
+      resolve(say(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none'));
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
       const always = alwaysLabel || '';
-      asks.set(task, { id, ran, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky });
+      const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky };
+      // Asked again (or the same to the user's eye: its script or file has changed since): the new card takes the old one's place.
+      const asSeen = (y) => y.okey && y.conn === x.conn && y.ask === q && y.detail === p.detail && !/… \(cut at \d+/.test(p.detail);
+      for (const y of asks.line(task)) if (y.left && (y.okey === okey || asSeen(y))) { x.told = y.told; x.at = y.at; dropAsk(task, y.id); }
+      asks.set(task, x);
+      keepAsk(task, x);
       sendPages('tasks', null);
     }
   });
@@ -2831,7 +2884,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep }) {
       if (count) { count.stop(); counting.delete(count); }
       const q = task && asks.line(task).find((x) => x.id === id);
       // Stopped by the user themself: they're done with it.
-      const stays = q && keep && (c === 'timeout' || (c === 'gone' && !((taskRunners.get(task) || {}).stopped && !sendNowAt.has(task))));
+      const stays = q && keep && (c === 'timeout' || (c === 'gone' && !userStopped(task)));
       if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : null);
@@ -2841,7 +2894,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep }) {
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
-      for (const x of asks.line(task)) if (x.left && x.ask === question) { ask.told = x.told; asks.drop(task, x.id); } // asked again
+      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.told = x.told; asks.drop(task, x.id); } // asked again
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
       if (auto) {
@@ -4073,7 +4126,7 @@ const TASK_SYSTEM = [
   'keep-going "<goal>"`. Only an agent has hooks: a task that isn\'t one hands the job to an agent (pyl agents). Never cron, launchd or a loop of your own.',
   'A pyl command can wait a long time for the user (to sign in, or to approve): give every pyl command the longest timeout the',
   'Bash tool allows (600000 ms), never run it in the background, and never start another pyl command while one waits. If one',
-  'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. `pyl web … screenshot` saves an image',
+  'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. One that says its card stays open is over: the user\'s answer comes to you as a message, so go on or finish. `pyl web … screenshot` saves an image',
   'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
   'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
   'When their words point at something you can\'t tell (“this”, “these rows”, “what I selected”, “this page”), see what they have open and selected',
@@ -5307,10 +5360,10 @@ function thingsNow(task) {
 function replyTask(task, text, files, more) {
   files = files || [];
   userWrote(task);
-  // (An answer to a question it left open is only that: what it waits for now stays.)
+  // (An answer to a card it left open is only that: what it waits for now stays. And those left stay as well.)
   if (!(more && more.late)) {
-    for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop', { wrote: true });
-    for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny', { wrote: true });
+    for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left) answer(w.id, 'stop', { wrote: true });
+    for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left) answer(q.id, 'deny', { wrote: true });
     const g = pylon && pylon.guideOf(task.id);
     if (g) g.end = 'closed';
   }
@@ -5360,6 +5413,17 @@ function answerTask(a, phone) {
       else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
       return true;
     }
+    // Its command has gone: the agent hears it, and after a yes its next try goes through.
+    if (q.left) {
+      const id = String(a.id), opts = NEEDS.optsOf(q).map((o) => ({ id: o.v, label: o.label })), on = [q.ask, q.detail].filter(Boolean).join('\n').slice(0, 1500), yes = a.choice !== 'deny';
+      closed(id, q.id, 'approve', NEEDS.wordsOf({ type: 'approve', buttons: opts }, a.choice));
+      dropAsk(id, q.id);
+      if (yes) keepOk(id, q.okey, a.choice === 'always' && q.alwaysFirst ? 'always' : 'allow');
+      lateSaid(id, (opts.find((o) => o.id === a.choice) || opts[0]).label, yes
+        ? `[The user said yes to the card you left open:]\n${on}\n\n[From Pylon: do it now, just as it was (the same command, or the same step on the same page): it goes through without asking, once. Anything else asks again. Then carry on with what waited for it.]`
+        : `[The user said no to the card you left open:]\n${on}\n\n[From Pylon: don't do it, nor another way. Say so in a line, and carry on with what doesn't need it.]`);
+      return true;
+    }
     // Its own third answer (Always allow Runpod) is the caller's to keep.
     if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
     answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
@@ -5377,7 +5441,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
-  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: w(keyWaits), pay: w(payWaits),
+  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
@@ -5565,9 +5629,9 @@ function voiceSay(a) {
 // What an agent waits for that only a tap or a sign-in settles ('': nothing).
 function voiceCard(t) {
   const q = askShown(t.id);
-  if (q && q.type !== 'question') return `the user's approval (“${String(q.ask || q.title || '').slice(0, 200)}”)`;
-  if (payWaits.get(t.id)) return 'a payment';
-  if (keyWaits.get(t.id)) return 'a key';
+  if (q && q.type !== 'question' && !q.left) return `the user's approval (“${String(q.ask || q.title || '').slice(0, 200)}”)`;
+  if (payWaits.live(t.id)) return 'a payment';
+  if (keyWaits.live(t.id)) return 'a key';
   if (signWaits.get(t.id)) return 'a sign-in';
   if (pylon.guideOf(t.id)) return 'a step the user does on the page';
   return t.status === 'needs' && !q ? 'the user on its page' : '';
@@ -8255,6 +8319,25 @@ async function connAdd(spec) {
 // the service refused the one saved. Typed or pasted into the card, it goes straight into the
 // vault; the agent only hears that it's there. In the task's page too, while that's on show.
 // Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
+// Both outlive their command, until Pylon restarts: `leave` runs once it stops waiting (out of time, or cut off).
+function whileWaited(leave) {
+  const s = cmdScope.getStore(), t = setTimeout(leave, approvalWait());
+  if (s && s.signal) s.signal.addEventListener('abort', leave);
+  return () => { clearTimeout(t); if (s && s.signal) s.signal.removeEventListener('abort', leave); };
+}
+// Its card (W) stays, when it's an agent's and the user didn't stop it. → whether it does.
+function leaveOpen(W, task, id) {
+  const w = task && W.one(task, id);
+  if (!w || userStopped(task) || quitting) { answer(id, null); return false; }
+  w.left = true;
+  const s = cmdScope.getStore();
+  if (s) s.kept = true;
+  sendPages('tasks', null);
+  return true;
+}
+const latePays = new Map(); // a payment said yes to after its command had gone → { item, cvc, at }, in memory only
+const LATE_PAY_MS = 15 * 60000;
+const lateMakes = new Set(); // "Create one for me", said after its command had gone: task and connection
 const keyWaits = new Waits(); // task id → { id: the card's prompt id, fields, title, detail }
 const payWaits = new Waits(); // task id → the pay card on show: { id, fields, title, detail, note }
 
@@ -8298,10 +8381,24 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   const title = `Pay ${sum} to ${base.to}?`;
   const detail = [base.what, host].filter(Boolean).join(' · ');
   const note = press ? 'Pylon fills the card in and presses Pay. The agent never sees the number.' : 'Pylon fills the card in. The agent never sees the number.';
-  if (c.onWait) c.onWait('pay');
-  const ans = await new Promise((resolve) => {
+  const same = JSON.stringify([c.task || '', conn.id, amount, cur, base.to, base.what, host, tab.wc.getURL().split(/[?#]/)[0]]);
+  const had = latePays.get(same), hadItem = had && Date.now() - had.at < LATE_PAY_MS && ok.find((i) => i.id === had.item);
+  latePays.delete(same);
+  if (c.task) for (const w of payWaits.line(c.task)) if (w.left && w.same === same) answer(w.id, null); // asked again
+  if (!hadItem && c.onWait) c.onWait('pay');
+  const ans = hadItem ? { choice: 'pay', item: hadItem, cvc: had.cvc } : await new Promise((done) => {
+    let id = '', gone = false;
+    const off = whileWaited(() => { if (!gone && leaveOpen(payWaits, c.task, id)) { gone = true; off(); done({ choice: 'none' }); } });
+    const resolve = (r) => {
+      if (!gone) { off(); done(r); return; }
+      if (r.choice === 'none') return;
+      if (r.choice === 'pay') { latePays.set(same, { item: r.item.id, cvc: r.cvc, at: Date.now() }); setTimeout(() => { const x = latePays.get(same); if (x && Date.now() - x.at >= LATE_PAY_MS) latePays.delete(same); }, LATE_PAY_MS + 1000).unref(); }
+      lateSaid(c.task, r.choice === 'pay' ? `Pay ${sum}` : 'Not now', r.choice === 'pay'
+        ? `[The user said yes to the card you left open: ${title}]\n\n[From Pylon: make sure the checkout still shows ${sum} and its card step, then run the same pay command again within 15 minutes: it goes through without asking, once.]`
+        : `[The user chose Not now for the card you left open: ${title}]\n\n[From Pylon: don't pay another way. Say so in a line.]`);
+    };
     const show = (err) => {
-      const id = prompt({ task: c.task || '', type: 'pay', tone: 'needs', from: task ? taskName(task) : agentName(who), state: '', title, detail: err || detail, fields: pf, why: note,
+      id = prompt({ lasts: true, task: c.task || '', type: 'pay', tone: 'needs', from: task ? taskName(task) : agentName(who), state: '', title, detail: err || detail, fields: pf, why: note,
         buttons: [{ id: 'pay', label: `Pay ${sum}`, primary: true }, { id: 'stop', label: 'Not now' }] }, (choice, values) => {
         if (c.task && payWaits.drop(c.task, id)) sendPages('tasks', null);
         if (choice !== 'pay') { resolve({ choice: choice === null || choice === undefined ? 'none' : 'stop' }); return; }
@@ -8313,12 +8410,12 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
         const cvc = String(v.cvc || '').replace(/\D/g, '');
         if (needCvc && (cards.rules(item.id).askCvc || !item.fields.cvc) && !/^\d{3,4}$/.test(cvc)) { show('Type the card’s security code first.'); return; }
         resolve({ choice: 'pay', item, cvc });
-      }, approvalWait());
-      if (c.task) { payWaits.set(c.task, { id, fields: pf, title, detail: err || detail, note }); sendPages('tasks', null); }
+      });
+      if (c.task) { payWaits.set(c.task, { id, same, left: gone, fields: pf, title, detail: err || detail, note }); sendPages('tasks', null); }
     };
     show();
   });
-  if (c.onResume) c.onResume();
+  if (!hadItem && c.onResume) c.onResume();
   if (ans.choice === 'none') return { out: `No answer from the user about paying ${sum} to ${base.to} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 };
   if (ans.choice !== 'pay') return { out: `The user said not now to paying ${sum} to ${base.to}. Don't pay another way: ask them how they'd like to go on.`, code: 2 };
   const item = ans.item;
@@ -8358,7 +8455,18 @@ function keyFields(c) {
   return [{ name: 'token', label: 'API key', secret: true }];
 }
 function keyCard({ conn, who, task, taskId, refused }) {
-  return new Promise((resolve) => {
+  if (lateMakes.delete(`${taskId} ${conn.id}`)) return Promise.resolve('create');
+  if (taskId) for (const w of keyWaits.line(taskId)) if (w.left && w.conn === conn.id) answer(w.id, null); // asked again
+  return new Promise((done) => {
+    let gone = false;
+    const off = whileWaited(() => { if (!gone && leaveOpen(keyWaits, taskId, id)) { gone = true; off(); done('none'); } });
+    const resolve = (r) => {
+      if (!gone) { off(); done(r); return; }
+      if (r === 'none') return;
+      if (r === 'create') lateMakes.add(`${taskId} ${conn.id}`);
+      lateSaid(taskId, r === 'saved' ? 'Key saved' : r === 'create' ? 'Create one for me' : 'Not now', r === 'saved' ? `[The user saved the key for ${conn.name}, from the card you left open.]\n\n[From Pylon: run your call again, and carry on.]`
+        : r === 'create' ? `[The user wants you to make the key for ${conn.name} yourself.]\n\n[From Pylon: run your call again: it says how.]` : `[The user chose Not now for ${conn.name}'s key.]\n\n[From Pylon: don't ask them to add it somewhere else. Say so in a line, and carry on with what doesn't need it.]`);
+    };
     const fields = keyFields(conn);
     const t = (conn.auth || {}).type;
     const what = t === 'aws' ? 'AWS access key' : t === 'basic' ? 'username and password' : t === 'client' ? 'client ID and secret' : 'API key';
@@ -8371,7 +8479,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
       const canCreate = t !== 'basic' && !!site;
       const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs ${t === 'basic' || t === 'client' ? 'a' : 'an'} ${what}`;
       const detail = err || (canCreate ? `Paste yours, or let the agent make one on ${site}.` : '');
-      id = prompt({ task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+      id = prompt({ lasts: true, task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title, detail, fields, why: 'Kept in your vault. Agents never see it.',
         buttons: [{ id: 'save', label: 'Save', primary: true }].concat(canCreate ? [{ id: 'create', label: 'Create one for me' }] : [], [{ id: 'stop', label: 'Not now' }]),
       }, (choice, values) => {
@@ -8390,8 +8498,8 @@ function keyCard({ conn, who, task, taskId, refused }) {
           return;
         }
         resolve(choice === null || choice === undefined ? 'none' : 'stop');
-      }, approvalWait());
-      if (taskId) { keyWaits.set(taskId, { id, name: conn.name, refused: !!refused, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
+      });
+      if (taskId) { keyWaits.set(taskId, { id, conn: conn.id, left: gone, name: conn.name, refused: !!refused, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
     };
     show();
   });
@@ -8450,7 +8558,8 @@ function deleteTask(id) {
   for (const x of all) {
     const r = taskRunners.get(x.id);
     if (r && r.busy) r.stop();
-    for (const q of asks.line(x.id)) if (!q.left) dropAsk(x.id, q.id); // (a question left open comes back with it)
+    for (const q of asks.line(x.id)) if (!q.left) dropAsk(x.id, q.id); // (one left open comes back with it)
+    for (const W of [keyWaits, payWaits]) for (const w of W.line(x.id)) answer(w.id, null);
     conns.updateTask(x.id, { archived: at });
   }
   const ids = new Set(all.map((x) => x.id));
@@ -8802,8 +8911,8 @@ async function pageCommand(t, cmd, arg) {
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
       return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
-        key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
-        pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
+        key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
+        pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
@@ -10642,7 +10751,7 @@ async function start() {
   pylon = makePylon({
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
-    conns, vault, settings, approve, approveWhy, askUser, cancelAsk, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, cancelAsk, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, buildsPylon: (t) => buildsPylon(t), pylonAgent,
@@ -10829,9 +10938,14 @@ async function start() {
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: (body, src, signal, note) => {
       if (src === 'task' && !conns.task(body.task)) return { out: 'This task isn’t there any more.', code: 77 };
-      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '' };
+      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
-      return cmdScope.run(scope, () => pylon.command(Array.isArray(body.argv) ? body.argv.map(String) : [], Object.assign(pylContext(body, note), { signal })));
+      return cmdScope.run(scope, () => pylon.command(scope.argv, Object.assign(pylContext(body, note), { signal }))).then((r) => {
+        if (!scope.kept) return r;
+        // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
+        for (const [task, key, choice] of scope.oks || []) keepOk(task, key, choice);
+        return !scope.no && r && r.code ? NEEDS.late(r) : r;
+      });
     },
     // A script's call under pyl run (see pylon.proxy).
     proxy: (key, conn, rq) => cmdScope.run({ prompts: new Set() }, () => pylon.proxy(key, conn, rq)) });

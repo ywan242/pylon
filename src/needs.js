@@ -65,4 +65,11 @@ function named(text, list) {
   return [...at.keys()].sort((a, b) => at.get(a) - at.get(b)).flatMap((n) => { const l = list.filter((a) => line(a.name) === n), near = l.filter((a) => a.near); return near.length ? near : l.length === 1 ? l : []; }).map((a) => a.id);
 }
 
-module.exports = { cardsOf, optsOf, wordsOf, named };
+// A command whose card stays when it stops waiting: what it tells the agent, instead of a no or "ask again".
+const LATE = 'The card stays open, and the user\'s answer comes to you as a message: don\'t run it again before that, and don\'t do it another way. Go on with what doesn\'t need it, or finish and say what waits. Not needed any more: pyl ask --cancel "<words of it>".';
+function late(r) {
+  const out = String(r.out || '').replace(/ ?\(the card ran out of time\)\. That isn[’']t a no:[^\n]*/g, '.').replace(/The user said no\b/g, 'No answer yet from the user').replace(/The user didn[’']t answer/g, 'No answer yet from the user');
+  return Object.assign({}, r, { out: `${out.trim()}\n${LATE}`, code: 6 });
+}
+
+module.exports = { cardsOf, optsOf, wordsOf, named, late, LATE };
