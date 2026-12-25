@@ -1096,7 +1096,7 @@ function fit() {
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
   if (up && !keys()) letGo();
   up = keys();
-  if (up) { own = false; dead = 0; }
+  if (up) { own = false; dead = 0; tried = false; }
 }
 let wide = 0, tall = 0, low = 0, up = false;
 let own = false, used = 0, since = 0; // a keyboard of its own; when the box was last written in, and when it took the focus
@@ -1106,36 +1106,43 @@ function letGo() { const a = inBox(); if (a) a.blur(); window.scrollTo(0, 0); }
 // A tap on a box that has the focus without a keyboard (back from another app, after a call): let go first, so the
 // tap takes it anew. None still, on an iPhone: a new box in its place, as opening the conversation again gives.
 // Never under someone's hands: not with a keyboard of its own, nor once they've written or moved the cursor.
-// Tapped again and still none: the new box comes in that tap itself, however fast they tap.
-let boxT = 0, dead = 0, down = 0; // dead: the first tap that brought no keyboard; down: when this touch began
+// Tapped again and still none: the new box comes in that tap itself, however fast they tap. Once, until a keyboard
+// comes or something is written: with a keyboard of its own, the next taps move the cursor.
+let boxT = 0, dead = 0, tried = false; // dead: the first tap that brought no keyboard; tried: it had its new box in a tap
+let down = 0, downX = 0, downY = 0, finger = false; // when and where this touch began, and whether it's still on
 function newBox(focus) {
   const t = $('#text'), n = t.cloneNode(), top = t.scrollTop;
   n.value = t.value; t.replaceWith(n); n.setSelectionRange(t.selectionStart, t.selectionEnd);
-  if (focus) n.focus();
+  if (focus) n.focus(); else if (document.activeElement === n) n.blur(); // (placing the cursor may give it the focus)
   grow(); drawSend(); n.scrollTop = top;
 }
 // A call that ends leaves an iPhone's box like that: a new one before they tap it, and again once its sound has let go.
 function afterCall() {
   if (name !== 'iPhone') return;
-  const fresh = () => { if (S.page === 'talk' && voice.V.state === 'off' && !inBox() && !keys()) newBox(false); };
+  const fresh = () => { if (finger) { setTimeout(fresh, 300); return; } if (S.page === 'talk' && voice.V.state === 'off' && !inBox() && !keys()) newBox(false); };
   fresh(); setTimeout(fresh, 1200);
 }
 for (const k of ['keydown', 'beforeinput', 'input', 'compositionstart']) app.addEventListener(k, (e) => {
   if (e.target !== inBox()) return;
-  used = Date.now(); if (k === 'keydown' && !keys()) own = true;
+  used = Date.now(); tried = false; if (k === 'keydown' && !keys()) own = true;
 }, true);
 app.addEventListener('focusin', () => { since = Date.now(); });
 app.addEventListener('touchstart', (e) => {
-  clearTimeout(boxT); down = Date.now();
+  clearTimeout(boxT); down = Date.now(); finger = true;
+  const f = e.touches && e.touches[0]; if (f) { downX = f.clientX; downY = f.clientY; }
+  // (Heard on what was touched: it may be gone from the page by the time the finger lifts.)
+  for (const k of ['touchend', 'touchcancel']) e.target.addEventListener(k, () => { finger = false; }, { once: true });
   const a = inBox(); if (a && a === e.target && !keys() && !own && Date.now() - since > 1000) a.blur();
 }, { passive: true });
 app.addEventListener('touchend', (e) => {
   if (e.target.id !== 'text' || name !== 'iPhone' || keys() || own) return;
   clearTimeout(boxT);
+  const f = e.changedTouches && e.changedTouches[0];
+  if (f && Math.hypot(f.clientX - downX, f.clientY - downY) > 10) return; // scrolled, not tapped
   const t = e.target, at = Date.now(), cur = () => `${t.selectionStart} ${t.selectionEnd}`;
   // (Held down is for the menu with Paste: left alone.)
-  if (dead && at - dead > 700 && used < dead && at - down < 400 && t.selectionStart === t.selectionEnd) {
-    e.preventDefault(); newBox(true); dead = at;
+  if (dead && !tried && at - dead > 700 && used < dead && at - down < 400 && t.selectionStart === t.selectionEnd) {
+    e.preventDefault(); newBox(true); dead = at; tried = true;
     call('nokeys', {}).catch(() => {}); // for pyl pylon log
     return;
   }
