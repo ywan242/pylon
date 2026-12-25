@@ -70,7 +70,7 @@ function readText(abs, max) {
 const SECRET_NAME = /^\.?env(\..*)?$|\.env$|^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)|\.(pem|key|p12|pfx|ppk|kdbx?|jks|keystore|p8|asc|gpg|ovpn|agilekeychain|1pux|keychain(-db)?)$|^\.?(credentials?|secrets?|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)(\.[a-z]+)?$|access_?keys?( \(\d+\))?\.csv$|^rootkey.*\.csv$/i;
 const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File|\bsecret access key\s*(?:[,|\t]|$)|\baws_secret_access_key\s*[=:]|\b(?:sk-(?:ant|proj)-|sk_live_|rk_live_|ghp_|github_pat_|glpat-|xox[abp]-|AIza)[\w-]{16,}/im;
 // Types with no text to read here.
-const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns']);
+const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns', 'eps', 'epub', 'rar', '7z', 'bz2', 'xz', 'avi', 'mkv', 'ogg', 'indd', 'xd', 'blend', 'stl', 'obj', 'fbx', 'usdz', 'ico', 'key']);
 const KEPT_UNREAD = 'Not read: it may hold a key or a password';
 // The types Files knows: a new name ending in one of these has its type already.
 const KNOWN = (ext) => PLAIN.has(ext) || SHEETS.has(ext) || IMAGES.has(ext) || TEXTUTIL.has(ext) || /^(pdf|docx|pptx|ppt|pages|key|zip|gz|tar|dmg|pkg|mp3|m4a|wav|mp4|mov|m4v|webm|svg|epub|ics|vcf|psd|ai)$/.test(ext);
@@ -449,9 +449,9 @@ class Files extends EventEmitter {
       };
       walk(this.dir);
       let gone = 0;
-      // One not read for its name, renamed outside Pylon: the same size and date under a new name.
-      const keys = [];
-      for (const r of this.db.prepare('select rel, size, mtime, secret from files').all()) if (!seen.has(r.rel)) { if (r.secret === 2) keys.push(r); this.forget(r.rel); gone++; }
+      // One not read for its name, renamed or copied outside Pylon: the same size and date under a new name.
+      const keys = this.db.prepare('select size, mtime from files where secret = 2').all();
+      for (const r of this.db.prepare('select rel from files').all()) if (!seen.has(r.rel)) { this.forget(r.rel); gone++; }
       for (const [rel, st] of todo) await this.index(rel, { secret: keys.some((k) => k.size === st.size && Math.abs(k.mtime - st.mtimeMs) <= 1500) });
       // Folders' notes for folders that are no longer there.
       for (const f of this.db.prepare('select rel from folders').all()) if (!fs.existsSync(path.join(this.dir, f.rel))) this.db.prepare('delete from folders where rel = ?').run(f.rel);
@@ -497,7 +497,11 @@ class Files extends EventEmitter {
     const dirs = new Set();
     for (const it of b.items) {
       try { move(it.src, it.stage); dirs.add(path.dirname(it.src)); } catch (e) { it.state = 'failed'; it.error = e.message; it.stage = ''; }
-      if (it.src.startsWith(this.dir + path.sep)) this.forget(this.rel(it.src));
+      if (it.src.startsWith(this.dir + path.sep)) {
+        const rel = this.rel(it.src), row = this.db.prepare('select secret from files where rel = ?').get(rel);
+        if (row && row.secret === 2) it.secret = true; // still not read, by the sorter either
+        this.forget(rel);
+      }
     }
     // A folder dropped in leaves nothing behind once its files are moved out (only empty folders go).
     // Never a folder of the Mac's own (Downloads, Desktop…): those stay, emptied.
@@ -540,7 +544,7 @@ class Files extends EventEmitter {
         if (it.state === 'undone') continue;
         it.state = 'reading';
         this.emit('progress', this.view(b));
-        try { it.parts = await this.extract(it.stage, it.was); } catch (e) { it.parts = []; }
+        try { it.parts = it.secret ? Object.assign([], { secret: true }) : await this.extract(it.stage, it.was); } catch (e) { it.parts = []; }
         if (it.state !== 'undone') it.state = 'placing';
       }
     };
@@ -578,7 +582,7 @@ class Files extends EventEmitter {
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
       const rel = this.rel(to);
-      try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task, was: it.was }); } catch (e) { console.error('Files: not read:', rel, e.message); }
+      try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task, was: it.was, secret: it.secret }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
       this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by, task: b.task || '', trigger: b.trigger || '' });
       this.emit('progress', this.view(b));
