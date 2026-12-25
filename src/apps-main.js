@@ -9,6 +9,7 @@ const { makeAppRunner } = require('./app-run');
 const { serveFile } = require('./serve-file');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
+const gpu = require('./gpu');
 
 const LOG_MAX = 400;
 
@@ -331,9 +332,27 @@ function setupApps(M) {
   // Playing it: its page in a hidden window that stays open between calls (10 minutes idle), so a
   // game keeps its state from one call to the next. Steps: key <Key> [<ms held>], type <text>,
   // click <x> <y>, wait <ms>, shot. Each call ends with a picture, and what the page printed.
+  // Between calls it stands still (no new frames), so it leaves the graphics card to the others.
   const plays = new Map(); // ws:task:cmd → { w, logs, timer }
+  const PAUSE = `(() => { if (window.__pylPause) return; const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    let on = false, id = 1e9; const held = new Map(), real = new Map();
+    const ask = (f, n) => real.set(n, raf((t) => { real.delete(n); if (on) held.set(n, f); else f(t); }));
+    window.requestAnimationFrame = (f) => { const n = ++id; if (on) held.set(n, f); else ask(f, n); return n; };
+    window.cancelAnimationFrame = (n) => { held.delete(n); if (real.has(n)) { caf(real.get(n)); real.delete(n); } else caf(n); };
+    window.__pylPause = (v) => { on = v; if (!v) { const l = [...held]; held.clear(); for (const [n, f] of l) ask(f, n); } }; })()`;
   const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace', control: 'Control', ctrl: 'Control', alt: 'Alt', option: 'Alt', cmd: 'Meta', meta: 'Meta', delete: 'Delete' };
   async function play(ws, cmd, steps, o, ctx) {
+    const key = `${ws}:${ctx.task || ''}:${cmd}`;
+    const pause = (p, v) => p && !p.w.isDestroyed() && p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {});
+    playing.set(key, (playing.get(key) || 0) + 1);
+    await pause(plays.get(key), false);
+    try { return await playSteps(ws, cmd, steps, o, ctx); } finally {
+      const left = playing.get(key) - 1;
+      if (left) playing.set(key, left); else { playing.delete(key); await pause(plays.get(key), true); }
+    }
+  }
+  const playing = new Map(); // the calls at work on each
+  async function playSteps(ws, cmd, steps, o, ctx) {
     const { BrowserWindow } = require('electron');
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
     let p = plays.get(key);
@@ -345,8 +364,14 @@ function setupApps(M) {
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
       plays.set(key, p);
-      await w.loadURL(urlOf(cmd));
-      await new Promise((r) => setTimeout(r, 900));
+      const open = async () => { await w.loadURL(urlOf(cmd)); await new Promise((r) => setTimeout(r, 900)); };
+      w.webContents.on('dom-ready', () => w.webContents.executeJavaScript(PAUSE).catch(() => {})); // (also after it loads itself again)
+      await open();
+      if (await gpu.stuck(w.webContents)) {
+        const did = await gpu.restart();
+        if (did) await open();
+        p.logs.push(did && !(await gpu.stuck(w.webContents)) ? 'note: WebGPU had stopped answering; Pylon started the graphics process again and loaded the page again' : 'error: WebGPU doesn’t answer: navigator.gpu.requestAdapter() never comes back. The graphics process ended less than an hour ago, so Pylon doesn’t start it again now: it takes reopening Pylon (ask the user).');
+      }
     }
     clearTimeout(p.timer);
     p.timer = setTimeout(() => { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); }, 600000);

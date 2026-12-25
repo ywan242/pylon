@@ -440,6 +440,12 @@ An app is made or changed in a task, as anything else is: there's no builder of 
 task, pyl apps new <cmd> makes it in `<workspace>/Apps/<cmd>`, live from the start; pyl apps check,
 shot and play try it, and its page opens beside the task for the person to look at and point at.
 
+Between two calls of play the page stands still: `requestAnimationFrame` waits for the next call, so
+pages left open don't take the graphics card from the others. Timers and the clock go on, so cap the
+time step (`Math.min(dt, 0.1)`), as for any tab that was hidden. When WebGPU has stopped answering
+(`requestAdapter()` never comes back), play starts the graphics process again as it opens the page
+(`--new` to open it again) and says so.
+
 ### Testing
 
 The tester gets this file, the design and the running app, and checks:
