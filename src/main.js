@@ -79,6 +79,7 @@ const DX = require('./design-export');
 const PV = require('./phone-view');
 const PP = require('./phone-page');
 const PH = require('./phone');
+const NOTICE = require('./notice');
 const HK = require('./hooks');
 const M = require('./meter');
 const WATCH = require('./watch');
@@ -2530,32 +2531,41 @@ function notifyAway(title, body, taskId) {
   } catch (e) { /* no notifications */ }
 }
 /* On the phone, when nobody is at a Mac: a task that needs the user, and one they asked for that finished.
-   What needs them while they're there is said once they've left, if it still does. */
+   What needs them while they're there is said once they've left, if it still does. The words: src/notice.js. */
 const PING_IDLE = 60000, pings = new Map(); // task id → { done, at }
-const PING = { approval: 'Needs your approval', question: 'Has a question', key: 'Needs a key', pay: 'Needs you to pay', 'sign-in': 'Needs you to sign in', manual: 'Needs you to sign in', guide: 'Needs you on a page' };
 const macLeft = () => Math.min(macIdle(), ...devices.home.using().map((s) => Date.now() - s.used)) >= PING_IDLE;
 const owed = new Set(); // tasks that ended while an agent they gave the job to was still at it: the answer comes later
 function pingLater(t, done) {
   if (!devices || !devices.phones.wants() || t.hidden || t.improve || t.archived) return;
-  if (!done) { pings.set(t.id, Date.now()); pingNow(); return; }
+  if (!done) { pingSoon(t.id); return; }
   const steps = t.steps || [], i = steps.map((s) => s.kind).lastIndexOf('you');
   if (steps.slice(i + 1).some((s) => s.kind === 'sent' && s.to && ['running', 'needs'].includes((conns.task(s.to.id) || {}).status)) && (owed.has(t.id) || !(steps[i] || {}).from)) { owed.add(t.id); return; }
   const asked = owed.delete(t.id) || !(steps[i] || {}).from;
   // Said at once or not at all: at the Mac, or with Pylon open on a phone, they see it there.
-  if (asked && macLeft() && !devices.phones.using().length) pingOut(t, t.status === 'failed' ? 'Couldn’t finish' : 'Has finished');
+  if (asked && macLeft() && !devices.phones.using().length) pingOut([t], true);
 }
-// (A one-off task's name is made of what was asked: not for a lock screen.)
-const pingOut = (t, text) => devices.phones.ping({ id: t.id, name: t.kind === 'agent' ? taskName(t).slice(0, 60) : 'A task', text, n: conns.tasks.filter((x) => needsNow(x) && !x.hidden && !x.archived).length });
+// list: the tasks it's about. The project is said when another agent has the same name.
+function pingOut(list, done) {
+  const n = conns.tasks.filter((x) => needsNow(x) && !x.hidden && !x.archived).length, l = list.map((t) => Object.assign({}, t, phoneTask(t.id) || {}, { name: taskName(t) }));
+  const t = list[0], twin = t.kind === 'agent' && agentsLive().some((x) => x.id !== t.id && taskName(x).toLowerCase() === taskName(t).toLowerCase());
+  devices.phones.ping(Object.assign({ id: list.length > 1 ? '' : t.id, n }, list.length > 1 ? NOTICE.severalOf(l) : NOTICE.noticeOf(l[0], { done, project: twin ? (projectOf(t) || {}).name : '' })));
+}
+// (In a moment: its card, with the words, comes just after it says it waits.)
+function pingSoon(id) { pings.set(id, Date.now()); setTimeout(pingNow, 1500).unref(); }
 const needsNow = (t) => t.status === 'needs' || !!runAsk(t.id); // (or a command it suggested waits for them)
 function pingNow() {
+  if (!devices) return;
+  const due = [];
   for (const [id, at] of pings) {
     const t = conns.task(id);
     if (!t || !needsNow(t)) { pings.delete(id); continue; }
     // (A sign-in is tried without them first. And a phone in use shows it itself.)
     if (!macLeft() || devices.phones.using().length || (/sign-in/.test(t.waiting) && Date.now() - at < 30000)) continue;
+    if (Date.now() - at < 1000) continue;
     pings.delete(id);
-    pingOut(t, (t.status === 'needs' && PING[t.waiting]) || 'Needs you');
+    due.push(t);
   }
+  if (due.length) pingOut(due);
 }
 setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
 function watchTasks() {
@@ -3791,7 +3801,7 @@ function runWatch(tm) {
     if (!a) return;
     p.ask = Object.assign(a, { id: `run-${p.at.toString(36)}-${p.said}`, said: p.said });
     runTold(tm, true);
-    if (devices && devices.phones.wants()) { pings.set(tm.taskId, Date.now()); pingNow(); }
+    if (devices && devices.phones.wants()) pingSoon(tm.taskId);
   });
 }
 // No or Yes, from a card that shows what it asks: only while it asks just that.

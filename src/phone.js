@@ -294,7 +294,7 @@ class Phones extends EventEmitter {
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
 
-  // A notification on every phone that takes them: who, and what it wants. Never what it's about: a lock screen shows it.
+  // A notification on every phone that takes them: who, what it wants, and what it's about (src/notice.js: a lock screen shows it).
   wants() { return [...this.all.values()].some((p) => p.d.push); }
   ping(o) {
     for (const { d } of this.all.values()) {

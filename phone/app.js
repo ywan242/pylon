@@ -209,8 +209,9 @@ async function clearNotes() {
 // (Said again until it's answered: the page may be on its way to a newer one.)
 let goN = '';
 if (canPush) navigator.serviceWorker.addEventListener('message', (e) => {
-  if (!e.data || !e.data.go || !S.dev) return;
+  if (!e.data || typeof e.data.go !== 'string' || !S.dev) return;
   if (e.data.n) { if (e.source) e.source.postMessage({ got: e.data.n }); if (e.data.n === goN) return; goN = e.data.n; }
+  if (!e.data.go) { if (at()) visit(''); return; }
   if (e.data.go !== at()) { if (at()) { history.replaceState({ talk: e.data.go }, '', location.href); moved(); } else go(e.data.go); }
 });
 
@@ -259,7 +260,7 @@ function drawHome() {
   if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
   $('.whose span').textContent = mac(); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
-  const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked. The lock screen never says what it’s about.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
+  const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
   const row = (r, d) => `<button class="r d${Math.min(d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`;
   // A project, the agents on it under it; then those on none.
   const of = (g) => { const pj = g.projects || [], on = (r) => pj.some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
