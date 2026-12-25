@@ -141,15 +141,16 @@ function talkOf(t, want, mac) {
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
-function homeOf(rows, spaces, mac) {
+function homeOf(rows, spaces, mac, projects) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
   const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
-    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
+    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
     walk('', 0);
-    return { name: w.name, rows: out };
-  }).filter((g) => g.rows.length);
+    const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name }) => ({ id, name }));
+    return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {});
+  }).filter((g) => g.rows.length || g.projects);
   return { mac, needs, groups };
 }
 
@@ -229,6 +230,19 @@ class Phones extends EventEmitter {
       return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
     }));
     l.handle('run', did((a) => this.run(may(a.id), a)));
+    // A project (docs/PROJECTS.md): its page, a file of its Resources a piece at a time; files added, a version gone back to, a new agent on it.
+    l.handle('project', did(async (a) => {
+      const id = String(a.id || ''), rel = String(a.rel || '');
+      if (a.does === 'bytes') return this.o.project.bytes(id, rel, Math.max(0, a.from | 0));
+      if (a.does === 'back') { await this.o.project.back(id, String(a.to || '')); return true; }
+      if (a.does === 'agent') return this.o.project.agent(id, cut(a.name, 60), cut(a.about, 300));
+      if (a.does !== 'add') return this.o.project.look(id, rel);
+      const ids = (Array.isArray(a.files) ? a.files : []).map(String), list = ids.map((f) => (p.files.get(f) || {}).path);
+      if (list.some((x) => !x)) throw new Error('Those files didn’t arrive. Add them again.');
+      const n = await this.o.project.add(id, list, rel);
+      for (const f of ids) p.files.delete(f);
+      return n;
+    }));
     l.handle('doing', did((a) => { const t = may(a.id), one = String(a.one || ''); return doingOf(t, one) || { gone: true }; }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
@@ -250,6 +264,7 @@ class Phones extends EventEmitter {
   quit() { for (const p of this.all.values()) p.link.end(); }
 
   /* ---------- What changed, to those looking ---------- */
+  project(id) { for (const p of this.open()) if (p.on && !p.talk) p.link.event('project', { id }); }
   tell() {
     if (this.soon || !this.open().length) return;
     this.soon = setTimeout(() => { this.soon = null; for (const p of this.open()) this.send(p); }, SOON);
@@ -259,7 +274,7 @@ class Phones extends EventEmitter {
     try { if (p.talk) this.sendTalk(p); else this.sendHome(p); } catch (e) { console.error('Phone:', e); }
   }
   sendHome(p) {
-    const h = homeOf(this.o.rows(), this.o.spaces(), this.o.name()), s = JSON.stringify(h);
+    const h = homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), s = JSON.stringify(h);
     if (p.last.home === s) return;
     p.last = { home: s };
     p.link.event('home', Object.assign({ clock: Date.now() }, h));

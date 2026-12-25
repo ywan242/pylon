@@ -81,8 +81,8 @@ class Projects {
     return true;
   }
 
-  code(id) { return path.join(this.o.dir(id), 'Code'); }
-  res(id) { return path.join(this.o.dir(id), 'Resources'); }
+  code(id) { return path.join(this.dir(id), 'Code'); }
+  res(id) { return path.join(this.dir(id), 'Resources'); }
   // Plain folders from the workspace down: an agent could have put a link in one's place.
   plain(id, p) {
     const root = this.o.wsDir(this.get(id).ws);
@@ -227,6 +227,8 @@ class Projects {
       await this.ready(id);
       if (await this.stage(id)) await this.commit(id, by, 'Changes before going back', '');
       else if ((await this.versions(id))[0].id === v.id) throw new Error('That’s the version you have.');
+      // The same files under another name (gone back to already): nothing to do.
+      if (await this.git(id, ['diff', '--quiet', '--ignore-submodules=all', v.id, 'HEAD']).then(() => true, (e) => { if (e.code === 1) return false; throw e; })) throw new Error('What you have now is the same as that version.');
       await this.git(id, ['read-tree', '--reset', '-u', v.id]);
       const name = v.name.replace(/^Back to /, '');
       await this.commit(id, by, `Back to ${name}`, '');

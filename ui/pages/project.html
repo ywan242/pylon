@@ -11,7 +11,8 @@
   html, body { height: 100%; }
   body { background: var(--bg); }
   .pjbody { padding: 8px var(--page-pad) var(--s-10); flex: 1; }
-  .pjrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+  .pjbody .ui-rows > * + * { border-top: 1px solid var(--line); }
+  .pjrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0 solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
   .pjrow:hover { background: var(--hover); }
   .ui-rows > :first-child, .ui-rows > :first-child > .pjrow { border-radius: var(--r-lg) var(--r-lg) 0 0; }
   .ui-rows > :last-child, .ui-rows > :last-child > .pjrow:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }

@@ -24,7 +24,7 @@ const rowsOr = (rows, none) => (rows.length ? `<div class="ui-rows">${rows.join(
 function versionRow(v, i, d) {
   const open = P.open === v.id;
   const wait = d.busy ? `When ${d.busy} is done` : '';
-  const back = i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>Go back to this version</button>` : '';
+  const back = i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>${P.going ? 'Going back…' : 'Go back to this version'}</button>` : '';
   return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, `${v.by}, ${timeOf(v.at)}`)}${open ? `<div class="pjopen"><p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'The version you have now.'))}</p>${back}</div>` : ''}</div>`;
 }
 // What an agent is doing, or that it waits for the user.

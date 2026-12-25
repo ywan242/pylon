@@ -4115,11 +4115,15 @@ const wsByName = (q) => { const k = String(q || '').trim().toLowerCase(); return
 // Projects (src/projects.js, docs/PROJECTS.md): a place with Resources, Code and its versions, and the agents
 // on it. An agent's own project is t.project; one under another agent is on that one's.
 const { Projects } = require('./projects');
-let PROJECTS = null;
+let PROJECTS = null, GIT_ENV = null;
 const projects = () => PROJECTS || (PROJECTS = new Projects({
   data: app.getPath('userData'), Files, look: filesLook, think: filesThink, wsDir: (ws) => workspaces.dir(ws),
-  env: async () => cleanEnv(await loginEnv()),
-  changed: (id) => sendPages('project', id),
+  // Asked once in ten minutes, not for each git call: it starts a login shell, half a second each time.
+  env: () => {
+    if (!GIT_ENV || Date.now() - GIT_ENV.at > 600000) { const mine = GIT_ENV = { at: Date.now(), p: loginEnv().then(cleanEnv) }; mine.p.catch(() => { if (GIT_ENV === mine) GIT_ENV = null; }); }
+    return GIT_ENV.p;
+  },
+  changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
 }));
 function projectOf(t) {
   const seen = new Set();
@@ -5293,12 +5297,13 @@ const phoneView = (id, a) => PV.view(phoneSeen(id, a), a.part, a.want, VIEW);
 function phoneBytes(id, a) {
   const x = phoneSeen(id, a);
   if (x.kind !== 'file') throw new Error('That isn’t there any more.');
-  return phoneOpen(x, (fd, size) => {
-    const b = Buffer.alloc(Math.max(0, Math.min(600 * 1024, size - a.from)));
-    if (size > 50 * 1024 * 1024) throw new Error(`It’s over 50 MB. Open it on ${devices.name()}.`);
-    fs.readSync(fd, b, 0, b.length, a.from);
-    return { size, d: b.toString('base64') };
-  });
+  return phoneOpen(x, (fd, size) => phonePiece(fd, size, a.from));
+}
+function phonePiece(fd, size, from) {
+  const b = Buffer.alloc(Math.max(0, Math.min(600 * 1024, size - from)));
+  if (size > 50 * 1024 * 1024) throw new Error(`It’s over 50 MB. Open it on ${devices.name()}.`);
+  fs.readSync(fd, b, 0, b.length, from);
+  return { size, d: b.toString('base64') };
 }
 // A sound for a phone, which plays it in the conversation. from under 0: how long it is and its shape; else a piece
 // of a small copy of it.
@@ -5323,6 +5328,14 @@ const forPhones = () => ({
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
   voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: () => trace('phone', 'the message box was tapped and no keyboard came: a new box'),
+  projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws })),
+  project: {
+    look: async (id, rel) => { const v = await projectView(id, rel); return v && Object.assign(v, { versions: v.versions.slice(0, 100) }); },
+    bytes: (id, rel, from) => { const f = projectFile(id, rel); if (!f) throw new Error('That isn’t there any more.'); return phoneOpen({ file: f, root: projects().store(id).dir }, (fd, size) => phonePiece(fd, size, from)); },
+    add: (id, paths, rel) => projectAdd(id, paths, rel),
+    back: (id, to) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return projectBack(p, to, 'You'); },
+    agent: (id, name, about) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return { id: agentMake({ ws: p.ws, name, about, project: p.id }).id }; },
+  },
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.

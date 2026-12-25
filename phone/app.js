@@ -131,7 +131,7 @@ function lost() {
     drawTail();
   }, S.met ? 1200 : 0);
 }
-const shown = () => ['home', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
+const shown = () => ['home', 'project', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
 const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')));
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
@@ -149,7 +149,8 @@ function got(ev, d) {
   if (ev === 'bye') return off();
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
-  if (ev === 'home') { S.home = d; if (!at()) draw(); return undefined; }
+  if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
+  if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }
   if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
   if (ev === 'answered' && d.id === at() && S.talk && S.talk.card && S.talk.card.q === d.q) { S.done = { card: S.talk.card, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); return undefined; }
   if (ev === 'talk' && d.id === at()) {
@@ -215,6 +216,7 @@ if (canPush) navigator.serviceWorker.addEventListener('message', (e) => {
 
 /* ---------- Where it is: the list, or a conversation (the phone's own way back works) ---------- */
 const at = () => (history.state && history.state.talk) || '';
+const inPj = () => (history.state && history.state.pj) || ''; // or a project, a folder of its Resources in it (rel)
 function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href); moved(); }
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
@@ -231,15 +233,16 @@ let homeTop = Number(brief('pylon-top')) || 0; brief('pylon-top', null);
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
   if (!S.dev) return;
+  if (inPj()) { if (S.pj && S.pj.id === inPj()) return drawPj(); if (S.up || !S.far) { lookPj(); return opening(); } }
   if (at()) { if (S.talk) return S.page === 'talk' && app.dataset.id === at() ? drawTalk(0) : buildTalk(); if (S.up || !S.far) return opening(); }
-  else if (S.home) return drawHome();
+  else if (S.home && !inPj()) return drawHome();
   else if (!S.far) return opening();
   if (navigator.onLine === false) return page('far', `<div class="one">${I.off}<h1>This phone is offline</h1><p>Pylon connects as soon as it’s back.</p></div>`);
   const d = new Date(S.dev.last || Date.now());
   return page('far', `<div class="one">${I.mac}<h1>${esc(mac())} can’t be reached</h1><p>It may be asleep, off or offline. Pylon keeps trying.</p><p class="f">Last reached ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { month: 'long', day: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p></div><div class="feet"><button class="bt big" data-do="try">Try now</button>${S.gone ? '<button class="bt big q" data-do="type">Type a code</button>' : ''}</div>`);
 }
 function opening() {
-  if (at()) {
+  if (at() || inPj()) {
     const r = S.home && S.home.groups.flatMap((g) => g.rows).find((x) => x.id === at());
     // (A call goes on meanwhile: its End stays.)
     page('opening', `${bar(r ? r.name : '')}<div class="one"><span class="spin"></span></div><div class="dock"><div id="vb"></div></div>`);
@@ -257,10 +260,95 @@ function drawHome() {
   $('.whose span').textContent = mac(); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked. The lock screen never says what it’s about.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
-  const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${g.rows.map((r) => `<button class="r d${Math.min(r.d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`).join('')}`).join('');
+  const row = (r, d) => `<button class="r d${Math.min(d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`;
+  // A project, the agents on it under it; then those on none.
+  const of = (g) => { const pj = g.projects || [], on = (r) => pj.some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
+  const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
   $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
   clearNotes().catch(() => {});
   if (homeTop) { $('.scroll').scrollTop = homeTop; homeTop = 0; }
+}
+
+/* ---------- A project: its files, its versions, its agents (docs/PROJECTS.md) ---------- */
+const PI = { box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
+const plainIcon = (d) => `<span class="fpl"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
+const pjRel = () => (history.state && history.state.rel) || '';
+const pjCall = (does, o) => call('project', Object.assign({ does, id: inPj() }, o));
+const dayWord = (t) => (!t ? '' : new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
+const timeWord = (t) => (dayWord(t) === 'Today' ? 'today ' + new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayWord(t));
+function goPj(id, rel) { saveTop(); history.pushState({ pj: id, rel: rel || '' }, '', location.href); moved(); }
+let pjN = 0;
+function lookPj() {
+  const id = inPj(), rel = pjRel(), n = ++pjN;
+  pjCall('look', { rel }).then((d) => {
+    if (n !== pjN || id !== inPj() || rel !== pjRel()) return;
+    if (!d) { drop('That project isn’t there any more.'); leave(); return; }
+    S.pj = d; drawPj();
+  }).catch(() => {}); // (asked again once the Mac is back)
+}
+function drawPj() {
+  const d = S.pj, inside = !!pjRel();
+  if (S.page !== 'project') { page('project', '<div class="tb"></div><div class="scroll home"><div class="list"></div></div><input type="file" id="pfile" multiple hidden><div class="dock"><div id="vb"></div></div>'); if (!S.up) lost(); }
+  $('.tb').innerHTML = `<button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n"><b>${esc(inside ? pjRel().split('/').pop() : d.name)}</b></span>`;
+  const head = (t, act, word) => `<h2 class="g fpg"><span>${t}</span>${act ? `<button data-do="${act}">${word}</button>` : ''}</h2>`;
+  const row = (attr, icon, b, small, end) => `<button class="r" ${attr}>${icon}<span class="c"><b>${esc(b)}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>${end || ''}</button>`;
+  const none = (t) => `<p class="empty">${t}</p>`;
+  const files = d.rel === pjRel() ? d.items : [];
+  $('.list').innerHTML = head('Resources', 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
+    + (files.map((f, i) => row(`data-pjf="${i}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at))).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
+    + (inside ? '' : head('Versions') + (d.versions.map((v, i) => row(`data-pjv="${i}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No versions yet.'))
+      + head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')));
+}
+// A version, tapped: what it was for, and going back to it.
+function openVersion(i) {
+  const d = S.pj, v = d.versions[i];
+  if (!v) return;
+  upSheet(`<h3>${esc(v.name)}</h3><p>${esc(v.by)}, ${esc(timeWord(v.at))}${v.about ? `<br><br>${esc(v.about)}` : ''}</p>${i ? `<div class="bs"><button class="bt soft" data-pjback="${esc(v.id)}"${d.busy ? ' disabled' : ''}>${d.busy ? `When ${esc(d.busy)} is done` : 'Go back to this version'}</button></div>` : ''}`);
+}
+// A file, tapped: brought here first, then Open hands it to the phone.
+async function openPjFile(f) {
+  S.pjFile = null;
+  upSheet(`<h3>${esc(f.name)}</h3><p>${esc(f.about || dayWord(f.at))}</p><div class="bs"><button class="bt p" data-do="open" disabled>Open</button></div>`);
+  const b = $('.sh [data-do="open"]'), parts = [];
+  try {
+    for (let from = 0, size = 1; from < size;) {
+      const p = await pjCall('bytes', { rel: f.rel, from });
+      if (!b.isConnected) return;
+      const d = Uint8Array.from(atob(p.d), (c) => c.charCodeAt(0));
+      size = p.size; from += d.length; parts.push(d);
+      if (!d.length) break;
+      b.textContent = from < size ? `${Math.round(from / size * 100)}%` : 'Open';
+    }
+    S.pjFile = new File(parts, f.name, { type: KINDS[(/\.(\w+)$/.exec(f.name) || [])[1]] || 'application/octet-stream' });
+    b.disabled = false; b.textContent = 'Open';
+  } catch (e) { if (b.isConnected) { closeSheet(); drop(e.message); } }
+}
+function newPjAgent() {
+  upSheet('<h3>New agent</h3><form class="pjnew"><input id="pjname" type="text" placeholder="Name" aria-label="Name" maxlength="60" autocomplete="off"><input id="pjabout" type="text" placeholder="What it’s for" aria-label="What it’s for" maxlength="300" autocomplete="off"><button class="bt p" type="submit">Create agent</button></form>');
+  $('#pjname').focus();
+}
+async function makePjAgent() {
+  const name = $('#pjname').value.trim(), b = $('.pjnew .bt');
+  if (!name) { $('#pjname').focus(); return; }
+  b.disabled = true;
+  try { const r = await pjCall('agent', { name, about: $('#pjabout').value.trim() }); if (inPj()) go(r.id); } catch (e) { b.disabled = false; drop(e.message); }
+}
+async function addPjFiles(list) {
+  if (!list.length || S.pjAdding) return;
+  const id = inPj(), rel = pjRel(), again = () => { if (S.page === 'project' && S.pj) drawPj(); };
+  S.pjAdding = true; adding++; again();
+  try {
+    const ids = [];
+    for (const f of list) {
+      if (f.size > 50e6) throw new Error(`${f.name} is over 50 MB.`);
+      const k = rand(6), data = await f.arrayBuffer(); ids.push(k);
+      for (let i = 0; i === 0 || i < data.byteLength; i += PIECE) await call('file', { f: k, first: !i, last: i + PIECE >= data.byteLength, name: f.name, type: f.type, d: b64(data.slice(i, i + PIECE)) });
+    }
+    const n = await call('project', { does: 'add', id, rel, files: ids });
+    drop(n ? `Added ${n === 1 ? '1 file' : `${n} files`}.` : 'Those can’t be added.');
+  } catch (e) { drop(e.message); }
+  S.pjAdding = false; adding--; again();
+  if (inPj() === id) lookPj();
 }
 
 /* ---------- A conversation ---------- */
@@ -792,7 +880,7 @@ async function fileOf(lk, r, live) {
 }
 const KINDS = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', html: 'text/html', csv: 'text/csv' };
 async function openFile() {
-  const f = S.see.file;
+  const f = S.see ? S.see.file : S.pjFile;
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') drop('The phone couldn’t open it.'); } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
@@ -1027,6 +1115,7 @@ const DO = {
   try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
+  pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
   back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
@@ -1048,6 +1137,10 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
   if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if ((b = q('[data-go]'))) { go(b.dataset.go); return; }
+  if ((b = q('[data-pj]'))) { goPj(b.dataset.pj); return; }
+  if ((b = q('[data-pjf]'))) { const f = S.pj.items[Number(b.dataset.pjf)]; if (f) { if (f.folder) goPj(inPj(), f.rel); else openPjFile(f); } return; }
+  if ((b = q('[data-pjv]'))) { openVersion(Number(b.dataset.pjv)); return; }
+  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then(() => { closeSheet(); drop('Went back. The newer versions are still in the list.'); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
   if ((b = q('[data-rgo]'))) { runDo(b.dataset.rgo, 'start'); return; }
   if ((b = q('[data-rstop]'))) { const { r } = cardAt(b.dataset.rstop); if (r) { b.disabled = true; runDo(b.dataset.rstop, r.force ? 'force' : 'stop').finally(() => { b.disabled = false; }); } return; }
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }
@@ -1079,7 +1172,8 @@ app.addEventListener('input', (e) => {
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
 app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
-app.addEventListener('change', (e) => { if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l).finally(() => { adding--; }); } });
+app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.className === 'pjnew') makePjAgent(); });
+app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l).finally(() => { adding--; }); } });
 
 /* ---------- The phone itself ---------- */
 // The keyboard covers the page instead of making it smaller: the page gets as high as what's left.
@@ -1164,11 +1258,11 @@ const here = (document.querySelector('meta[name="pylon-version"]') || { content:
 const LONG = 10 * 60000; // it has waited a while: the list says so, with a button
 let newer = '', newAt = 0, picking = 0, adding = 0, front = 0, touched = 0;
 for (const k of ['touchstart', 'pointerdown']) app.addEventListener(k, () => { touched = Date.now(); }, { passive: true, capture: true });
-app.addEventListener('cancel', (e) => { if (e.target.id === 'file') picking = 0; }, true);
+app.addEventListener('cancel', (e) => { if (/^p?file$/.test(e.target.id)) picking = 0; }, true);
 // What's written, and not kept on this phone (it's full): only this page has it.
 const unkept = () => S.out.some((m) => !m.gone && !m.safe) || JSON.stringify(kept('pylon-drafts') || {}) !== JSON.stringify(S.drafts);
 const busyNow = () => voice.V.state !== 'off' || ['play', 'wait'].includes(heard.state) || Date.now() - picking < 5 * 60000 || unkept() || adding > 0 || !!S.pumping || !!S.busy || !!S.running || Object.values(S.files).some((l) => l.length);
-const inUse = () => !S.dev || !['home', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || busyNow() || S.picked.size > 0 || !!S.see || !!$('.sh, .view')
+const inUse = () => !S.dev || !['home', 'project', 'talk', 'far', 'opening'].includes(S.page) || !!inBox() || busyNow() || S.picked.size > 0 || !!S.see || !!$('.sh, .view')
   || (S.page === 'talk' && (!S.end || (S.talk && S.talk.card && S.talk.card.k === 'code')));
 async function newest() {
   if (!here) return;
