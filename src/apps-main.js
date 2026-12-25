@@ -168,7 +168,7 @@ function setupApps(M) {
       });
     } finally {
       clearTimeout(j.idle);
-      if (![...jobWaits.values()].some((x) => x.j === j)) j.idle = setTimeout(() => { try { j.w.destroy(); } catch (e) { /* gone */ } }, JOB_IDLE);
+      if (![...jobWaits.values()].some((x) => x.j === j)) j.idle = setTimeout(() => shutJob(j), JOB_IDLE);
     }
   }
   function jobDone(a) {
@@ -179,7 +179,9 @@ function setupApps(M) {
     if (a.error) w.rej(new Error(String(a.error).slice(0, 2000))); else w.res(a.value === undefined ? null : a.value);
     return true;
   }
-  function stopJobs(cmd, sp) { for (const [k, j] of jobPages) if (!cmd || k === `${sp}:${cmd}`) { try { j.w.destroy(); } catch (e) { /* gone */ } jobPages.delete(k); } }
+  // (Off the list at once, so the next job opens a new one.)
+  function shutJob(j) { for (const [k, x] of jobPages) if (x === j) jobPages.delete(k); gpu.close(j.w); }
+  function stopJobs(cmd, sp) { for (const [k, j] of jobPages) if (!cmd || k === `${sp}:${cmd}`) shutJob(j); }
 
   const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
 
@@ -292,6 +294,7 @@ function setupApps(M) {
   async function shot(ws, cmd, width, ctx) {
     const { BrowserWindow } = require('electron');
     const vh = width <= 500 ? 844 : 900;
+    await cardFree(cmd, ctx);
     const w = shutWindows(new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } }));
     const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
     fs.mkdirSync(dir, { recursive: true });
@@ -311,7 +314,7 @@ function setupApps(M) {
         fs.writeFileSync(f, img.toPNG());
         out.push(f);
       }
-    } finally { w.destroy(); }
+    } finally { gpu.close(w); }
     return out;
   }
 
@@ -362,18 +365,23 @@ function setupApps(M) {
     const drawn = await Promise.all(M.tabs().all().filter((t) => !t.wc.isDestroyed() && hostIn(t.wc.getURL())).map((t) => Promise.race([t.wc.executeJavaScript('!!document.querySelector("canvas")').catch(() => false), new Promise((r) => setTimeout(() => r(false), 1500))])));
     if (drawn.some(Boolean) && Date.now() - saidAt > 60000) saidAt = Date.now(), M.toast('3D graphics were restarted. If an app you have open looks frozen, reload it.');
   });
+  // Before a page is opened where nobody looks: with the card held up, it would hang as it loads.
+  async function cardFree(cmd, ctx) {
+    const bad = await gpu.stuck();
+    M.trace('gpu', `${cmd} opened by ${(ctx && ctx.task) || 'the user'}${bad ? ': WebGPU stuck' : ''} · ${plays.size} open already · graphics process ${gpu.size()} MB`);
+    if (!bad) return '';
+    const did = await gpu.restart();
+    if (!did && await gpu.stuck(3000)) { // (another call's restart may have cleared it)
+      throw new Error('The graphics card is held up, most likely by a page that has it compile many shaders at once, so the page wasn’t opened. Pylon restarted the graphics less than 2 minutes ago, or 8 times this hour, and doesn’t again now. Try again in 2 minutes.');
+    }
+    return did === true ? 'note: WebGPU didn’t answer for 20 s, so Pylon started the graphics process again before it loaded this page' : '';
+  }
   async function playSteps(ws, cmd, steps, o, ctx) {
     const { BrowserWindow } = require('electron');
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
     let p = plays.get(key), note = '';
-    // Asked before a window is opened or closed: with the card held up, either would hang.
     if (!p || o.fresh || p.w.isDestroyed() || p.width !== o.width) {
-      const bad = await gpu.stuck();
-      M.trace('gpu', `${cmd} opened by ${ctx.task || 'the user'}${bad ? ': WebGPU stuck' : ''} · ${plays.size} open already · graphics process ${gpu.size()} MB`);
-      if (bad && !(await gpu.restart()) && await gpu.stuck(3000)) { // (another call's restart may have cleared it)
-        throw new Error('The graphics card is held up, most likely by a page that has it compile many shaders at once, so the page wasn’t opened. Pylon restarted the graphics less than 2 minutes ago, or 8 times this hour, and doesn’t again now. Try again in 2 minutes.');
-      }
-      if (bad) note = 'note: WebGPU didn’t answer for 20 s, so Pylon started the graphics process again before it loaded this page';
+      note = await cardFree(cmd, ctx);
       p = plays.get(key); // (as another call may have left it)
     }
     if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
@@ -400,7 +408,7 @@ function setupApps(M) {
       p.open = true;
     }
     clearTimeout(p.timer);
-    p.timer = setTimeout(() => { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); }, 600000);
+    p.timer = setTimeout(() => { plays.delete(key); gpu.close(p.w); }, 600000);
     const wc = p.w.webContents;
     const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(30000, ms))));
     const dir = ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');

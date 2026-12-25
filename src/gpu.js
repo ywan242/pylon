@@ -14,7 +14,7 @@ const tooSoon = () => { const now = Date.now(); ends = ends.filter((t) => now - 
 const told = []; // who hears that it ended: every page's 3D is gone with it
 app.on('child-process-gone', (e, d) => {
   if (d.type !== 'GPU' || d.reason === 'clean-exit') return;
-  if (!busy) ends.push(Date.now());
+  if (Date.now() - last() > 1000) ends.push(Date.now()); // (Pylon's own is noted as it's done)
   trace('gpu', `the graphics process ended: ${d.reason} (${d.exitCode})${busy ? ', by Pylon, as WebGPU was stuck' : ''}`);
   for (const f of told) f();
 });
@@ -22,27 +22,34 @@ app.on('child-process-gone', (e, d) => {
 const PROBE = "navigator.gpu ? navigator.gpu.requestAdapter().then((a) => (a ? 'ok' : 'none'), () => 'none') : 'none'";
 const pidOf = () => (app.getAppMetrics().find((m) => m.type === 'GPU') || {}).pid;
 
-// Whether WebGPU is held up (none at all isn't: a page falls back or says so itself). Asked in a blank
-// page of Pylon's own, before a game's page is loaded: that one may hang in its first call.
-async function stuck(ms = WAIT) {
+// Settles once the card answers ('ok', or 'none' without WebGPU), however long that takes. Asked in a
+// blank page of Pylon's own: a game's page may hang in its first call.
+function answer() {
   const w = new BrowserWindow({ show: false, width: 100, height: 100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const asked = w.loadFile(path.join(__dirname, '..', 'ui', 'blank.html')).then(() => w.webContents.executeJavaScript(PROBE, true)).catch(() => 'none');
-  // Closed once it's answered: closing a window while the card is held up stops all of Pylon until it's free.
-  asked.then(() => w.destroy());
-  // (Timed here: the page's own clock may be held up with it.)
-  return (await Promise.race([asked, new Promise((r) => setTimeout(() => r('stuck'), ms))])) === 'stuck';
+  asked.then(() => w.destroy()); // (not before: see close)
+  return asked;
 }
+// Whether WebGPU is held up (none at all isn't: a page falls back or says so itself). Timed here, as
+// the page's own clock may be held up with it.
+const stuck = async (ms = WAIT) => (await Promise.race([answer(), new Promise((r) => setTimeout(() => r('stuck'), ms))])) === 'stuck';
 
-// Ends the graphics process; Chromium starts a new one by itself. False when it did that too lately.
+// Closes a hidden window once the card answers: closing one while it's held up stops all of Pylon
+// until it's free.
+const close = (w) => answer().then(() => { try { w.destroy(); } catch (e) { /* gone */ } });
+
+// Ends the graphics process; Chromium starts a new one by itself. False when it did that too lately,
+// 'free' when the card answered just before.
 function restart() {
   if (busy) return busy;
   if (tooSoon()) return Promise.resolve(false);
   const was = pidOf();
   if (!was) return Promise.resolve(false);
-  ends.push(Date.now());
   busy = (async () => {
     await why(was);
     if (pidOf() !== was) return true; // (ended by itself meanwhile)
+    if (!(await stuck(2000))) return 'free';
+    ends.push(Date.now());
     try { process.kill(was, 'SIGKILL'); } catch (e) { return false; }
     for (let i = 0; i < 50; i++) {
       await new Promise((r) => setTimeout(r, 100));
@@ -76,4 +83,4 @@ async function why(pid) {
 // How much it holds, in a line (MB).
 const size = () => { const m = app.getAppMetrics().find((x) => x.type === 'GPU'); return m ? Math.round(m.memory.workingSetSize / 1024) : 0; };
 
-module.exports = { stuck, restart, endedSince, size, traceTo: (f) => { trace = f; }, onEnd: (f) => told.push(f) };
+module.exports = { stuck, close, restart, endedSince, size, traceTo: (f) => { trace = f; }, onEnd: (f) => told.push(f) };
