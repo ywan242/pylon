@@ -343,15 +343,23 @@ function setupApps(M) {
   const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', space: 'Space', ' ': 'Space', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', shift: 'Shift', backspace: 'Backspace', control: 'Control', ctrl: 'Control', alt: 'Alt', option: 'Alt', cmd: 'Meta', meta: 'Meta', delete: 'Delete' };
   async function play(ws, cmd, steps, o, ctx) {
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
-    const pause = (p, v) => p && !p.w.isDestroyed() && p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {});
     playing.set(key, (playing.get(key) || 0) + 1);
-    await pause(plays.get(key), false);
+    if (!o.fresh) await pause(plays.get(key), false);
     try { return await playSteps(ws, cmd, steps, o, ctx); } finally {
       const left = playing.get(key) - 1;
       if (left) playing.set(key, left); else { playing.delete(key); await pause(plays.get(key), true); }
     }
   }
   const playing = new Map(); // the calls at work on each
+  // (A page that hangs never answers: not waited for.)
+  const pause = (p, v) => p && !p.w.isDestroyed() && Promise.race([p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  // The graphics process ended: the 3D of every open page is gone, and a page seldom says so.
+  gpu.onEnd(async () => {
+    for (const p of plays.values()) if (p.open && !p.w.isDestroyed()) p.logs.push('error: the graphics process was started again, so this page’s 3D is gone: open it again with --new');
+    for (const j of [...jobPages.values()]) if (![...jobWaits.values()].some((x) => x.j === j)) { try { j.w.destroy(); } catch (e) { /* gone */ } } // the next job opens it again
+    const drawn = await Promise.all(M.tabs().all().filter((t) => !t.wc.isDestroyed() && hostIn(t.wc.getURL())).map((t) => Promise.race([t.wc.executeJavaScript('!!document.querySelector("canvas")').catch(() => false), new Promise((r) => setTimeout(() => r(false), 1500))])));
+    if (drawn.some(Boolean)) M.toast('3D graphics were restarted. If an app you have open looks frozen, reload it.');
+  });
   async function playSteps(ws, cmd, steps, o, ctx) {
     const { BrowserWindow } = require('electron');
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
@@ -364,14 +372,23 @@ function setupApps(M) {
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
       plays.set(key, p);
-      const open = async () => { await w.loadURL(urlOf(cmd)); await new Promise((r) => setTimeout(r, 900)); };
-      w.webContents.on('dom-ready', () => w.webContents.executeJavaScript(PAUSE).catch(() => {})); // (also after it loads itself again)
-      await open();
-      if (await gpu.stuck(w.webContents)) {
-        const did = await gpu.restart();
-        if (did) await open();
-        p.logs.push(did && !(await gpu.stuck(w.webContents)) ? 'note: WebGPU had stopped answering; Pylon started the graphics process again and loaded the page again' : 'error: WebGPU doesn’t answer: navigator.gpu.requestAdapter() never comes back. The graphics process ended less than an hour ago, so Pylon doesn’t start it again now: it takes reopening Pylon (ask the user).');
+      w.webContents.on('dom-ready', async () => { // (also after it loads itself again)
+        await w.webContents.executeJavaScript(PAUSE).catch(() => {});
+        if (!playing.get(key)) pause(p, true);
+      });
+      // Opened again when the graphics process ended meanwhile: it may have got no WebGPU.
+      const GPU_BACK = 'note: the graphics process was started again as this page opened, so Pylon loaded the page again';
+      for (let i = 0; i < 3; i++) {
+        const at = Date.now();
+        await w.loadURL(urlOf(cmd));
+        await new Promise((r) => setTimeout(r, 900));
+        const bad = await gpu.stuck(w.webContents);
+        const again = await gpu.endedSince(at) || (bad && await gpu.restart());
+        if (again && i < 2) { p.logs = [GPU_BACK]; continue; }
+        if (bad && await gpu.stuck(w.webContents)) p.logs.push('error: WebGPU doesn’t answer: navigator.gpu.requestAdapter() never comes back. Pylon starts the graphics process again once an hour at most, and it ended less than an hour ago: it takes reopening Pylon (ask the user).');
+        break;
       }
+      p.open = true;
     }
     clearTimeout(p.timer);
     p.timer = setTimeout(() => { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); }, 600000);
