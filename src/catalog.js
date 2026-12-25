@@ -61,7 +61,13 @@ function makeCatalog(M) {
   }
 
   async function get(url) {
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { 'cache-control': 'no-cache' } });
+    // GitHub turns some requests away (503); a moment later it answers.
+    let r;
+    for (const wait of [1000, 3000, 8000, 0]) {
+      r = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { 'cache-control': 'no-cache' } });
+      if (r.status < 500 || !wait) break;
+      await new Promise((ok) => setTimeout(ok, wait));
+    }
     if (!r.ok) throw new Error(`The catalog answered ${r.status}`);
     const len = Number(r.headers.get('content-length') || 0);
     if (len > MAX_BUNDLE) throw new Error('Too big');
