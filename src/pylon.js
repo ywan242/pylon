@@ -1791,7 +1791,7 @@ function makePylon(o) {
     if (!underBase(conn.baseUrl, url)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
     const cls = classifyApi(method, p);
     const reads = cls === 'read';
-    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send', also: body ? hash(body) : '' };
+    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send', also: hash(JSON.stringify([method, p, body ? String(body) : ''])) };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${method} ${p} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${method} ${p}`, code: 2 });
     // No key yet: the user is asked for it (a card), and the call waits.
     const auth0 = conn.auth || {};
@@ -2026,8 +2026,8 @@ function makePylon(o) {
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
     const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
     const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')) }
-      : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy' }
-        : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run' };
+      : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(`${remote}\n${local}`) }
+        : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run', also: hash(cmd) };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
     // Keys handed over ({{key s3 …}}): filled in only in what's sent; logs and the agent see the placeholder.
     let sent = cmd, masks = [];

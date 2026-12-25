@@ -38,14 +38,39 @@ const SCAN = `(() => {
   const labelOf = (el) => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.getAttribute('data-placeholder') || '').slice(0, 80);
   return Array.from(${FIELDS}).map((el, i) => ({ i, tag: el.tagName, type: el.type || '', name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: labelOf(el), placeholder: el.placeholder || '', maxLength: el.maxLength, shown: vis(el), filled: el.tagName !== 'SELECT' && !!el.value, ship: /ship|deliver/i.test((el.getAttribute('autocomplete') || '') + ' ' + el.name + ' ' + el.id) }));
 })()`;
+// Web components keep their own part of the page (a shadow root), which the page's text leaves out: read too.
 const SAYS = `(() => {
-  const text = document.body ? document.body.innerText : '';
+  const roots = [], look = (r) => { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); look(el.shadowRoot); } };
+  look(document);
+  const text = [document.body ? document.body.innerText : ''].concat(roots.map((r) => Array.from(r.children).filter((el) => !/^(STYLE|SCRIPT|TEMPLATE|SLOT)$/.test(el.tagName) && el.innerText).map((el) => el.innerText).join('\\n'))).join('\\n');
   const amounts = text.match(/(?:[$€£¥₹]|\\b[A-Z]{3}\\b)\\s?\\d[\\d.,' ]*|\\d[\\d.,']*\\s?(?:[€£¥₹$]|\\b(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|kr|zł)\\b)|\\d[\\d.,']*[.,]\\d{2}(?!\\d)/g) || [];
+  // Every other number too (a total may have no currency), but a clock's, which never stands still.
+  const numbers = text.replace(/\\d{1,3}(?::\\d{2}){1,2}/g, ' ').replace(/\\d+\\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\\b/gi, ' ').match(/\\d(?:[\\d.,']*\\d)?/g) || [];
   const card = /\\bcc-|card|cvc|cvv|csc|expir/i;
-  const filled = Array.from(document.querySelectorAll('input, select, textarea')).filter((el) => !['hidden', 'password', 'submit', 'button', 'image', 'file'].includes(el.type) && !card.test([el.name, el.id, el.autocomplete, el.placeholder].join(' ')))
+  const filled = [document].concat(roots).flatMap((r) => Array.from(r.querySelectorAll('input, select, textarea'))).filter((el) => !['hidden', 'password', 'submit', 'button', 'image', 'file'].includes(el.type) && !card.test([el.name, el.id, el.autocomplete, el.placeholder].join(' ')))
     .map((el) => (['checkbox', 'radio'].includes(el.type) ? (el.checked ? el.name + '=' + el.value : '') : el.value ? (el.name || el.id) + ':' + String(el.value).slice(0, 200) : '')).filter(Boolean);
-  return { amounts: amounts.map((x) => x.trim()), filled };
+  return { amounts: amounts.map((x) => x.trim()), numbers, filled };
 })()`;
+// A number as a page writes it: "1,234.50", "1.234,50", "1 234", "39". The last mark is the decimal one when one or two digits follow it.
+function valueOf(x) {
+  const s = String(x).replace(/[^\d.,]/g, '').replace(/^[.,]+|[.,]+$/g, ''), m = /^([\d.,]*?)[.,](\d{1,2})$/.exec(s);
+  return m ? Number(`${digits(m[1]) || 0}.${m[2]}`) : Number(digits(s));
+}
+// Whether the page shows this amount anywhere.
+const shows = (says, amount) => says.amounts.concat(says.numbers).some((x) => Math.abs(valueOf(x) - amount) < 0.005);
+const count = (l) => { const m = new Map(); for (const x of l) m.set(x, (m.get(x) || 0) + 1); return m; };
+const without = (a, b) => { const m = count(b); return a.filter((x) => { const n = m.get(x) || 0; if (n) m.set(x, n - 1); return !n; }); };
+// Which numbers are different, in words for the agent.
+function moved(was, now) {
+  const gone = without(was.numbers, now.numbers).slice(0, 4), come = without(now.numbers, was.numbers).slice(0, 4);
+  return gone.length || come.length ? ` (${[gone.length ? `gone: ${gone.join(', ')}` : '', come.length ? `new: ${come.join(', ')}` : ''].filter(Boolean).join('; ')})` : '';
+}
+// With the card filled in: an amount that's another one, or a number that went. (A new number alone may be the
+// card's own, drawn on the page as it's typed; the 0000 or 1234 5678 9012 3456 that stood there for it may go.)
+function otherTotal(was, now) {
+  const gone = without(was.numbers, now.numbers).filter((x) => !/^0+$/.test(x));
+  return JSON.stringify(was.amounts) !== JSON.stringify(now.amounts) || (gone.length > 0 && !(gone.length > 2 && gone.every((x) => /^\d{4}$/.test(x))));
+}
 const focusIn = (i) => `(() => { const el = ${FIELDS}[${i}]; if (!el) return false; el.focus(); if (el.select) { try { el.select(); } catch (e) { /* not text */ } } return document.activeElement === el; })()`;
 const lengthIn = (i) => `(() => { const el = ${FIELDS}[${i}]; return el ? String(el.value || '').replace(/\\s/g, '').length : -1; })()`;
 // The page's own value setter and events, for a box that didn't take typing, and for selects.
@@ -140,13 +165,13 @@ class Cards {
   // What the page asks for, in every frame: the amounts it shows, and what's filled in or ticked (never the
   // card's own boxes). To tell whether it is still the page the user said yes to.
   async pageSays(wc) {
-    const out = { amounts: [], filled: [] };
+    const out = { amounts: [], numbers: [], filled: [] };
     let frames = [];
     try { frames = wc.mainFrame.framesInSubtree; } catch (e) { return out; }
     for (const frame of frames) {
       let r;
       try { r = await run(frame, SAYS); } catch (e) { continue; }
-      out.amounts.push(...r.amounts); out.filled.push(...r.filled);
+      out.amounts.push(...r.amounts); out.numbers.push(...r.numbers); out.filled.push(...r.filled);
     }
     return out;
   }
@@ -210,4 +235,4 @@ class Cards {
 const WORDS = { 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'expiry month', 'cc-exp-year': 'expiry year', 'cc-csc': 'security code', 'cc-name': 'name on card',
   line1: 'street', line2: 'apartment', city: 'city', region: 'state', postal: 'ZIP', country: 'country' };
 
-module.exports = { Cards, money, WORDS };
+module.exports = { Cards, money, WORDS, shows, moved, otherTotal };

@@ -30,7 +30,7 @@ const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
-const { Cards, money, WORDS: CARD_WORDS } = require('./cards');
+const { Cards, money, WORDS: CARD_WORDS, shows, moved, otherTotal } = require('./cards');
 const MEM = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf, seesAll } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
@@ -2668,9 +2668,19 @@ const userStopped = (task) => !!(taskRunners.get(task) || {}).stopped && !sendNo
    call; `also`: what else it is about, that the card can't show whole). A yes given after its command
    had gone counts for that alone, once, for OK_MS; Stop takes it back. With nothing to tell it by, never. */
 const OK_MS = 2 * 3600000;
+const HASHED = 32e6; // of all the files together; past that, one is told by which it is and when it was written
 function stampOf(s) {
   if (!s || !s.argv) return '';
-  const files = [...new Set(s.argv.flatMap((a) => [a].concat(a.length < 4000 ? a.split(/[\s=@]+/) : [])))].filter((a) => a && a.length < 1000).slice(0, 200).flatMap((a) => { try { const f = path.resolve(s.cwd || '/', a.replace(/^~(?=\/)/, os.homedir())), st = fs.statSync(f); return st.isFile() ? [[f, st.size, st.size <= 32e6 ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : [st.ino, st.mtimeMs, st.ctimeMs]]] : []; } catch (e) { return []; } });
+  let left = HASHED;
+  const files = [...new Set(s.argv.flatMap((a) => [a].concat(a.length < 4000 ? a.split(/[\s=@]+/) : [])))].filter((a) => a && a.length < 1000).slice(0, 200).flatMap((a) => {
+    try {
+      const f = path.resolve(s.cwd || '/', a.replace(/^~(?=\/)/, os.homedir())), st = fs.statSync(f);
+      if (!st.isFile()) return [];
+      if (st.size > left) return [[f, st.size, [st.ino, st.mtimeMs, st.ctimeMs]]];
+      left -= st.size;
+      return [[f, st.size, crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')]];
+    } catch (e) { return []; }
+  });
   return JSON.stringify([s.argv, files]);
 }
 function okeyOf(words, conn, exact, also) {
@@ -6574,18 +6584,16 @@ async function suggestNext(id) {
   const you = [...(t.steps || [])].reverse().find((x) => x.kind === 'you');
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
   const n = (t.steps || []).length;
-  const system = 'You suggest the next task. The user message holds, in tags, what someone asked an agent and the agent\'s last words when it finished. Do not do the task. Reply with only the most likely next thing they would ask, as they would type it: one short sentence, under 15 words, starting with a verb, no quotes, no full stop. If nothing natural follows, reply NONE.';
-  const last = String(t.answer).slice(-3000), ask = NEEDS.mayAsk(last);
-  const had = asks.line(id).filter((q) => q.type === 'question').map((q) => q.ask).concat(t.askedInWords || []);
-  const input = ask ? `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${last}\n</agent>` : `<asked>\n${asked}\n</asked>\n<agent>\n${last}\n</agent>`;
+  // On a job another agent gave it, what it asks there is for that one: no card for the user.
+  const theirs = !!(you && you.from && askers(t, (a) => (conns.task(a) || {}).parent || '').includes(you.from.id));
+  const had = asks.line(id).filter((q) => q.type === 'question').map((q) => q.ask);
+  const input = `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
   let out = '';
-  try { out = t.agent === 'codex' ? await codexThink(ask ? NEEDS.ASK_RULES : system, input) : await think(ask ? NEEDS.ASK_RULES : system, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
-  if (ask) {
-    const r = NEEDS.readAsk(out);
-    if (!r) return;
-    if (r.question) { wordsAsk(id, n, r); return; }
-    out = r.next;
-  }
+  try { out = t.agent === 'codex' ? await codexThink(NEEDS.ASK_RULES, input) : await think(NEEDS.ASK_RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
+  const r = NEEDS.readAsk(out);
+  if (!r) return;
+  if (r.question) { if (!theirs) wordsAsk(id, n, r); return; }
+  out = r.next;
   const next = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
   const clean = next.replace(/^["“'`]+|["”'`.]+$/g, '').trim();
   if (!clean || /^none$/i.test(clean) || clean.length > 160) return;
@@ -6600,21 +6608,22 @@ function wordsAsk(id, n, r) {
   const t = conns.task(id);
   if (!t || t.archived || t.status !== 'done' || busyTask(id) || (t.steps || []).length !== n) return; // moved on since
   const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  if (asks.line(id).some((q) => same(q.ask)) || (t.askedInWords || []).some(same)) return;
+  if (asks.line(id).some((q) => same(q.ask))) return;
   const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, from: `${taskName(t)} asks`, why: '' };
   trace('asked in words ' + id, r.question);
   asks.set(id, q);
   keepAsk(id, q);
-  conns.updateTask(id, { askedInWords: (t.askedInWords || []).concat(r.question).slice(-12), wordsNote: r.question });
+  conns.updateTask(id, { wordsNote: r.question });
   sendPages('tasks', null);
   pingLater(conns.task(id), false);
   pushState();
 }
 // Told once, with its next turn: the card there is, and how to ask.
 function wordsNote(t) {
-  if (!t.wordsNote) return '';
+  const was = t.wordsNote; // (updateTask changes this very task)
+  if (!was) return '';
   conns.updateTask(t.id, { wordsNote: '' });
-  return asks.line(t.id).some((q) => q.ask === t.wordsNote) ? `[From Pylon: you left a question in words, so Pylon put it on a card: “${t.wordsNote}”. It's still open, and its answer comes to you as a message: don't ask it again. Settled meanwhile: pyl ask --cancel. Ask with pyl ask yourself next time.]\n\n` : '';
+  return asks.line(t.id).some((q) => q.ask === was) ? `[From Pylon: you left a question in words, so Pylon put it on a card: “${was}”. It's still open, and its answer comes to you as a message: don't ask it again. Settled meanwhile: pyl ask --cancel. Ask with pyl ask yourself next time.]\n\n` : '';
 }
 
 /* ---------- The command line ---------- */
@@ -8423,16 +8432,19 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   const needCvc = fields.some((f) => f.g === 'cc-csc') && ok.some((i) => cards.rules(i.id).askCvc || !i.fields.cvc);
   const pf = [{ name: 'card', label: 'Card', options, value: ok[0].id }].concat(needCvc ? [{ name: 'cvc', label: 'Security code', secret: true }] : []);
   const title = `Pay ${sum} to ${base.to}?`;
-  const detail = [base.what, host].filter(Boolean).join(' · ');
+  const about = [base.what, host].filter(Boolean).join(' · ');
   const note = press ? `Pylon fills the card in and presses “${String(button).slice(0, 60)}”. The agent never sees the number.` : 'Pylon fills the card in. The agent never sees the number.';
   // What the yes is for: this payment, on this page as it stands (its whole address, every amount on it and
   // what's filled in), and what Pylon does there. Looked at again after any yes, right before the card goes in.
   const pageNow = async () => JSON.stringify([tab.wc.getURL(), await cards.pageSays(tab.wc)]);
-  const seen = await pageNow();
+  const seen = await pageNow(), says = JSON.parse(seen)[1];
+  // The card says so when that amount isn't on the page: the user looks before they pay.
+  const shown = says.amounts.map((x) => x.replace(/(?<=\d) (?!\d{3}(?:\D|$)).*$/, '')).filter((x, i, l) => /[1-9]/.test(x) && l.indexOf(x) === i), odd = !shows(says, amount);
   const same = JSON.stringify([c.task || '', conn.id, amount, cur, base.to, base.what, press ? String(button) : '', seen]);
   const had = latePays.get(same), hadItem = had && Date.now() - had.at < LATE_PAY_MS && ok.find((i) => i.id === had.item);
   latePays.delete(same);
-  if (c.task) for (const w of payWaits.line(c.task)) if (w.left && (w.same === same || (w.conn === conn.id && w.title === title && w.on === detail))) answer(w.id, null); // asked again (or on a page that has changed since)
+  const detail = odd ? `${about}\nThe page doesn’t show ${sum}${shown.length ? `. It shows ${shown.slice(0, 3).join(', ')}${shown.length > 3 ? '…' : ''}` : ''}.` : about;
+  if (c.task) for (const w of payWaits.line(c.task)) if (w.left && (w.same === same || (w.conn === conn.id && w.title === title && w.on === about))) answer(w.id, null); // asked again (or on a page that has changed since)
   if (!hadItem && c.onWait) c.onWait('pay');
   const ans = hadItem ? { choice: 'pay', item: hadItem, cvc: had.cvc } : await new Promise((done) => {
     let id = '', gone = false;
@@ -8459,7 +8471,7 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
         if (needCvc && (cards.rules(item.id).askCvc || !item.fields.cvc) && !/^\d{3,4}$/.test(cvc)) { show('Type the card’s security code first.'); return; }
         resolve({ choice: 'pay', item, cvc });
       });
-      if (c.task) { payWaits.set(c.task, { id, same, conn: conn.id, on: detail, left: gone, fields: pf, title, detail: err || detail, note }); sendPages('tasks', null); }
+      if (c.task) { payWaits.set(c.task, { id, same, conn: conn.id, on: about, left: gone, fields: pf, title, detail: err || detail, note }); sendPages('tasks', null); }
     };
     show();
   });
@@ -8470,10 +8482,10 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   // The page may have moved on while the card was up.
   const now = await cards.fieldsOn(tab.wc);
   if (!now.some((f) => f.g === 'cc-number')) return { out: 'The card boxes went from the page before Pylon could fill them in. Read the page, open the card step again, then pay again.', code: 4 };
-  if (await pageNow() !== seen) return { out: `The page changed after the user was asked: its address, an amount or something filled in is different. Nothing was paid. Read the page, make sure of what it asks for, then pay again: the user is asked again.`, code: 4 };
+  const last = await pageNow();
+  if (last !== seen) return { out: `The page changed after the user was asked: its address, a number or something filled in is different${moved(says, JSON.parse(last)[1])}. Nothing was paid. Read the page, make sure of what it asks for, then pay again: the user is asked again.`, code: 4 };
   showTab(tab, c.task || '');
   const addr = cards.billingOf(item.id);
-  const asks4 = (JSON.parse(seen)[1] || {}).amounts;
   // Before the first box is filled: from here no picture of the page is taken, for an agent or a phone, until it moves on.
   tab.vaultFilled = true;
   const r = await cards.fill(now, item, ans.cvc, tab.manual ? null : (text) => tab.cdp('Input.insertText', { text }), addr);
@@ -8493,7 +8505,7 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   }
   await sleep(300);
   // (The address went in too, and may have changed the total: tax, shipping.)
-  if (JSON.stringify((await cards.pageSays(tab.wc)).amounts) !== JSON.stringify(asks4)) {
+  if (otherTotal(says, await cards.pageSays(tab.wc))) {
     cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: 'filled' }, base));
     return { out: `Filled ${cards.short(item)} into the card boxes (${filled}), and then the amounts on the page changed, so Pylon didn't press “${button}”. Nothing was paid. Don't press it yourself. Read the page for the new total, then pay again with that amount: the user is asked again.`, code: 4 };
   }
