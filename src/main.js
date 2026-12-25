@@ -5185,7 +5185,7 @@ const forPhones = () => ({
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
-  voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(),
+  voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: () => trace('phone', 'the message box was tapped and no keyboard came: a new box'),
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
 // While the user talks to Pylon: a task that finishes, or starts waiting for them, is said aloud.

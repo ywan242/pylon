@@ -143,7 +143,8 @@ function look() {
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
 }
-const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: (V, level) => (level ? voiceLevel() : drawVoice()) });
+const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: (V, level) => { if (level) { voiceLevel(); return; } drawVoice(); if (V.state === 'off' && called) afterCall(); called = V.state !== 'off'; } });
+let called = false; // a call was on
 function got(ev, d) {
   if (ev === 'bye') return off();
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
@@ -1095,7 +1096,7 @@ function fit() {
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
   if (up && !keys()) letGo();
   up = keys();
-  if (up) own = false;
+  if (up) { own = false; dead = 0; }
 }
 let wide = 0, tall = 0, low = 0, up = false;
 let own = false, used = 0, since = 0; // a keyboard of its own; when the box was last written in, and when it took the focus
@@ -1105,31 +1106,48 @@ function letGo() { const a = inBox(); if (a) a.blur(); window.scrollTo(0, 0); }
 // A tap on a box that has the focus without a keyboard (back from another app, after a call): let go first, so the
 // tap takes it anew. None still, on an iPhone: a new box in its place, as opening the conversation again gives.
 // Never under someone's hands: not with a keyboard of its own, nor once they've written or moved the cursor.
-let boxT = 0;
+// Tapped again and still none: the new box comes in that tap itself, however fast they tap.
+let boxT = 0, dead = 0, down = 0; // dead: the first tap that brought no keyboard; down: when this touch began
+function newBox(focus) {
+  const t = $('#text'), n = t.cloneNode(), top = t.scrollTop;
+  n.value = t.value; t.replaceWith(n); n.setSelectionRange(t.selectionStart, t.selectionEnd);
+  if (focus) n.focus();
+  grow(); drawSend(); n.scrollTop = top;
+}
+// A call that ends leaves an iPhone's box like that: a new one before they tap it, and again once its sound has let go.
+function afterCall() {
+  if (name !== 'iPhone') return;
+  const fresh = () => { if (S.page === 'talk' && voice.V.state === 'off' && !inBox() && !keys()) newBox(false); };
+  fresh(); setTimeout(fresh, 1200);
+}
 for (const k of ['keydown', 'beforeinput', 'input', 'compositionstart']) app.addEventListener(k, (e) => {
   if (e.target !== inBox()) return;
   used = Date.now(); if (k === 'keydown' && !keys()) own = true;
 }, true);
 app.addEventListener('focusin', () => { since = Date.now(); });
 app.addEventListener('touchstart', (e) => {
-  clearTimeout(boxT);
+  clearTimeout(boxT); down = Date.now();
   const a = inBox(); if (a && a === e.target && !keys() && !own && Date.now() - since > 1000) a.blur();
 }, { passive: true });
 app.addEventListener('touchend', (e) => {
   if (e.target.id !== 'text' || name !== 'iPhone' || keys() || own) return;
   clearTimeout(boxT);
   const t = e.target, at = Date.now(), cur = () => `${t.selectionStart} ${t.selectionEnd}`;
+  // (Held down is for the menu with Paste: left alone.)
+  if (dead && at - dead > 700 && used < dead && at - down < 400 && t.selectionStart === t.selectionEnd) {
+    e.preventDefault(); newBox(true); dead = at;
+    call('nokeys', {}).catch(() => {}); // for pyl pylon log
+    return;
+  }
+  if (!dead || used >= dead) dead = at;
   boxT = setTimeout(() => { // the tap itself has put the cursor by now
     const was = cur();
     boxT = setTimeout(() => {
       if (t !== $('#text') || keys() || own || document.hidden || used >= at || cur() !== was || t.selectionStart !== t.selectionEnd) return;
-      const n = t.cloneNode(), on = document.activeElement === t, top = t.scrollTop;
-      n.value = t.value; t.replaceWith(n); n.setSelectionRange(t.selectionStart, t.selectionEnd);
-      if (on) n.focus();
-      grow(); drawSend(); n.scrollTop = top;
+      newBox(document.activeElement === t);
     }, 550);
   }, 350);
-}, { passive: true });
+}, { passive: false });
 fit();
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 /* ---------- Its own updates ---------- */
