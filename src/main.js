@@ -4281,8 +4281,9 @@ function agentUnder(id, parent) {
   const up = conns.task(String(parent));
   if (!up || up.kind !== 'agent' || up.id === t.id || agentTeam(t.id).includes(up)) return false;
   if (wsOfTask(up) !== wsOfTask(t)) agentMove(t.id, wsOfTask(up));
-  if (projectOf(up) !== projectOf(t) && isBusy(t)) throw new Error(`${t.name} is working. Move it once it’s done.`);
-  conns.updateTask(t.id, { parent: up.id, project: '' }); // (it's on the project of the one it's under)
+  const other = projectOf(up) !== projectOf(t), busy = other && [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x));
+  if (busy) throw new Error(`${busy.name} is working. Move it once it’s done.`);
+  conns.updateTask(t.id, Object.assign({ parent: up.id, project: '' }, other ? { filesAt: 0 } : {})); // (it's on the project of the one it's under)
   pushState();
   return true;
 }

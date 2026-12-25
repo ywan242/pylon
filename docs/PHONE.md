@@ -119,6 +119,10 @@ into the same conversation, once for each new one. Not while something would be 
 `phone/app.js`): writing, talking, sending, a file added, a card half answered, something open over the conversation.
 One that has waited ten minutes shows as an Update button on the list of agents, and only there.
 
+## A project
+The list has a workspace's projects first, each with its agents under it. Tapped, its page: Resources, Versions,
+Agents (`project` in src/phone.js; docs/PROJECTS.md). A file comes over a piece at a time, then opens on the phone.
+
 ## Changing it
 Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put
 `relay/phone` on the relay (docs/SHARING.md). A phone may run a newer or older app than the Mac's Pylon: add
