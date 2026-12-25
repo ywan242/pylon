@@ -294,7 +294,7 @@ function setupApps(M) {
   async function shot(ws, cmd, width, ctx) {
     const { BrowserWindow } = require('electron');
     const vh = width <= 500 ? 844 : 900;
-    await cardFree(cmd, ctx);
+    const note = await cardFree(cmd, ctx);
     const w = shutWindows(new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } }));
     const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
     fs.mkdirSync(dir, { recursive: true });
@@ -315,7 +315,7 @@ function setupApps(M) {
         out.push(f);
       }
     } finally { gpu.close(w); }
-    return out;
+    return { files: out, note };
   }
 
   // Split at commas, but not those in brackets or quotes: read near(1, 2), game.hp
@@ -384,7 +384,7 @@ function setupApps(M) {
       note = await cardFree(cmd, ctx);
       p = plays.get(key); // (as another call may have left it)
     }
-    if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
+    if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
       const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } }));
@@ -408,7 +408,7 @@ function setupApps(M) {
       p.open = true;
     }
     clearTimeout(p.timer);
-    p.timer = setTimeout(() => { plays.delete(key); gpu.close(p.w); }, 600000);
+    p.timer = setTimeout(() => { if (plays.get(key) === p) plays.delete(key); gpu.close(p.w); }, 600000);
     const wc = p.w.webContents;
     const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(30000, ms))));
     const dir = ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
@@ -781,8 +781,8 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (sub === 'open') { if (ws !== M.wsNow()) return { out: `The user is in another workspace, so ${cmd} wasn’t opened. They find it in ${M.wsName(ws)}, under Apps. To see it yourself: pyl apps shot ${cmd}, pyl apps play ${cmd}.`, code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
-      const files = await shot(ws, cmd, width, ctx);
-      return { out: `${files.join('\n')}\n\nIts page at ${width}px wide${files.length > 1 ? ', a screen at a time' : ''}. Look at ${files.length > 1 ? 'them' : 'it'} with your Read tool.`, code: 0 };
+      const { files, note } = await shot(ws, cmd, width, ctx);
+      return { out: `${files.join('\n')}\n\nIts page at ${width}px wide${files.length > 1 ? ', a screen at a time' : ''}. Look at ${files.length > 1 ? 'them' : 'it'} with your Read tool.${note ? `\n\n${note.replace('before it loaded this page', 'before it took this')}` : ''}`, code: 0 };
     }
     if (sub === 'play') {
       const width = Math.max(320, Math.min(1920, Number(flag('width')) || 960)), height = Math.max(320, Math.min(1200, Number(flag('height')) || 640));
