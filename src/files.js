@@ -125,6 +125,16 @@ class Files extends EventEmitter {
       create table if not exists folders (rel text primary key, about text default '', pinned int default 0);
       create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
     this.db.exec("delete from parts where text like '%PRIVATE KEY-----%'"); // read before keys were left out
+    // secret: it may hold a key; seen: when it was last read here; by: the task that put it here then.
+    const cols = new Set(this.db.prepare('pragma table_info(files)').all().map((c) => c.name));
+    if (!cols.has('seen')) {
+      for (const c of ['secret int default 0', 'seen int default 0', "by text default ''"]) if (!cols.has(c.split(' ')[0])) this.db.exec(`alter table files add column ${c}`);
+      // From before: one with no text may have been left unread for a key in it. Looked at again (mtime -1: not listed till then).
+      for (const f of this.db.prepare('select rel, name, ext, parts, summary from files').all()) {
+        if (SECRET_NAME.test(f.name) || f.summary === KEPT_UNREAD) this.db.prepare('update files set secret = 1 where rel = ?').run(f.rel);
+        else if (!f.parts && !IMAGES.has(f.ext) && f.ext !== 'pdf') this.db.prepare('update files set mtime = -1 where rel = ?').run(f.rel);
+      }
+    }
     this.histFile = path.join(this.meta, 'history.json');
     this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
     this.queue = [];
@@ -219,20 +229,29 @@ class Files extends EventEmitter {
     return { rel, folders, files, pinned: !!this.pinnedIn(rel), about: rel ? this.folderRow(rel).about : '', total: tot, folderCount: this.countFolders() };
   }
   all() { return this.db.prepare('select rel, name, size, mtime, summary from files').all(); }
-  // For an agent, before it begins: what's here (since: only what came or changed after that time, ms).
-  // Few files: each, with what it is. Many: the folders, and the newest. A name is one line, cut short;
-  // what may hold a key isn't listed.
-  brief(since) {
-    const one = (x, n) => { const t = String(x || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-    const line = (f) => `- ${one(f.rel, 200)}${f.summary ? ': ' + one(f.summary, 140) : ''}`;
-    const where = 'summary <> ? and (added > ? or (mtime > ? and mtime <= ?))', args = [KEPT_UNREAD, since || 0, since || 0, now()];
+  // For an agent, before it begins: what's here. since: only what came, changed or moved after that
+  // time, by when it was read here (a file's own date comes with it), but for what the task (not) put
+  // here itself. Few files: each, with what it is. Many: the folders, and the newest. Names are told
+  // whole, so they open; what may hold a key isn't listed.
+  brief(since, not) {
+    const flat = (x) => String(x || '').replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ');
+    const about = (x, n) => { const t = flat(x).trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    const line = (f) => `- ${flat(f.rel)}${f.summary ? ': ' + about(f.summary, 140) : ''}`;
+    const where = "secret = 0 and mtime >= 0 and (? = 0 or (seen > ? and (by = '' or by <> ?)))", args = [since || 0, since || 0, String(not || '')];
     const n = this.db.prepare(`select count(*) n from files where ${where}`).get(...args).n;
     if (!n) return '';
-    const newest = (k) => this.db.prepare(`select rel, summary from files where ${where} order by max(added, mtime) desc limit ?`).all(...args, k).map(line);
+    const newest = (k) => this.db.prepare(`select rel, summary from files where ${where} order by max(added, seen) desc limit ?`).all(...args, k).map(line);
     if (n <= 30) return newest(30).join('\n');
     if (since) return newest(15).concat(`- and ${n - 15} more`).join('\n');
-    const tops = this.tree(2).filter((f) => f.count), dirs = tops.slice(0, 30).map((f) => `- ${one(f.rel, 200)}/ (${f.count})${f.about ? ': ' + one(f.about, 100) : ''}`);
-    return [`${n} files. Folders:`].concat(dirs, tops.length > 30 ? [`- and ${tops.length - 30} more folders`] : [], 'The newest:', newest(10)).join('\n');
+    const dirs = new Map();
+    for (const f of this.db.prepare(`select rel from files where ${where}`).all(...args)) {
+      const at = f.rel.split('/').slice(0, -1);
+      for (let k = 1; k <= Math.min(2, at.length); k++) { const d = at.slice(0, k).join('/'); dirs.set(d, (dirs.get(d) || 0) + 1); }
+    }
+    // Too many for a line each: the outer folders first.
+    const all = [...dirs.keys()].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+    const tops = all.slice(0, 30).sort().map((d) => { const w = this.folderRow(d).about; return `- ${flat(d)}/ (${dirs.get(d)})${w ? ': ' + about(w, 100) : ''}`; });
+    return [`${n} files. Folders:`].concat(tops, all.length > 30 ? [`- and ${all.length - 30} more folders`] : [], 'The newest:', newest(10)).join('\n');
   }
   count() { return this.db.prepare('select count(*) n from files').get().n; }
   countFolders() {
@@ -378,7 +397,7 @@ class Files extends EventEmitter {
     if (!abs || !fs.existsSync(abs)) { this.forget(rel); return null; }
     const st = fs.statSync(abs);
     const parts = (o && o.parts) || await this.extract(abs);
-    const old = this.db.prepare('select summary, added from files where rel = ?').get(rel);
+    const old = this.db.prepare('select summary, added, secret from files where rel = ?').get(rel);
     const name = path.basename(abs);
     this.db.exec('begin'); // all at once: a long file's parts one by one hold everything up
     try {
@@ -386,8 +405,8 @@ class Files extends EventEmitter {
     const ins = this.db.prepare('insert into parts (rel, loc, name, text) values (?, ?, ?, ?)');
     ins.run(rel, '', name.replace(/[._-]+/g, ' '), '');
     for (const p of parts) ins.run(rel, p.loc, '', p.text);
-    this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added) values (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || (parts.secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now());
+    this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added, secret, seen, by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || (old && old.summary) || (parts.secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now(), parts.secret || SECRET_NAME.test(name) || (old && old.secret) ? 1 : 0, now(), (o && o.by) || '');
     this.db.exec('commit');
     } catch (e) { this.db.exec('rollback'); throw e; }
     return parts;
@@ -548,7 +567,7 @@ class Files extends EventEmitter {
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
       const rel = this.rel(to);
-      try { await this.index(rel, { parts: it.parts, summary: it.summary }); } catch (e) { console.error('Files: not read:', rel, e.message); }
+      try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
       this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by, task: b.task || '', trigger: b.trigger || '' });
       this.emit('progress', this.view(b));
@@ -648,7 +667,7 @@ class Files extends EventEmitter {
     const rows = this.db.prepare("select rel from files where rel = ? or rel like ? escape '\\'").all(rel, rel.replace(/[%_\\]/g, '\\$&') + '/%');
     for (const r of rows) {
       const n = nrel + r.rel.slice(rel.length);
-      this.db.prepare('update files set rel = ?, name = ? where rel = ?').run(n, path.basename(n), r.rel);
+      this.db.prepare("update files set rel = ?, name = ?, seen = ?, by = '' where rel = ?").run(n, path.basename(n), now(), r.rel);
       this.db.prepare('update parts set rel = ? where rel = ?').run(n, r.rel);
     }
     this.emit('moved', rel, nrel, rows.map((r) => [r.rel, nrel + r.rel.slice(rel.length)]));
@@ -703,7 +722,11 @@ class Files extends EventEmitter {
     const p = this.abs(q);
     if (p && fs.existsSync(p) && fs.statSync(p).isFile()) return this.rel(p);
     const rows = this.db.prepare('select rel from files where name = ? collate nocase or rel like ? escape \'\\\'').all(path.basename(q), '%/' + q.replace(/[%_\\]/g, '\\$&'));
-    return rows.length === 1 ? rows[0].rel : '';
+    if (rows.length) return rows.length === 1 ? rows[0].rel : '';
+    // Typed again with plain spaces: macOS puts a narrow one before PM in a screenshot's name.
+    const loose = (x) => String(x).normalize('NFKC').replace(/[\s\u0000-\u001f\u007f\u0085]+/g, ' ').trim().toLowerCase(), want = loose(q);
+    const like = this.db.prepare('select rel from files').all().filter((r) => { const x = loose(r.rel); return x === want || x.endsWith('/' + want); });
+    return like.length === 1 ? like[0].rel : '';
   }
   // Everything read from a file, part by part, in order.
   parts(rel) { return this.db.prepare("select loc, text from parts where rel = ? and text != '' order by rowid").all(rel); }
