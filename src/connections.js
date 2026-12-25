@@ -150,6 +150,8 @@ class Connections extends EventEmitter {
     let cut = false;
     for (const t of this.tasks) {
       if (t.status !== 'running' && t.status !== 'needs') continue;
+      // It was at rest, with a question open: that comes back (main's openAsks).
+      if (t.status === 'needs' && t.waiting === 'question' && (t.open || []).length && !(t.steps || []).some((st) => st.state === 'run')) { t.status = 'done'; delete t.waiting; cut = true; continue; }
       // For going on by itself (main's resumeInterrupted): what it was waiting on, and the
       // commands cut off midway (they may or may not have done their work).
       t.cut = { at: Date.now(), waiting: t.waiting || '', cmds: (t.steps || []).filter((st) => st.state === 'run' && st.cmd).map((st) => String(st.cmd).slice(0, 300)).slice(-3) };

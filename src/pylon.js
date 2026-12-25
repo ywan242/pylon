@@ -595,7 +595,11 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
                                              the user can always type their own instead. An answer
                                              can carry a note after |: --option "staging|safe to try"
       … --multi                              they may pick several
-  pyl ask "<question>"                       an open question: they type the answer`,
+  pyl ask "<question>"                       an open question: they type the answer
+  pyl ask --cancel ["<words of it>"]         take back a question of yours that's still open
+
+A question stays on its card until it's answered, also when your command stops waiting, your turn ends
+or Pylon restarts: the answer then comes to you as a message. pyl agents says who has one open.`,
 
   setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
 
@@ -855,7 +859,7 @@ function optionSlip(argv) {
 }
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
+  const { conns, vault, settings, tools, approveWhy, cancelAsk, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -3111,7 +3115,7 @@ function makePylon(o) {
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
-        const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' : '';
+        const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' + (asking && asking(t.id) ? ` (asks: “${firstLine(asking(t.id)).slice(0, 80)}”)` : '') : '';
         return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n'), code: 0 };
@@ -4326,8 +4330,12 @@ function makePylon(o) {
 
   // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
   // It waits for the answer and prints it.
-  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>]" --option "…" [--multi]';
+  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>]" --option "…" [--multi]   |   pyl ask --cancel ["<question>"]';
   async function askCmd(args, who, ctx) {
+    if (args.includes('--cancel')) {
+      const gone = ctx.task && cancelAsk ? cancelAsk(ctx.task, args.filter((a) => a !== '--cancel').join(' ')) : [];
+      return { out: gone.length ? `Taken back: ${gone.map((q) => `“${q}”`).join(', ')}` : 'You have no such open question.', code: gone.length ? 0 : 1 };
+    }
     let question = '';
     const options = [];
     let multi = false;
@@ -4350,9 +4358,9 @@ function makePylon(o) {
     if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
     if (!askUser) return { out: 'There is no way to ask the user here.', code: 1 };
     if (ctx.onWait) ctx.onWait('question');
-    const r = await askUser({ task: ctx.task || '', who, question, options, multi });
+    const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task });
     if (ctx.onResume) ctx.onResume();
-    if (r && r.none) return { out: 'No answer from the user yet (the question ran out of time). That isn\'t a no: run the same pyl ask again to keep waiting, or finish and ask in your reply.', code: 6 };
+    if (r && r.none) return { out: ctx.task ? 'No answer yet. The question stays open on its card, and the answer comes to you as a message: don\'t ask again. Go on with what doesn\'t need it, or finish. No longer needed: pyl ask --cancel.' : 'No answer from the user yet (the question ran out of time). That isn\'t a no: ask again later.', code: 6 };
     if (!r) return { out: 'The user skipped the question. Don\'t ask it again: go on with your best judgment, and say in your reply what you assumed.', code: 0 };
     const lines = [];
     if (r.picked.length) lines.push(`The user ${multi ? 'picked' : 'chose'}: ${r.picked.join('; ')}`);
