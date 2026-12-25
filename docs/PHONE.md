@@ -93,7 +93,9 @@ long that took. The voice never approves or signs in.
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
 8291) and signed with this Pylon's own key (kept with the devices). `relay/phone/sw.js` shows them. The title says
 who and what they want, the text what it's about: the first words of an answer, a question with its choices
-(`src/notice.js`). What may hold a code, a password, a key, a card number or a command is left out whole. Several at
+(`src/notice.js`). Any word for a password, a code or a key, in some twenty languages, or anything that looks like one or
+like a command, and none of it is shown; one in plain words ("The new one is tulip") can still get by. Why it couldn't
+finish is said in Pylon's own words only. Several at
 the same moment go as one, which opens the list. One goes when nobody has touched a Mac for a minute and no
 phone is in use: a task that needs the user, or one they asked for that finished (`pingNow` in `src/main.js`).
 

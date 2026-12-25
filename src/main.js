@@ -8245,7 +8245,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
         }
         resolve(choice === null || choice === undefined ? 'none' : 'stop');
       }, approvalWait());
-      if (taskId) { keyWaits.set(taskId, { id, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
+      if (taskId) { keyWaits.set(taskId, { id, name: conn.name, refused: !!refused, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
     };
     show();
   });
