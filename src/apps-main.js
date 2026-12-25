@@ -209,7 +209,7 @@ function setupApps(M) {
       `script-src 'self'${n.has('wasm') ? " 'wasm-unsafe-eval'" : ''}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:", "font-src 'self' data:", "media-src 'self' data: blob:",
-      `connect-src 'self'${n.has('net') ? ' https:' : ''}`,
+      `connect-src 'self' blob: data:${n.has('net') ? ' https:' : ''}`, // (blob: what the page made itself, as the pictures inside a .glb)
       `worker-src ${n.has('workers') ? "'self' blob:" : "'none'"}`,
       "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
     ].join('; ');
