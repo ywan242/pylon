@@ -1184,7 +1184,7 @@ function fit() {
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
   app.classList.toggle('kb', kb);
   // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
-  if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; }
+  if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; even = null; hadKeys = up; }
   tall = Math.max(tall, vv.height);
   if (low) low = vv.height - low > 120 ? 0 : Math.min(low, vv.height);
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
@@ -1200,14 +1200,15 @@ const inBox = () => { const a = document.activeElement; return a && /^(INPUT|TEX
 // right: a tap on Talk lands in the message box (WebKit 254861). Taken out and put back at once, unseen, the page is
 // measured anew. Never under a finger, while writing, or with something open over it.
 function settle() {
-  if (name !== 'iPhone' || !['home', 'project', 'talk'].includes(S.page) || finger || inBox() || keys() || S.see || $('.sh, .view')) return;
+  if (finger) { clearTimeout(settleT); settleT = setTimeout(settle, 300); return; } // once it lifts
+  if (name !== 'iPhone' || !['home', 'project', 'talk'].includes(S.page) || inBox() || keys() || S.see || $('.sh, .view')) return;
   const at1 = [...app.querySelectorAll('.scroll')].map((x) => [x, x.scrollTop]);
   app.style.display = 'none'; void app.offsetHeight; app.style.display = '';
   for (const [x, y] of at1) x.scrollTop = y;
   window.scrollTo(0, 0);
 }
 // Where a tap down there landed, and where the finger was, in numbers only, for pyl pylon log: the two differ when touches are misplaced.
-let even = null, told = 0;
+let even = null, told = [], settleT = 0; // told: when, the last ten minutes'
 function tapped(e) {
   const f = e.changedTouches && e.changedTouches[0];
   if (!f || name !== 'iPhone' || keys() || Math.hypot(f.clientX - downX, f.clientY - downY) > 10) return;
@@ -1215,8 +1216,9 @@ function tapped(e) {
   if (even === null && !hadKeys) even = by; // before any keyboard: right
   const off = even === null ? 0 : by - even;
   if (Math.abs(off) > 5) setTimeout(settle, 400);
-  if (!e.target.closest('.dock') || told >= 40) return;
-  told++;
+  told = told.filter((t) => Date.now() - t < 600000);
+  if (!e.target.closest('.dock') || told.length >= 40) return;
+  told.push(Date.now());
   const y = (s) => { const b = $(s), r = b && b.getBoundingClientRect(); return r && r.height ? `${Math.round(r.top)}-${Math.round(r.bottom)}` : 'none'; };
   const on = e.target.closest('.mc') ? 'Talk' : e.target.id === 'text' ? 'box' : e.target.closest('.box') ? 'box edge' : 'beside';
   call('nokeys', { tap: `on ${on}, y ${Math.round(f.clientY)}, finger ${Math.round(f.screenY)}, off ${off}, Talk ${y('.mc')}, box ${y('.box')}, view ${Math.round(vv.offsetTop)}+${Math.round(vv.height)} of ${window.innerHeight}, scrolled ${Math.round(window.scrollY)}` }).catch(() => {});
