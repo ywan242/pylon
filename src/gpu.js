@@ -19,20 +19,18 @@ app.on('child-process-gone', (e, d) => {
   for (const f of told) f();
 });
 
-const PROBE = `Promise.race([
-  navigator.gpu ? navigator.gpu.requestAdapter().then((a) => (a ? 'ok' : 'none'), () => 'none') : 'none',
-  new Promise((r) => setTimeout(() => r('stuck'), ${WAIT})),
-])`;
+const PROBE = "navigator.gpu ? navigator.gpu.requestAdapter().then((a) => (a ? 'ok' : 'none'), () => 'none') : 'none'";
 const pidOf = () => (app.getAppMetrics().find((m) => m.type === 'GPU') || {}).pid;
 
 // Whether WebGPU is held up (none at all isn't: a page falls back or says so itself). Asked in a blank
 // page of Pylon's own, before a game's page is loaded: that one may hang in its first call.
-async function stuck() {
+async function stuck(ms = WAIT) {
   const w = new BrowserWindow({ show: false, width: 100, height: 100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
-  try {
-    await w.loadFile(path.join(__dirname, '..', 'ui', 'blank.html'));
-    return (await w.webContents.executeJavaScript(PROBE, true)) === 'stuck';
-  } catch (e) { return false; } finally { w.destroy(); }
+  const asked = w.loadFile(path.join(__dirname, '..', 'ui', 'blank.html')).then(() => w.webContents.executeJavaScript(PROBE, true)).catch(() => 'none');
+  // Closed once it's answered: closing a window while the card is held up stops all of Pylon until it's free.
+  asked.then(() => w.destroy());
+  // (Timed here: the page's own clock may be held up with it.)
+  return (await Promise.race([asked, new Promise((r) => setTimeout(() => r('stuck'), ms))])) === 'stuck';
 }
 
 // Ends the graphics process; Chromium starts a new one by itself. False when it did that too lately.
@@ -44,6 +42,7 @@ function restart() {
   ends.push(Date.now());
   busy = (async () => {
     await why(was);
+    if (pidOf() !== was) return true; // (ended by itself meanwhile)
     try { process.kill(was, 'SIGKILL'); } catch (e) { return false; }
     for (let i = 0; i < 50; i++) {
       await new Promise((r) => setTimeout(r, 100));
@@ -58,16 +57,21 @@ function restart() {
 // Whether it ended since then; waits until a restart at work is done.
 async function endedSince(at) { if (busy) await busy; return last() >= at; }
 
-// What it was at when it got stuck, for pyl pylon log --grep gpu: its memory, and what its main
-// thread was doing for a second.
+// What it was at when it got stuck, for pyl pylon log --grep gpu: its memory, and what its
+// threads were doing for a second.
 const run = (cmd, args) => new Promise((r) => execFile(cmd, args, { timeout: 8000, maxBuffer: 2e7 }, (e, out) => r(String(out || ''))));
 async function why(pid) {
   const [mem, calls] = await Promise.all([run('/usr/bin/footprint', ['-p', String(pid)]), run('/usr/bin/sample', [String(pid), '1', '-mayDie'])]);
-  // (Its first thread; Electron's own names there are wrong, macOS's tell: Metal compiling, waiting…)
-  const main = (calls.split('Call graph:')[1] || '').split(/\n {4}(?=\d+ Thread_)/)[1] || calls.slice(0, 1500);
+  // (Electron's own names there are wrong; macOS's tell: Metal compiling, waiting…)
+  const threads = (calls.split('Call graph:')[1] || '').split('Total number in stack')[0].split(/\n {4}(?=\d+ Thread_)/).slice(1);
+  const idle = /mach_msg2_trap|kevent|__psynch_cvwait|semaphore_(timed)?wait|__workq_kernreturn|__ulock_wait/;
+  const busyIn = (t) => 1 - t.split('\n').filter((l) => idle.test(l)).reduce((n, l) => n + (parseInt(l.replace(/^[\s+!:|]+/, ''), 10) || 0), 0) / (parseInt(t, 10) || 1); // (its part of the second not waiting)
+  const lines = (t) => t.split('\n').filter((l) => /\S/.test(l) && !/in Electron/.test(l)).map((l) => l.replace(/^[\s+!:|]+/, '').replace(/ +\[0x.*$/, ''));
   const say = (what, l) => { for (let i = 0; i < l.length; i += 10) trace('gpu', `stuck, ${what}:\n${l.slice(i, i + 10).map((x) => x.slice(0, 180)).join('\n')}`); }; // (a line of the log holds 2000 letters)
   say('memory', mem.split('\n').filter((l) => /\S/.test(l)).slice(1, 12));
-  say('its main thread', main.split('\n').filter((l) => /\S/.test(l) && !/in Electron/.test(l)).slice(0, 60).map((l) => l.replace(/^[\s+!:|]+/, '').replace(/ +\[0x.*$/, '')));
+  if (!threads.length) say('no sample', calls.split('\n').slice(0, 5));
+  else say('its main thread', lines(threads[0]).slice(0, 10));
+  for (const t of threads.slice(1).filter((x) => busyIn(x) > 0.3).sort((x, y) => busyIn(y) - busyIn(x)).slice(0, 4)) say('a busy thread', lines(t).slice(0, 25));
 }
 // How much it holds, in a line (MB).
 const size = () => { const m = app.getAppMetrics().find((x) => x.type === 'GPU'); return m ? Math.round(m.memory.workingSetSize / 1024) : 0; };
