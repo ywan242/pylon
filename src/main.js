@@ -4147,7 +4147,9 @@ const TASK_SYSTEM = [
   '"<answer>|<what it means>" …` (pyl ask help): one short question, two to four likely answers with the one you\'d pick first, so the user',
   'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
   'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
-  'said, and don\'t ask permission for actions: Pylon asks for those itself.',
+  'said, and don\'t ask permission for actions: Pylon asks for those itself. Never leave a question for the user in the words of your answer, however',
+  'small, nor point back at one you asked before: a decision you need is always a card (pyl ask), made before you end your turn. Choosing between',
+  'pictures: pyl show them too.',
   'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
@@ -6236,7 +6238,7 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + wordsNote(now) + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
@@ -6564,7 +6566,8 @@ function wireTask(id, r) {
 }
 
 // A task done: a likely next task for its reply box, from one quick model call that sees what was
-// asked and the agent's last words. Not for hidden or fast tasks (an app's quick jobs).
+// asked and the agent's last words. The same call finds a question it left there in words, instead of
+// with pyl ask: that becomes a card, as if it had. Not for hidden or fast tasks (an app's quick jobs).
 async function suggestNext(id) {
   const t = conns.task(id);
   if (!t || t.status !== 'done' || t.hidden || t.fast || t.archived || !t.answer) return;
@@ -6572,9 +6575,17 @@ async function suggestNext(id) {
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
   const n = (t.steps || []).length;
   const system = 'You suggest the next task. The user message holds, in tags, what someone asked an agent and the agent\'s last words when it finished. Do not do the task. Reply with only the most likely next thing they would ask, as they would type it: one short sentence, under 15 words, starting with a verb, no quotes, no full stop. If nothing natural follows, reply NONE.';
-  const input = `<asked>\n${asked}\n</asked>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
+  const last = String(t.answer).slice(-3000), ask = NEEDS.mayAsk(last);
+  const had = asks.line(id).filter((q) => q.type === 'question').map((q) => q.ask).concat(t.askedInWords || []);
+  const input = ask ? `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${last}\n</agent>` : `<asked>\n${asked}\n</asked>\n<agent>\n${last}\n</agent>`;
   let out = '';
-  try { out = t.agent === 'codex' ? await codexThink(system, input) : await think(system, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
+  try { out = t.agent === 'codex' ? await codexThink(ask ? NEEDS.ASK_RULES : system, input) : await think(ask ? NEEDS.ASK_RULES : system, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
+  if (ask) {
+    const r = NEEDS.readAsk(out);
+    if (!r) return;
+    if (r.question) { wordsAsk(id, n, r); return; }
+    out = r.next;
+  }
   const next = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
   const clean = next.replace(/^["“'`]+|["”'`.]+$/g, '').trim();
   if (!clean || /^none$/i.test(clean) || clean.length > 160) return;
@@ -6582,6 +6593,28 @@ async function suggestNext(id) {
   if (!now || now.status !== 'done' || (now.steps || []).length !== n) return; // moved on since
   conns.updateTask(id, { next: clean });
   pushState();
+}
+
+// The question it left in words, on a card as pyl ask makes one that nobody waits for.
+function wordsAsk(id, n, r) {
+  const t = conns.task(id);
+  if (!t || t.archived || t.status !== 'done' || busyTask(id) || (t.steps || []).length !== n) return; // moved on since
+  const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (asks.line(id).some((q) => same(q.ask)) || (t.askedInWords || []).some(same)) return;
+  const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, from: `${taskName(t)} asks`, why: '' };
+  trace('asked in words ' + id, r.question);
+  asks.set(id, q);
+  keepAsk(id, q);
+  conns.updateTask(id, { askedInWords: (t.askedInWords || []).concat(r.question).slice(-12), wordsNote: r.question });
+  sendPages('tasks', null);
+  pingLater(conns.task(id), false);
+  pushState();
+}
+// Told once, with its next turn: the card there is, and how to ask.
+function wordsNote(t) {
+  if (!t.wordsNote) return '';
+  conns.updateTask(t.id, { wordsNote: '' });
+  return asks.line(t.id).some((q) => q.ask === t.wordsNote) ? `[From Pylon: you left a question in words, so Pylon put it on a card: “${t.wordsNote}”. It's still open, and its answer comes to you as a message: don't ask it again. Settled meanwhile: pyl ask --cancel. Ask with pyl ask yourself next time.]\n\n` : '';
 }
 
 /* ---------- The command line ---------- */
