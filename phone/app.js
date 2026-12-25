@@ -294,9 +294,9 @@ function drawPj() {
   const row = (attr, icon, b, small, end) => `<button class="r" ${attr}>${icon}<span class="c"><b>${esc(b)}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>${end || ''}</button>`;
   const none = (t) => `<p class="empty">${t}</p>`;
   const files = d.rel === pjRel() ? d.items : [];
-  $('.list').innerHTML = head('Resources', 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
-    + (files.map((f, i) => row(`data-pjf="${i}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at))).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
-    + (inside ? '' : head('Versions') + (d.versions.map((v, i) => row(`data-pjv="${i}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No versions yet.'))
+  $('.list').innerHTML = head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
+    + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f, i) => row(`data-pjf="${i}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at))).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
+    + (inside ? '' : head('Versions') + (d.trouble ? none(`The last changes aren’t in a version yet: ${esc(d.trouble)}`) : '') + (d.versions.map((v, i) => row(`data-pjv="${i}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No versions yet.'))
       + head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')));
 }
 // A version, tapped: what it was for, and going back to it.
@@ -1140,7 +1140,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-pj]'))) { goPj(b.dataset.pj); return; }
   if ((b = q('[data-pjf]'))) { const f = S.pj.items[Number(b.dataset.pjf)]; if (f) { if (f.folder) goPj(inPj(), f.rel); else openPjFile(f); } return; }
   if ((b = q('[data-pjv]'))) { openVersion(Number(b.dataset.pjv)); return; }
-  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then(() => { closeSheet(); drop('Went back. The newer versions are still in the list.'); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
+  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then((r) => { closeSheet(); drop(`Went back. The newer versions are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file no version has is' : `${r.aside} files no version has are`} in the project’s “Set aside” folder on ${mac()}.` : ''}`); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
   if ((b = q('[data-rgo]'))) { runDo(b.dataset.rgo, 'start'); return; }
   if ((b = q('[data-rstop]'))) { const { r } = cardAt(b.dataset.rstop); if (r) { b.disabled = true; runDo(b.dataset.rstop, r.force ? 'force' : 'stop').finally(() => { b.disabled = false; }); } return; }
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }

@@ -234,7 +234,7 @@ class Phones extends EventEmitter {
     l.handle('project', did(async (a) => {
       const id = String(a.id || ''), rel = String(a.rel || '');
       if (a.does === 'bytes') return this.o.project.bytes(id, rel, Math.max(0, a.from | 0));
-      if (a.does === 'back') { await this.o.project.back(id, String(a.to || '')); return true; }
+      if (a.does === 'back') return this.o.project.back(id, String(a.to || ''));
       if (a.does === 'agent') return this.o.project.agent(id, cut(a.name, 60), cut(a.about, 300));
       if (a.does !== 'add') return this.o.project.look(id, rel);
       const ids = (Array.isArray(a.files) ? a.files : []).map(String), list = ids.map((f) => (p.files.get(f) || {}).path);

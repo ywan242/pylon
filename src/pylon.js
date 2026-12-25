@@ -3192,7 +3192,10 @@ function makePylon(o) {
     const inOne = (t) => (all ? ` · ${wsName(t.ws || 'personal')}` : '');
     const where = all ? '' : ' in this workspace';
     // The list leaves out the task asking; show finds it too, so an agent can read its own record.
-    const seen = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws);
+    // One it may write to (near), and of a project only for those on it: a conversation says what's in it.
+    const asks = ctx.task && conns.task(ctx.task), mayRead = (t) => all || !asks || t.id === asks.id || (near(asks, t) && (!o.project || o.project.same(asks, t)));
+    const here = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws), seen = here.filter(mayRead);
+    const shutOne = (id) => { const t = here.find((x) => x.id === id && !mayRead(x)); return t ? { out: `${t.name || t.id}’s conversation is for ${near(asks, t) ? 'those on its project' : 'its team'}. Ask it, or who leads it, for what you need (pyl agents).`, code: 77 } : null; };
     const mine = seen.filter((t) => t.id !== ctx.task && (!t.archived || t.improve)); // archived: show still finds them (and words, what Improve Pylon did)
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
@@ -3242,7 +3245,7 @@ function makePylon(o) {
       // From another workspace: an agent, or a task that wrote to this one, so it gets its answer.
       // Only to write to; its record (show) stays its workspace's.
       const me = ctx.task && conns.task(ctx.task);
-      const t = toPylon ? o.pylonAgent() : seen.find((x) => x.id === argv[1])
+      const t = toPylon ? o.pylonAgent() : here.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(me, x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
@@ -3264,6 +3267,7 @@ function makePylon(o) {
       // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
       // user's own words in full (the latest when there are many), not the agent's summary of them.
       const t = seen.find((x) => x.id === (argv[1] || ctx.task)) || (!argv[1] && ctx.task && conns.task(ctx.task));
+      if (!t && shutOne(argv[1])) return shutOne(argv[1]);
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}.` : 'pyl tasks brief [<id>]: from a task, or with a task\'s id.', code: 64 };
       const RV = require('./review');
       const said = RV.entries(t, 0).filter((e) => e.user).map((e) => (e.text.length > 3000 ? e.text.slice(0, 3000) + ' …' : e.text));
@@ -3286,6 +3290,7 @@ function makePylon(o) {
       // No id (or only --steps): the task asking.
       if (!argv[1] || argv[1].startsWith('--')) argv = [sub, ctx.task || '', ...argv.slice(1)];
       const t = seen.find((x) => x.id === argv[1]);
+      if (!t && shutOne(argv[1])) return shutOne(argv[1]);
       if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
       const dir = t.folder ? taskDir(t.id) : '';
       let files = [];
@@ -3618,8 +3623,8 @@ function makePylon(o) {
       if (sub === 'back') {
         const v = argv[1] && l.filter((x) => x.id.startsWith(argv[1]));
         if (!v || v.length !== 1 || argv[1].length < 4) return { out: 'Say which, by its id: pyl versions back <id> (pyl versions lists them).', code: 64 };
-        await o.project.back(p, v[0].id, ctx);
-        return { out: `Code is as it was in “${v[0].name}”. What was there before is kept as a version too.`, code: 0 };
+        const r = await o.project.back(p, v[0].id, ctx);
+        return { out: `Code is as it was in “${v[0].name}”. What was there before is kept as a version too.${r.aside ? ` ${r.aside === 1 ? 'One file no version has was' : `${r.aside} files no version has were`} in the way: now in the project’s “Set aside” folder.` : ''}`, code: 0 };
       }
     } catch (e) { return { out: e.message, code: 1 }; }
     return { out: AREA_HELP.projects, code: 64 };
@@ -3637,7 +3642,7 @@ function makePylon(o) {
       const into = String(valueOf(rest, '--into') || '').replace(RES, ''), paths = rest.filter((a, i) => a !== '--into' && rest[i - 1] !== '--into');
       if (!paths.length || paths.some((x) => x.startsWith('--'))) return { out: 'pyl files add <path…> [--into <folder>] [--shared]', code: 64 };
       try {
-        const n = await o.project.add(p, paths.map((x) => { const f = inPath(x, ctx); if (!fs.existsSync(f)) throw Object.assign(new Error(`No file ${x}.`), { code: 64 }); return f; }), ctx.task, into);
+        const n = await o.project.add(p, paths.map((x) => { const f = inPath(x, ctx); if (!fs.existsSync(f)) throw Object.assign(new Error(`No file ${x}.`), { code: 64 }); return f; }), ctx.task, into, ctx);
         return { out: n ? `Copied ${n === 1 ? '1 item' : `${n} items`} into ${p.name}’s Resources: everyone on the project has ${n === 1 ? 'it' : 'them'}.` : 'Nothing was added.', code: n ? 0 : 1 };
       } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }
     }

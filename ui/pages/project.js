@@ -36,10 +36,11 @@ function draw() {
   document.title = d.name;
   const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at)));
   const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';
+  const lost = d.missing ? `<p class="pjnone">Its folder isn’t where it was: ${esc(d.missing)}. It may have been renamed or moved. Put it back, with its name, and everything is here again.</p>` : '';
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
   $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
-    + section('pjres', 'Resources', d.items.length, button('add', 'Add files'), up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
-    + section('', 'Versions', d.versions.length, '', rowsOr(d.versions.map((v, i) => versionRow(v, i, d)), 'No versions yet.'))
+    + section('pjres', 'Resources', d.items.length, d.missing ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
+    + section('', 'Versions', d.versions.length, '', (d.trouble ? `<p class="pjnone">The last changes aren’t in a version yet: ${esc(d.trouble)}</p>` : '') + rowsOr(d.versions.map((v, i) => versionRow(v, i, d)), 'No versions yet.'))
     + section('', 'Agents', d.agents.length, button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"`, `<span class="ui-mark">${esc((a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
     + '</div>';
   document.scrollingElement.scrollTop = at;
@@ -56,6 +57,7 @@ async function load() {
   P.was = s; P.d = d;
   draw();
 }
+const wentBack = (r) => `Went back. The newer versions are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file no version has is' : `${r.aside} files no version has are`} in the project’s “Set aside” folder.` : ''}`;
 const added = (n) => toast(n ? `Added ${n === 1 ? '1 item' : `${n} items`}` : 'Those can’t be added.');
 
 document.addEventListener('click', async (e) => {
@@ -65,7 +67,7 @@ document.addEventListener('click', async (e) => {
     if ((b = q('[data-back]'))) {
       if (b.getAttribute('aria-disabled') || P.going) return;
       P.going = true; draw();
-      try { await call('project-back', { id: ID, to: b.dataset.back }); P.open = ''; toast('Went back. The newer versions are still in the list.'); }
+      try { const r = await call('project-back', { id: ID, to: b.dataset.back }); P.open = ''; toast(wentBack(r)); }
       finally { P.going = false; P.was = ''; await load(); }
       return;
     }

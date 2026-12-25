@@ -16,7 +16,16 @@ through its task's `project`; the agents under it are on it with it (projectOf i
 ## Who can read it
 
 The agents on it. Any other agent, in the same workspace too, is refused, as with another workspace's
-folder. Agents reach their peers, their lead and those under them (near in src/pylon.js).
+folder: everything in `Projects/` but its own is closed to it, also a project renamed in the Finder, and
+nobody may rename a folder above a closed one (src/seatbelt.js). The same goes for conversations: `pyl
+tasks show` and `brief` read those of agents it may write to, and a project's only for those on it.
+Assistant reads every project, as it reads every workspace: it works for the user everywhere. So does an
+agent of a workspace that can change Pylon.
+
+Pylon's own git and copies run shut in (wrapHelper in src/seatbelt.js): they read nothing closed and write
+only in the project and its versions, so a link swapped in while they work leads nowhere.
+
+Agents reach their peers, their lead and those under them (near in src/pylon.js).
 
 ## Files: one way to all of them
 
@@ -27,9 +36,15 @@ Code, and who is at work now. Drafts stay in the agent's own folder. Secrets are
 ## Versions
 
 `pyl versions`, and the project's page. Each says who made it and what for (the first words of the
-answer). Going back saves what's there first and adds a version, so nothing is lost. It waits until
-nobody else is working on the project. Git does it (src/git.js: the Mac's, or the one in Pylon);
-files like .env are left out.
+answer). Going back saves what's there first and adds a version. It waits until nobody else is working on
+the project. Git does it (src/git.js: the Mac's, or the one in Pylon).
+
+Left out of versions: what may hold a key (.env and the like), what .gitignore names, files over 50 MB,
+those that can't be read. Where going back would write over or remove one, it's moved to the project's
+`Set aside/<when>/` first, so nothing is lost.
+
+When a save fails, the project's page says why, and the next turn tries again. When the project's folder
+isn't where it was (renamed or moved), nothing is made or saved in its place, and the page says so.
 
 ## On screen
 

@@ -4124,7 +4124,11 @@ const projects = () => PROJECTS || (PROJECTS = new Projects({
     return GIT_ENV.p;
   },
   changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
+  // Closed to Pylon's own git and copies in a project; shut: to the agent that asked for a copy, instead of every workspace.
+  closed: (shut) => [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()),
 }));
+// Read once as Pylon opens, so an agent's first turn is told what others changed.
+const versionsRead = () => { for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
 function projectOf(t) {
   const seen = new Set();
   while (t && t.parent && !seen.has(t.id)) { seen.add(t.id); const up = conns.task(t.parent); if (!up) break; t = up; }
@@ -4132,8 +4136,18 @@ function projectOf(t) {
   return p && !p.archived && p.ws === wsOfTask(t) ? p : null;
 }
 const onProject = (p) => agentsLive().filter((t) => projectOf(t) === p);
-// The other projects of its workspace, archived ones too: closed to it, as another workspace is.
-function projectsShut(t) { const ws = wsOfTask(t), mine = projectOf(t); return projects().items.filter((x) => x.ws === ws && x !== mine).map((x) => projects().dir(x.id)); }
+// All in its workspace's Projects but the one it's on, archived ones too: closed to it, as another workspace
+// is. What's there, not only what's listed: one renamed in the Finder stays closed.
+function projectsShut(t) {
+  const ws = wsOfTask(t), mine = projectOf(t), own = mine && projects().dir(mine.id), base = path.join(workspaces.dir(ws), 'Projects');
+  let there = [];
+  try { there = fs.readdirSync(base).filter((n) => n !== '.DS_Store').map((n) => path.join(base, n)); } catch (e) { /* none yet */ }
+  return [...new Set(projects().items.filter((x) => x.ws === ws).map((x) => projects().dir(x.id)).concat(there))].filter((d) => d !== own).sort();
+}
+// Whose work a conversation is: an agent's own, or for a task the agent's that started it.
+function workOf(t) { const seen = new Set(); while (t && t.kind !== 'agent' && t.from && !seen.has(t.id)) { seen.add(t.id); const up = conns.task(t.from.id); if (!up) break; t = up; } return t; }
+// Whether one may read another's conversation, as far as projects go: a project's is for those on it.
+const sameProject = (me, t) => { const p = projectOf(workOf(t)); return !p || projectOf(workOf(me)) === p; };
 const isBusy = (x) => ACTIVE.has(x.status) || !!(taskRunners.get(x.id) || {}).busy;
 function openProject(id) {
   const p = projects().get(String(id));
@@ -4187,9 +4201,9 @@ function projectRestore(id) {
 }
 // Back to a version, for the user or an agent on it (me). Not while anyone else on it works.
 function projectBack(p, to, by, me) {
-  const busy = onProject(p).find((x) => x.id !== me && isBusy(x));
-  if (busy) throw new Error(`${busy.name} is working. Go back once it’s done.`);
-  return projects().back(p.id, to, by);
+  const free = () => { const busy = onProject(p).find((x) => x.id !== me && isBusy(x)); if (busy) throw new Error(`${busy.name} is working. Go back once it’s done.`); };
+  free();
+  return projects().back(p.id, to, by, free);
 }
 // All its page shows: Resources (rel: a folder in it), Versions, Agents.
 async function projectView(id, rel) {
@@ -4197,13 +4211,13 @@ async function projectView(id, rel) {
   if (!p || p.archived) return null;
   const mine = onProject(p), busy = mine.find(isBusy);
   return Object.assign({ id: p.id, name: p.name, busy: busy ? busy.name : '' }, projects().list(p.id, String(rel || '')), {
-    versions: await projects().versions(p.id).catch((e) => { console.error('Versions of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [],
+    versions: await projects().versions(p.id).catch((e) => { console.error('Versions of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || '',
     agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
 function projectFile(id, rel) {
   const p = projects().get(String(id || ''));
-  if (!p || p.archived || !rel) return null;
+  if (!p || p.archived || !rel || projects().missing(p.id)) return null;
   const s = projects().store(p.id), f = s.abs(String(rel));
   return f && fs.existsSync(f) && KEEP.within(KEEP.real(f), KEEP.real(s.dir)) && fs.statSync(f).isFile() ? f : null;
 }
@@ -4218,6 +4232,7 @@ async function projectAdd(id, paths, rel, pick) {
 function projectSystem(t) {
   const p = projectOf(t);
   if (!p) return '';
+  if (projects().missing(p.id)) return `You work on the project “${p.name}”, but its folder isn’t where it was (${projects().dir(p.id)}): renamed or moved, perhaps by the user. Say so to them and don’t make it anew: once it’s back there with its name, all is as before.`;
   const at = projects().dir(p.id), with_ = onProject(p).filter((x) => x.id !== t.id);
   return [`You work on the project “${p.name}”${with_.length ? `, with ${with_.map((x) => x.name).join(', ')}` : ''}. Its folder is ${at}, shared by everyone on it:`,
     '- Resources: what the user gave the project. Look there first, before you decide or make something: pyl files lists it, then the files the whole workspace shares. When both have one of a kind (a logo, a price list), the project\'s is the one to use.',
@@ -4236,7 +4251,7 @@ function agentAdd(w, name, about, parent, project) {
   return t;
 }
 // From the left panel (the user's own click, so no card): a new agent in a workspace, maybe under one.
-function agentMake({ ws, name, about, parent, project }) {
+function agentMake({ ws, name, about, parent, project, quiet }) {
   name = String(name || '').replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!name) throw new Error('Give it a name.');
   const same = agentsLive().find((t) => t.name.toLowerCase() === name.toLowerCase());
@@ -4244,8 +4259,7 @@ function agentMake({ ws, name, about, parent, project }) {
   const w = workspaces.get(String(ws || '')) || workspaces.of(wsNow());
   const up = parent && conns.task(parent), p = project && projects().get(String(project));
   const t = agentAdd(w, name, String(about || '').trim().slice(0, 300), up && up.kind === 'agent' && wsOfTask(up) === w.id ? up.id : '', p && !p.archived && p.ws === w.id ? p.id : '');
-  if (w.id !== wsNow()) switchWs(w.id);
-  openTask(t.id);
+  if (!quiet) { if (w.id !== wsNow()) switchWs(w.id); openTask(t.id); } // (quiet: made on a phone, so the Mac's screen stays)
   pushState();
   return { id: t.id };
 }
@@ -4376,7 +4390,8 @@ const PROJECT_API = {
   list: (ctx) => projects().live(wsFor(ctx)).map((p) => ({ id: p.id, name: p.name, agents: onProject(p).map((t) => t.name) })),
   ofAgent: (t) => (projectOf(t) || { name: '' }).name,
   dir: (p) => projects().dir(p.id),
-  add: (p, paths, by, into) => projects().put(p.id, paths, by, into),
+  add: (p, paths, by, into, ctx) => projects().put(p.id, paths, by, into, ctx.task ? shutTo(ctx) : null),
+  same: (me, t) => sameProject(me, t),
   versions: (p) => projects().versions(p.id),
   name: (task, name, about) => projects().names.set(task, { name, about }),
   back: (p, to, ctx) => projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task),
@@ -5335,7 +5350,7 @@ const forPhones = () => ({
     bytes: (id, rel, from) => { const f = projectFile(id, rel); if (!f) throw new Error('That isn’t there any more.'); return phoneOpen({ file: f, root: projects().store(id).dir }, (fd, size) => phonePiece(fd, size, from)); },
     add: (id, paths, rel) => projectAdd(id, paths, rel),
     back: (id, to) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return projectBack(p, to, 'You'); },
-    agent: (id, name, about) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return { id: agentMake({ ws: p.ws, name, about, project: p.id }).id }; },
+    agent: (id, name, about) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return { id: agentMake({ ws: p.ws, name, about, project: p.id, quiet: true }).id }; },
   },
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
@@ -5921,6 +5936,7 @@ function aiGo(id, k) {
 const filesAt = new Map(); // task id → up to when this turn's note goes
 function filesNote(t, first, text) {
   filesAt.delete(t.id);
+  if (projectOf(t) && projects().missing(projectOf(t).id)) return '';
   if (t.fast || t.setup || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
   const whole = first || !t.session || !!t.handoff || !t.filesAt, at = Date.now(), p = projectOf(t);
   const note = (where, name, store) => {
@@ -10457,11 +10473,13 @@ async function start() {
   // Sharing: links from other Pylons (pylon://share in another browser, or opened here).
   if (app.isPackaged && !process.env.PYLON_DATA_DIR) app.setAsDefaultProtocolClient('pylon');
   startSharing();
+  setTimeout(versionsRead, 3000);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
     return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
-      ...workspaces.folders().map((dir) => ({ dir })), ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
+      ...workspaces.folders().flatMap((dir) => [{ dir }, { dir: path.join(dir, 'Projects') }]), // (a project: only for those on it)
+      ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
   });
   pylon = makePylon({
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
