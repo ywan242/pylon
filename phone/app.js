@@ -1188,14 +1188,39 @@ function fit() {
   tall = Math.max(tall, vv.height);
   if (low) low = vv.height - low > 120 ? 0 : Math.min(low, vv.height);
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
-  if (up && !keys()) letGo();
+  if (up && !keys()) { letGo(); setTimeout(settle, 60); setTimeout(settle, 700); }
   up = keys();
-  if (up) { own = false; dead = 0; tried = false; }
+  if (up) { own = false; dead = 0; tried = false; hadKeys = true; }
 }
-let wide = 0, tall = 0, low = 0, up = false;
+let wide = 0, tall = 0, low = 0, up = false, hadKeys = false;
 let own = false, used = 0, since = 0; // a keyboard of its own; when the box was last written in, and when it took the focus
 const keys = () => !!vv && (low > 0 || tall - vv.height > 120); // the keyboard is on screen
 const inBox = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a : null; };
+// After the keyboard (or a call) an iPhone may go on placing touches as if it were still there, though the page looks
+// right: a tap on Talk lands in the message box (WebKit 254861). Taken out and put back at once, unseen, the page is
+// measured anew. Never under a finger, while writing, or with something open over it.
+function settle() {
+  if (name !== 'iPhone' || !['home', 'project', 'talk'].includes(S.page) || finger || inBox() || keys() || S.see || $('.sh, .view')) return;
+  const at1 = [...app.querySelectorAll('.scroll')].map((x) => [x, x.scrollTop]);
+  app.style.display = 'none'; void app.offsetHeight; app.style.display = '';
+  for (const [x, y] of at1) x.scrollTop = y;
+  window.scrollTo(0, 0);
+}
+// Where a tap down there landed, and where the finger was, in numbers only, for pyl pylon log: the two differ when touches are misplaced.
+let even = null, told = 0;
+function tapped(e) {
+  const f = e.changedTouches && e.changedTouches[0];
+  if (!f || name !== 'iPhone' || keys() || Math.hypot(f.clientX - downX, f.clientY - downY) > 10) return;
+  const by = Math.round(f.screenY - f.clientY);
+  if (even === null && !hadKeys) even = by; // before any keyboard: right
+  const off = even === null ? 0 : by - even;
+  if (Math.abs(off) > 5) setTimeout(settle, 400);
+  if (!e.target.closest('.dock') || told >= 40) return;
+  told++;
+  const y = (s) => { const b = $(s), r = b && b.getBoundingClientRect(); return r && r.height ? `${Math.round(r.top)}-${Math.round(r.bottom)}` : 'none'; };
+  const on = e.target.closest('.mc') ? 'Talk' : e.target.id === 'text' ? 'box' : e.target.closest('.box') ? 'box edge' : 'beside';
+  call('nokeys', { tap: `on ${on}, y ${Math.round(f.clientY)}, finger ${Math.round(f.screenY)}, off ${off}, Talk ${y('.mc')}, box ${y('.box')}, view ${Math.round(vv.offsetTop)}+${Math.round(vv.height)} of ${window.innerHeight}, scrolled ${Math.round(window.scrollY)}` }).catch(() => {});
+}
 function letGo() { const a = inBox(); if (a) a.blur(); window.scrollTo(0, 0); }
 // A tap on a box that has the focus without a keyboard (back from another app, after a call): let go first, so the
 // tap takes it anew. None still, on an iPhone: a new box in its place, as opening the conversation again gives.
@@ -1213,7 +1238,7 @@ function newBox(focus) {
 // A call that ends leaves an iPhone's box like that: a new one before they tap it, and again once its sound has let go.
 function afterCall() {
   if (name !== 'iPhone') return;
-  const fresh = () => { if (finger) { setTimeout(fresh, 300); return; } if (S.page === 'talk' && voice.V.state === 'off' && !inBox() && !keys()) newBox(false); };
+  const fresh = () => { if (finger) { setTimeout(fresh, 300); return; } if (S.page === 'talk' && voice.V.state === 'off' && !inBox() && !keys()) newBox(false); settle(); };
   fresh(); setTimeout(fresh, 1200);
 }
 for (const k of ['keydown', 'beforeinput', 'input', 'compositionstart']) app.addEventListener(k, (e) => {
@@ -1228,6 +1253,7 @@ app.addEventListener('touchstart', (e) => {
   for (const k of ['touchend', 'touchcancel']) e.target.addEventListener(k, () => { finger = false; }, { once: true });
   const a = inBox(); if (a && a === e.target && !keys() && !own && Date.now() - since > 1000) a.blur();
 }, { passive: true });
+app.addEventListener('touchend', tapped, { passive: true, capture: true });
 app.addEventListener('touchend', (e) => {
   if (e.target.id !== 'text' || name !== 'iPhone' || keys() || own) return;
   clearTimeout(boxT);
@@ -1275,6 +1301,7 @@ function anew() {
   brief('pylon-open', [...S.open].join('\n')); location.reload();
 }
 async function cameBack() {
+  setTimeout(settle, 300);
   const t = front = Date.now();
   // (A notification that was tapped says first which conversation to open.)
   await Promise.all([newest(), new Promise((r) => setTimeout(r, 800))]);

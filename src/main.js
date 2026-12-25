@@ -5344,7 +5344,7 @@ const forPhones = () => ({
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
-  voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: () => trace('phone', 'the message box was tapped and no keyboard came: a new box'),
+  voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
   projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws })),
   project: {
     look: async (id, rel) => { const v = await projectView(id, rel); return v && Object.assign(v, { versions: v.versions.slice(0, 100) }); },
