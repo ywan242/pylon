@@ -177,9 +177,8 @@ async function runUntil(u, body) {
 // can send only what it can read itself. --attach takes a file too, or the name of a design, a note or
 // a sheet, which Pylon finds in the agent's workspace.
 const SEND_MAX = 20 * 1024 * 1024, SEND_FILES = 10;
-function takeFiles(argv) {
+function takeFiles(argv, not = 'Nothing was sent.', most = SEND_FILES, total = 0) {
   const rest = [], files = [], attach = [];
-  let total = 0;
   const stop = (why) => { process.stderr.write(`pyl: ${why}\n`); process.exit(64); };
   for (let i = 0; i < argv.length; i++) {
     const eq = /^--(file|attach)=([\s\S]*)$/.exec(argv[i]);
@@ -197,15 +196,42 @@ function takeFiles(argv) {
     let data;
     try {
       const st = fs.statSync(f);
-      if (!st.isFile()) stop(`${given} isn’t a file. Nothing was sent.`);
+      if (!st.isFile()) stop(`${given} isn’t a file. ${not}`);
       total += st.size;
-      if (total > SEND_MAX) stop('The files are over 20 MB together. Nothing was sent.');
+      if (total > SEND_MAX) stop(`The files are over 20 MB together. ${not}`);
       data = fs.readFileSync(f);
-    } catch (e) { stop(`Can’t read ${given}: ${e.code === 'ENOENT' ? 'there’s no such file' : e.code === 'EPERM' || e.code === 'EACCES' ? 'it’s closed to you' : e.message}. Nothing was sent.`); }
+    } catch (e) { stop(`Can’t read ${given}: ${e.code === 'ENOENT' ? 'there’s no such file' : e.code === 'EPERM' || e.code === 'EACCES' ? 'it’s closed to you' : e.message}. ${not}`); }
     files.push({ name: path.basename(f), data: data.toString('base64') });
-    if (files.length > SEND_FILES) stop(`At most ${SEND_FILES} files in a message. Nothing was sent.`);
+    if (files.length > SEND_FILES) stop(`At most ${SEND_FILES} files in a message. ${not}`);
   }
+  if (files.length + attach.length > most) stop(`Attach the one thing it’s about. ${not}`);
   return { rest, files, attach };
+}
+
+// pyl ask … --option "<answer>|<note>|<picture>": each answer's picture, read here too, in the caller's own
+// sandbox. Two parts, the last of them a picture that's there: no note. → the words without it, the pictures by answer.
+const PICTURE = /\.(png|jpe?g|webp|heic|gif|bmp|tiff?)$/i;
+function takePictures(argv) {
+  const rest = [], pics = [];
+  let n = 0, total = 0;
+  const not = 'The user wasn’t asked.', stop = (why) => { process.stderr.write(`pyl: ${why} ${not}\n`); process.exit(64); };
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^(--option|-o)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) { rest.push(argv[i]); continue; }
+    let v = m[2] !== undefined ? m[2] : argv[++i];
+    const parts = String(v || '').split('|'), last = parts[parts.length - 1].trim(), f = path.resolve(last.replace(/^~(?=$|\/)/, os.homedir()));
+    if (parts.length > 1 && PICTURE.test(last) && (parts.length > 2 || fs.existsSync(f))) {
+      let data;
+      try { total += fs.statSync(f).size; if (total <= SEND_MAX) data = fs.readFileSync(f); } catch (e) { stop(`Can’t read the picture ${last}: ${e.code === 'ENOENT' ? 'there’s no such file' : e.code === 'EPERM' || e.code === 'EACCES' ? 'it’s closed to you' : e.message}.`); }
+      if (!data) stop('The pictures are over 20 MB together.');
+      pics.push({ n, name: path.basename(f), data: data.toString('base64') });
+      v = parts.slice(0, -1).join('|');
+    }
+    n++;
+    rest.push('--option'); if (v !== undefined) rest.push(v);
+  }
+  if (pics.length && pics.length !== n) stop('Give every answer a picture, or none of them.');
+  return Object.assign(takeFiles(rest, not, 1, total), { pics });
 }
 
 // pyl agents new … --handover-file <path>: its words, read here. In a file made with the agent's own
@@ -256,6 +282,11 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     const { rest, files, attach } = takeFiles(argv[0] === 'agents' && /^(new|add|create)$/.test(argv[1]) ? takeHandover(argv) : argv);
     body.argv = rest;
     if (files.length || attach.length) Object.assign(body, { files, attach });
+  }
+  if (argv[0] === 'ask') {
+    const { rest, files, attach, pics } = takePictures(argv);
+    body.argv = rest;
+    if (files.length || attach.length || pics.length) Object.assign(body, { files, attach, pics });
   }
   const until = (argv[0] === 'run' || argv[0] === 'call') && takeUntil(argv);
   if (until) {

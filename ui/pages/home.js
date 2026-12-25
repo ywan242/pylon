@@ -46,7 +46,7 @@ async function loadNeeds() {
     HELD.set(k, { c, i, said });
     setTimeout(() => { HELD.delete(k); renderNeeds(); }, 2000);
   });
-  N = r.list;
+  N = r.list; nIcons = r.icons || {};
   renderNeeds();
 }
 function renderNeeds() {
@@ -55,6 +55,7 @@ function renderNeeds() {
   for (const h of [...HELD.values()].sort((a, b) => a.i - b.i)) l.splice(h.i, 0, h);
   document.documentElement.classList.add('needspage');
   patch($('main'), head('Needs you', '', true) + `<div class="hbody needs">${l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('') || '<p class="ui-hint">Nothing needs you.</p>'}</div>`);
+  largeStays();
 }
 // Set up: what Pylon needs on this Mac, each with its state and one button. The side panel shows
 // it only while something's missing (main's setupState); the details stay in Settings.

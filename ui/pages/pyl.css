@@ -331,10 +331,23 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qcard .qfill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ask-hover); transition: width 200ms linear; }
 .qcard .qt { margin-left: auto; padding-left: var(--s-3); flex: none; color: var(--ask-dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .qcard .qi:disabled { opacity: 0.4; }
+/* A picture for each answer: it opens large, the name under it answers. */
+.ask.withpics { width: 100%; max-width: none; }
+.qpics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); margin-top: 10px; }
+.qpics.n2, .qpics.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s-4); }
+.qpics > div { min-width: 0; }
+.qpic { display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--ask-well); cursor: zoom-in; box-shadow: 0 0 0 1px var(--line); }
+.qpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ask .qpics .ui-button { width: 100%; height: auto; min-height: 30px; line-height: 18px; margin-top: var(--s-2); padding: 5px 10px; white-space: normal; overflow-wrap: anywhere; }
+.qpics .k { color: var(--ask-dim); font-weight: 400; margin-right: 6px; } .qpics .k:empty { display: none; }
+.ask .qpics .ui-button.sel, .ask .qpics .ui-button.on { background: var(--ask-hover); box-shadow: inset 0 0 0 1px var(--ask-dim); }
+.qpics small { display: block; margin-top: 5px; font-size: var(--t-sm); line-height: 16px; text-align: center; color: var(--ask-dim); overflow-wrap: anywhere; }
+/* What it's about: the small card a message has, between the question and its answers. */
+.ask .things { margin: 10px 0 0; } .ask .thing { box-shadow: none; } .ask .things + .opts, .ask .things + .qlist { margin-top: 14px; }
 .qcard .qi .k { flex: none; width: 10px; color: var(--ask-dim); font-variant-numeric: tabular-nums; }
 .qcard .qi.sel .k, .qcard .qi.on .k { color: var(--ask-text); }
 .qcard .qi .d { color: var(--ask-dim); font-size: var(--t-sm); }
-body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
+body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .agn { color: var(--text-dim); margin-right: 2px; }
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s-2); }
@@ -757,6 +770,7 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 
 /* A picture shown large over the task (task.js viewPic): a click anywhere closes it. */
 .picview { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 32px; background: var(--pic); cursor: zoom-out; animation: ui-fade var(--d-base) var(--ease-out); }
+.picview.ofask { flex-direction: column; gap: 14px; } .picview.ofask img { min-height: 0; flex: 0 1 auto; } .picview.ofask .k { color: var(--text-dim); font-weight: 400; margin-right: 6px; }
 .picview img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-md); box-shadow: var(--e-2); }
 .att.img[data-attview], .yimg[data-attview] { cursor: zoom-in; }
 

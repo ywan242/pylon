@@ -447,12 +447,24 @@ async function outLoad(V) {
 }
 // The card of another agent, under the words that speak of it: answered here as in its own conversation.
 // (A key, a payment, a sign-in or a step on a page: there.) Over, it's a line in its place.
+// What a card shows: a picture left of each answer (a tap makes it large, a tap on the words answers), and the one
+// thing it's about, as a row that opens it. Their pictures come by the card: whose it is, its question, which one.
+const cardPic = (id, q, n, what) => `${esc([id, q, n, what].join('|'))}`;
+const seenPick = (c) => c.options.length > 1 && c.options.every((o) => o.pic);
+const aboutHtml = (c, id) => (c.about || []).map((x, n) => { const k = cardPic(id, c.q, n, 'about'), v = `<span class="pv"${x.pic ? ` data-cpic="${k}"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>`; return x.still ? `<div class="thing fth">${v}</div>` : `<button class="thing fth" data-csee="${k}" data-name="${esc(x.name)}">${v}${I.right}</button>`; }).join('');
+const opsHtml = (c, id, on, attr, wait) => `<div class="ops">${c.options.map((o, i) => {
+  const sel = on.has(i), t = `<span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}`, press = `${attr}="${i}" ${c.multi ? `aria-pressed="${sel}"` : ''} ${wait || ''}`;
+  if (!seenPick(c)) return `<button class="op${sel ? ' on' : ''}" ${press}>${t}</button>`;
+  const k = cardPic(id, c.q, i, 'answer');
+  return `<div class="op fop${sel ? ' on' : ''}"><button class="fpc" data-csee="${k}" data-name="${esc(o.label)}" data-cpic="${k}" aria-label="Show ${esc(o.label)} large"></button><button class="fw" ${press}>${t}</button></div>`;
+}).join('')}</div>`;
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 function needHtml(x) {
   const c = x.card, on = NEAR.get(x.card && x.card.q) || new Set();
   if (!c) return `<div class="did said">${I.tick(16)}<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span></div>`;
   let h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
-  if (c.k === 'question') h += `<div class="ops">${c.options.map((o, i) => `<button class="op${on.has(i) ? ' on' : ''}" data-near="${i}" ${c.multi ? `aria-pressed="${on.has(i)}"` : ''}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
+  h += aboutHtml(c, x.id);
+  if (c.k === 'question') h += opsHtml(c, x.id, on, 'data-near');
   h += '</div>';
   if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-near="deny">${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-near="allow">${esc(c.yes)}</button></div>`;
   else if (c.k === 'question' && c.multi) h += '<div class="bs"><button class="bt p" data-near="send">Send</button></div>';
@@ -466,7 +478,7 @@ async function nearDo(b) {
   const on = NEAR.get(c.q) || new Set(), i = Number(v);
   let a = { choice: v };
   if (c.k === 'question') {
-    if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
+    if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.closest('.op').classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
     if (c.multi && !on.size) { drop('Pick at least one.'); return; }
     a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
   }
@@ -634,7 +646,8 @@ function drawCard() {
   else {
     const cmd = c.k === 'run' || c.run, who = cmd ? '' : `<span>${esc(S.talk.name)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}`, wait = S.busy === c.q ? 'disabled' : '';
     let h = `<div class="ask"><div class="in"><div class="q">${who}${esc(c.title)}</div>${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
-    if (c.k === 'question' && !S.done) h += `<div class="ops">${c.options.map((o, i) => `<button class="op${S.picked.has(i) ? ' on' : ''}" data-op="${i}" ${c.multi ? `aria-pressed="${S.picked.has(i)}"` : ''} ${wait}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
+    if (!S.done) h += aboutHtml(c, S.talk.id);
+    if (c.k === 'question' && !S.done) h += opsHtml(c, S.talk.id, S.picked, 'data-op', wait);
     h += '</div>';
     if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
     else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
@@ -645,6 +658,7 @@ function drawCard() {
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     const had = c.k === 'code' && $('#otp'), v = had ? had.value : '', here = had && document.activeElement === had;
     box.innerHTML = h + '</div>';
+    fillPics();
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
   }
   drawSend();
@@ -680,7 +694,7 @@ function grow() { const t = $('#text'); t.style.height = '44px'; t.style.height 
 function drawSend() {
   if (S.page !== 'talk' || !S.talk) return;
   const t = S.talk, c = t.card, has = !!(draft().trim() || (S.files[t.id] || []).length), stop = !has && t.status === 'running' && t.working, b = $('.snd');
-  $('#text').placeholder = c && c.k !== 'run' && !c.run ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
+  $('#text').placeholder = c && c.k !== 'run' && !c.run && !(c.left && c.k !== 'question') ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
   $('.mc').hidden = has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
@@ -781,6 +795,12 @@ function pic(key, big) {
   return S.pics.get(k);
 }
 function fillPics() {
+  for (const b of app.querySelectorAll('[data-cpic]:not([data-on])')) {
+    b.dataset.on = '1';
+    const k = `card:${b.dataset.cpic}`, [id, q, n, what] = b.dataset.cpic.split('|');
+    if (!S.pics.has(k)) { const p = call('pic', { id, at: q, n: Number(n), what, big: false }); S.pics.set(k, p); p.catch(() => S.pics.delete(k)); if (S.pics.size > 80) S.pics.delete(S.pics.keys().next().value); }
+    S.pics.get(k).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } }).catch(() => { delete b.dataset.on; });
+  }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';
     pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
@@ -827,7 +847,8 @@ function showBig(key) {
 }
 
 /* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
-function see(key, name, to) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '' } }, '', location.href); moved(); }
+// of: whose card it's on, when it isn't in this conversation's own words.
+function see(key, name, to, of) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '', ...(of ? { of } : {}) } }, '', location.href); moved(); }
 // The one that plays is listened to until it's shown, or gone.
 let hearing = null;
 function deaf() { if (hearing) removeEventListener('message', hearing); hearing = null; }
@@ -844,7 +865,7 @@ function drawSee() {
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
 }
-const one = (x) => { const [a, n, what] = x.key.split(':'); return { id: at(), at: a, n: Number(n), what, to: x.to }; };
+const one = (x) => { const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to }; };
 // One part of it: an artboard, a page, a tab. The one it was stays until the next has come.
 async function seePart(part, want) {
   const V = S.see, n = ++V.n, live = () => S.see === V && V.n === n;
@@ -1187,12 +1208,13 @@ app.addEventListener('click', (e) => {
     const i = Number(b.dataset.op), c = S.talk.card;
     if (!c.multi) { answer('answer', { choice: 'answer', picked: [c.options[i].label] }); return; }
     if (S.picked.has(i)) S.picked.delete(i); else S.picked.add(i);
-    b.classList.toggle('on'); b.setAttribute('aria-pressed', S.picked.has(i));
+    b.closest('.op').classList.toggle('on'); b.setAttribute('aria-pressed', S.picked.has(i));
     return;
   }
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
+  if ((b = q('[data-csee]'))) { const [id, c, n, what] = b.dataset.csee.split('|'); see(`${c}:${n}:${what}`, b.dataset.name, '', id); return; }
   if ((b = q('[data-see]'))) { see(b.dataset.see, b.dataset.name || (b.querySelector('b') || b.querySelector('span')).textContent); return; }
   if ((b = q('[data-choose]'))) { const V = S.see; closeSheet(); if (V && V.pick) pageCall('choose', { x: V.pick[0], y: V.pick[1], n: Number(b.dataset.choose) }).then((ok) => { if (!ok) drop('That list isn’t there any more. Tap it again.'); soonSite(V, 60); }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }

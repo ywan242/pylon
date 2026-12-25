@@ -30,7 +30,7 @@ const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
-const { Cards, money, WORDS: CARD_WORDS, shows, moved, otherTotal } = require('./cards');
+const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
 const MEM = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf, seesAll } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
@@ -2658,7 +2658,7 @@ const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, co
 const openOf = (task) => (conns.task(task) || {}).open || [];
 const sameAsk = (x, q) => x.id === q.id || (q.okey || x.okey ? x.okey === q.okey : x.ask === q.ask);
 function keepAsk(task, q) {
-  const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi };
+  const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky', 'things'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi, things: q.things, files: q.files };
   conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now(), ...(q.told ? { told: q.told } : {}) }]) });
 }
 // The user stopped the agent themself: they're done with what it asked.
@@ -2807,7 +2807,7 @@ function whyOf(kind, task, conn) {
 function approve(o) { return approveWhy(o).then((r) => r === 'allow'); }
 const approvalWait = () => { const m = (settings.get('gate') || {}).wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
 // `always`: a third answer, first and primary ("Always allow Runpod"), resolving to 'always'.
-function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel, exact, also }) {
+function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel, exact, also, shows }) {
   const scope = cmdScope.getStore() || {};
   const okey = task && conns.task(task) ? okeyOf([kind, host || '', ask || title || '', what !== undefined ? what : detail || ''], conn, exact, also) : '';
   // Said yes to after its last command had gone.
@@ -2838,7 +2838,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
       const always = alwaysLabel || '';
-      const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky };
+      const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky, things: (shows || []).slice(0, 3).map(fileShown).filter(Boolean) };
       // Asked again (or the same to the user's eye: its script or file has changed since): the new card takes the old one's place.
       const asSeen = (y) => y.okey && y.conn === x.conn && y.ask === q && y.detail === p.detail && !/… \(cut at \d+/.test(p.detail);
       for (const y of asks.line(task)) if (y.left && (y.okey === okey || asSeen(y))) { x.told = y.told; x.at = y.at; dropAsk(task, y.id); }
@@ -2888,7 +2888,7 @@ function othersBusy(task) {
 }
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
 // keep: it stays open when the command stops waiting (see keepAsk).
-function askUser({ task, who, question, options, multi, ms, auto, keep }) {
+function askUser({ task, who, question, options, multi, ms, auto, keep, things, files }) {
   const key = (task || who || '') + '\n' + question;
   if (questions.has(key)) return questions.get(key);
   const opts = (options || []).slice(0, 6);
@@ -2914,7 +2914,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep }) {
       resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto });
     }, ms || approvalWait());
     if (task && conns.task(task)) {
-      const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why };
+      const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
       for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.told = x.told; asks.drop(task, x.id); } // asked again
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
@@ -3645,6 +3645,7 @@ function pylContext(body, note) {
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     files: Array.isArray(body.files) ? body.files : [], // a message's (--file), read by pyl
     attach: (Array.isArray(body.attach) ? body.attach : []).map(String), // and the designs, notes and sheets it names (--attach)
+    pics: (Array.isArray(body.pics) ? body.pics : []).filter((f) => f && typeof f.data === 'string').slice(0, 4).map((f) => ({ name: String(f.name || ''), data: f.data })), // each answer's (pyl ask)
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
@@ -4158,8 +4159,9 @@ const TASK_SYSTEM = [
   'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
   'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
   'said, and don\'t ask permission for actions: Pylon asks for those itself. Never leave a question for the user in the words of your answer, however',
-  'small, nor point back at one you asked before: a decision you need is always a card (pyl ask), made before you end your turn. Choosing between',
-  'pictures: pyl show them too.',
+  'small, nor point back at one you asked before: a decision you need is always a card (pyl ask), made before you end your turn. When they',
+  'choose between things to look at, each answer has its picture on the card (--option "<answer>|<what it means>|<picture path>"); when it is about one design, note, sheet or',
+  'file, attach that (--attach "<name>" or <path>): they decide with it before their eyes.',
   'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
@@ -5227,8 +5229,45 @@ const THINGS = TH.things({
     try { pylon.mayTouch(p); } catch (e) { return false; }
     return !sourcesShut(null).concat(workspaces.folders().filter((d) => d !== workspaces.dir(ws))).some((d) => KEEP.within(p, KEEP.real(d)));
   },
+  // (JPEG has no see-through: a logo stays a PNG.)
+  sizes: (f) => {
+    const img = nativeImage.createFromPath(f);
+    if (img.isEmpty()) return null;
+    const { width: w, height: h } = img.getSize(), b = img.resize({ width: 48, height: 48 }).toBitmap();
+    let clear = false;
+    for (let i = 3; i < b.length && !clear; i += 4) clear = b[i] < 250;
+    const at = (side) => { const k = side / Math.max(w, h), x = k < 1 ? img.resize({ width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)), quality: 'best' }) : img; return clear ? x.toPNG() : x.toJPEG(85); };
+    return { small: at(900), big: at(2400), ext: clear ? 'png' : 'jpg', w, h };
+  },
   shrink: (f, side) => { const img = nativeImage.createFromPath(f), { width } = img.getSize(); return (width > side ? img.resize({ width: side, quality: 'best' }) : img).toJPEG(82); },
 });
+// What a question shows (pyl ask): each answer's picture, and the one thing it's about. pics, c.files: read by pyl,
+// as the agent; c.attach: the name of a design, a note or a sheet. A picture is kept by Pylon (THINGS.keep); another
+// file goes in the agent's Attached folder, to open from there. → { pics: their ids, things, files }
+async function askShow(c, pics) {
+  const t = c.task && conns.task(c.task), out = { pics: [], things: [], files: [] };
+  if (!t) return out;
+  const no = (m) => Object.assign(new Error(`${m} The user wasn't asked.`), { code: 64 });
+  const keep = (f) => {
+    fs.mkdirSync(ATT_DIR, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(ATT_DIR, 'ask-')), to = path.join(dir, 'p' + path.extname(f.name).toLowerCase());
+    try { fs.writeFileSync(to, Buffer.from(f.data, 'base64')); return THINGS.keep(to, String(f.name).slice(0, 120)); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  for (const f of pics) { const x = keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }
+  for (const f of c.files || []) { const x = IMG_EXT.test(f.name) ? keep(f) : null; if (x) out.things.push(x); else out.files.push(...attachSent(t, [f])); }
+  if ((c.attach || []).length) {
+    const ws = (t.assistant && c.ws) || wsOfTask(t);
+    try { out.things.push(...(await THINGS.ready(c.attach.map((n) => THINGS.find(n, ws)), false)).map((x) => x.thing)); } catch (e) { throw no(String(e.message).replace(/\s*Nothing was sent\./, '')); }
+  }
+  return out;
+}
+// A file an approval is about, on its card: put there by Pylon, not by the agent.
+function fileShown(f, i) {
+  try {
+    const x = IMG_EXT.test(f) ? THINGS.keep(f, path.basename(f)) : null, size = fs.statSync(f).size;
+    return x || { kind: 'pic', ws: '', item: `f${i}`, title: path.basename(f), sub: size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B', at: Date.now() };
+  } catch (e) { return null; }
+}
 // What the receiver is told of each: how to read it here, or where its copy is.
 function thingLines(list, by) {
   if (!list.length) return '';
@@ -5507,7 +5546,13 @@ async function phoneCopy(x, fn) {
     return await fn(to);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// A picture on a card that waits there: an answer's (its number), or of what it's about. → its thing
+function phoneCard(id, q, n, about) {
+  const x = phoneMay(id) && asks.one(id, String(q)), o = x && !about && (x.options || [])[n];
+  return !x ? null : about ? (x.things || [])[n] || ((x.files || [])[n] && { kind: 'path', path: x.files[n] }) || null : o && o.pic ? { kind: 'pic', pic: o.pic, title: o.label } : null;
+}
 async function phonePic(id, at, n, what, big) {
+  if (what === 'answer' || what === 'about') { const x = phoneCard(id, at, n, what === 'about'); return (x && x.pic && THINGS.pic(x.pic, big)) || ''; }
   const t = phoneMay(id), s = t && phoneAt(t, at);
   if (!s) return '';
   if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
@@ -5518,15 +5563,18 @@ async function phonePic(id, at, n, what, big) {
 const lent = new Map(); // PDFs being drawn: their address → what's in them
 const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000), copy: phoneCopy, lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
 function phoneSeen(id, a) {
-  const t = phoneMay(id), s = t && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
-  if (!s) gone();
+  const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
+  if (!s && !card) gone();
   if (a.what === 'link') {
     if (!(s.kind === 'text' || s.kind === 'sent' || s.from) || !String(s.text || '').includes(`](design:${a.to})`)) gone(); // (an agent's words, not the user's)
     const { D, d, b } = linkedDesign(t, a.to);
     return { kind: 'design', store: D, item: d.item, board: b && !a.turned ? b.id : '' };
   }
-  if (a.what !== 'thing') { const f = phoneFile(t, s, a.n); return f ? Object.assign({ kind: 'file', name: path.basename(f.file) }, f) : gone(); }
-  const x = (s.things || [])[a.n];
+  const on = card && (phoneCard(id, a.at, a.n, a.what === 'about') || gone());
+  if (on && on.kind === 'path') { const f = inAtt(on.path); return f ? { kind: 'file', file: f, name: path.basename(f), root: path.dirname(path.dirname(path.dirname(f))) } : gone(); }
+  if (on && on.kind === 'pic') { const f = THINGS.kept(on.pic, true); return f ? { kind: 'file', file: f, name: on.title, root: file('sent') } : gone(); }
+  if (!on && a.what !== 'thing') { const f = phoneFile(t, s, a.n); return f ? Object.assign({ kind: 'file', name: path.basename(f.file) }, f) : gone(); }
+  const x = on || (s.things || [])[a.n];
   if (!x || !workspaces.get(x.ws)) gone();
   if (x.kind === 'doc' || x.kind === 'shown') {
     const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? bundle(x.ws).files.abs(x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
@@ -8436,7 +8484,10 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   const note = press ? `Pylon fills the card in and presses “${String(button).slice(0, 60)}”. The agent never sees the number.` : 'Pylon fills the card in. The agent never sees the number.';
   // What the yes is for: this payment, on this page as it stands (its whole address, every amount on it and
   // what's filled in), and what Pylon does there. Looked at again after any yes, right before the card goes in.
-  const pageNow = async () => JSON.stringify([tab.wc.getURL(), await cards.pageSays(tab.wc)]);
+  const first = await cards.pageSays(tab.wc);
+  await sleep(1500);
+  const then = await cards.pageSays(tab.wc), ticks = moving(first, then, amount), read = async () => still(await cards.pageSays(tab.wc), ticks, then.numbers.length);
+  const pageNow = async () => JSON.stringify([tab.wc.getURL(), await read()]);
   const seen = await pageNow(), says = JSON.parse(seen)[1];
   // The card says so when that amount isn't on the page: the user looks before they pay.
   const shown = says.amounts.map((x) => x.replace(/(?<=\d) (?!\d{3}(?:\D|$)).*$/, '')).filter((x, i, l) => /[1-9]/.test(x) && l.indexOf(x) === i), odd = !shows(says, amount);
@@ -8505,7 +8556,7 @@ async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, pres
   }
   await sleep(300);
   // (The address went in too, and may have changed the total: tax, shipping.)
-  if (otherTotal(says, await cards.pageSays(tab.wc))) {
+  if (otherTotal(says, await read())) {
     cards.record(Object.assign({ card: item.id, cardLabel: cards.short(item), status: 'filled' }, base));
     return { out: `Filled ${cards.short(item)} into the card boxes (${filled}), and then the amounts on the page changed, so Pylon didn't press “${button}”. Nothing was paid. Don't press it yourself. Read the page for the new total, then pay again with that amount: the user is asked again.`, code: 4 };
   }
@@ -9151,18 +9202,19 @@ async function pageCommand(t, cmd, arg) {
       return { ...(sound ? { sound } : {}), pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
     }
     case 'attach-hear': { const f = inAtt(a), own = f && !staged(f) && IS_SOUND.test(f) && attachedOf(f); return own ? rawUrl(own.id, own.name, f) : ''; }
-    case 'thing-pic': return THINGS.pic(a);
+    case 'thing-pic': return a && typeof a === 'object' ? THINGS.pic(a.id, true) : THINGS.pic(a);
     // A card of a design, a note or a sheet, clicked: the real one, beside the conversation it's in.
     case 'thing-open': {
-      const task = conns.task(String(a.id || ''));
-      const x = task && (task.steps || []).concat(task.queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
+      // (q: what a card is about, whoever's; beside: the conversation it's shown in, none on Needs you.)
+      const task = conns.task(String((a.q ? a.beside : a.id) || ''));
+      const x = a.q ? ((asks.one(String(a.id), a.q) || {}).things || []).find((y) => thingKey(y) === a.key) : task && (task.steps || []).concat(task.queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
       if (!x) throw new Error('That isn’t there any more.');
       if (x.kind === 'doc' || x.kind === 'shown') return shelfOpen(a.key);
       if (a.restore) THINGS.restore(x);
       if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error('That isn’t there any more.');
       const S = THINGS.store(x.kind, x.ws), p = x.kind === 'sheet' ? path.join(S.dir, path.basename(x.item)) : '', key = `${x.kind}:${p || x.item}`;
-      if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
-      const o = { task: task.id, ws: x.ws };
+      if (task && (task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
+      const o = task ? { task: task.id, ws: x.ws } : { ws: x.ws };
       const tab = x.kind === 'design' ? openDesign(x.item, o) : x.kind === 'note' ? openNote(x.item, o) : openSheet(p, o);
       return { tab: tab ? tab.id : '' };
     }
@@ -9173,6 +9225,7 @@ async function pageCommand(t, cmd, arg) {
     // an agent may have made it, and a click would run a .command or .terminal.
     case 'attach-open': {
       const f = staged(a.path) ? '' : inAtt(a.path), own = f && attachedOf(f), task = conns.task(String(a.id || ''));
+      if (own && a.alone) { tabs.open(fileUrl(own.id, own.name), {}); return {}; } // (from Needs you)
       if (!own || !task) throw new Error('That file isn’t there any more.');
       const x = tabs.open(fileUrl(own.id, own.name), { activate: false });
       for (const y of tabs.all().slice()) if (y.id !== x.id && !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === task.id) tabs.close(y.id); // one viewer per task
@@ -9563,7 +9616,7 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     // What waits, and what came of those answered a moment ago (their cards say so before they go).
-    case 'needs-list': return { list: needsList(), said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
+    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
     case 'agents-ready': {
       // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
@@ -10819,7 +10872,7 @@ async function start() {
   pylon = makePylon({
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
-    conns, vault, settings, approve, approveWhy, askUser, cancelAsk, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, askShow, cancelAsk, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, buildsPylon: (t) => buildsPylon(t), pylonAgent,

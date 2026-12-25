@@ -595,6 +595,11 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
                                              two to four likely answers, the one you'd pick first;
                                              the user can always type their own instead. An answer
                                              can carry a note after |: --option "staging|safe to try"
+      --option "<answer>|<note>|<picture>"   what they choose between can be seen: a picture for every
+                                             answer (a path to a PNG or JPEG), shown on the card. For a
+                                             design: pyl designs shot "<name>" makes one
+      … --attach "<name>" or --attach <path> the one thing it's about: a design, note or sheet by its
+                                             name, or a file. It's on the card, and a click opens it
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer
   pyl ask --cancel ["<words of it>"]         take back a question of yours that's still open
@@ -991,6 +996,9 @@ function makePylon(o) {
   const valueOf = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   // SSH session sockets. Unix sockets allow only ~100 characters of path, so they live in a short
   // folder of the user's own under /tmp (only they can open it), named by a hash.
+  const IS_PICTURE = /\.(png|jpe?g|webp|heic|bmp|tiff?)$/i;
+  // What's in these files now (a big one: which it is, and when it was written).
+  const sumsOf = (l) => l.map((f) => { try { const st = fs.statSync(f); return st.size <= 32e6 ? hash(fs.readFileSync(f).toString('latin1')) : [st.ino, st.mtimeMs, st.ctimeMs].join(' '); } catch (e) { return ''; } }).join('\n');
   const hash = (x) => require('crypto').createHash('sha256').update(String(x)).digest('hex');
   const sshDir = path.join('/tmp', `pyl-${process.getuid()}-${hash(dataDir).slice(0, 6)}`);
   fs.mkdirSync(sshDir, { recursive: true, mode: 0o700 });
@@ -1711,10 +1719,12 @@ function makePylon(o) {
     if (detail && action !== 'upload' && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
     const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
     const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
+    // (Its pictures are on the card, the very files that go out: those need no path beside them.)
+    const pictures = action === 'upload' && args.files.length < 4 && args.files.every((f) => IS_PICTURE.test(f)), sums = action === 'upload' ? sumsOf(args.files) : '';
     const card = {
       open: { ask: `Open a page on ${conn.name}?`, what: detail, yes: 'Open', no: 'Don’t open' },
       click: { ask: `Click “${short(detail)}”?`, what: `On ${conn.name}`, yes: 'Click', no: 'Don’t click' },
-      upload: { ask: `Upload to ${conn.name}?`, what: detail, mono: true, yes: 'Upload', no: 'Don’t upload' },
+      upload: { ask: pictures ? `Upload ${args.files.length > 1 ? `${args.files.length} pictures` : path.basename(args.files[0])} to ${conn.name}?` : `Upload to ${conn.name}?`, what: pictures ? '' : detail, mono: true, yes: 'Upload', no: 'Don’t upload', shows: args.files },
       type: { ask: press ? `Type and press “${short(press.name)}”?` : `Type on ${conn.name}?`, what: args.text, mono: true, yes: 'Type it', no: 'Don’t type' },
       key: { ask: press ? `Press “${short(press.name)}”?` : `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
       select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
@@ -1722,6 +1732,7 @@ function makePylon(o) {
     // (What a later yes is for: this step on this page. Not the ref: it may be another thing's by then.)
     card.exact = [tab.wc.getURL(), action, card.ask, card.what, detail, args.text || '', args.keys || '', args.value || '', args.sig ? Object.assign({}, args.sig, { at: 0 }) : '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    if (action === 'upload' && ctx.asked && sumsOf(args.files) !== sums) return { out: 'A file changed while the user was asked, so nothing was uploaded: they said yes to what it was. Upload it again, and they are asked about it as it is now.', code: 4 };
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
     const doc = await docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
@@ -2025,7 +2036,7 @@ function makePylon(o) {
     }
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
     const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
-    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')) }
+    const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')), ...(IS_PICTURE.test(local) ? { shows: [local] } : {}) }
       : copy === 'get' ? { ask: `Copy a file from ${conn.name}?`, what: `${remote} → ${local}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(`${remote}\n${local}`) }
         : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run', also: hash(cmd) };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
@@ -4338,7 +4349,7 @@ function makePylon(o) {
 
   // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
   // It waits for the answer and prints it.
-  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>]" --option "…" [--multi]   |   pyl ask --cancel ["<question>"]';
+  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>][|<its picture>]" --option "…" [--multi] [--attach "<name>"|<path>]   |   pyl ask --cancel ["<question>"]';
   async function askCmd(args, who, ctx) {
     if (args.includes('--cancel')) {
       const gone = ctx.task && cancelAsk ? cancelAsk(ctx.task, args.filter((a) => a !== '--cancel').join(' ')) : [];
@@ -4365,8 +4376,11 @@ function makePylon(o) {
     if (options.length > 4) throw new Error(`Give at most four answers: the most likely ones (the user can always type their own).\n${ASK_USAGE}`);
     if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
     if (!askUser) return { out: 'There is no way to ask the user here.', code: 1 };
+    // Each answer's picture, and what it's about (pyl read the files, as the agent).
+    const pics = ctx.pics || [], about = pics.length || (ctx.files || []).length || (ctx.attach || []).length ? await o.askShow(ctx, pics) : null;
+    if (about) for (const [i, id] of about.pics.entries()) if (options[i]) options[i].pic = id;
     if (ctx.onWait) ctx.onWait('question');
-    const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task });
+    const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task, things: about ? about.things : [], files: about ? about.files : [] });
     if (ctx.onResume) ctx.onResume();
     if (r && r.none) return { out: ctx.task ? 'No answer yet. The question stays open on its card, and the answer comes to you as a message: don\'t ask again. Go on with what doesn\'t need it, or finish. No longer needed: pyl ask --cancel.' : 'No answer from the user yet (the question ran out of time). That isn\'t a no: ask again later.', code: 6 };
     if (!r) return { out: 'The user skipped the question. Don\'t ask it again: go on with your best judgment, and say in your reply what you assumed.', code: 0 };

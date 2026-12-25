@@ -18,7 +18,7 @@ const low = (s) => String(s || '').trim().toLowerCase();
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const bad = (m) => Object.assign(new Error(m), { code: 64 });
 
-// o: { bundle(ws), ran(cmd), may(real path, ws): whether an agent of that workspace may read there, dir (Pylon's own folder for the pictures), shot(item, board, store) → [{file, board, part, parts}], shrink(file, side) → jpeg Buffer }
+// o: { bundle(ws), ran(cmd), may(real path, ws): whether an agent of that workspace may read there, dir (Pylon's own folder for the pictures), sizes(file) → { small, big, ext, w, h }, shot(item, board, store) → [{file, board, part, parts}], shrink(file, side) → jpeg Buffer }
 function things(o) {
   const store = (kind, ws) => { const B = o.bundle(ws); return kind === 'design' ? B.designs : kind === 'note' ? B.notes : B.sheets; };
   // Everything of a workspace that can be attached: { kind, item, title, names }.
@@ -94,6 +94,20 @@ function things(o) {
   }
   const stamp = (kind, ws, item) => { const S = store(kind, ws); return kind === 'design' ? S.meta(item).at || 0 : fs.statSync(kind === 'note' ? S.full(item) : path.join(S.dir, path.basename(item))).mtimeMs; };
   const picFile = (id) => (/^[a-f0-9]{16}$/.test(String(id)) ? path.join(o.dir, id + '.jpg') : '');
+  // A picture a card shows (an answer's, the file it's about), as it is now: kept small and large, so the card
+  // shows what was asked whatever becomes of the file. null: it can't be read as one.
+  function keep(file, title) {
+    const r = o.sizes(file);
+    if (!r) return null;
+    const id = crypto.randomBytes(8).toString('hex');
+    fs.mkdirSync(o.dir, { recursive: true });
+    fs.writeFileSync(path.join(o.dir, `${id}.${r.ext}`), r.small); fs.writeFileSync(path.join(o.dir, `${id}-big.${r.ext}`), r.big);
+    return { kind: 'pic', ws: '', item: id, title, pic: id, sub: `${r.w} × ${r.h}`, at: Date.now() };
+  }
+  function kept(id, big) {
+    const f = picFile(id);
+    return f ? (big ? ['-big.jpg', '-big.png'] : []).concat('.jpg', '.png').map((x) => f.replace(/\.jpg$/, x)).find((x) => fs.existsSync(x)) || '' : '';
+  }
 
   // Made ready to send: its card, and (for another workspace) its copy, in a folder of Pylon's that
   // the caller moves into the receiver's. Nothing is sent, or left behind, when one of them can't be.
@@ -167,6 +181,6 @@ function things(o) {
     S.emit('change', t.kind === 'design' ? { item: t.item, by: 'You', what: 'created' } : t.item);
     return true;
   }
-  return { all, find, named, ready, now, restore, pic: (id) => { const f = picFile(id); return f && fs.existsSync(f) ? 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64') : ''; }, store };
+  return { all, find, named, ready, now, restore, keep, kept, pic: (id, big) => { const f = kept(id, big); return f ? `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,` + fs.readFileSync(f).toString('base64') : ''; }, store };
 }
 module.exports = { things, MOST };

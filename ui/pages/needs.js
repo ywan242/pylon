@@ -6,6 +6,75 @@ const NC = { on: new Map(), at: new Map() }; // what's ticked in one with severa
 const needKey = (c) => `${c.task} ${c.q}`;
 const NTICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 const NX = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+/* What a card shows: a picture for each answer, and the one thing it's about. Both here and on the agent's own
+   page (task.js). A picture opens large, over the page, with its answer under it. */
+const NP = new Map(); // a picture Pylon keeps → its image, once it's here
+let nIcons = null; // the apps' icons, on Needs you
+function askPic(id) {
+  if (!NP.has(id)) { NP.set(id, ''); window.browser.invoke('thing-pic', id).then((s) => { NP.set(id, s || ''); if (typeof drawSoon === 'function') drawSoon(); else renderNeeds(); }).catch(() => {}); }
+  return NP.get(id) ? `<img src="${esc(NP.get(id))}" alt="">` : '';
+}
+const withPics = (c) => c.options.length > 1 && c.options.every((x) => x.pic);
+// attr: the answers' buttons' own (data-qi, data-ni); keys: numbers in front; on: what's ticked.
+function askPics(c, attr, keys, on) {
+  return `<div class="qpics n${c.options.length}">${c.options.map((x, i) => `<div><button type="button" class="qpic" data-npic="${esc(x.pic)}" data-ni2="${i}" title="Show it large" aria-label="Show ${esc(x.label)} large">${askPic(x.pic)}</button>`
+    + `<button type="button" class="ui-button${on && on.has(i) ? ' on' : ''}" ${attr}="${i}"${c.multi ? ` aria-pressed="${!!on && on.has(i)}"` : ''}>${c.multi ? `<span class="k">${on && on.has(i) ? '✓' : ''}</span>` : keys ? `<span class="k">${i + 1}</span>` : ''}<span class="ql">${esc(x.label)}</span></button>${x.desc ? `<small>${esc(x.desc)}</small>` : ''}</div>`).join('')}</div>`;
+}
+const NPIC = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>';
+const NFILE = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>';
+function askAbout(c) {
+  const l = (c.things || []).concat((c.files || []).map((f) => ({ kind: 'file', file: f, title: f.split('/').pop(), sub: 'File' })));
+  if (!l.length) return '';
+  const icons = nIcons || (typeof T !== 'undefined' && T.task && T.task.thingIcons) || {}, KIND = { design: 'Design', note: 'Note', sheet: 'Sheet' };
+  return `<div class="things">${l.map((x) => {
+    const img = x.pic ? askPic(x.pic) : '', ic = icons[x.kind];
+    const pic = x.pic ? img : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && (x.rows || []).length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`
+      : `<span class="pvfile">${esc(((/\.([a-z0-9]{1,5})$/i.exec(x.title) || [])[1] || 'File').toUpperCase())}</span>`;
+    const go = x.kind === 'pic' ? (x.pic ? `data-npic="${esc(x.pic)}"` : 'disabled') : x.file ? `data-nfile="${esc(x.file)}"` : `data-nthing="${esc(`${x.kind}|${x.ws}|${x.item}`)}"`;
+    return `<button type="button" class="thing" ${go} title="${esc(x.title)}"><span class="pv">${pic}</span><span class="lb">${ic ? chipOf(ic.iconSmall ? Object.assign({}, ic, { icon: ic.iconSmall }) : ic, 18) : x.pic ? NPIC : NFILE}<span class="ln"><b>${esc(x.title)}</b><small>${esc([KIND[x.kind], x.sub].filter(Boolean).join(' · '))}</small></span></span></button>`;
+  }).join('')}</div>`;
+}
+const askOf = (box) => ({ id: box.dataset.nt || (typeof T !== 'undefined' ? T.id : ''), q: box.dataset.nq || box.dataset.qid });
+function askLarge(b) {
+  shutLarge();
+  const { q } = askOf(b.closest('.ask')), i = b.dataset.ni2, id = b.dataset.npic, v = document.createElement('div'), img = document.createElement('img');
+  v.className = 'picview ofask'; v.dataset.q = q; v.dataset.pic = id;
+  v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', b.title);
+  img.alt = ''; img.src = NP.get(id) || ''; v.append(img);
+  const pick = i === undefined ? null : b.parentElement.querySelector('.ui-button').cloneNode(true);
+  if (pick) { pick.className = 'ui-button lg'; v.append(pick); }
+  v.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const go = pick && pick.contains(e.target);
+    shutLarge();
+    const its = go && document.querySelector(`.ask[data-qid="${CSS.escape(q)}"] [data-qi="${i}"], .needc[data-nq="${CSS.escape(q)}"] [data-ni="${i}"]`);
+    if (its) its.click();
+  });
+  document.body.append(v);
+  if (pick) pick.focus();
+  if (typeof sendPane === 'function') sendPane();
+  window.browser.invoke('thing-pic', { id, big: true }).then((s) => { if (s && v.isConnected) img.src = s; }).catch(() => {});
+}
+function shutLarge() { const v = document.querySelector('.picview.ofask'); if (!v) return false; v.remove(); if (typeof sendPane === 'function') sendPane(); return true; }
+// Its card went (answered elsewhere, or taken back): so does the picture.
+function largeStays() { const v = document.querySelector('.picview.ofask'); if (v && !document.querySelector(`:is(.ask[data-qid="${CSS.escape(v.dataset.q)}"], .needc[data-nq="${CSS.escape(v.dataset.q)}"]) [data-npic="${CSS.escape(v.dataset.pic)}"]`)) shutLarge(); }
+// While it's up, the keys are its own: Esc closes it (not the question), Return answers.
+document.addEventListener('keydown', (e) => {
+  const v = document.querySelector('.picview.ofask');
+  if (!v || e.metaKey || e.ctrlKey) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') { e.preventDefault(); shutLarge(); } else if (e.key === 'Enter') { e.preventDefault(); const b = v.querySelector('button'); if (b) b.click(); }
+}, true);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.ask :is([data-npic], [data-nthing], [data-nfile])');
+  if (!b) return;
+  e.stopImmediatePropagation();
+  if (b.dataset.npic) { askLarge(b); return; }
+  const { id, q } = askOf(b.closest('.ask')), here = typeof T !== 'undefined' ? T.id : '';
+  (b.dataset.nfile ? window.browser.invoke('attach-open', { id: here, path: b.dataset.nfile, alone: !here }) : window.browser.invoke('thing-open', { id, q, key: b.dataset.nthing, beside: here }))
+    .then((r) => { if (here && r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; } if (here) reload(); })
+    .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
+});
 // c: one card; o.from: whose it is, in front of its words (in a message); o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
@@ -16,11 +85,11 @@ function needCard(c, o) {
   if (o.said) return box('', `${q}<div class="answered" role="status">${NTICK}<span>${esc(o.said)}</span></div>`);
   if (c.k === 'question') {
     const on = NC.on.get(needKey(c)) || new Set(), auto = c.auto && c.auto.pick;
-    return box('qcard', `<button type="button" class="askx" data-nd="skip" aria-label="Skip" data-tip="Skip: let the agent decide">${NX}</button>${q}`
-      + (c.options.length ? `<div class="qlist">${c.options.map((x, i) => `<button type="button" class="qi${on.has(i) ? ' on' : ''}" data-ni="${i}"${c.multi ? ` aria-pressed="${on.has(i)}"` : ''}>${c.multi ? `<span class="k">${on.has(i) ? '✓' : ''}</span>` : ''}<span class="ql">${esc(x.label)}</span>${x.desc ? `<span class="d">${esc(x.desc)}</span>` : ''}${auto === x.label ? `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>` : ''}</button>`).join('')}</div>` : '')
+    return box(`qcard${withPics(c) ? ' withpics' : ''}`, `<button type="button" class="askx" data-nd="skip" aria-label="Skip" data-tip="Skip: let the agent decide">${NX}</button>${q}${askAbout(c)}`
+      + (withPics(c) ? askPics(c, 'data-ni', false, on) : c.options.length ? `<div class="qlist">${c.options.map((x, i) => `<button type="button" class="qi${on.has(i) ? ' on' : ''}" data-ni="${i}"${c.multi ? ` aria-pressed="${on.has(i)}"` : ''}>${c.multi ? `<span class="k">${on.has(i) ? '✓' : ''}</span>` : ''}<span class="ql">${esc(x.label)}</span>${x.desc ? `<span class="d">${esc(x.desc)}</span>` : ''}${auto === x.label ? `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>` : ''}</button>`).join('')}</div>` : '')
       + (c.multi ? `<div class="opts">${btn('done', 'Done', 'primary')}</div>` : c.options.length ? '' : `<div class="needown"><input class="ui-field" name="own" placeholder="Your answer" autocomplete="off">${btn('own', 'Send', 'primary')}</div>`), 'form');
   }
-  if (c.k === 'approve') return box(c.risky ? 'risky' : '', `${q}${detail}<div class="opts">${c.opts.map((x, i) => btn(x.v, x.label, i ? '' : `primary${c.risky ? ' danger' : ''}`)).join('')}</div>`);
+  if (c.k === 'approve') return box(c.risky ? 'risky' : '', `${q}${detail}${askAbout(c)}<div class="opts">${c.opts.map((x, i) => btn(x.v, x.label, i ? '' : `primary${c.risky ? ' danger' : ''}`)).join('')}</div>`);
   if (c.k === 'key') return box('', `${q}${detail}<div class="keyfields">${c.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
     + `<div class="opts">${btn('save', 'Save', 'primary')}${c.create ? btn('create', 'Create one for me') : ''}${btn('stop', 'Not now')}</div>`, 'form');
   if (c.k === 'pay') return box('', `${q}${detail}<div class="keyfields">${c.fields.map((f) => (f.options
@@ -36,7 +105,7 @@ const needsUnder = (l) => (l || []).map((n) => (n.card ? needCard(Object.assign(
 
 const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {
-  const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.qi .ql')].map((x) => x.textContent);
+  const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.ql')].map((x) => x.textContent);
   if (v === 'go') { window.browser.invoke('open-task', id); return; }
   const values = Object.fromEntries([...box.querySelectorAll('input, select')].map((x) => [x.name, x.value]));
   let cmd = 'task-answer', a = { choice: v };

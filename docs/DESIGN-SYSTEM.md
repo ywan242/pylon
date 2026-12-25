@@ -543,6 +543,13 @@ card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers the
 agent's words when it names another one that waits (`cardsNamed`, kept in the step as `needs`); answered, a line
 says so in its place. Never send the user to look for a card: name the agent, and it's there.
 
+A card shows what it's about. A question whose answers can be seen has a picture for each (`--option "<answer>|<note>|<picture>"`,
+all of them or none): three side by side, two or four in rows of two, cropped 16:9, whole when opened. The picture
+opens large (Esc closes only that), the name under it answers. The one thing a question is about (`--attach`), or the
+files an upload sends, is the small card a message has, between the words and the buttons. Pylon keeps its own copy
+(`THINGS.keep`), so the card shows what was asked; an approval's is put there by Pylon, never by the agent.
+`askPics`, `askAbout` in `ui/pages/needs.js` draw both, on every page; `opsHtml`, `aboutHtml` on the phone.
+
 A question (`pyl ask`) and an approval outlive their command, their turn and a restart (`open` on the task). They never
 change the agent's status: an agent with one open is done, or at work on something else. The answer goes to it as a
 message, and a late yes lets that very thing through once (`okd`). A key and a payment stay too, until Pylon restarts.

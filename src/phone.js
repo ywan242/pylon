@@ -120,11 +120,13 @@ function runsOf(t, items) {
 // The one card that waits for the user. Those that need a key, a password or a card are only said: they're for the Mac.
 function cardOf(t, mac) {
   const a = t.ask;
-  if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '' })), multi: !!a.multi };
-  if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky };
+  // What it's about, as a row: a design, a note, a sheet, a picture or a file (an answer's picture: only that there is one).
+  const about = a ? (a.things || []).map((x) => ({ kind: x.kind, name: x.title, sub: [{ design: 'Design', note: 'Note', sheet: 'Sheet' }[x.kind], x.kind === 'pic' ? x.sub : ''].filter(Boolean).join(' · '), pic: !!x.pic, still: x.kind === 'pic' && !x.pic })).concat((a.files || []).map((f) => ({ kind: 'file', name: String(f).split('/').pop(), sub: 'File', pic: false }))) : [];
+  if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '', ...(o.pic ? { pic: true } : {}) })), multi: !!a.multi, ...(about.length ? { about } : {}) };
+  if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky, ...(a.left ? { left: true } : {}), ...(about.length ? { about } : {}) };
   const NEVER = 'Keys, passwords and cards are never typed on a phone.';
-  if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
-  if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, ...(t.key.left ? { left: true } : {}), detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, ...(t.pay.left ? { left: true } : {}), detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.signin && t.signin.went) return { q: t.signin.id, k: 'mac', title: `Signing in to ${t.signin.name}…`, detail: 'The code went in. The agent carries on by itself.' };
   if (t.signin && t.signin.code) return { q: t.signin.id, k: 'code', title: `What’s the code from ${t.signin.name}?`, detail: 'It goes straight into the page. The agent doesn’t see it.', n: t.signin.code.n, letters: t.signin.code.letters, no: 'Not now' };
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
@@ -139,8 +141,8 @@ function cardOf(t, mac) {
 }
 // The same for a card in another agent's words, from what main.js makes of it (needs.js).
 function nearCard(c, mac) {
-  if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi } }, mac);
-  if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny') } }, mac); }
+  if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
+  if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things } }, mac); }
   return { q: c.q, k: 'mac', title: c.title, detail: '' };
 }
 function talkOf(t, want, mac) {
@@ -227,9 +229,9 @@ class Phones extends EventEmitter {
     l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));
     l.handle('stop', did((a) => { may(a.id); return this.o.stop(String(a.id)); }));
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
-    l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, a.what === 'thing' ? 'thing' : 'file', !!a.big); }));
+    l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
     // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
-    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
     l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
     l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
     l.handle('sound', did((a) => { may(a.id); return this.o.sound(String(a.id), Object.assign(one(a), { from: Math.max(-1, a.from | 0) })); }));

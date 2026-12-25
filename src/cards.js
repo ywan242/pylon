@@ -43,9 +43,9 @@ const SAYS = `(() => {
   const roots = [], look = (r) => { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); look(el.shadowRoot); } };
   look(document);
   const text = [document.body ? document.body.innerText : ''].concat(roots.map((r) => Array.from(r.children).filter((el) => !/^(STYLE|SCRIPT|TEMPLATE|SLOT)$/.test(el.tagName) && el.innerText).map((el) => el.innerText).join('\\n'))).join('\\n');
-  const amounts = text.match(/(?:[$€£¥₹]|\\b[A-Z]{3}\\b)\\s?\\d[\\d.,' ]*|\\d[\\d.,']*\\s?(?:[€£¥₹$]|\\b(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|kr|zł)\\b)|\\d[\\d.,']*[.,]\\d{2}(?!\\d)/g) || [];
+  const amounts = text.match(/(?:[$€£¥₹]|\\b[A-Z]{3}\\b)\\s?\\d[\\d.,' \\u00a0\\u202f]*|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?\\s?(?:[€£¥₹$]|\\b(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|kr|zł)\\b)|\\d[\\d.,']*\\s?(?:[€£¥₹$]|\\b(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|kr|zł)\\b)|\\d[\\d.,']*[.,]\\d{2}(?!\\d)/g) || [];
   // Every other number too (a total may have no currency), but a clock's, which never stands still.
-  const numbers = text.replace(/\\d{1,3}(?::\\d{2}){1,2}/g, ' ').replace(/\\d+\\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\\b/gi, ' ').match(/\\d(?:[\\d.,']*\\d)?/g) || [];
+  const numbers = text.replace(/\\d{1,3}(?::\\d{2}){1,2}/g, ' ').replace(/\\d+\\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\\b/gi, ' ').match(/\\d{1,3}(?:[\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d(?:[\\d.,']*\\d)?/g) || [];
   const card = /\\bcc-|card|cvc|cvv|csc|expir/i;
   const filled = [document].concat(roots).flatMap((r) => Array.from(r.querySelectorAll('input, select, textarea'))).filter((el) => !['hidden', 'password', 'submit', 'button', 'image', 'file'].includes(el.type) && !card.test([el.name, el.id, el.autocomplete, el.placeholder].join(' ')))
     .map((el) => (['checkbox', 'radio'].includes(el.type) ? (el.checked ? el.name + '=' + el.value : '') : el.value ? (el.name || el.id) + ':' + String(el.value).slice(0, 200) : '')).filter(Boolean);
@@ -60,6 +60,12 @@ function valueOf(x) {
 const shows = (says, amount) => says.amounts.concat(says.numbers).some((x) => Math.abs(valueOf(x) - amount) < 0.005);
 const count = (l) => { const m = new Map(); for (const x of l) m.set(x, (m.get(x) || 0) + 1); return m; };
 const without = (a, b) => { const m = count(b); return a.filter((x) => { const n = m.get(x) || 0; if (n) m.set(x, n - 1); return !n; }); };
+// Numbers that move by themselves (how many are looking at this, a countdown): seen by reading the page twice, and
+// left out of what's compared. Never one with a currency (those are amounts), nor the one that's to be paid.
+function moving(a, b, amount) {
+  return a.numbers.length !== b.numbers.length ? [] : b.numbers.map((x, i) => (x !== a.numbers[i] && valueOf(x) !== amount && valueOf(a.numbers[i]) !== amount ? i : -1)).filter((i) => i >= 0);
+}
+const still = (says, l, n) => (says.numbers.length === n ? Object.assign({}, says, { numbers: says.numbers.map((x, i) => (l.includes(i) ? '0' : x)) }) : says);
 // Which numbers are different, in words for the agent.
 function moved(was, now) {
   const gone = without(was.numbers, now.numbers).slice(0, 4), come = without(now.numbers, was.numbers).slice(0, 4);
@@ -235,4 +241,4 @@ class Cards {
 const WORDS = { 'cc-number': 'number', 'cc-exp': 'expiry', 'cc-exp-month': 'expiry month', 'cc-exp-year': 'expiry year', 'cc-csc': 'security code', 'cc-name': 'name on card',
   line1: 'street', line2: 'apartment', city: 'city', region: 'state', postal: 'ZIP', country: 'country' };
 
-module.exports = { Cards, money, WORDS, shows, moved, otherTotal };
+module.exports = { Cards, money, WORDS, shows, moving, still, moved, otherTotal };

@@ -695,10 +695,10 @@ function renderDock(t, cur, busy, working, w, signPage) {
   let qhtml = '';
   if (qq) {
     if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
-    qhtml = `<div class="ask qcard" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
+    qhtml = `<div class="ask qcard${withPics(qq) ? ' withpics' : ''}" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
       + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
-      + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>`
-      + (qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}">${qq.auto && qq.auto.pick === o.label ? '<span class="qfill"></span>' : ''}<span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}${qq.auto && qq.auto.pick === o.label ? '<span class="qt"></span>' : ''}</button>`).join('')}</div>` : '')
+      + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>${askAbout(qq)}`
+      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}">${qq.auto && qq.auto.pick === o.label ? '<span class="qfill"></span>' : ''}<span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}${qq.auto && qq.auto.pick === o.label ? '<span class="qt"></span>' : ''}</button>`).join('')}</div>` : '')
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
@@ -765,7 +765,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same card as the one in the corner of the window: who asks, the question, the one thing
     // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
     draw(`<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}" data-qid="${esc(q.id)}">`
-      + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}`
+      + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}${askAbout(q)}`
       + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
   } else {
     T.keyFor = '';
@@ -832,6 +832,7 @@ function renderFloat() {
   $('fplan').hidden = !plan.length;
   const w = needs && t.waiting === 'sign-in' ? t.waitingOn : null;
   renderDock(t, null, busy, working, w, null);
+  largeStays();
   const sc = $('fsay'); sc.scrollTop = sc.scrollHeight;
   sizeFloat();
 }
@@ -1135,6 +1136,7 @@ function renderTask() {
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working, w, signPage);
+  largeStays();
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
@@ -1283,9 +1285,9 @@ async function loadTask(told) {
 }
 function markQ() {
   if (!T.q) return;
-  for (const b of document.querySelectorAll('.qcard[data-qid] .qi')) {
+  for (const b of document.querySelectorAll('.qcard[data-qid] [data-qi]')) {
     const i = Number(b.dataset.qi);
-    b.classList.toggle('sel', i === T.q.sel);
+    b.classList.toggle('sel', i === T.q.sel && (b.classList.contains('qi') || !!T.q.moved)); // (under pictures: once the arrows are used)
     b.classList.toggle('on', T.q.on.has(i));
     if (T.q.q.multi) b.querySelector('.k').textContent = T.q.on.has(i) ? '✓' : '';
   }
@@ -1553,7 +1555,7 @@ document.addEventListener('keydown', (e) => {
     const n = T.q.q.options.length;
     if (e.target.id === 'replyText') {
       // In the box: ↑ from an empty box goes up to the answers.
-      if (e.key === 'ArrowUp' && n && !e.target.value) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; markQ(); }
+      if (e.key === 'ArrowUp' && n && !e.target.value) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; T.q.moved = true; markQ(); }
       return;
     }
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1561,8 +1563,9 @@ document.addEventListener('keydown', (e) => {
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
       e.preventDefault();
       if (e.key === 'ArrowDown' && T.q.sel === n - 1) { $('replyText').focus(); return; }
-      T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; markQ();
-    } else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
+      T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; T.q.moved = true; markQ();
+    } else if (/^Arrow(Left|Right)$/.test(e.key) && withPics(T.q.q)) { e.preventDefault(); T.q.sel = (T.q.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n; T.q.moved = true; markQ(); }
+    else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
     else if (e.key === 'Escape') { e.preventDefault(); sendQ(undefined, true); }
     return;
   }

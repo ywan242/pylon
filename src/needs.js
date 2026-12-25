@@ -10,6 +10,8 @@ function optsOf(q) {
   const yes = { v: 'allow', label: q.yes || 'Yes' }, always = q.always ? [{ v: 'always', label: q.always }] : [];
   return (q.alwaysFirst ? always.concat(yes) : [yes].concat(always)).concat({ v: 'deny', label: q.no || 'No' });
 }
+// The one thing a question or an approval is about: a design, a note, a sheet, a picture, or a file.
+const aboutOf = (a) => ({ ...(a.things && a.things.length ? { things: a.things } : {}), ...(a.files && a.files.length ? { files: a.files } : {}) });
 // The cards of one agent. w: what waits there: { asks, signs, keys, pays: each a line (Waits), guide, runAsk,
 // page: in words, when none of those says }. → [{ q, k, title, … at }], the one its own page shows first.
 // Ones only its page can settle (steps marked on a site, a command in its terminal) are k 'open'.
@@ -17,8 +19,8 @@ function cardsOf(w) {
   const out = [];
   for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
   for (const a of w.asks) out.push(a.type === 'question'
-    ? { q: a.id, k: 'question', what: 'an answer to a question', ...(a.told ? { told: a.told } : {}), title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '' })), multi: !!a.multi, ...(a.auto ? { auto: a.auto } : {}), at: a.at }
-    : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), at: a.at });
+    ? { q: a.id, k: 'question', what: 'an answer to a question', ...(a.told ? { told: a.told } : {}), title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '', ...(o.pic ? { pic: o.pic } : {}) })), multi: !!a.multi, ...aboutOf(a), ...(a.auto ? { auto: a.auto } : {}), at: a.at }
+    : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), ...aboutOf(a), at: a.at });
   for (const k of w.keys) out.push({ q: k.id, k: 'key', what: 'a key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
   for (const p of w.pays) out.push({ q: p.id, k: 'pay', what: 'a payment', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
   if (w.guide) { const g = w.guide, l = g.steps.filter((x, i) => !g.done[i]); out.push({ q: g.id, k: 'open', what: 'the steps marked for them on a page', title: g.title || `Your turn on ${g.name}`, detail: l.join('\n'), go: 'Show the page' }); }
