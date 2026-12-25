@@ -169,6 +169,9 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .ask .q { font-weight: 500; white-space: pre-line; } .ask .q span { color: var(--ask-dim); font-weight: 400; }
 .ask .d { color: var(--ask-dim); font-size: 15px; line-height: 21px; margin-top: 2px; white-space: pre-line; } .ask .d.mono { font: 13px/19px var(--mono); margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--ask-soft); color: var(--ask-text); white-space: pre-wrap; }
 .ask .q i { font-style: normal; font-weight: 500; color: var(--bad); } .ask .bs { margin-top: 14px; } .bt.p.risk { background: var(--bad); color: var(--bg); }
+/* Another agent's card, under the words that speak of it: flat, and as long as it is. */
+.ask.near { margin: 0; width: 100%; box-shadow: 0 0 0 1px var(--line-strong); } .ask.near .in { max-height: none; }
+.did.said b { font-weight: 500; color: var(--text); } .did.said svg { color: var(--ok); }
 .ask .done { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 14px; color: var(--ask-dim); } .ask .done svg { color: var(--ok); flex: none; }
 .codein.otp { margin-top: 14px; } .codein.otp .boxes { justify-content: stretch; } .codein.otp .boxes b { flex: 1; width: auto; min-width: 0; }
 .codein.otp input:only-child { position: static; opacity: 1; height: 50px; padding: 0 14px; border-radius: 10px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-size: 20px; letter-spacing: .12em; }

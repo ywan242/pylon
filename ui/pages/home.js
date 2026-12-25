@@ -1,12 +1,13 @@
 'use strict';
 // Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
 // missing). With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it;
-// with ?view=conns, Connections: all of them in the table.
+// with ?view=conns, Connections: all of them in the table; with ?view=needs, Needs you: everything
+// that waits for you, in every workspace, to answer right there.
 let S = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
 
-const VIEW = { apps: 'apps', conns: 'conns' }[new URLSearchParams(location.search).get('view')] || 'home';
+const VIEW = { apps: 'apps', conns: 'conns', needs: 'needs' }[new URLSearchParams(location.search).get('view')] || 'home';
 const H = { q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
@@ -24,9 +25,36 @@ const KIND_WORD = { web: 'Website', api: 'API', ssh: 'SSH' };
 
 function render() {
   if (!S) return;
+  if (VIEW === 'needs') return renderNeeds();
   if (VIEW === 'apps') return renderApps();
   if (VIEW === 'conns') return DRAG ? undefined : renderConns();
   renderSetup();
+}
+/* Needs you: each card with whose it is, newest first. Answered, one says what you chose for two
+   seconds, then goes; one that was taken back just goes. */
+let N = null, nAsk = 0;
+const HELD = new Map(); // answered a moment ago: key → { c, i, said }
+const dayAt = (at) => { const d = (Date.now() - at) / 86400000; return d < 1 ? ago(at) : new Date(at).toLocaleDateString('en-US', d < 6 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }); };
+async function loadNeeds() {
+  if (VIEW !== 'needs') return;
+  const no = ++nAsk, r = await call('needs-list').catch(() => null);
+  if (!r || no !== nAsk) return;
+  const there = new Set(r.list.map(needKey));
+  (N || []).forEach((c, i) => {
+    const k = needKey(c), said = r.said[k];
+    if (there.has(k) || HELD.has(k) || !said) return;
+    HELD.set(k, { c, i, said });
+    setTimeout(() => { HELD.delete(k); renderNeeds(); }, 2000);
+  });
+  N = r.list;
+  renderNeeds();
+}
+function renderNeeds() {
+  if (!N) return;
+  const l = N.map((c) => ({ c }));
+  for (const h of [...HELD.values()].sort((a, b) => a.i - b.i)) l.splice(h.i, 0, h);
+  document.documentElement.classList.add('needspage');
+  patch($('main'), head('Needs you', '', true) + `<div class="hbody needs">${l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('') || '<p class="ui-hint">Nothing needs you.</p>'}</div>`);
 }
 // Set up: what Pylon needs on this Mac, each with its state and one button. The side panel shows
 // it only while something's missing (main's setupState); the details stay in Settings.
@@ -370,6 +398,8 @@ document.addEventListener('input', (e) => { if (e.target.id === 'cq') { H.q = e.
 document.addEventListener('click', (e) => {
   const wb = e.target.closest('.cws');
   if (wb && !SEL.size) { wsPick(wb); return; }
+  const nm = e.target.closest('[data-open]');
+  if (nm) { call('open-task', nm.dataset.open); return; }
   const go = e.target.closest('[data-go]');
   if (go && !SEL.size) { call({ talk: 'conn-setup-open', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
   const pb = e.target.closest('[data-pick]');
@@ -408,6 +438,10 @@ const toSearch = () => { if ($('cq') && (!document.activeElement || document.act
 window.addEventListener('focus', toSearch);
 api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); mineAgain(); });
 api.on('tasks', () => glanceAgain());
+let nSoon = null;
+for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => { clearTimeout(nSoon); nSoon = setTimeout(loadNeeds, 60); });
+if (VIEW === 'needs') setInterval(renderNeeds, 30000);
+loadNeeds();
 api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();
 if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

@@ -444,6 +444,36 @@ async function outLoad(V) {
   }
   if (V.again) { V.again = false; setTimeout(() => outLoad(V), 400); }
 }
+// The card of another agent, under the words that speak of it: answered here as in its own conversation.
+// (A key, a payment, a sign-in or a step on a page: there.) Over, it's a line in its place.
+const NEAR = new Map(); // its item → what's ticked, in one with several to pick
+function needHtml(x) {
+  const c = x.card, on = NEAR.get(x.k) || new Set();
+  if (!c) return `<div class="did said">${I.tick(16)}<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span></div>`;
+  let h = `<div class="ask near"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
+  if (c.k === 'question') h += `<div class="ops">${c.options.map((o, i) => `<button class="op${on.has(i) ? ' on' : ''}" data-near="${i}" ${c.multi ? `aria-pressed="${on.has(i)}"` : ''}><span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}</button>`).join('')}</div>`;
+  h += '</div>';
+  if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-near="deny">${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-near="allow">${esc(c.yes)}</button></div>`;
+  else if (c.k === 'question' && c.multi) h += '<div class="bs"><button class="bt p" data-near="send">Send</button></div>';
+  else if (c.k !== 'question' || !c.options.length) h += `<div class="bs"><button class="bt p" data-visit="${esc(x.id)}">Open</button></div>`;
+  return h + '</div>';
+}
+async function nearDo(b) {
+  const k = b.closest('.list-in').dataset.k, x = S.talk.items.find((y) => y.k === k), c = x && x.card, v = b.dataset.near;
+  if (!c) return;
+  const on = NEAR.get(k) || new Set(), i = Number(v);
+  let a = { choice: v };
+  if (c.k === 'question') {
+    if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(k, on); b.classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
+    if (c.multi && !on.size) { drop('Pick at least one.'); return; }
+    a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
+  }
+  if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
+  const bs = [...b.closest('.ask').querySelectorAll('button')];
+  for (const y of bs) y.disabled = true;
+  try { await call('answer', Object.assign({ id: x.id, q: c.q }, a)); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); }
+  setTimeout(() => { for (const y of bs) y.disabled = false; }, 1500); // (what it did comes by itself)
+}
 function itemHtml(x) {
   const open = S.open.has(x.k);
   if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text ? `<div class="you">${x.on ? `<small>${esc(`On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
@@ -458,6 +488,7 @@ function itemHtml(x) {
     return x.list.length ? `<button class="did${open ? ' open' : ''}" data-open="${esc(x.k)}" aria-expanded="${open}"><span>${t}</span>${I.down}</button>${open ? `<ul class="dl">${x.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}` : `<div class="did"><span>${t}</span>${x.going ? '<span class="car"></span>' : ''}</div>`;
   }
   if (x.t === 'things') return things(x);
+  if (x.t === 'need') return needHtml(x);
   return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
@@ -1148,6 +1179,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-doing]'))) { history.pushState({ talk: at(), see: { doing: b.dataset.doing } }, '', location.href); moved(); return; }
   if ((b = q('[data-rout]'))) { history.pushState({ talk: at(), see: { out: b.dataset.rout } }, '', location.href); moved(); return; }
   if ((b = q('[data-rcopy]'))) { const [k, n] = b.dataset.rcopy.split(':'), x = S.talk.items.find((y) => y.k === k); navigator.clipboard.writeText(shells(x.text)[Number(n)].shown).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => drop('Couldn’t copy it.')); return; }
+  if ((b = q('[data-near]'))) { nearDo(b); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
   if ((b = q('[data-op]'))) {
     const i = Number(b.dataset.op), c = S.talk.card;

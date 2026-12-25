@@ -44,31 +44,6 @@ const ICONS = {
 };
 // Only touch what changed, so scrolling, focus and images stay put.
 function put(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
-// The same for the conversation and the reply box, which change all the time while an agent works: only what differs is
-// drawn again, the rest stays as it is (a card doesn't come in anew, selected text stays selected).
-// el._was: what was drawn, before anything on the page touched it, to compare with.
-function patch(el, html) {
-  if (el._html === html) return;
-  const now = document.createElement('template');
-  now.innerHTML = html;
-  if (el._was) patchKids(el, el._was, now.content); else el.replaceChildren(now.content.cloneNode(true));
-  el._html = html; el._was = now.content;
-}
-function patchKids(live, was, now) {
-  const L = [...live.childNodes], W = [...was.childNodes], N = [...now.childNodes];
-  if (L.length !== W.length) { live.replaceChildren(...N.map((n) => n.cloneNode(true))); return; }
-  let a = 0, z = 0;
-  while (a < W.length && a < N.length && W[a].isEqualNode(N[a])) a++;
-  while (z < W.length - a && z < N.length - a && W[W.length - 1 - z].isEqualNode(N[N.length - 1 - z])) z++;
-  const w = W.length - z, n = N.length - z, after = L[w] || null;
-  for (let i = a; i < Math.max(w, n); i++) {
-    if (i >= n) L[i].remove();
-    else if (i >= w) live.insertBefore(N[i].cloneNode(true), after);
-    else if (W[i].isEqualNode(N[i])) continue;
-    else if (W[i].nodeType === 1 && W[i].tagName !== 'BUTTON' && W[i].firstChild && N[i].nodeType === 1 && W[i].cloneNode(false).isEqualNode(N[i].cloneNode(false))) patchKids(L[i], W[i], N[i]);
-    else L[i].replaceWith(N[i].cloneNode(true));
-  }
-}
 // An empty box is one line (its own CSS height), whatever height it had or however long its gray text.
 function grow(el) { el.style.height = 'auto'; if (!el.value) { el.style.height = ''; return; } el.style.height = Math.min(el.scrollHeight, 168) + 'px'; }
 // How long it took: seconds under a minute, then minutes, then hours and minutes.
@@ -555,7 +530,7 @@ function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
-  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>`;
+  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -708,7 +683,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     return;
   }
   // The dock: its question, when it has one; else the reply box.
-  const q0 = t.status === 'needs' ? t.ask : null;
+  const q0 = t.ask; // (one a command waits for, or a question left open while it's at rest)
   const qq = q0 && q0.type === 'question' ? q0 : null;
   const q = qq ? null : q0;
   if (!qq) T.qFor = '';
@@ -832,7 +807,7 @@ function renderFloat() {
   const t = T.task;
   const working = t.status === 'running' || t.status === 'needs';
   const busy = t.status === 'running' || (t.status === 'needs' && t.working);
-  const needs = t.status === 'needs';
+  const needs = t.status === 'needs' || !!t.ask;
   if (needs && !T.fneeds) T.fopen = true;
   T.fneeds = needs;
   document.body.className = 'float';
@@ -1308,7 +1283,7 @@ async function loadTask(told) {
 }
 function markQ() {
   if (!T.q) return;
-  for (const b of document.querySelectorAll('.qcard .qi')) {
+  for (const b of document.querySelectorAll('.qcard[data-qid] .qi')) {
     const i = Number(b.dataset.qi);
     b.classList.toggle('sel', i === T.q.sel);
     b.classList.toggle('on', T.q.on.has(i));
@@ -1322,7 +1297,7 @@ function countQ(auto) {
   if (!auto) return;
   let said = null;
   const draw = () => {
-    const f = document.querySelector('.qcard .qfill'), t = document.querySelector('.qcard .qt');
+    const f = document.querySelector('.qcard[data-qid] .qfill'), t = document.querySelector('.qcard[data-qid] .qt');
     if (!f || !t) { clearInterval(T.qTimer); return; }
     const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length);
     if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing, float: FLOAT }); }
@@ -1346,7 +1321,7 @@ function sendQ(picked, skip, words, files) {
   const idx = picked || Array.from(T.q.on).sort((a, b) => a - b);
   const text = String(words || '').trim();
   if (!skip && !idx.length && !text && !(files && files.length)) { if ($('replyText')) $('replyText').focus(); return; }
-  for (const b of document.querySelectorAll('.qcard button')) b.disabled = true;
+  for (const b of document.querySelectorAll('.qcard[data-qid] button')) b.disabled = true;
   const q = T.q.q;
   T.q = null;
   call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: files || [] });

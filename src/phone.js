@@ -45,7 +45,7 @@ function lineOf(t) {
   return cut(t.prompt ? STEPS.gist(t.prompt).first : t.about, 140);
 }
 // A conversation as a list of things to draw (t: main.js, phoneTask). → { items, more: there's earlier }
-function itemsOf(t, want) {
+function itemsOf(t, want, mac) {
   const out = [], n = t.steps.length;
   // Only as far back as is shown: whole hundreds of steps, so what's on screen doesn't change its groups as it grows.
   const from = Math.max(0, Math.floor((n - want * 12) / STEP_CUT) * STEP_CUT);
@@ -79,7 +79,11 @@ function itemsOf(t, want) {
     done();
     if (s.kind === 'you' && s.ran) continue; // (a command they ran: its card says so)
     if (s.kind === 'you') you(k, s);
-    else if (s.kind === 'text') { if (s.text.trim()) out.push({ k, t: 'say', text: s.text }); }
+    else if (s.kind === 'text') {
+      if (s.text.trim()) out.push({ k, t: 'say', text: s.text });
+      // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
+      ((t.needsIn || {})[i] || []).forEach((n, j) => out.push({ k: `${k}n${j}`, t: 'need', id: n.task, who: n.name, text: `${n.name}${n.card ? `: ${n.card.title}` : ` · ${n.said}`}`, ...(n.card ? { card: nearCard(n.card, mac) } : { said: n.said }) }));
+    }
     else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
     else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
     else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
@@ -133,8 +137,14 @@ function cardOf(t, mac) {
   if (r) return { q: r.id, k: 'mac', run: true, title: `Answer on ${mac}`, detail: r.lines, mono: true };
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
+// The same for a card in another agent's words, from what main.js makes of it (needs.js).
+function nearCard(c, mac) {
+  if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi } }, mac);
+  if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny') } }, mac); }
+  return { q: c.q, k: 'mac', title: c.title, detail: '' };
+}
 function talkOf(t, want, mac) {
-  const l = itemsOf(t, want);
+  const l = itemsOf(t, want, mac);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, files: files(m.files) })), runs: runsOf(t, l.items) }, l);
@@ -143,7 +153,7 @@ const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac, projects) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
-  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: r.updated }; }).sort((a, b) => b.at - a.at);
+  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };

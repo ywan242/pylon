@@ -345,6 +345,20 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; }
 .keyfields .paypick span { color: var(--ask-dim); font-size: var(--t-sm); flex: none; }
 .keyfields .paypick select { flex: 1; min-width: 0; }
 .ask .paynote { color: var(--ask-dim); font-size: var(--t-sm); margin-top: var(--s-2); }
+/* A card away from its agent's own page (needs.js): on Needs you, and under another agent's words. As
+   wide as what it's in, flat; nothing lit until it's pointed at. */
+.ask.needc { width: 100%; max-width: none; margin: 0; box-shadow: 0 0 0 1px var(--line-strong); animation: none; }
+.needc.qcard .qi:hover:not(:disabled) { background: var(--ask-soft); }
+.convo .needc { margin: 2px 0 6px; }
+.needown { display: flex; gap: var(--s-2); margin-top: var(--s-2); } .needown .ui-field { flex: 1; min-width: 0; height: 30px; }
+/* Needs you: everything that waits, each with whose it is (home.js, renderNeeds). */
+.needspage { --page-max: 600px; }
+.hbody.needs { padding-top: 4px; }
+.nyi { margin-bottom: 26px; }
+.nyh { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
+.nyh i { font-style: normal; color: var(--text-faint); }
+.nyh time { margin-left: auto; font-size: var(--t-sm); color: var(--text-faint); }
+.nyn { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: var(--w-label); } .nyn:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* The panel: the page it works in, beside the conversation. The page itself is laid over .pbody. */
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }

@@ -39,7 +39,9 @@ button, .tabw { transition: background-color var(--d-fast) var(--ease-out), colo
 #setMark { position: absolute; inset: 0; pointer-events: none; }
 #setMark .new { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--side); }
 #setMark .new.needs { background: var(--agent); }
-#sideShow { display: none; margin-right: 6px; }
+#sideShow { display: none; margin-right: 6px; position: relative; }
+/* The panel hidden, something waits for you in it. */
+#sideShow.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--side); }
 /* Hidden: the page (main.js, setSideHidden) and the tab row slide over it; it goes once covered. */
 body.sidehid { --sidew: 0px; }
 #side { width: 224px; }

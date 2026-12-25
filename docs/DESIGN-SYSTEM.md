@@ -534,3 +534,14 @@ matches the app. A value can also be changed by hand in its list; it's checked t
    toasts and menus).
 
 Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the three text sizes.
+
+## What waits for the user
+
+One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel only
+while something waits. `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
+card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. The same card goes under an
+agent's words when it names another one that waits (`cardsNamed`, kept in the step as `needs`); answered, a line
+says so in its place. Never send the user to look for a card: name the agent, and it's there.
+
+A question (`pyl ask`) outlives its command, its turn and a restart (`open` on the task). It never changes the
+agent's status: an agent with one open is done, or at work on something else.

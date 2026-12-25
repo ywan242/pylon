@@ -80,6 +80,7 @@ const PV = require('./phone-view');
 const PP = require('./phone-page');
 const PH = require('./phone');
 const NOTICE = require('./notice');
+const NEEDS = require('./needs');
 const HK = require('./hooks');
 const M = require('./meter');
 const WATCH = require('./watch');
@@ -542,7 +543,7 @@ const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
-  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'conns' ? 'allconns' : 'home'; // All apps and Connections are views of Home
+  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'conns' ? 'allconns' : param(t, 'view') === 'needs' ? 'needs' : 'home'; // Needs you, All apps and Connections are views of Home
   if (k === 'settings' || k === 'look') return 'settings';
   if (k === 'project' || (k === 'file' && param(t, 'pj'))) return 'project:' + param(t, k === 'file' ? 'pj' : 'id'); // and a file of its Resources
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
@@ -625,6 +626,7 @@ function showSource(src) {
   else if (src === 'home') openHome();
   else if (src === 'allapps') openPage(HOME + '?view=apps');
   else if (src === 'allconns') openPage(HOME + '?view=conns');
+  else if (src === 'needs') openPage(HOME + '?view=needs');
   else if (src === 'settings') openSettings('');
   else if (src === 'tasks') openHome();
   else if (/^app:/.test(src) && apps) apps.openApp(src.slice(4));
@@ -1685,11 +1687,11 @@ function taskList(keep) {
   // A design's task is working while one of its changes is (they run as hidden tasks under it).
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
-  const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : kids.get(t.id) || t.status);
+  const st = (t) => (t.status === 'running' || t.status === 'needs' ? t.status : openNow(t) ? 'needs' : kids.get(t.id) || t.status);
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || '', unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.waiting || (openNow(t) ? 'question' : ''), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
       ...(t.kind === 'agent' ? { agent: true, ...(t.assistant ? { assistant: true } : {}), project: (projectOf(t) || { id: '' }).id, parent: t.parent || '', about: t.about || '' } : {}) }));
 }
 function tabView(t) {
@@ -1726,7 +1728,7 @@ function tabView(t) {
     v.by = P && P.maker ? taskName(P.maker) : '';
     v.commenting = !!(t.commentBar && t.commentBar.on);
   }
-  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : 'Set up';
+  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : param(t, 'view') === 'needs' ? 'Needs you' : 'Set up';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : workspaces.of(wsNow()).name;
@@ -1791,7 +1793,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: shelfSide(act),
-    tasks: taskList(activeTask), projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created })), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created })), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -2203,7 +2205,7 @@ function appPin(a) {
   if (id && !(a && a.on)) off.push(id);
   settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
 }
-function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden() }; }
+function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -2416,7 +2418,7 @@ function prompt(p, onAnswer, ms) {
   // stopped): the user may be halfway through, and the next command joins the same wait.
   if (scope && p.type !== 'signin') scope.prompts.add(id);
   // of: the screen it's on: the one that asked, or the one with its tab. None: every one, and the first answer counts.
-  const entry = { onAnswer, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
+  const entry = { onAnswer, p, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
   prompts.set(id, entry);
   // A note that fades closes itself in the note's own time; this is the backstop for when the
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
@@ -2450,12 +2452,14 @@ function answeredHere(task, q, phone) {
   if (devices) devices.phones.answered(task, q, by, phone);
 }
 const macOf = (s) => (s.seat ? s.seat.name : devices.name());
+const KIND_OF = { key: 'key', pay: 'pay', signin: 'signin', question: 'question', approve: 'approve' };
 function answer(id, choice, values) {
   const e = prompts.get(id);
   if (!e) return;
   prompts.delete(id);
   clearTimeout(e.timer);
   if (e.card) { e.of.inNote.delete(id); pushState(); }
+  if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, NEEDS.wordsOf(e.p, choice, values));
   // Answered on another screen: it says so there for a moment.
   const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
   SCR.each((s) => sendNote('prompt-done', by && s !== by ? { id, by: macOf(by) } : id), e.of && [e.of]);
@@ -2543,7 +2547,7 @@ function pingLater(t, done) {
   if (!devices || !devices.phones.wants() || t.hidden || t.improve || t.archived) return;
   if (!done) { pingSoon(t.id); return; }
   const steps = t.steps || [], i = steps.map((s) => s.kind).lastIndexOf('you');
-  if (steps.slice(i + 1).some((s) => s.kind === 'sent' && s.to && ['running', 'needs'].includes((conns.task(s.to.id) || {}).status) && !idleAsk(conns.task(s.to.id))) && (owed.has(t.id) || !(steps[i] || {}).from)) { owed.add(t.id); return; }
+  if (steps.slice(i + 1).some((s) => s.kind === 'sent' && s.to && ['running', 'needs'].includes((conns.task(s.to.id) || {}).status)) && (owed.has(t.id) || !(steps[i] || {}).from)) { owed.add(t.id); return; }
   const asked = owed.delete(t.id) || !(steps[i] || {}).from;
   // Said at once or not at all: at the Mac, or with Pylon open on a phone, they see it there.
   if (asked && macLeft() && !devices.phones.using().length) pingOut([t], true);
@@ -2556,7 +2560,7 @@ function pingOut(list, done) {
 }
 // (In a moment: its card, with the words, comes just after it says it waits.)
 function pingSoon(id) { pings.set(id, Date.now()); setTimeout(pingNow, 1500).unref(); }
-const needsNow = (t) => t.status === 'needs' || !!runAsk(t.id); // (or a command it suggested waits for them)
+const needsNow = (t) => t.status === 'needs' || !!runAsk(t.id) || openNow(t); // (or a command it suggested waits for them, or a question it left open)
 function pingNow() {
   if (!devices) return;
   const due = [];
@@ -2579,18 +2583,17 @@ function watchTasks() {
   for (const t of list) {
     const was = taskWas.get(t.id);
     taskWas.set(t.id, t.status);
-    if (t.status === 'needs') needs++;
+    if (!t.archived && (t.status === 'needs' || openNow(t))) needs++;
     if (first || was === t.status || was === undefined) continue;
     const name = taskName(t);
     if (t.status === 'needs') pingLater(t, false);
     if (t.status === 'needs' && t.waiting !== 'sign-in') {
-      const q = asks.get(t.id);
+      const q = askShown(t.id);
       notifyAway(`${name} needs you`, q ? q.ask || q.title || '' : t.key ? t.key.title || '' : 'Open the task to answer.', t.id);
       if (app.dock && allAway()) app.dock.bounce('informational');
     } else if ((t.status === 'done' || t.status === 'failed') && (was === 'running' || was === 'needs')) {
       if (!taskOnShow(t.id) && !devices.phones.shows(t.id)) conns.updateTask(t.id, { unseen: true });
       pingLater(conns.task(t.id), true);
-      setImmediate(() => restAsk(t.id)); // (a question it left open: it needs the user)
       notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
@@ -2627,13 +2630,14 @@ class Waits {
   // (One left open, see keepAsk, comes after those a command waits for.)
   get(task) { const l = this.line(task); return l.find((x) => !x.left) || l[0]; }
   has(task) { return this.line(task).length > 0; }
+  // The one a screen says it answers; it may not be the first by now.
+  one(task, id) { return id ? this.line(task).find((x) => x.id === id) : this.get(task); }
   // The same card again (a newer one of it, same `key`) takes the place it has.
-  set(task, w) { const l = this.line(task).slice(), i = w.key ? l.findIndex((x) => x.key === w.key) : -1; if (i >= 0) l[i] = w; else l.push(w); this.m.set(task, l); }
-  drop(task, which) { const l = this.line(task), left = l.filter((x) => x.id !== which && x.key !== which); if (left.length) this.m.set(task, left); else this.m.delete(task); return left.length < l.length; }
-  delete(task) { return this.m.delete(task); }
+  set(task, w) { const l = this.line(task).slice(), i = w.key ? l.findIndex((x) => x.key === w.key) : -1; w.at = w.at || (i >= 0 && l[i].at) || Date.now(); if (i >= 0) l[i] = w; else l.push(w); this.m.set(task, l); needsMoved(); }
+  drop(task, which) { const l = this.line(task), left = l.filter((x) => x.id !== which && x.key !== which); if (left.length) this.m.set(task, left); else this.m.delete(task); if (left.length < l.length) needsMoved(); return left.length < l.length; }
 }
 // What a task still waits on, if anything: one wait ending doesn't end the others.
-const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.has(task) && !asks.get(task).left ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.has(task) ? 'key' : payWaits.has(task) ? 'pay' : '');
+const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.has(task) ? 'key' : payWaits.has(task) ? 'pay' : '');
 function waitDone(task, ran) {
   const now = task && conns.task(task);
   if (!now || now.status !== 'needs') return;
@@ -2645,27 +2649,74 @@ const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, co
 /* A question (pyl ask) outlives the command that asked it: when that one runs out of time, is cut
    off, or Pylon restarts, the question stays (left) until the user answers or skips it, or the
    agent takes it back. It's kept with the task (its `open`). With no command waiting, the answer
-   goes to the agent as a message. Its card shows whenever the agent isn't at work. */
+   goes to the agent as a message. It changes nothing about the agent, which is done, or at work on
+   something else: only its card is there, in Needs you always, on its own page while it's at rest. */
 const openOf = (task) => (conns.task(task) || {}).open || [];
 function keepAsk(task, q) { conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== q.id && x.ask !== q.ask).concat([{ id: q.id, ask: q.ask, options: q.options, multi: q.multi, from: q.from, at: Date.now() }]) }); }
 function dropAsk(task, id) {
   asks.drop(task, id);
   if (openOf(task).some((x) => x.id === id)) conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== id) });
-  restAsk(task);
 }
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
-// Waiting for the user with nothing of its own at work: only a question of an earlier turn is open.
-const idleAsk = (t) => !!t && t.status === 'needs' && !busyTask(t.id) && asks.has(t.id) && asks.get(t.id).left;
-// An agent at rest: it needs the user while a question is open, else it's done.
-function restAsk(task) {
-  const t = conns.task(task);
-  if (!t || t.archived || busyTask(task) || (t.queue || []).length) return;
-  if (t.status === 'done' && asks.has(task)) conns.updateTask(task, { status: 'needs', waiting: 'question' });
-  else if (t.status === 'needs' && t.waiting === 'question' && !asks.has(task)) { taskWas.set(task, 'done'); conns.updateTask(task, { status: 'done', waiting: '' }); }
-}
+const atRest = (t) => !!t && !t.archived && ['done', 'failed', 'stopped'].includes(t.status) && !busyTask(t.id);
+const openNow = (t) => atRest(t) && asks.has(t.id);
+// The question or approval its own page shows: one a command waits for, else one left open while it's at rest.
+const askShown = (id) => asks.line(id).find((x) => !x.left) || (atRest(conns.task(id)) && asks.line(id)[0]) || null;
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
-  for (const t of conns.tasks) if (!t.archived && (t.open || []).length) { for (const q of t.open) asks.set(t.id, { ...q, type: 'question', options: q.options || [], why: '', left: true }); restAsk(t.id); }
+  for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, { ...q, type: 'question', options: q.options || [], why: '', left: true });
+}
+/* Everything that waits for the user, newest first: every card of every agent, in every workspace. */
+const openSince = new Map(); // what has no card of its own (steps on a page, a command): since when
+function cardsWait(t) {
+  const on = t.status === 'needs', l = (W) => W.line(t.id); // (a card there waits, whatever its agent is at)
+  const g = on && pylon && pylon.guideOf(t.id);
+  const c = NEEDS.cardsOf({ asks: l(asks), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
+    page: on && !stillWaiting(t.id) && t.waiting !== 'sign-in' ? (t.waiting === 'manual' ? 'Waits for you to hand the page back' : 'Waits for you on its page') : '' });
+  for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
+  return c;
+}
+function needsList() {
+  const out = conns.tasks.filter((t) => phoneMay(t.id)).flatMap((t) => cardsWait(t).map((c) => Object.assign(c, { task: t.id, name: taskName(t), ws: workspaces.of(wsOfTask(t)).name })));
+  const there = new Set(out.map((c) => `${c.task} ${c.q}`));
+  for (const k of openSince.keys()) if (!there.has(k)) openSince.delete(k);
+  return out.sort((a, b) => b.at - a.at);
+}
+let needsTimer = null;
+function needsMoved() { if (!needsTimer) needsTimer = setTimeout(() => { needsTimer = null; if (quitting) return; pushState(); sendPages('needs', null); }, 60); }
+// What came of a card, kept with its agent: the line that stays where it was shown in a conversation.
+function closed(task, id, kind, said) {
+  const t = task && said && conns.task(task);
+  if (t) conns.updateTask(task, { closed: (t.closed || []).filter((x) => x.id !== id).concat([{ id, kind, said, at: Date.now() }]).slice(-40) });
+}
+/* An agent that names another one whose card waits: the card itself goes under its words, so nobody
+   has to look for it. Kept in the step as { task, q, k, name }: how it stands is worked out as it's shown. */
+function cardsNamed(task) {
+  const at = task.steps.map((s) => s.kind === 'text' && !s.sub).lastIndexOf(true), s = task.steps[at];
+  if (!s || s.at < (task.turnAt || 0)) return;
+  const l = needsList().filter((c) => c.task !== task.id), who = new Map(l.map((c) => [c.task, { id: c.task, name: c.name, near: wsOfTask(conns.task(c.task)) === wsOfTask(task) }]));
+  const ids = l.length ? NEEDS.named(s.text, [...who.values()]) : [];
+  const needs = ids.flatMap((id) => l.filter((c) => c.task === id)).slice(0, 4).map((c) => ({ task: c.task, q: c.q, k: c.k, name: c.name, at: Date.now() }));
+  if (needs.length) conns.updateTask(task.id, { steps: task.steps.map((x, i) => (i === at ? Object.assign({}, x, { needs }) : x)) });
+}
+// How those of a conversation stand: by step, each { task, name, card } or { …, said }. A card named again
+// further down is only there.
+function needsIn(task) {
+  const out = {}, seen = new Set(), key = (n) => `${n.task} ${n.k === 'question' || n.k === 'approve' ? n.q : n.k}`;
+  for (let i = (task.steps || []).length - 1; i >= 0; i--) {
+    const l = (task.steps[i].needs || []).filter((n) => !seen.has(key(n)));
+    if (!l.length) continue;
+    out[i] = l.map((n) => {
+      seen.add(key(n));
+      const t = phoneMay(n.task), one = n.k === 'question' || n.k === 'approve', x = { task: n.task, name: t ? taskName(t) : n.name };
+      // (A sign-in, a key or a payment asked again is another card for the same thing.)
+      const c = t && cardsWait(t).find((y) => (one ? y.q === n.q : y.k === n.k));
+      if (c) return Object.assign(x, { card: c });
+      const was = ((t || conns.task(n.task) || {}).closed || []).filter((y) => (one ? y.id === n.q : y.kind === n.k && y.at >= n.at)).pop();
+      return Object.assign(x, { said: was ? was.said : 'No longer needed' });
+    });
+  }
+  return out;
 }
 // pyl ask --cancel: the agent takes one back (its words), or all of its.
 function cancelAsk(task, words) {
@@ -2757,7 +2808,7 @@ const inCall = () => !!voice && ['starting', 'live'].includes(voice.state());
 // without Pylon behind it.
 function othersBusy(task) {
   if (inCall()) return 'your call';
-  const l = conns.tasks.filter((t) => (t.id !== task && !idleAsk(t) && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
+  const l = conns.tasks.filter((t) => (t.id !== task && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
@@ -2798,7 +2849,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep }) {
         count = countdown({ ms: auto.ms, canCount: () => {
           const w = (ask.writing && (ask.writing.page || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
-          return !w && asks.get(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || leftAlone());
+          return !w && askShown(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || leftAlone());
         },
           changed: (u) => { if (!!u !== !!until) trace('countdown ' + task, u ? 'counting' : `not counting: ${waits ? 'waits for ' + waits : 'not on show'}`); until = u; show(); },
           fire: () => {
@@ -4151,7 +4202,7 @@ function agentSystem(task) {
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: what your team is for, they do and you don't. Before you begin on anything the user asks, see whose job each part of it is, and give it to them first, in the user's own words. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. That holds just as much for what comes later in the conversation: a follow-up, a change to what was made, "not good enough", a new angle. Those go to the one who did it, or, where you gather the team's views, to every one of them again, before you give yours. That it seems small, or quicker to do yourself, is no reason, and neither is an app's skill below or a subagent that could do it. Yours: what fits nobody on the team, where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
     projectSystem(t),
     'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note or sheet>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
-    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
+    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
     im ? improvePrompt(im) : '', t.assistant ? assistantSystem(t) : ''].filter(Boolean).join('\n\n');
 }
 // What's different for Assistant, over what every task is told.
@@ -4268,7 +4319,7 @@ async function projectView(id, rel) {
   const mine = onProject(p), busy = mine.find(isBusy);
   return Object.assign({ id: p.id, name: p.name, busy: busy ? busy.name : '' }, projects().list(p.id, String(rel || '')), {
     versions: await projects().versions(p.id).catch((e) => { console.error('Versions of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || '',
-    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
+    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
 function projectFile(id, rel) {
@@ -5074,10 +5125,11 @@ function takeInbox(id) {
   const all = (t && t.queue) || [];
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
   const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : all;
-  if (!q.length || !(taskRunners.get(id) || {}).busy) return '';
+  if (!(taskRunners.get(id) || {}).busy) return '';
+  if (!q.length) return overNote(id).trim();
   conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
   trace('inbox ' + id, { messages: q.length });
-  return q.map(queuedText).join('\n\n');
+  return overNote(id) + q.map(queuedText).join('\n\n');
 }
 // A message from one task to another (pyl agents message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
@@ -5159,10 +5211,12 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
 // not while they have this task in front, whoever gave the job gets a message from it and tells them.
 // Only the user answers the card. One answered before the message was read is taken back.
 const STUCK_MS = 30000;
-const stuck = new Map(); // task id → { key: what it waits on, at: since when, told }
+const stuck = new Map(); // task id → { key: what it waits on, at: since when, told, to: whom }
+const over = new Map(); // task id → the names of those it was told of that no longer wait
+function overNote(id) { const l = over.get(id); over.delete(id); return l ? `[From Pylon: ${[...new Set(l)].join(' and ')} no longer wait${new Set(l).size > 1 ? '' : 's'} for the user. Don't send them there for it.]\n\n` : ''; }
 // What it waits on, for another task to read: in another workspace, only what kind of thing it is.
 function waitWords(t, away) {
-  const q = asks.get(t.id), k = keyWaits.get(t.id), p = payWaits.get(t.id), g = signWaits.get(t.id);
+  const q = askShown(t.id) || asks.get(t.id), k = keyWaits.get(t.id), p = payWaits.get(t.id), g = signWaits.get(t.id);
   const line = (...l) => l.filter(Boolean).join(': ').replace(/\?: /g, '? ').replace(/\s+/g, ' ').trim().slice(0, 300);
   const kind = g ? 'a sign-in' : q ? (q.type === 'question' ? 'an answer to a question' : 'an approval') : k ? 'a key' : p ? 'a payment'
     : { 'sign-in': 'a sign-in', approval: 'an approval', question: 'an answer to a question', key: 'a key', manual: 'the page they are driving, handed back', guide: 'the steps marked for them on a page' }[t.waiting] || 'an answer';
@@ -5170,12 +5224,16 @@ function waitWords(t, away) {
   return { kind, what, key: `${t.id} ${(g || q || k || p || {}).id || t.waiting || 'needs'}` };
 }
 function tellStuck() {
-  const needs = new Map(conns.tasks.filter((t) => t.status === 'needs' && !t.archived).map((t) => [t.id, t]));
+  const needs = new Map(conns.tasks.filter((t) => (t.status === 'needs' || asks.has(t.id)) && !t.archived).map((t) => [t.id, t]));
   for (const [id, x] of stuck) {
     const t = needs.get(id);
     if (t && waitWords(t).key === x.key) continue;
     stuck.delete(id);
-    if (x.told) for (const o of conns.tasks) if ((o.queue || []).some((m) => m.wait === x.key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== x.key) });
+    // Told, and not read yet: taken back. Read: it hears it's over, before it sends the user there.
+    if (x.told) for (const o of conns.tasks) {
+      if ((o.queue || []).some((m) => m.wait === x.key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== x.key) });
+      else if ((x.to || []).includes(o.id)) over.set(o.id, (over.get(o.id) || []).concat(taskName(conns.task(id) || { name: 'It' })));
+    }
   }
   for (const t of needs.values()) {
     const x = stuck.get(t.id);
@@ -5183,15 +5241,16 @@ function tellStuck() {
     if (x.told) continue;
     if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
     if (Date.now() - x.at < STUCK_MS) continue;
-    x.told = true;
+    x.told = true; x.to = [];
     for (const id of askers(t, (a) => (conns.task(a) || {}).parent || '')) {
       const to = conns.task(id);
       if (!to || to.archived) continue;
       const from = fromOf(t), w = waitWords(t, wsOfTask(t) !== wsOfTask(to));
       const text = `Waiting for the user: ${w.what || w.kind}`;
-      const full = `[From Pylon, not the user: “${from.name}” (${from.id}), on a job you gave it, waits for the user and can't go on until they answer.]\nIt needs ${w.kind}${w.what ? `: ${w.what}` : ''}\n\n[Tell the user now, in a line or two: that ${from.name} waits for them, for what, what it holds up, and that the card to answer is in ${from.name}'s conversation. When you can judge it, say what you would answer and why. Only the user answers it: don't do that step yourself or find a way around it. If this is part of a job another agent gave you, tell that one too. Then end your turn, or carry on with what doesn't depend on it.]`;
+      const full = `[From Pylon, not the user: “${from.name}” (${from.id}), on a job you gave it, waits for the user and can't go on until they answer.]\nIt needs ${w.kind}${w.what ? `: ${w.what}` : ''}\n\n[Tell the user now, in a line or two: that ${from.name} waits for them, for what, and what it holds up. Say its name just so: Pylon puts the card to answer right under your words. Don't send them anywhere to find it. When you can judge it, say what you would answer and why. Only the user answers it: don't do that step yourself or find a way around it. If this is part of a job another agent gave you, tell that one too. Then end your turn, or carry on with what doesn't depend on it.]`;
       const m = Object.assign({ text, from, wait: x.key }, to.assistant ? { reach: reachFrom(t, to, true) } : {});
       trace('stuck ' + t.id, { waiting: t.waiting || '', told: id });
+      x.to.push(id);
       try {
         if ((taskRunners.get(id) || {}).busy) toQueue(id, Object.assign({ full }, m));
         else runTask(to, full, false, m);
@@ -5237,10 +5296,14 @@ function thingsNow(task) {
 function replyTask(task, text, files, more) {
   files = files || [];
   userWrote(task);
-  for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop');
-  for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny');
-  const g = pylon && pylon.guideOf(task.id);
-  if (g) g.end = 'closed';
+  // (An answer to a question it left open is only that: what it waits for now stays.)
+  if (!(more && more.late)) {
+    for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) answer(w.id, 'stop', { wrote: true });
+    for (const q of asks.line(task.id)) if (q.type !== 'question') answer(q.id, 'deny', { wrote: true });
+    const g = pylon && pylon.guideOf(task.id);
+    if (g) g.end = 'closed';
+  }
+  if (more) delete more.late;
   if (task.improve) throw new Error('This conversation is archived, to read. Write to an agent in the workspace that changes Pylon.');
   if ((taskRunners.get(task.id) || {}).busy) return queueReply(task, text, files, more);
   // Its AI has trouble: the message waits, and goes once it's over.
@@ -5259,7 +5322,7 @@ function replyTask(task, text, files, more) {
 }
 // The card of a task, answered: on its page, or on a phone (its name).
 function answerTask(a, phone) {
-    const q = asks.get(String(a.id));
+    const q = a.q ? asks.one(String(a.id), a.q) : askShown(String(a.id));
     // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
     if (!q || (a.q && a.q !== q.id)) return true;
     if (!(q.type === 'question' ? ['answer', 'skip'] : ['allow', 'deny', 'always']).includes(a.choice)) return true;
@@ -5275,14 +5338,15 @@ function answerTask(a, phone) {
           dropAsk(t.id, q.id);
           const names = new Set(q.options.map((o) => o.label)), picked = [].concat(a.picked || []).map(String).filter((l) => names.has(l)), own = String(a.text || '').trim();
           const full = [`[The user answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
-          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full });
+          closed(t.id, q.id, 'question', NEEDS.wordsOf({ type: 'question' }, 'answer', { picked, text: own, files: files.length }));
+          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true });
           return true;
         }
         if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text });
       }
-      else if (a.choice === 'skip') { if (q.left) { dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
+      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
       return true;
     }
     // Its own third answer (Always allow Runpod) is the caller's to keep.
@@ -5302,7 +5366,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
-  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: ((q) => (q && (!q.left || t.status === 'needs') ? q : null))(asks.get(id)), key: w(keyWaits), pay: w(payWaits),
+  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: w(keyWaits), pay: w(payWaits),
     signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
@@ -5403,7 +5467,7 @@ const forPhones = () => ({
   run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone),
-  decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (W.get(id) && W.get(id).id === q) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
+  decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
@@ -5458,7 +5522,7 @@ function voiceSay(a) {
   a.id = t.id;
   // "Let it go on" is no answer to a question (unless that's one of its answers): it's read out instead.
   const on = /^\W*(please\s+|just\s+|ok(ay)?\W+|you can\s+)*(continue|carry on|go on|keep (going|working)|proceed|resume|pick up)\b.{0,60}$/i.test(text);
-  if ((a.go || on) && voiceAsks(t) && !asks.get(t.id).options.some((o) => o.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase())) return `NOT SENT. It waits for the user's answer. ${voiceAsks(t)}`;
+  if ((a.go || on) && voiceAsks(t) && !askShown(t.id).options.some((o) => o.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase())) return `NOT SENT. It waits for the user's answer. ${voiceAsks(t)}`;
   if (!text && a.go) text = 'Continue where you left off.';
   if (!text) return 'Say what to tell it.';
   // The same words twice, said once: the second time they'd answer what it asked since, unheard.
@@ -5467,10 +5531,11 @@ function voiceSay(a) {
   // "Yes" to "Want the rest?" is for the voice, not the agent.
   if (voice && voice.meant(text)) return 'NOT SENT. The user wants the rest of the answer that was being read: use read_on.';
   const sent = () => { voiceSent = { id: t.id, text, at: now }; if (voice) voice.past(); };
-  const q = asks.get(t.id), n = taskName(t);
-  if (q && q.type === 'question') {
+  const q = askShown(t.id), n = taskName(t);
+  const o = q && q.type === 'question' && (q.options || []).find((x) => x.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase());
+  // (One left open earlier takes only one of its answers: other words are something new for the agent.)
+  if (q && q.type === 'question' && (o || !q.left)) {
     sent();
-    const o = (q.options || []).find((x) => x.label.toLowerCase() === text.replace(/[.!]+$/, '').toLowerCase());
     answerTask({ id: t.id, q: q.id, choice: 'answer', picked: o ? [o.label] : [], text: o ? '' : text }, voicePhone ? 'the phone' : undefined);
     return `That answered ${n}'s question.`;
   }
@@ -5487,7 +5552,7 @@ function voiceSay(a) {
 }
 // What an agent waits for that only a tap or a sign-in settles ('': nothing).
 function voiceCard(t) {
-  const q = asks.get(t.id);
+  const q = askShown(t.id);
   if (q && q.type !== 'question') return `the user's approval (“${String(q.ask || q.title || '').slice(0, 200)}”)`;
   if (payWaits.get(t.id)) return 'a payment';
   if (keyWaits.get(t.id)) return 'a key';
@@ -5497,7 +5562,7 @@ function voiceCard(t) {
 }
 // Something new, for Assistant: it never answers, or turns down, what Assistant waits for.
 function voiceNew(t, text) {
-  if ((asks.get(t.id) && !idleAsk(t)) || voiceCard(t)) {
+  if (asks.line(t.id).some((x) => !x.left) || voiceCard(t)) {
     if (!(taskRunners.get(t.id) || {}).busy) return `NOT SENT. ${taskName(t)} waits for the user. Tell them to open it and answer first.`;
     queueReply(t, text, []);
     return `${taskName(t)} gets it after what it waits for now: the user has to answer that first. Tell them so.`;
@@ -5508,7 +5573,7 @@ function voiceNew(t, text) {
 }
 // A question, read out with its answers: what they say then answers it.
 function voiceAsks(t) {
-  const q = asks.get(t.id);
+  const q = askShown(t.id);
   return q && q.type === 'question' ? `${taskName(t)} asks: ${voiceWords(q.ask || q.title)} ${(q.options || []).map((o) => o.label).join(', or ')}`.trim() : '';
 }
 function voiceTalkTo(who) {
@@ -5769,7 +5834,7 @@ const VOICE_ACTS = {
 // Talking from a phone (src/phone.js): who it is, or null when it's one of the Macs' screens. What's
 // asked there reaches the conversations a phone may see, in every workspace, and nothing of the Mac's screen.
 let voicePhone = null; // { id, talk() the conversation open on it, send(event) }
-const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${t.status === 'needs' ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
+const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${needsNow(t) ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
 const phoneOne = (a) => (a.id || voiceTo ? phoneMay(String(a.id || voiceTo)) : phoneMay(voicePhone.talk()));
 const NOT_HERE = 'That can only be done on the Mac. From the phone: the conversations, what they say, and telling an agent something.';
@@ -5785,7 +5850,7 @@ const PHONE_ACTS = {
   task_show: (a) => {
     const t = phoneOne(a);
     if (!t) return 'No such conversation.';
-    const words = PH.itemsOf(phoneTask(t.id), 60).items.filter((x) => x.text && (a.steps || x.t !== 'did')).slice(a.steps ? -40 : -8).map((x) => `${x.t === 'you' ? 'The user: ' : x.t === 'msg' ? `${x.to ? 'To' : 'From'} ${x.who}: ` : ''}${x.text}${x.list && x.list.length ? '\n  ' + x.list.join('\n  ') : ''}`);
+    const words = PH.itemsOf(phoneTask(t.id), 60, devices ? devices.name() : 'the Mac').items.filter((x) => x.text && (a.steps || x.t !== 'did')).slice(a.steps ? -40 : -8).map((x) => `${x.t === 'you' ? 'The user: ' : x.t === 'msg' ? `${x.to ? 'To' : 'From'} ${x.who}: ` : ''}${x.text}${x.list && x.list.length ? '\n  ' + x.list.join('\n  ') : ''}`);
     // The newest whole, the ones before it as far as there's room.
     let room = 11000;
     const out = [];
@@ -5836,13 +5901,13 @@ const phoneView1 = () => { const t = phoneMay(voicePhone.talk()); return t ? `Op
 function voiceShow(what) {
   let w = String(what || '').trim();
   const k = w.toLowerCase();
-  const page = { apps: 'allapps', connections: 'allconns', setup: 'home', 'set up': 'home' }[k];
+  const page = { 'needs you': 'needs', apps: 'allapps', connections: 'allconns', setup: 'home', 'set up': 'home' }[k];
   if (!page && k !== 'settings' && !conns.task(w) && !conns.get(w) && voiceAgent(w).t) w = voiceAgent(w).t.id;
   if (page) showSource(page);
   else if (k === 'settings') openSettings('');
   else if (conns.task(w)) openTask(w);
   else if (conns.get(w)) showSource(w);
-  else return `Nothing called “${w}”: use a connection's id (connections), a task's id, or apps, connections, settings, setup.`;
+  else return `Nothing called “${w}”: use a connection's id (connections), a task's id, or needs you, apps, connections, settings, setup.`;
   if (win && !win.isDestroyed()) bringUp();
   return `Showing ${conns.task(w) ? 'the task ' + taskName(conns.task(w)) : conns.get(w) ? conns.get(w).name : k}.`;
 }
@@ -6069,7 +6134,7 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
@@ -6362,6 +6427,7 @@ function wireTask(id, r) {
         const made = show.length ? 0 : savedSince(now, now.turnAt - 1000);
         if (show.length || made) conns.updateTask(id, { show: [], steps: conns.task(id).steps.concat([Object.assign({ kind: 'files', at: Date.now() }, show.length ? { names: show, shown: true } : { names: [], saved: made })]) });
       }
+      if (now) cardsNamed(conns.task(id));
       shelfStale(wsOfTask(conns.task(id) || {}), 'shown');
       if (now && (now.pinAsk || []).length) pinCards(now).catch((e) => console.error('A pin it suggests:', e.message));
       if (now && now.assistant) madeCards(now).catch((e) => console.error('What Assistant made:', e.message));
@@ -8357,7 +8423,7 @@ function deleteTask(id) {
   for (const x of all) {
     const r = taskRunners.get(x.id);
     if (r && r.busy) r.stop();
-    asks.delete(x.id);
+    for (const q of asks.line(x.id)) if (!q.left) dropAsk(x.id, q.id); // (a question left open comes back with it)
     conns.updateTask(x.id, { archived: at });
   }
   const ids = new Set(all.map((x) => x.id));
@@ -8462,7 +8528,7 @@ function termFor(c, taskId) {
 }
 // What a setup waits for from the user, in words: its question, or what kind of step.
 function setUpAsks(t) {
-  const q = asks.get(t.id), why = t.waiting || '';
+  const q = askShown(t.id), why = t.waiting || '';
   const text = q ? q.ask || q.title || '' : '';
   return { question: !!q && q.type === 'question', text: String(text).replace(/\s+/g, ' ').slice(0, 200), why };
 }
@@ -8708,7 +8774,7 @@ async function pageCommand(t, cmd, arg) {
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
       const on = m && conns.find(m[2]);
-      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: asks.get(task.id) || null,
+      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
         key: task.status === 'needs' && keyWaits.get(task.id) ? (({ id, fields, title, detail, create }) => ({ id, fields, title, detail, create }))(keyWaits.get(task.id)) : null,
         pay: task.status === 'needs' && payWaits.get(task.id) ? (({ id, fields, title, detail, note }) => ({ id, fields, title, detail, note }))(payWaits.get(task.id)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
@@ -8912,15 +8978,13 @@ async function pageCommand(t, cmd, arg) {
     }
     // The user answering a task's question on its page, as on the card.
     case 'task-key': {
-      const w = keyWaits.get(String(a.id));
-      if (w && a.q && a.q !== w.id) return true;
+      const w = keyWaits.one(String(a.id), a.q);
       if (w && ['save', 'stop', 'create'].includes(a.choice)) answeredHere(String(a.id), w.id);
       if (w && ['save', 'stop', 'create'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
       return true;
     }
     case 'task-pay': {
-      const w = payWaits.get(String(a.id));
-      if (w && a.q && a.q !== w.id) return true;
+      const w = payWaits.one(String(a.id), a.q);
       if (w && ['pay', 'stop'].includes(a.choice)) answeredHere(String(a.id), w.id);
       if (w && ['pay', 'stop'].includes(a.choice)) answer(w.id, a.choice, a.values || {});
       return true;
@@ -9285,7 +9349,7 @@ async function pageCommand(t, cmd, arg) {
         raw: rawUrl(id, name, p) };
     }
     case 'task-signin': {
-      const w = signWaits.get(String(a.id));
+      const w = signWaits.one(String(a.id), a.q);
       if (w && w.card.buttons.some((b) => b.id === a.choice)) answer(w.id, a.choice);
       return true;
     }
@@ -9294,6 +9358,8 @@ async function pageCommand(t, cmd, arg) {
     case 'task-doing': { const task = conns.task(String(a.id)); return task ? PH.doingOf(Object.assign({}, task, { left: leftOf(task.id), leftOut: (x) => leftOut(task.id, x) }), String(a.one || '')) : null; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
+    // What waits, and what came of those answered a moment ago (their cards say so before they go).
+    case 'needs-list': return { list: needsList(), said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
     case 'agents-ready': {
       // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };

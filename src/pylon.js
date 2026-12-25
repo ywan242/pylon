@@ -599,7 +599,8 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
   pyl ask --cancel ["<words of it>"]         take back a question of yours that's still open
 
 A question stays on its card until it's answered, also when your command stops waiting, your turn ends
-or Pylon restarts: the answer then comes to you as a message. pyl agents says who has one open.`,
+or Pylon restarts: the answer then comes to you as a message. The user finds it in Needs you, at the top
+of the left panel. pyl agents says who has one open; name one in your answer, and its card is under it.`,
 
   setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
 
@@ -3111,11 +3112,11 @@ function makePylon(o) {
     const me = ctx.task ? conns.task(ctx.task) : null;
     if (!sub || sub === 'list' || sub === 'ls') {
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
-      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' ? 'waiting for the user' : 'idle', about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
-        const state = t.status === 'running' ? ' · working' : t.status === 'needs' ? ' · waiting for the user' + (asking && asking(t.id) ? ` (asks: “${firstLine(asking(t.id)).slice(0, 80)}”)` : '') : '';
+        const q = asking ? asking(t.id) : '', state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (q ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : '') : ''}`;
         return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n'), code: 0 };

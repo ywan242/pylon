@@ -232,6 +232,31 @@ const KIND_ICON = {
   picture: kindIcon('file', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>'),
   doc: kindIcon('file', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'),
 };
+// Draws only what differs, the rest stays as it is (a card doesn't come in anew, selected text stays selected): for what
+// changes all the time while an agent works, the conversation and what needs you.
+// el._was: what was drawn, before anything on the page touched it, to compare with.
+function patch(el, html) {
+  if (el._html === html) return;
+  const now = document.createElement('template');
+  now.innerHTML = html;
+  if (el._was) patchKids(el, el._was, now.content); else el.replaceChildren(now.content.cloneNode(true));
+  el._html = html; el._was = now.content;
+}
+function patchKids(live, was, now) {
+  const L = [...live.childNodes], W = [...was.childNodes], N = [...now.childNodes];
+  if (L.length !== W.length) { live.replaceChildren(...N.map((n) => n.cloneNode(true))); return; }
+  let a = 0, z = 0;
+  while (a < W.length && a < N.length && W[a].isEqualNode(N[a])) a++;
+  while (z < W.length - a && z < N.length - a && W[W.length - 1 - z].isEqualNode(N[N.length - 1 - z])) z++;
+  const w = W.length - z, n = N.length - z, after = L[w] || null;
+  for (let i = a; i < Math.max(w, n); i++) {
+    if (i >= n) L[i].remove();
+    else if (i >= w) live.insertBefore(N[i].cloneNode(true), after);
+    else if (W[i].isEqualNode(N[i])) continue;
+    else if (W[i].nodeType === 1 && W[i].tagName !== 'BUTTON' && W[i].firstChild && N[i].nodeType === 1 && W[i].cloneNode(false).isEqualNode(N[i].cloneNode(false))) patchKids(L[i], W[i], N[i]);
+    else L[i].replaceWith(N[i].cloneNode(true));
+  }
+}
 // An app's list in its page (#main): the bar, and under it what scrolls, kept where it was when it's drawn again.
 function putList(bar, html) {
   const was = document.querySelector('#main > .ilist'), top = was ? was.scrollTop : 0;

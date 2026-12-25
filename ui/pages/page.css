@@ -99,6 +99,7 @@ select.field { padding-right: 6px; }
 .pyl-side-show { position: fixed; left: 84px; top: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); display: grid; place-items: center; z-index: 1000; -webkit-app-region: no-drag; }
 .pyl-side-show:hover { background: var(--hover); color: var(--text); }
 .pyl-side-show[hidden] { display: none; }
+.pyl-side-show.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--bg); }
 body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid:is(.notespage, .designspage, .dashlist) .ui-page-head { padding-left: max(124px, var(--page-pad)); }
 body.sidehid .navhead { padding-top: 40px; }
 body.sidemove :is(.thead, .hhead, .chd, .fhd, .ui-page-head) { transition: padding-left var(--d-slow) var(--ease-move); }
