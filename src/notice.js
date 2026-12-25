@@ -17,31 +17,34 @@ function cut(s, n) {
 // Phrasings of a secret can't all be listed, in every language. So it goes the other way: a word for one, or
 // anything that looks like one, and nothing is shown. An ordinary answer now and then loses its words by it.
 // (One said in plain words, "The new one is tulip", still can't be told.)
-const clean = (s) => String(s || '').slice(0, 3000).normalize('NFKC').replace(/[\p{Cf}\u034f]/gu, '').replace(/&(?:[a-z]+|#x?[\da-f]+);/gi, ' ')
+const clean = (s) => String(s || '').slice(0, 3000).normalize('NFKC').replace(/&#(x[\da-f]{1,6}|\d{1,7});/gi, (m, n) => { const c = n[0] === 'x' || n[0] === 'X' ? parseInt(n.slice(1), 16) : Number(n); return c < 0x110000 ? String.fromCodePoint(c) : ' '; }).replace(/&[a-z]+;/gi, ' ')
+  .normalize('NFD').replace(/[\p{Cf}\u0300-\u036f\ufe0e\ufe0f\u20e3]/gu, '').normalize('NFC')
   .replace(/\p{Nd}/gu, (c) => { if (c <= '9') return c; let n = c.codePointAt(0), i = 0; while (i < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; i++; } return String(i); });
 const WORD = new RegExp([
   // password
-  'pass[ -]?(?:words?|codes?|phrases?|wort|keys?)', '\\bpass(?:wd)?\\s*[:=]', '\\bp(?:ass)?wd?\\b', 'kennw[oö]rt', 'wachtwoord', 'mots? de passe', 'contrase[nñ]', 'clave', '\\bsenhas?\\b', 'palavra[ -]passe', 'parola', 'l[oö]senord', 'adgangskode', 'passord', 'salasana', 'has[lł][oałe]', 'hesl[oa]', 'jelsz', '[sş]ifre', 'парол', 'κωδικ', 'm[aậ]t kh[aẩ]u', 'รหัส', '密码', '密碼', '口令', 'パスワード', '暗証', '비밀번호', '암호', 'पासवर्ड', 'كلمة (?:ال)?(?:مرور|سر)', 'סיסמ', 'kata sandi', 'รหัสผ่าน',
+  'pass[ -]?(?:words?|codes?|phrases?|wort|keys?)', '\\bpass(?:wd)?\\s*[:=]', '\\bp(?:ass)?wd?\\b', 'kennw[oö]rt', 'wachtwoord', 'mots? de passe', 'contrase[nñ]', 'clave', '\\bsenhas?\\b', 'palavra[ -]passe', 'parola', 'l[oö]senord', 'adgangskode', 'passord', 'salasana', 'has[lł][oałe]', 'hesl[oa]', 'jelsz', '[sş]ifre', 'парол', 'κωδικ', 'm[aậ]t kh[aẩ]u', 'รหัส', '密码', '密碼', '口令', 'パスワード', '暗証', '비밀번호', '암호', 'पासवर्ड', 'كلمة (?:ال)?(?:مرور|سر)', 'סיסמ', 'kata (?:sandi|laluan)', 'lozink', 'лозинк', '\\bgeslo', 'slaptazod', '\\bparol(?:e|es|i|u)?\\b', 'parool', 'lykilor', 'wagwoord', 'nenosiri', 'pasahitz', 'پاس ?ورڈ', 'পাসওয়ার্ড', 'கடவுச்சொல்', 'პაროლ', 'գաղտնաբառ', '\\bmdp\\b', '\\bidentifiants?\\b', 'zugangsdaten', '密钥', '密鑰', '暗号', '合言葉', 'รหัสผ่าน',
   // a code sent to them, a PIN
   '(?:\\w+(?:ion|ity|time|up|ery|ess|in|door|gate|alarm|pin|sms|text)|unlock|2fa|mfa)[ -]codes?\\b', '\\b(?!bar|en|de|uni|vs|x|open|re|post|zip|trans|byte|source|min|hard|no|low|g|q|qr)\\p{L}+codes?\\b', '\\bcodes?\\b[^.!?\\n]{0,60}?(?::|=|["“\'‘]|\\b(?:is|are|was|to|est|es|lautet|ist|są|är|er)\\b|[èé]\\s)', '\\bc[oó]digos?\\b', '\\bcodic[ei]\\b', '\\bkod[ue]?\\b', '\\bk[oó]d\\b', '(?<!\\p{L})код(?!\\p{L}{3})', '验证码', '驗證碼', '校验码', '認証コード', '確認コード', 'コード', '인증', 'कोड', 'رمز', '(?<!\\p{L})m[aã] (?:x|o|b)', 'קוד', '\\botp\\b', '\\b2fa\\b', '\\bone[ -]time\\b', '\\bpin\\s*(?:[:=]|is\\b|code)', '\\bcv[vc]2?\\b', '\\biban\\b', '\\bssn\\b', '\\bbsn\\b', 'social security',
   // keys, sign-ins, wallets
-  '\\bsecrets?\\b', '\\btoken\\b(?!s)', 'credential', '\\bbearer\\b', '\\b(?:user|login|account)\\b[^.!?\\n]{0,40}\\bpass\\b', '\\b(?:api|secret|access|private|licen[sc]e|signing|encryption|recovery|ssh|security)[ -]?keys?\\b', '\\bkeys?\\s*(?:[:=]|(?:is|are)\\b)', '\\blog(?:ged)?[ -]?in (?:as|with)\\b', '\\bsign(?:ed)?[ -]in (?:as|with)\\b', '\\b(?:log-?in|user ?name)s?\\s*(?:[:=]|(?:is|are)\\b)', '\\b(?:recovery|seed|wallet|backup|mnemonic) (?:phrase|words?|codes?|keys?)', 'wi-?fi', 'wlan',
+  '\\bsecrets?\\b', '\\btoken\\b(?! (?:counts?|limits?|budget|usage|window)\\b)', 'credential', '\\bbearer\\b', '\\b(?:user|login|account)\\b[^.!?\\n]{0,40}\\bpass\\b', '\\b(?:api|secret|access|private|licen[sc]e|signing|encryption|recovery|ssh|security)[ -]?keys?\\b', '\\bkeys?\\s*(?:[:=]|(?:is|are)\\b)', '\\blog(?:ged)?[ -]?in (?:as|with)\\b', '\\bsign(?:ed)?[ -]in (?:as|with)\\b', '\\b(?:log-?in|user ?name)s?\\s*(?:[:=]|(?:is|are)\\b)', '\\b(?:recovery|seed|wallet|backup|mnemonic) (?:phrase|words?|codes?|keys?)', 'wi-?fi', 'wlan', '\\bgift ?cards?\\b', '\\bvouchers?\\b', '\\bpadlock',
 ].join('|'), 'iu');
 const PINS = /\bPINs?\b|\b[Cc]odes?\s+[A-Z][A-Z\d]{3,}\b/;
 const COMMAND = new RegExp([
   '(?:^|[\\s:“"(])(?:sudo|curl|wget|rm|ssh|scp|rsync|chmod|chown|launchctl|psql|mysql|kubectl|defaults|xattr|killall|kill)\\s+[-\\w~/.]',
-  '\\bexport\\s+\\w+=', '\\b(?:git|npm|npx|pnpm|yarn|pip3?|brew|docker|node|python3?|cargo|pyl|gh|aws)\\s+(?:-|run|install|i|push|pull|clone|commit|checkout|reset|exec|start|build|add|rm|login|[\\w./-]+\\.\\w+)(?=\\s|$)',
+  '\\bexport\\s+\\w+=', '(?:^|\\s)\\.{1,2}/[\\w.-]+', '\\b(?:systemctl|mkdir|chroot|dd|nohup)\\s+\\S', '\\bmake\\s+(?:install|build|all|clean|test|deploy)(?=\\s*(?:$|[.,;:&]))', '\\b(?:DROP|ALTER|TRUNCATE|CREATE) (?:TABLE|DATABASE|USER)\\b', '\\bDELETE FROM\\b', '\\b(?:git|npm|npx|pnpm|yarn|pip3?|brew|docker|node|python3?|cargo|pyl|gh|aws)\\s+(?:-|run|install|i|push|pull|clone|commit|checkout|reset|exec|start|build|add|rm|login|[\\w./-]+\\.\\w+)(?=\\s|$)',
   '(?:^|\\s)--?[a-zA-Z][\\w-]*(?=[\\s=]|$)', '&&', '\\$\\(', '(?:^|\\s)~/',
 ].join('|'));
 const DIGITS = 'zero|one|two|three|four|five|six|seven|eight|nine';
 const SPELLED = new RegExp(`\\b(?:${DIGITS})(?:[\\s,-]+(?:${DIGITS})){3,}\\b`, 'i');
-const UNIT = /^\s?(?:%|°|€|\$|£|k?[mg]i?b\b|px\b|km\b|(?:usd|eur|rows|words|steps|orders|files|tokens|letters|users|people|customers|lines|views|visits|visitors|times|pictures|photos|products|records)\b)/i;
+const UNIT = /^\s?(?:%|°|€|\$|£|k?[mg]i?b\b|px\b|km\b|(?:usd|eur|rows|words|steps|orders|files|tokens|letters|users|people|customers|lines|views|visits|visitors|times|pictures|photos|products|records|pieces|items|units|images|samples|epochs|tests|hours|minutes|seconds|tokens?)\b)/i;
+const COUNTED = /(?:#|\b(?:steps?|orders?|PR|issues?|invoices?|tickets?|epochs?|rows?|lines?)\s#?|\d of )$/i; // Order #10482, step 8000 of 20000
 // A loose number of four or more that is no year, amount or count; two groups of three; what's long enough for a card.
 function number(s) {
+  if (/(?<!\d)\d(?:[./ -]\d){3,}(?!\d)|(?<!\d)\d\d\/\d\d\/\d\d(?!\d)|[零〇一二三四五六七八九]{4,}/.test(s)) return true;
   for (const m of s.matchAll(/\d+(?:[ .,-]\d+)*/g)) {
     const before = s.slice(Math.max(0, m.index - 2), m.index), after = s.slice(m.index + m[0].length), n = m[0].replace(/\D/g, '').length;
     if (n >= 9 || (n >= 6 && /^\d+(?:[ -]\d+){2,}$/.test(m[0]) && !/^(?:(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d)$/.test(m[0])) || /(?:^|\D)\d{3}[ -]\d{3}(?!\d)/.test(m[0])) return true;
-    if (/[€$£¥]\s?$/.test(before) || /\b[RG]TX $/.test(s.slice(Math.max(0, m.index - 5), m.index)) || UNIT.test(after)) continue;
+    if (/[€$£¥]\s?$/.test(before) || COUNTED.test(s.slice(Math.max(0, m.index - 12), m.index)) || (/^[2-5]0[5-9]0$/.test(m[0]) && /\b(?:[RG]TX|the|an?) $/i.test(s.slice(Math.max(0, m.index - 5), m.index))) || UNIT.test(after)) continue;
     if ((m[0].match(/\d+/g) || []).some((x) => x.length > 4 || (x.length === 4 && !/^(?:19|20)\d\d$/.test(x)))) return true;
   }
   return false;
@@ -52,6 +55,8 @@ function odd(w) {
   w = w.replace(/^[^\p{L}\d]+|[^\p{L}\d=]+$/gu, '');
   if (w.length < 5 || FILE.test(w) || /^[\w-]+(?:\/[\w.-]+)*\/[\w-]+(?:\.[a-z]{1,4})?$/i.test(w) && !/\d{3}|[a-z]\d[a-z]/i.test(w)) return false;
   if (/^[\w-]+(?:\.[\w-]+)+\/\S/.test(w)) return true; // an address with a path
+  if (/[a-z]\p{Script=Cyrillic}|\p{Script=Cyrillic}[a-z]/iu.test(w)) return true; // letters that only look alike
+  if (w.length < 8 && (w.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g) || []).length >= 2) return true; // A7X2Q9
   const L = /\p{L}/u.test(w), D = /\d/.test(w);
   if (/\p{L}[!#$%^*+=~?|\\<>{}[\]]+[\p{L}\d]|\d[!#$^*+=~?|\\<>{}[\]]+\p{L}/u.test(w)) return true;
   if (/^\p{Lu}{8,}$/u.test(w) || /^[A-Z\d]{3,}(?:-[A-Z\d]{3,})+$/.test(w)) return true;
@@ -129,7 +134,7 @@ const WANT = {
   question: ['asks', 'has a question'], approval: ['needs your OK'], 'sign-in': ['needs a sign-in'], password: ['needs a password'],
   key: ['needs a key'], hand: ['needs a hand'], pay: ['needs a payment'], you: ['needs you'],
 };
-const plainly = (s) => { const t = line(inline(String(s || ''))); return t.includes(HIDDEN) || secret(s) || secret(t) ? '' : t; };
+const plainly = (x) => { const s = String(x || '').slice(0, 1000); const t = line(inline(s)); return t.includes(HIDDEN) || secret(s) || secret(t) ? '' : t; };
 // t: the task as a phone has it (main.js, phoneTask). → { want, text }
 function wants(t) {
   const a = t.ask, s = t.signin, r = t.runAsk;
