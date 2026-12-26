@@ -3551,17 +3551,23 @@ function setUpSiteAsks() {
       : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
     // “Open in Pylon” on a connect link's page opened here: not by way of macOS, which would let any page ask.
     if (permission === 'openExternal' && parseConnect(d && d.externalURL)) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
-    if (own || !what) { callback(true); return; }
-    if (!site) { callback(false); return; }
-    const key = (key0 || site) + '\n' + what;
-    if (said.has(key)) { callback(said.get(key)); return; }
-    const t = tabs.all().find((x) => x.wc === wc);
+    // Another app on the Mac (zoommtg:, vscode:): only Pylon's own page itself opens one unasked.
+    const out = permission === 'openExternal', top = !(d && d.isMainFrame === false);
+    if (own && (!out || top)) { callback(true); return; }
+    // A page no tab shows gets nothing: the user can't see who asks, and an earlier yes was for the tab.
+    const S = SCR.all().find((x) => x.tabs && x.tabs.all().some((y) => y.wc === wc)), t = S && S.tabs.all().find((x) => x.wc === wc);
     if (!t) { callback(false); return; }
-    prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '', title: `Let ${site} use ${what}?`, detail: '',
+    if (!what && !out) { callback(true); return; }
+    const other = out ? app.getApplicationNameForProtocol(String((d && d.externalURL) || '')).replace(/\.app$/, '') : '';
+    if (out && !other) { callback(false); return; } // nothing here opens it
+    if (!site) { if (!out) { callback(false); return; } site = 'this page'; }
+    const does = out ? `open ${other}` : `use ${what}`, key = (key0 || site) + '\n' + does;
+    if (said.has(key)) { callback(said.get(key)); return; }
+    S.run(() => prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '', title: `Let ${site} ${does}?`, detail: '',
       buttons: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'deny', label: 'Don’t allow' }] }, (c) => {
       if (c === 'allow' || c === 'deny') said.set(key, c === 'allow');
       callback(c === 'allow');
-    }, 5 * 60 * 1000);
+    }, 5 * 60 * 1000));
   }));
 }
 // Several passkeys for one site: the user picks one, or none. With Pylon passkeys the user has
@@ -7143,6 +7149,7 @@ function browseWindow() {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: 'persist:pyl-browse', sandbox: true, contextIsolation: true, javascript: true, backgroundThrottling: false } });
   w.webContents.setUserAgent(app.userAgentFallback);
+  w.webContents.setAudioMuted(true);
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   return w;
 }
@@ -10617,8 +10624,8 @@ function watchDesign() {
 }
 
 function serveInternal() {
-  eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req, ses) : new Response('Not found', { status: 404 }))));
-  eachSession((ses) => ses.protocol.handle('browser', internal));
+  eachSession((ses) => ses.protocol.handle('app', (req) => (apps && !apps.isAlone(ses) ? apps.serve(req, ses) : new Response('Not found', { status: 404 }))));
+  eachSession((ses) => ses.protocol.handle('browser', (req) => (apps && apps.isAlone(ses) ? new Response('Not found', { status: 404 }) : internal(req))));
   eachSession((ses) => ses.protocol.handle('made', (req) => products().serve(req)));
 }
 function internal(req) {

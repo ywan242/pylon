@@ -25,9 +25,13 @@ function setupApps(M) {
   // Its page where nobody looks (played, pictured, or at a job): in a store of its own that knows its workspace,
   // whichever one is shown. One for each agent, so what it saves playing isn't the user's, nor another agent's.
   const storeWs = new WeakMap(); // session → its workspace
-  function ownSession(sp, who) {
-    const p = `app-${sp}-${who || 'jobs'}`; // (kept in memory: gone when Pylon closes)
+  // alone: a page that's no app (playPage). Its store has none of Pylon's own pages nor the apps', or a frame
+  // in it would put another workspace's design in the agent's picture.
+  const alone = new WeakSet();
+  function ownSession(sp, who, no) {
+    const p = `${no ? 'made' : 'app'}-${sp}-${who || 'jobs'}`; // (kept in memory: gone when Pylon closes)
     M.readySession(p);
+    if (no) alone.add(require('electron').session.fromPartition(p));
     storeWs.set(require('electron').session.fromPartition(p), sp);
     return p;
   }
@@ -141,7 +145,7 @@ function setupApps(M) {
     let j = jobPages.get(k);
     if (j && !j.w.isDestroyed()) return j;
     const { BrowserWindow } = require('electron');
-    const w = shutWindows(new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { partition: ownSession(sp), sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } }));
+    const w = shutWindows(new BrowserWindow({ show: false, width: 1000, height: 800, useContentSize: true, webPreferences: { disableDialogs: true, partition: ownSession(sp), sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: false, preload: path.join(__dirname, 'page-preload.js') } }));
     w.webContents.jobPage = true;
     j = { w, idle: null };
     j.ready = w.loadURL(urlOf(cmd) + '?job=1').then(() => new Promise((r) => setTimeout(r, 300)));
@@ -292,7 +296,7 @@ function setupApps(M) {
     const { BrowserWindow } = require('electron');
     const vh = width <= 500 ? 844 : 900;
     const note = await cardFree(cmd, ctx);
-    const w = shutWindows(new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } }));
+    const w = shutWindows(new BrowserWindow({ show: false, width, height: vh, useContentSize: true, webPreferences: { disableDialogs: true, partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } }));
     const dir = ctx && ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
     fs.mkdirSync(dir, { recursive: true });
     const out = [];
@@ -392,7 +396,7 @@ function setupApps(M) {
     if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
-      const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(o.url ? {} : { preload: path.join(__dirname, 'page-preload.js') }) } }));
+      const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { disableDialogs: true, partition: ownSession(ws, (ctx && ctx.task) || 'me', !!o.url), sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(o.url ? {} : { preload: path.join(__dirname, 'page-preload.js') }) } }));
       p = { w, logs: [], width: o.width };
       if (o.url) {
         const at = (u) => { try { const x = new URL(u); return x.protocol + '//' + x.host.replace(/^(127\.0\.0\.1|\[::1\])/, 'localhost'); } catch (e) { return ''; } }, own = at(o.url);
@@ -400,7 +404,7 @@ function setupApps(M) {
         w.webContents.on('will-navigate', stay); w.webContents.on('will-redirect', stay);
         if (o.page) o.page(w);
       }
-      w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
+      w.webContents.on('console-message', (e, level, message) => { if (level >= 1 && !/Electron Security Warning/.test(message)) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
       plays.set(key, p);
       w.webContents.on('dom-ready', async () => { // (also after it loads itself again)
@@ -819,7 +823,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, playPage, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, playPage, isAlone: (ses) => alone.has(ses), rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;
