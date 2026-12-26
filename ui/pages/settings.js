@@ -215,13 +215,13 @@ function renderSetup() {
   const busy = L.find((t) => t.state === 'installing' || t.state === 'waiting');
   h += '<div class="group">';
   if (missing.length) h += row(`${missing.length} tool${missing.length === 1 ? '' : 's'} missing`, missing.some((t) => t.id === 'brew') ? 'Homebrew asks for your Mac’s password once. The rest install without it.' : '',
-    busy ? '' : btn('Install all', 'setup-all', {}, 'small'));
+    busy || missing.every((t) => t.asks) ? '' : btn('Install all', 'setup-all', {}, 'small'));
   else h += row(`${L.filter((t) => t.ok).length} installed`, 'Agents add the ones they install.', btn(S.toolsAll ? 'Hide' : 'Show all', 'tools-all', {}, 'small quiet') + btn('Check again', 'setup-check', {}, 'small quiet'));
   if (missing.length || S.toolsAll) for (const t of L) {
     const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
-    const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>`
-      : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when a task needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
-    const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
+    const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>${t.asks ? ` · runs <code>${esc(t.runs)}</code>` : ''}`
+      : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when a task needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.asks && !t.ok ? ` · runs <code>${esc(t.runs)}</code>` : t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
+    const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id, ...(t.asks ? { runs: t.runs } : {}) }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
     h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
   }
   if (missing.length || S.toolsAll) h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
@@ -608,7 +608,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
-    case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.id); if (r && !r.ok && r.message) toast(r.message); } break;
+    case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
     case 'setup-remove': await call('setup-remove', d.id); await loadSetup(); break;

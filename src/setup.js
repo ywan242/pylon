@@ -100,7 +100,7 @@ function setUp({ dataDir, env, changed, closed }) {
       const f = found.get(t.id) || {};
       const s = state.get(t.id) || {};
       const missing = (t.needs || []).filter((n) => !has(n)).map((n) => (get(n) || {}).name || n);
-      return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, runs: runs(t), added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
+      return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, runs: runs(t), asks: !!t.added && !free(t), added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
         state: s.state || '', message: s.message || '', free: free(t) && !missing.length, needs: missing, how: t.how || 'run', onDemand: !!t.onDemand };
     });
   }
@@ -186,9 +186,10 @@ function setUp({ dataDir, env, changed, closed }) {
     install(id, undefined, true).catch(() => {});
     return { ok: true, started: true };
   }
+  // (Not an agent's own command: that one is read first, on its row or its card.)
   async function installAll() {
     await refresh();
-    queue = all().filter((t) => (t.kind || 'tool') === 'tool' && !t.onDemand && !has(t.id)).map((t) => t.id);
+    queue = all().filter((t) => (t.kind || 'tool') === 'tool' && !t.onDemand && !(t.added && !free(t)) && !has(t.id)).map((t) => t.id);
     // Each one's needs go before it.
     const order = [];
     const put = (id) => { if (order.includes(id) || has(id)) return; for (const n of (get(id) || {}).needs || []) put(n); order.push(id); };

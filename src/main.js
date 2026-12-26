@@ -6815,7 +6815,7 @@ async function setupState() {
   const def = settings.get('agent');
   const agents = Object.keys(AGENT_LABEL).map((id) => { const a = st[id] || {}; return { id, name: AGENT_LABEL[id], found: !!a.found, signedIn: !!(a.found && a.auth && a.auth.signedIn), isDefault: id === def }; });
   const d = agents.find((x) => x.isDefault);
-  const missing = tools.filter((t) => !t.ok && !t.onDemand);
+  const missing = tools.filter((t) => !t.ok && !t.onDemand && !t.asks);
   const s = {
     agent: { ok: !!(d && d.signedIn), agents },
     terminal: { ok: !!cli.onPath, taken: cli.taken || '', other: cli.other || '' },
@@ -9815,7 +9815,7 @@ async function pageCommand(t, cmd, arg) {
     case 'update-now': return updater ? updater.updateNow() : { ok: false, message: 'Updates aren’t on.' };
     case 'images-ready': return images.ready();
     case 'setup-list': return arg ? setup.refresh() : setup.list();
-    case 'setup-install': return setup.install(String(a));
+    case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
     case 'setup-install-all': return setup.installAll();
     case 'setup-remove': return setup.remove(String(a));
     case 'setup-add': { const name = String(arg || '').trim(); return setup.add({ cmd: name, name, install: `brew install ${name}`, by: 'You' }); }
