@@ -4654,12 +4654,16 @@ const AGENTS = {
     if (project && !up) { p = projects().named(project, ws ? (wsByName(ws) || {}).id : wsFor(ctx)); if (!p) return { out: `No project “${project}” here. pyl projects lists them.`, code: 64 }; }
     const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
+    // Under an agent, it's where that one is: its project and files come with it.
+    if (up && w.id !== wsOfTask(up)) return { out: `${up.name} works in ${workspaces.of(wsOfTask(up)).name}, so an agent under it does too. Leave out --in, or --under.`, code: 64 };
     const where = `In ${w.name}${up ? `, under ${up.name}` : p ? `, on the project ${p.name}` : ''}.${pylonWsIds().has(w.id) ? ' It can change Pylon itself, as every agent there can.' : ''}`;
     // Without a card (the user: "creating agents does not need permission"). In another workspace than the one it works in,
-    // the user is asked: what's in there is closed to it, and the new one could read it. mine: under its maker, so what's
+    // the user is asked: what's in there is closed to it, and the new one could read it. So too where agents can change Pylon, for a
+    // maker that can't. mine: under its maker, so what's
     // handed over is a job, and its answer comes back.
     const maker = ctx.task && conns.task(ctx.task), mine = !!maker && !!up && up.id === maker.id;
-    const ok = w.id === wsFor(ctx) || (maker && seesEvery(maker)) ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
+    const more = pylonWsIds().has(w.id) && !(maker && buildsPylon(maker)); // (it could change Pylon, and its maker can't)
+    const ok = !more && (w.id === wsFor(ctx) || (maker && seesEvery(maker))) ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
     const t = agentAdd(w, name, about, up ? up.id : '', p ? p.id : '');
