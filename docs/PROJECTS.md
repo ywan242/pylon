@@ -95,6 +95,10 @@ made at once, taking room only for what changes, with what's installed in it. No
   together; at the end of a turn Pylon asks it to, twice at most, then the project's page says so.
 - What no change keeps (below) isn't joined: it stays in the copy.
 
+Who leads (an agent the user put on the project, not one under another) starts more under itself without a card, and
+archives those again (`leadsHere`, `madeBy` in src/main.js): the work goes as fast as the parts that go at once. Not in a
+workspace that can change Pylon. They show in the left panel under it, like any other.
+
 It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code as one.
 
 ## On screen

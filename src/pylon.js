@@ -705,6 +705,9 @@ any other, in any workspace.
       [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>]
                                              suggest a new agent: the user sees it on a card and
                                              decides. Suggest one only for a topic that will go on.
+                                             Who leads a project starts those it needs under itself
+                                             (--under "<its own name>") without a card: --handover is
+                                             then the first job, and its answer comes back.
                                              --handover is its first message, from you, and it says
                                              hello to the user from it. A first line that says what
                                              it's about, then: what the user asked for, in their own
@@ -715,7 +718,8 @@ any other, in any workspace.
                                              shell (a command with it in can be refused), and
                                              give --handover-file <path> instead
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
-                                             approves. Nothing is deleted: its conversation, memory and
+                                             approves (not for one you started
+                                             on your project). Nothing is deleted: its conversation, memory and
                                              files are kept
   pyl agents restore <agent>                 bring an archived agent back
 
@@ -4108,7 +4112,7 @@ function makePylon(o) {
     const rest = argv;
     const pos = rest.filter((a, i) => !a.startsWith('--') && !['--out', '--max-chars', '--match', '--from'].includes(rest[i - 1]));
     const url = publicUrl(pos[0] || '');
-    if (!url) return { out: pos[0] ? `${pos[0]} isn’t a public web address (http or https, not this Mac's own network).` : BROWSE_USAGE, code: 64 };
+    if (!url) return { out: pos[0] ? `${pos[0]} isn’t a public web address (http or https, not this Mac's own network).${o.project && o.project.of(ctx) ? ' Your project\'s own pages: put them on its page (pyl products add), then pyl products play "<product>" "<steps>".' : ''}` : BROWSE_USAGE, code: 64 };
     const out = valueOf(rest, '--out');
     if (dl) {
       const from = valueOf(rest, '--from') ? publicUrl(valueOf(rest, '--from')) : null;

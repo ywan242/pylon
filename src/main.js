@@ -4145,13 +4145,14 @@ const TASK_SYSTEM = [
   'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
   'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
   'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
-  'Tools: before a big job, or one of a kind new to you, think first what someone who does it for a living would use, and what of it is missing here:',
+  'Tools come before trying: whatever you\'re about to make or work out, think first what someone who does it for a living would use, and what of it is missing here:',
   'a program, a library, a model, ready-made parts. Don\'t make by hand, or do without, what a good tool does. `pyl tools` lists what there is (this Mac\'s,',
   'your project\'s, and what worked in other projects here). For what\'s missing, look online: from the maker\'s own site, working without a window, and',
   'free to use for this, it and what it makes (check both licenses before you download). Install it, try it on one real piece, keep what works and',
   'remove what you tried and don\'t use. Which tool, and installing it, is your decision: never ask the user, only say in a line what you use. Ask (pyl ask)',
   'only when it costs money, needs an account of theirs, or limits what they may do with the result. Where: your project\'s Tools folder, or your own',
-  'folder when you\'re on no project (npm, uv, a download). A command for the whole Mac: `pyl tools install <command>` (pyl tools help). A small job needs none of this.',
+  'folder when you\'re on no project (npm, uv, a download). A command for the whole Mac: `pyl tools install <command>` (pyl tools help). When a way fails twice, or comes out poor,',
+  'don\'t try it a third time: look for a tool that does it. Only what you do well at once with what\'s here needs none of this.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
@@ -4275,6 +4276,15 @@ function sysChanges(task, r, first) {
   if (added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
   return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
 }
+// A job for an agent on a project, from the user or another agent: what's easily skipped, said as it begins.
+function startNote(t, shown, text) {
+  const p = t.kind === 'agent' && projectOf(t);
+  if (!p || text.length < 120 || /^\/[\w:-]+(\s|$)/.test(text)) return '';
+  const from = [].concat(shown || []);
+  if ((Array.isArray(shown) && !shown.length) || (from.length && from.every((m) => m && (m.by || m.wait || m.ran)))) return '';
+  const have = projects().missing(p.id) ? [] : projects().tools(p.id).map((x) => x.name);
+  return `[Pylon: if this is a new job, before you start: which tool does it well? ${have.length ? `The project has ${fileList(have)}; ` : ''}pyl tools lists more, and you may install one.${leadsHere(t) ? ' And which parts can go at the same time, each with an agent of its own?' : ''}]\n\n`;
+}
 // An agent with a team gives the first request to it, and then does the follow-ups itself: what it was
 // told at the start is far behind by then. So what the user writes comes with a line about the team.
 function leadNote(t, shown, text) {
@@ -4325,7 +4335,7 @@ function agentSystem(task) {
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: what your team is for, they do and you don't. Before you begin on anything the user asks, see whose job each part of it is, and give it to them first, in the user's own words. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. That holds just as much for what comes later in the conversation: a follow-up, a change to what was made, "not good enough", a new angle. Those go to the one who did it, or, where you gather the team's views, to every one of them again, before you give yours. That it seems small, or quicker to do yourself, is no reason, and neither is an app's skill below or a subagent that could do it. Yours: what fits nobody on the team, where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
     projectSystem(t),
     'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note or sheet>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
-    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
+    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. '+(leadsHere(t) ? 'For work on the project you start agents under you yourself (above). Another new agent, for a topic that will go on, you suggest (pyl agents new): the user decides.' : 'Suggest a new agent (pyl agents new) only for a topic that will go on; the user decides.')+' It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
     im ? improvePrompt(im) : '', t.assistant ? assistantSystem(t) : ''].filter(Boolean).join('\n\n');
 }
 // What's different for Assistant, over what every task is told.
@@ -4407,7 +4417,7 @@ function productFix(id, vid) {
 }
 function closedAll(shut) { return [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()); }
 // Read once as Pylon opens, so an agent's first turn is told what others changed.
-const versionsRead = () => { projects().look(); for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
+const versionsRead = () => { projects().look(); for (const p of projects().live()) for (const [id] of Object.entries(projects().copies(p.id))) { const t = conns.task(id); if (t && t.interrupted && t.status === 'stopped') projects().hold(p.id, id, `${taskName(t)} was stopped before it was done. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); } for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
 function projectOf(t) {
   const seen = new Set();
   while (t && t.parent && !seen.has(t.id)) { seen.add(t.id); const up = conns.task(t.parent); if (!up) break; t = up; }
@@ -4481,24 +4491,27 @@ function projectRestore(id) {
   return true;
 }
 // With others on it, each agent works in a copy of Code of its own; one that has one keeps it.
-const hasCopy = (p, t) => t.kind === 'agent' && !!(projects().copies(p.id)[t.id] || (projects().joins && onProject(p).length > 1));
+const hasCopy = (p, t) => t.kind === 'agent' && !!(projects().copies(p.id)[t.id] || (projects().joins !== false && onProject(p).length > 1));
 // At work in Code itself: alone on the project, or in a turn that began when it was.
 const inCode = (p, t) => isBusy(t) && !projects().copyOf(p.id, t.id);
 const fileList = (l) => l.slice(0, 12).join(', ') + (l.length > 12 ? ` and ${l.length - 12} more` : '');
 // What a clash left in an agent's copy, and what to do about it.
 const clashText = (r, dir) => [r.still ? `Still marked: ${fileList(r.still)}. Put both sides together and take the marks (<<<<<<<, =======, >>>>>>>) out.` : '',
   r.clash && r.clash.length ? `Another agent changed the same lines as you in ${fileList(r.clash)}. Your copy has both now, marked: yours between <<<<<<< and =======, theirs between ======= and >>>>>>>. Put them together so that what each was for still works.` : '',
+  r.stays && r.stays.length ? `You changed ${fileList(r.stays)}, and another agent removed or moved it meanwhile: your copy still has it. Leave it only if it's really needed.` : '',
+  r.moved && r.moved.length ? `A folder was renamed by one of you, so this is now ${fileList(r.moved)}. Look whether that's right.` : '',
   r.kept && r.kept.length ? `Both changed ${fileList(r.kept)}, which can't be put together line by line: your copy has yours, the project's Code has theirs. Look at both and leave the right one in your copy.` : '',
   r.back && r.back.length ? `You removed ${fileList(r.back)}, and another agent changed it meanwhile: it's back in your copy. Remove it again only if it's really not needed.` : '',
   `Nothing of yours since your last save is in Code yet. Your copy: ${dir}. Try it, then: pyl changes save.`].filter(Boolean).join('\n');
-const clashed = (r) => !!(r && (r.still || (r.clash && r.clash.length + r.kept.length + r.back.length)));
+const innerText = (r) => (r.inner && r.inner.length ? `Not saved, as each has a git repository of its own (.git) in it: ${fileList(r.inner)}. For a folder that's part of the project, take its .git away and save again.` : '');
+const clashed = (r) => !!(r && (r.still || r.clash));
 const directBy = (p, id) => (onProject(p).find((x) => x.id !== id && inCode(p, x)) || { name: '' }).name;
 // Before an agent's turn: its copy, up to date. → what it should know of it.
 async function copyReady(p, id) {
   try {
     const r = await projects().begin(p.id, id, directBy(p, id)), dir = projects().copyDir(p.id, id);
-    if (clashed(r)) return `[Pylon: ${clashText(r, dir)}]\n\n`;
-    return r.came && r.came.length ? `[Pylon: what others changed since is in your copy of Code too: ${fileList(r.came)}.]\n\n` : '';
+    const l = [clashed(r) ? clashText(r, dir) : r.came && r.came.length ? `What others changed since is in your copy of Code too: ${fileList(r.came)}.` : '', innerText(r)].concat(projects().news(p.id, id)).filter(Boolean);
+    return l.length ? `[Pylon: ${l.join('\n')}]\n\n` : '';
   } catch (e) {
     console.error('A copy of', p.name, 'for', id, e.message);
     return projects().copyOf(p.id, id) ? `[Pylon: your copy of Code couldn't be brought up to date (${e.message}). What you have there is as you left it.]\n\n` : `[Pylon: your copy of Code couldn't be made (${e.message}). Work in Code itself this turn: ${projects().code(p.id)}. Others may be at work in it.]\n\n`;
@@ -4530,7 +4543,7 @@ async function projectView(id, rel) {
   const mine = onProject(p), busy = mine.find((x) => inCode(p, x));
   return Object.assign({ id: p.id, name: p.name, busy: busy ? busy.name : '' }, projects().list(p.id, String(rel || '')), {
     products: products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
-    versions: await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
+    versions: await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: [...new Set((projects().inner.get(p.id) || []).concat(Object.values(projects().copies(p.id)).flatMap((c) => c.inner || [])))], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
     agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
@@ -4548,6 +4561,8 @@ async function projectAdd(id, paths, rel, pick) {
   return projects().put(p.id, l, '', String(rel || ''));
 }
 // What an agent on a project is told of it.
+// Who may start agents of its own on a project: one the user put on it, not one under another.
+const leadsHere = (t) => t.kind === 'agent' && !t.assistant && !t.parent && !!projectOf(t) && !pylonWsIds().has(wsOfTask(t));
 function projectSystem(t) {
   const p = projectOf(t);
   if (!p) return '';
@@ -4557,12 +4572,13 @@ function projectSystem(t) {
     '- Resources: what the user gave the project. Look there first, before you decide or make something: pyl files lists it, then the files the whole workspace shares. When both have one of a kind (a logo, a price list), the project\'s is the one to use.',
     ...(copy ? [`- Code: what's being made. You work in a copy of it that is only yours: ${copy}. Edit, build and test there, never in Code itself; scripts or notes of yours that name the Code folder should name your copy. The others work in theirs at the same time: nobody waits for another, no file belongs to one agent, and what your job needs in any file you change yourself. When something works, and before you say it's done: pyl changes save "<what changed, a few plain words>" --about "<one sentence>". That puts it in Code for everyone and brings in what the others saved; when that touched your part, try yours again. Save each part as it works, not all at the end. What's left when your turn ends, Pylon saves by itself.`,
       '- What isn\'t saved with the changes (node_modules, builds that .gitignore names, .env files, files over 50 MB) stays in your copy. Where Code itself needs it (a --live product, say), save first, then make it there (npm install, the build). A git repository of the project\'s own (Code/.git, to push to GitHub) is only in Code: commit and push from there, after you saved.',
-      '- Whoever leads gives out the parts at the same time, not one after another, and says how they fit together (names, shapes of data) so each can go on alone. Servers and test apps: a port and a name of your own.'] : ['- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder.']),
+      '- Servers and test apps: a port and a name of your own.'] : ['- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder.']),
     `- Tools: what the work is done with, each in a folder of its own (make it when you need it; it isn't saved with the changes). Tools/Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it, one example that works, its version, licenses and traps: read the part before you use one, and write it when you add one, for the others here and for later projects.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''} Whoever leads thinks of the tools before giving out the work.`,
-    `- What the user opens: the project's page lists what it makes (a website, an app, a game, a tool), each with a button. Keep that list yourself, as soon as there's something to look at: pyl products add (pyl products help). Put the best version first (--main); the one you're still working on can be there too, --live. Few words, the user's own; no more than they need.${products().of(p.id).length ? '' : ' Nothing is on it yet.'}`,
-    // From how the first game here was made: the look was turned down once it was built, faults reached the user as "finished", and cards asked what agents could settle.
-    '- The result first: when how it looks or feels matters (a game, a site, an app) and the user hasn\'t shown or said it, whoever leads agrees on it before anything is built: two or three pictures of the finished thing, as good as the best of its kind, on one card (pyl ask, a picture with each answer). The picked one goes in Resources and is what everything is held against. Then one small piece, finished at that level, before the rest. No rough stand-ins shown as the thing itself.',
-    '- Before the user hears that it\'s done: someone who didn\'t make it (another agent here, else a subagent that starts fresh) uses the real thing from start to end as the user would, looks at it from many places beside the picked picture, and tries to break it. What they find is fixed first, then looked at again. Tests that pass aren\'t this. Tell the user what was checked and what wasn\'t.',
+    `- What the user opens: the project's page lists what it makes (a website, an app, a game, a tool), each with a button. Keep that list yourself, as soon as there's something to look at: pyl products add (pyl products help). Put the best version first (--main); the one you're still working on can be there too, --live. Few words, the user's own; no more than they need. To look at it and use it yourself, with pictures: pyl products play "<product>" "<steps>" (no browser to install, no server to start for a page).${products().of(p.id).length ? '' : ' Nothing is on it yet.'}`,
+    ...(leadsHere(t) ? [`- You lead: how soon it's done depends on how many parts go at once, so have one agent on each part that doesn't need another's, not one after another. For each stage: split it, settle yourself what the parts share (names, shapes of data, what goes where) and save that, then start them together: pyl agents new "<name>" --under "${t.name}" --about "<its part>" --handover "<its first job, and all it needs to know>". No card comes: it begins at once, in its own copy, and its answer comes back to you. Who's done gets the next part right away; who waits for a verdict goes on with another part meanwhile. You split, join and check; don't make a part yourself while others wait for you. Archive those you started once there's nothing more for them (pyl agents archive). What one can do in a few minutes needs no team.`] : []),
+    // From how the first game here was made: three built it for twelve hours, its look was turned down once it was built, faults reached the user as "finished", and cards asked what agents could settle.
+    '- What would cost the most to get wrong comes first. It differs with the work: how it looks, whether the idea works at all, the numbers it rests on, what it has to connect to; often nothing does. Settle it with the smallest thing that shows it, before building on it. Only what the user alone can say goes to them. When nothing is that uncertain, just begin.',
+    '- Before the user hears that it\'s done: someone who didn\'t make it (another agent here, else a subagent that starts fresh) uses the real thing from start to end as the user would, holds it against what was asked for (and any picture, text or numbers they approved), and tries to break it. What they find is fixed first, then looked at again. Tests that pass aren\'t this. Tell the user what was checked and what wasn\'t.',
     '- Ask the user only what only they can answer: a choice of taste between real alternatives, money, an account, a change to what they approved. A fault you can see is yours to fix, without asking. They can open the newest version on the project\'s page any time, so keep it there.',
     (copy ? 'Each save is a change on the project\'s page the user can go back to.' : 'After each turn of yours that changed Code, Pylon saves the change by itself, so the user can go back to it. Name it for them before it ends: pyl changes save "<what changed, a few plain words>" --about "<one sentence>".') + ' A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t saved.'].join('\n');
 }
@@ -4657,14 +4673,16 @@ const AGENTS = {
     const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
     const where = `In ${w.name}${up ? `, under ${up.name}` : p ? `, on the project ${p.name}` : ''}.${pylonWsIds().has(w.id) ? ' It can change Pylon itself, as every agent there can.' : ''}`;
-    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
+    // A lead on a project starts those it needs under itself, without a card: they may do what it may, no more.
+    const maker = ctx.task && conns.task(ctx.task), own = !!maker && !!up && up.id === maker.id && leadsHere(maker) && w.id === wsOfTask(maker);
+    const ok = own ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
     const t = agentAdd(w, name, about, up ? up.id : '', p ? p.id : '');
+    if (own) conns.updateTask(t.id, { madeBy: maker.id });
     pushState();
     const made = `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}.`;
     const job = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
-    const maker = ctx.task && conns.task(ctx.task);
     if (!handover || !maker) return { out: `${made} ${job}`, code: 0 };
     // It always gets the words: when a design, note or sheet can't go, they go with the files alone;
     // when those can't either, alone. The maker hears why.
@@ -4672,13 +4690,14 @@ const AGENTS = {
     const ways = [[files, attach]].concat(attach.length && files.length ? [[files, []]] : [], attach.length || files.length ? [[[], []]] : []);
     let sent = false;
     for (const [f, a] of ways) {
-      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', true); sent = [f, a]; break; } catch (e) { 
+      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', !own); sent = [f, a]; break; } catch (e) { 
         why.push(e.message.replace(/ ?Nothing was sent\.?/, '').trim());
         if ((conns.task(maker.id) || maker).steps.some((s) => s.kind === 'sent' && s.to.id === t.id)) break; // it went, but couldn't start: not again
       }
     }
     if (!sent) return { out: `${made} But it didn't get your handover: ${why.pop()} Send it with pyl agents message "${name}" "…"`, code: 1 };
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
+    if (own) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${lost}`, code: 0 };
     return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${lost} ${job}`, code: 0 };
   },
   async archive(t, who, ctx) {
@@ -4686,7 +4705,7 @@ const AGENTS = {
     const busy = all.find((x) => ACTIVE.has(x.status) || (taskRunners.get(x.id) || {}).busy);
     if (busy) return { out: `${busy.name} is working. It can be archived once it's done.`, code: 1 };
     const more = all.length - 1;
-    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
+    const ok = ctx.task && t.madeBy === ctx.task && t.parent === ctx.task && !more ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
     const at = Date.now();
@@ -4726,9 +4745,10 @@ const PROJECT_API = {
     const t = conns.task(ctx.task);
     projects().names.set(t.id, { name, about });
     const r = await projects().save(p.id, { task: t.id, by: taskName(t), direct: directBy(p, t.id) }), dir = projects().copyDir(p.id, t.id);
-    if (clashed(r)) return { out: clashText(r, dir), code: 1 };
-    const more = [r.came && r.came.length ? `Others changed these meanwhile, and they're in your copy now: ${fileList(r.came)}. If they touch your part, try it again.` : '', r.big && r.big.length ? `Not saved, over 50 MB: ${fileList(r.big)}.` : ''].filter(Boolean);
-    return { out: [r.saved ? 'Saved: it’s in Code, for everyone.' : 'Nothing of yours to save: Code has it all.', ...more].join('\n'), code: 0 };
+    const news = [innerText(r)].concat(projects().news(p.id, t.id)).filter(Boolean);
+    if (clashed(r)) return { out: [clashText(r, dir), ...news].join('\n'), code: 1 };
+    const more = [r.came && r.came.length ? `Others changed these meanwhile, and they're in your copy now: ${fileList(r.came)}. If they touch your part, try it again.` : '', r.big && r.big.length ? `Not saved, over 50 MB: ${fileList(r.big)}.` : '', ...news].filter(Boolean);
+    return { out: [r.saved ? `Saved: it’s in Code, for everyone${(r.big || []).length + (r.inner || []).length ? ', but for what’s named below' : ''}.` : (r.big || []).length + (r.inner || []).length ? 'Nothing was saved:' : 'Nothing of yours to save: Code has it all.', ...more].join('\n'), code: 0 };
   },
   async back(p, to, ctx) {
     const r = await projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task), b = await projects().begin(p.id, ctx.task);
@@ -6498,7 +6518,7 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + wordsNote(now) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + startNote(now, shown, text) + overNote(task.id) + wordsNote(now) + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && projectOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -6772,6 +6792,7 @@ function wireTask(id, r) {
       r.aiHit = null;
       conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       sendNowAt.delete(id);
+      { const p = t.kind === 'agent' && projectOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
       aiHit(aiKey(t), h.tr, id, h.text);
       seenTask();
     }

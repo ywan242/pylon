@@ -232,7 +232,7 @@ class Projects {
     fs.writeFileSync(path.join(d, 'info', 'exclude'), LEAVE.join('\n') + '\n');
     fs.writeFileSync(path.join(d, 'info', 'attributes'), '* -text -ident -filter -working-tree-encoding\n'); // every file exactly as it is
   }
-  // What changed in Code (at: in a copy) since git's list was made, into it. → the files too big for it.
+  // What changed in Code (at: in a copy) since git's list was made, into it. → { big: files too big for it, inner: folders with a repository of their own }, both left out.
   async gather(id, at) {
     const out = await this.git(id, ['ls-files', '-z', '-m', '-o', '-d', '--exclude-standard'], undefined, at), big = [];
     const all = [...new Set(out.split('\0').filter(Boolean))], inner = [], take = [], gone = [], links = new Map(), code = at ? at.work : this.code(id);
@@ -249,7 +249,7 @@ class Projects {
     if (!at) this.inner.set(id, inner);
     if (gone.length) await this.git(id, ['update-index', '--force-remove', '-z', '--stdin'], gone.join('\0') + '\0', at);
     if (take.length) await this.git(id, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], take.join('\0'), at).catch((e) => { if (e.code !== 1) throw e; console.error('Left out of a version:', e.message); });
-    return big;
+    return { big, inner };
   }
   // The same for Code. → whether anything changed since the last version.
   async stage(id) {
@@ -298,13 +298,13 @@ class Projects {
     return l;
   }
   // What going back to v would write over or remove, though no version has it (left out: ignored now, too
-  // big, a key), moved out of Code first, into the project's "Set aside" folder. → how many.
+  // big, a key), moved out of Code first, into the project's "Set aside" folder. → { files, to: where }
   // at: in a copy; from: what's there now (HEAD), and then only what the way from there to v touches.
   async aside(id, v, at_, from) {
     const code = at_ ? at_.work : this.code(id), risk = new Set(), z = (s) => s.split('\0').filter(Boolean);
     const at = (f) => { try { return fs.lstatSync(path.join(code, f)); } catch (e) { return null; } };
     const git = (args) => this.git(id, args, undefined, at_), way = from && new Set(z(await git(['diff', '--name-only', '--no-renames', '--ignore-submodules=all', '-z', from, v])));
-    if (way && !way.size) return 0;
+    if (way && !way.size) return { files: [] };
     for (const f of z(await git(['ls-files', '-z', '-m']))) if (at(f) && (!way || way.has(f))) risk.add(f);
     const has = new Set(z(await git(['ls-files', '-z'])));
     for (const f of z(await git(['diff', '--name-only', '--diff-filter=A', '--no-renames', '--ignore-submodules=all', '-z', from || 'HEAD', v]))) {
@@ -319,7 +319,7 @@ class Projects {
       }
     }
     const l = [...risk].filter((f) => ![...risk].some((d) => d !== f && f.startsWith(d + '/')));
-    if (!l.length) return 0;
+    if (!l.length) return { files: [] };
     const d = new Date(), two = (n) => String(n).padStart(2, '0'), day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`, base = path.join(this.dir(id), 'Set aside');
     let to = path.join(base, day);
     for (let k = 2; fs.existsSync(to); k++) to = path.join(base, `${day} (${k})`);
@@ -328,7 +328,7 @@ class Projects {
     }
     const left = l.find((f) => at(f));
     if (left) throw new Error(`${left} isn’t saved in any change and couldn’t be set aside${from ? '' : ', so nothing was gone back to'}.`);
-    return l.length;
+    return { files: l, to: path.relative(this.dir(id), to) };
   }
   // Back to a version: what's in Code now is kept first, then Code is as it was, as a version on top.
   // free(): throws while someone else works on it; asked again once it's its turn. → { aside: how many files were set aside }
@@ -349,7 +349,7 @@ class Projects {
       await this.git(id, ['read-tree', '--reset', '-u', v.id]);
       const name = v.name.replace(/^Back to /, '');
       await this.commit(id, by, `Back to ${name}`, '');
-      return { aside };
+      return { aside: aside.files.length };
     });
   }
 
@@ -374,6 +374,11 @@ class Projects {
   sha(id, x) { return this.git(id, ['rev-parse', '--verify', x]).then((s) => s.trim()); }
   // Code as it is now, as a version: what was changed in it by hand, or by one that works in it itself. → its id
   async settle(id, by) {
+    if (this.missing(id)) this.must(id);
+    // Gone or emptied (moved in the Finder, say): saved as it is, every copy would lose it all too.
+    const none = !fs.existsSync(this.code(id)) || !fs.readdirSync(this.code(id)).some((x) => x !== '.DS_Store');
+    if (none && fs.existsSync(path.join(this.gitDir(id), 'HEAD')) && (await this.git(id, ['ls-tree', '--name-only', 'HEAD']).catch(() => '')).trim()) throw new Error('The project’s Code folder is empty or gone. Put it back, or go back to a change on the project’s page');
+    if (!fs.existsSync(this.code(id))) fs.mkdirSync(this.code(id));
     await this.ready(id);
     if (await this.stage(id)) await this.commit(id, by || 'Not known', 'Changed in the Code folder itself', '');
     else if (!(await this.git(id, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false))) await this.commit(id, 'Pylon', 'Nothing yet', '');
@@ -385,9 +390,10 @@ class Projects {
     return this.inLine(id, async () => {
       const c = this.copies(id)[task], at = this.spot(id, task);
       if (!c) return {};
-      if (!fs.existsSync(this.code(id)) && !this.missing(id)) fs.mkdirSync(this.code(id));
+      if (this.joins === undefined) await this.look();
+      if (!this.joins) throw new Error('this Mac’s git is too old for it');
       if (c.made && fs.existsSync(at.work) && fs.existsSync(at.index)) return this.join(id, task, null, by);
-      const head = await this.settle(id, by), up = path.dirname(at.work);
+      const head = await this.settle(id, by), up = path.dirname(at.work), old = fs.existsSync(at.work) ? c.dir : '';
       Object.assign(c, { made: false, clash: undefined, held: undefined, tries: 0 });
       fs.mkdirSync(up, { recursive: true });
       if (!this.plain(id, up)) throw new Error('Copies isn’t a plain folder.');
@@ -402,19 +408,22 @@ class Projects {
       await this.git(id, ['update-index', '-q', '--refresh'], undefined, at).catch(() => {});
       await this.git(id, ['update-ref', at.ref, head]);
       c.made = true;
+      if (old) this.tell(c, [`What Pylon knew of your copy was lost, so this is a new one. What you hadn't saved is only in the old one, the project's Copies/${old}.`]);
       this.save_();
       return { made: true };
     });
   }
-  // From one tree to another, in Code or a copy: only the files that differ. What's in the way and in no version goes to Set aside.
+  // From one tree to another, in Code or a copy: only the files that differ. What's in the way and in no version goes to
+  // Set aside. → what to tell of that.
   async turn(id, at, from, to) {
-    if (from === to) return;
-    await this.aside(id, to, at, from);
+    if (from === to) return '';
+    const a = await this.aside(id, to, at, from);
     await this.git(id, ['read-tree', '-m', '-u', from, to], undefined, at);
+    return a.files.length ? `${at ? 'In your copy' : 'In Code'}, ${a.files.slice(0, 12).join(', ')}${a.files.length > 12 ? ` and ${a.files.length - 12} more` : ''} had something no change has, in the way of what another agent or you saved: moved to the project's “${a.to}”. Look whether it's still needed.` : '';
   }
   // The files a clash left marked, that still are.
   marked(at, files) {
-    return (files || []).filter((f) => { try { const p = path.join(at.work, f), st = fs.lstatSync(p); if (!st.isFile() || st.size > 5e6) return false; const s = fs.readFileSync(p, 'latin1'); return /^<{7} /m.test(s) && /^>{7} /m.test(s); } catch (e) { return false; } });
+    return (files || []).filter((f) => { try { const p = path.join(at.work, f), st = fs.lstatSync(p); if (!st.isFile()) return false; const s = fs.readFileSync(p, 'latin1'); return /^<{7} /m.test(s) && /^>{7} /m.test(s); } catch (e) { return false; } });
   }
   // What the agent made and what came into Code since, together: in its copy, and (put: { by, name, about }) in Code as
   // a version. A clash stays in its copy, with nothing of it in Code. → { saved, came: files others changed, clash, sides, still, big }
@@ -425,7 +434,7 @@ class Projects {
     const still = this.marked(at, c.clash);
     if (still.length) return { still };
     const main = await this.settle(id, by), base = await this.sha(id, at.ref), tree = (x) => this.sha(id, x + '^{tree}');
-    const big = await this.gather(id, at);
+    const { big, inner } = await this.gather(id, at);
     const mine = (await this.git(id, ['write-tree'], undefined, at)).trim(), was = await tree(base), now = await tree(main);
     let both = mine, clash = [];
     if (mine === was) both = now;
@@ -438,18 +447,22 @@ class Projects {
     }
     const came = (await this.git(id, ['diff', '--name-only', '--no-renames', '-z', mine, both])).split('\0').filter(Boolean);
     const saved = !!put && !clash.length && both !== now;
-    if (saved) { await this.turn(id, null, now, both); await this.commit(id, put.by, put.name, put.about, both, main); }
-    await this.turn(id, at, mine, both);
+    if (saved) { this.tell(c, [await this.turn(id, null, now, both)]); await this.commit(id, put.by, put.name, put.about, both, main); }
+    this.tell(c, [await this.turn(id, at, mine, both)]);
     await this.git(id, ['update-ref', at.ref, saved ? 'HEAD' : main]);
     c.clash = clash.length ? clash : undefined;
     const told = c.held;
     c.held = undefined;
+    const fresh = inner.filter((f) => !fs.existsSync(path.join(this.code(id), f))); // (one Code has too was there before)
+    c.inner = fresh.length ? fresh : undefined;
     if (!clash.length) c.tries = 0;
     this.save_();
-    if (told) this.o.changed(id, 'versions');
-    if (!clash.length) return { saved, came, big };
-    const lines = this.marked(at, clash), whole = clash.filter((f) => !lines.includes(f)), had = new Set((await this.git(id, ['ls-tree', '-r', '-z', '--name-only', mine])).split('\0'));
-    return { clash: lines, kept: whole.filter((f) => had.has(f)), back: whole.filter((f) => !had.has(f)), came: came.filter((f) => !clash.includes(f)), big };
+    if (told || c.inner) this.o.changed(id, 'versions');
+    if (!clash.length) return { saved, came, big, inner };
+    const lines = this.marked(at, clash), whole = clash.filter((f) => !lines.includes(f)), has = async (x) => new Set((await this.git(id, ['ls-tree', '-r', '-z', '--name-only', x])).split('\0'));
+    const [own, theirs, before] = [await has(mine), await has(now), await has(was)];
+    return { clash: lines, kept: whole.filter((f) => own.has(f) && theirs.has(f)), stays: whole.filter((f) => own.has(f) && !theirs.has(f)),
+      back: whole.filter((f) => !own.has(f) && before.has(f)), moved: whole.filter((f) => !own.has(f) && !before.has(f)), inner, came: came.filter((f) => !clash.includes(f)), big };
   }
   // A turn that was stopped or failed: what it has so far stays in its copy, and its next turn goes on with it.
   // why: said on the project's page, when there's anything.
@@ -465,8 +478,14 @@ class Projects {
       this.save_(); this.o.changed(id, 'versions');
     });
   }
-  // tasks: those on it now.
-  held(id, tasks) { const all = this.copies(id); return tasks.map((t) => (all[t] || {}).held).filter(Boolean).join(' '); }
+  // tasks: those on it now. One that left (off the project, archived) is still said: its work is only in its copy.
+  held(id, tasks) {
+    return Object.entries(this.copies(id)).flatMap(([t, c]) => [c.held && (tasks.includes(t) ? c.held : `One that left had more, in the project’s folder Copies/${c.dir}.`),
+      c.inner && `${c.inner.slice(0, 3).join(', ')} in Copies/${c.dir} ${c.inner.length === 1 ? 'is a git repository of its own' : 'are git repositories of their own'}.`]).filter(Boolean).join(' ');
+  }
+  // What its agent should hear of its copy, whenever it's next told something (news: takes it).
+  tell(c, l) { l = l.filter(Boolean); if (l.length) c.news = (c.news || []).concat(l).slice(-10); }
+  news(id, task) { const c = this.copies(id)[task], l = (c && c.news) || []; if (l.length) { delete c.news; this.save_(); } return l; }
   // Whether this Mac's git can join copies (merge-tree --write-tree came with 2.38); looked at once, as Pylon opens.
   async look() {
     try { const bin = GIT.own() || GIT.find((await this.o.env()).PATH), v = bin && /(\d+)\.(\d+)/.exec(await this.run(bin, ['--version'], null, {})); this.joins = !!v && (v[1] > 2 || (Number(v[1]) === 2 && Number(v[2]) >= 38)); } catch (e) { console.error('git:', e.message); }
