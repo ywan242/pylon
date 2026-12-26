@@ -92,3 +92,7 @@ isn't where it was (renamed or moved), nothing is made or saved in its place, an
 - Each agent its own copy of Code, joined by Pylon. Now two agents may change Code at once: they're
   told who else is at work, nothing more.
 - Finding files by what they mean.
+
+An agent checks what it listed with `pyl products play "<product>" "<steps>"`: opened as the button does, in a
+hidden window with a store of its own and no bridge to Pylon, that never leaves the product's address
+(`productPlay` in src/main.js, `playPage` in src/apps-main.js).

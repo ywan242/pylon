@@ -764,6 +764,11 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
                                              (My.app/Contents/MacOS/My)
       --live                                 (with --page or --run) Code as it is at any moment. Without
                                              it a copy is kept, so it opens as it is now while you go on
+  pyl products play "<product>" [--version "<name>"] "<steps>" [--new] [--width 960 --height 640]
+                                             open it as its button does, where the user doesn't see it, and
+                                             use it: check it so after each add. The steps are those of
+                                             pyl apps play (pyl apps help); it ends with a picture and what
+                                             the page printed. What it saves there isn't the user's
   pyl products main "<product>" "<version>"  which one its button opens
   pyl products order "<product>" …           which come first on the page
   pyl products remove "<product>" [--version "<name>"]
@@ -3675,11 +3680,11 @@ function makePylon(o) {
   async function productsCmd(argv, who, ctx) {
     const p = o.project && o.project.of(ctx), sub = argv[0] || 'list', M = o.project && o.project.products;
     if (!p) return NO_PROJECT;
-    const a = {}, said = [], takes = ['--version', '--what', '--about', '--url', '--page', '--run', '--in', '--button'];
+    const a = {}, said = [], takes = ['--version', '--what', '--about', '--url', '--page', '--run', '--in', '--button', '--width', '--height'];
     for (let i = 1; i < argv.length; i++) {
       const w = argv[i];
       if (takes.includes(w)) { if (argv[i + 1] === undefined) return { out: `${w} needs a value.`, code: 64 }; a[w.slice(2)] = argv[++i]; } else if (w === '--web') a.web = (argv[i + 1] || '').startsWith('/') ? argv[++i] : '/';
-      else if (w === '--live' || w === '--main') a[w.slice(2)] = true;
+      else if (w === '--live' || w === '--main' || w === '--new') a[w.slice(2)] = true;
       else if (w.startsWith('--') && w !== '--json') return { out: `No option ${w}: pyl products help.`, code: 64 };
       else if (w !== '--json') said.push(w);
     }
@@ -3695,6 +3700,10 @@ function makePylon(o) {
         return { out: `${v.name || x.name} is ${fresh ? 'on the project’s page' : 'renewed on the project’s page'}: ${v.word} ${v.kind === 'url' ? 'goes to' : 'opens'} ${openedBy(v)}.${v.dir && !v.live ? ` Its copy: ${v.dir}.` : ''}${x.versions.length > 1 && x.main === v.id ? ' It’s the main one.' : ''}`, code: 0 };
       }
       if (sub === 'main') { if (said.length !== 2) return { out: 'pyl products main "<product>" "<version>"', code: 64 }; const { x, v } = M.main(p, said[0], said[1]); return { out: `${x.name} opens ${v.name || 'its only version'} now.`, code: 0 }; }
+      if (sub === 'play' || sub === 'open') {
+        if (!said.length || said.length > 2) return { out: 'pyl products play "<product>" [--version "<name>"] "<steps>" (the steps are those of pyl apps play: pyl apps help)', code: 64 };
+        return await M.play(p, said[0], a.version, said[1] || '', { fresh: !!a.new, width: a.width, height: a.height }, ctx);
+      }
       if (sub === 'order') { if (!said.length) return { out: 'pyl products order "<product>" "<product>" …', code: 64 }; return { out: M.order(p, said).map((x) => x.name).join(', '), code: 0 }; }
       if (sub === 'remove' || sub === 'rm') { if (said.length !== 1) return { out: 'pyl products remove "<product>" [--version "<name>"]', code: 64 }; const { x, v } = await M.remove(p, said[0], a.version); return { out: `${v ? `${v.name} of ${x.name}` : x.name} is off the page.`, code: 0 }; }
     } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }

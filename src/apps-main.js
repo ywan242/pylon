@@ -349,6 +349,14 @@ function setupApps(M) {
       if (left) playing.set(key, left); else { playing.delete(key); await pause(plays.get(key), true); }
     }
   }
+  // A page that's no app (what a project makes, src/products.js), used the same way. It stays at its own
+  // address: from there it could show the agent a page that isn't its to read.
+  async function playPage(ws, name, url, steps, o, ctx) {
+    const width = Math.max(320, Math.min(1920, Number(o.width) || 960)), height = Math.max(320, Math.min(1200, Number(o.height) || 640));
+    const r = await play(ws, name, steps, { width, height, fresh: o.fresh, url, page: o.page }, ctx);
+    return playedOut(r, o.title, width, height);
+  }
+  const playedOut = (r, name, width, height) => ({ out: `${r.started ? `Opened ${name} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${[r.shots.length ? `${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.` : '', (r.said || []).join('\n')].filter(Boolean).join('\n\n')}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 });
   const playing = new Map(); // the calls at work on each
   // (A page that hangs never answers: not waited for.)
   const pause = (p, v) => p && !p.w.isDestroyed() && Promise.race([p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
@@ -383,8 +391,14 @@ function setupApps(M) {
     if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
-      const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'page-preload.js') } }));
+      const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { partition: ownSession(ws, (ctx && ctx.task) || 'me'), sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(o.url ? {} : { preload: path.join(__dirname, 'page-preload.js') }) } }));
       p = { w, logs: [], width: o.width };
+      if (o.url) {
+        const at = (u) => { try { const x = new URL(u); return x.protocol + '//' + x.host.replace(/^(127\.0\.0\.1|\[::1\])/, 'localhost'); } catch (e) { return ''; } }, own = at(o.url);
+        const stay = (e) => { if (e.isMainFrame === false || at(e.url) === own) return; e.preventDefault(); p.logs.push(`note: it went to ${String(e.url).slice(0, 200)}, which isn’t part of it: not opened here`); };
+        w.webContents.on('will-navigate', stay); w.webContents.on('will-redirect', stay);
+        if (o.page) o.page(w);
+      }
       w.webContents.on('console-message', (e, level, message) => { if (level >= 1) p.logs.push(`${level >= 3 ? 'error' : level === 2 ? 'warning' : 'log'}: ${String(message).slice(0, 300)}`); });
       w.webContents.on('render-process-gone', () => p.logs.push('error: the page crashed'));
       plays.set(key, p);
@@ -396,7 +410,7 @@ function setupApps(M) {
       // Loaded again when the graphics process ended meanwhile: it may have got no WebGPU.
       for (let i = 0; i < 3; i++) {
         const at = Date.now();
-        await w.loadURL(urlOf(cmd));
+        await w.loadURL(o.url || urlOf(cmd));
         await new Promise((r) => setTimeout(r, 900));
         if (!(await gpu.endedSince(at))) break;
         p.logs = ['note: the graphics process was started again as this page opened, so Pylon loaded the page again'];
@@ -784,7 +798,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       const width = Math.max(320, Math.min(1920, Number(flag('width')) || 960)), height = Math.max(320, Math.min(1200, Number(flag('height')) || 640));
       const steps = argv.slice(2).filter((x, i, a) => !/^--/.test(x) && !/^--(width|height)$/.test(a[i - 1] || '')).join(' ');
       const r = await play(ws, cmd, steps, { width, height, fresh: argv.includes('--new') }, ctx);
-      return { out: `${r.started ? `Opened ${cmd} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${[r.shots.length ? `${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.` : '', (r.said || []).join('\n')].filter(Boolean).join('\n\n')}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 };
+      return playedOut(r, cmd, width, height);
     }
     if (sub === 'logs') {
       const l = (logs.get(`${ws}:${cmd}`) || []).slice(-Number(flag('n') || 80));
@@ -804,7 +818,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, playPage, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

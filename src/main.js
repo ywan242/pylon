@@ -4362,8 +4362,8 @@ const products = () => PRODUCTS || (PRODUCTS = new Products({
     const closed = [app.getPath('userData'), pylon.sshDir].concat(workspaces.folders().filter((d) => d !== workspaces.dir(p.ws)), there.filter((d) => d !== own)).map(KEEP.real);
     return { closed, noWrite: [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut()).map(KEEP.real) };
   },
-  // The tab it was opened in counts wherever it went meanwhile (a sign-in on another site).
-  shown: (it) => SCR.all().some((S) => S.tabs && S.tabs.all().some((t) => { if (it.tab === t.id) return true; try { const u = new URL(t.wc.getURL() || t.wanted); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && Number(u.port) === it.port; } catch (e) { return false; } })),
+  // The tab it was opened in counts wherever it went meanwhile (a sign-in on another site); an agent's try, while its page is open.
+  shown: (it) => [...(it.tries || [])].some((w) => !w.isDestroyed()) || SCR.all().some((S) => S.tabs && S.tabs.all().some((t) => { if (it.tab === t.id) return true; try { const u = new URL(t.wc.getURL() || t.wanted); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && Number(u.port) === it.port; } catch (e) { return false; } })),
   changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
 }));
 // Who mends one that doesn't start: who made it, or the first on the project.
@@ -4375,6 +4375,20 @@ async function productOpen(id, vid) {
   if (l && t) l.tab = t.id;
   if (was && r.fresh) t.wc.reload();
   return true;
+}
+// One on the list, opened by an agent where nobody looks, and used: pyl products play.
+const playedAt = new Map(); // task:version → when it opened it
+async function productPlay(p, name, version, steps, o, ctx) {
+  const M = products(), { x, v: one } = M.which(p.id, name, version), v = one || x.versions.find((y) => y.id === x.main), title = [x.name, v.name].filter(Boolean).join(', ');
+  if (v.kind === 'url') return { out: `${title} is online: look at it with pyl browse ${v.url}.`, code: 1 };
+  if (v.kind === 'run' && !v.web) return { out: `${title} has a window of its own, or none: it can’t be used from here.`, code: 1 };
+  const seen = M.seen.get(v.id), key = `${ctx.task}:${v.id}`; // (the user hasn't seen it by this)
+  let r;
+  try { r = await M.open(p.id, v.id); } catch (e) { return { out: `${title} didn’t start: ${e.message}${e.log ? `\n${e.log}` : ''}`, code: 1 }; } finally { if (seen === undefined) M.seen.delete(v.id); else M.seen.set(v.id, seen); }
+  if (!r.url) return { out: `${title} is starting for someone else. Try again in a moment.`, code: 1 };
+  const l = M.live.get(v.id), fresh = o.fresh || v.at > (playedAt.get(key) || 0) || (v.kind === 'run' && r.fresh);
+  playedAt.set(key, Date.now());
+  return apps.playPage(p.ws, `product-${v.id}`, r.url, steps, { title, fresh, width: o.width, height: o.height, page: (w) => { if (l) (l.tries = l.tries || new Set()).add(w); } }, ctx);
 }
 function productFix(id, vid) {
   const it = products().find(vid), f = it && products().failed.get(vid), t = it && it.p.id === id && f && fixerOf(it.p, it.v);
@@ -4658,7 +4672,7 @@ const PROJECT_API = {
   same: (me, t) => sameProject(me, t),
   versions: (p) => projects().versions(p.id),
   products: { list: (p) => products().of(p.id).map((x) => Object.assign({}, x, { versions: products().sorted(x) })), failed: (vid) => products().failed.get(vid) || null,
-    add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), remove: (p, ...a) => products().remove(p.id, ...a), main: (p, ...a) => products().main(p.id, ...a), order: (p, l) => products().order(p.id, l) },
+    add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), play: productPlay, remove: (p, ...a) => products().remove(p.id, ...a), main: (p, ...a) => products().main(p.id, ...a), order: (p, l) => products().order(p.id, l) },
   name: (task, name, about) => projects().names.set(task, { name, about }),
   back: (p, to, ctx) => projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task),
   async create(name, who, ctx, ws) {
