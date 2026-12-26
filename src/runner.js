@@ -12,7 +12,8 @@ class Runner extends EventEmitter {
     if (this.busy) return;
     this.starting = true;
     this.stopped = false; this.goesOn = false;
-    try { await this.launch(prompt, opts || {}); } catch (e) { if (this.starting) this.fail(`It couldn’t start: ${e.message}`); else throw e; }
+    // ready: what has to be done before it starts (a copy of the project's code); what it says goes before the message.
+    try { const { ready, ...o } = opts || {}; if (ready) prompt = (await ready()) + prompt; await this.launch(prompt, o); } catch (e) { if (this.starting) this.fail(`It couldn’t start: ${e.message}`); else throw e; }
   }
   // It didn't start: said, and the turn is over.
   fail(text) {

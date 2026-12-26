@@ -4407,7 +4407,7 @@ function productFix(id, vid) {
 }
 function closedAll(shut) { return [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()); }
 // Read once as Pylon opens, so an agent's first turn is told what others changed.
-const versionsRead = () => { for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
+const versionsRead = () => { projects().look(); for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
 function projectOf(t) {
   const seen = new Set();
   while (t && t.parent && !seen.has(t.id)) { seen.add(t.id); const up = conns.task(t.parent); if (!up) break; t = up; }
@@ -4480,9 +4480,46 @@ function projectRestore(id) {
   pushState(); sendPages('ws', null);
   return true;
 }
-// Back to a version, for the user or an agent on it (me). Not while anyone else on it works.
+// With others on it, each agent works in a copy of Code of its own; one that has one keeps it.
+const hasCopy = (p, t) => t.kind === 'agent' && !!(projects().copies(p.id)[t.id] || (projects().joins && onProject(p).length > 1));
+// At work in Code itself: alone on the project, or in a turn that began when it was.
+const inCode = (p, t) => isBusy(t) && !projects().copyOf(p.id, t.id);
+const fileList = (l) => l.slice(0, 12).join(', ') + (l.length > 12 ? ` and ${l.length - 12} more` : '');
+// What a clash left in an agent's copy, and what to do about it.
+const clashText = (r, dir) => [r.still ? `Still marked: ${fileList(r.still)}. Put both sides together and take the marks (<<<<<<<, =======, >>>>>>>) out.` : '',
+  r.clash && r.clash.length ? `Another agent changed the same lines as you in ${fileList(r.clash)}. Your copy has both now, marked: yours between <<<<<<< and =======, theirs between ======= and >>>>>>>. Put them together so that what each was for still works.` : '',
+  r.kept && r.kept.length ? `Both changed ${fileList(r.kept)}, which can't be put together line by line: your copy has yours, the project's Code has theirs. Look at both and leave the right one in your copy.` : '',
+  r.back && r.back.length ? `You removed ${fileList(r.back)}, and another agent changed it meanwhile: it's back in your copy. Remove it again only if it's really not needed.` : '',
+  `Nothing of yours since your last save is in Code yet. Your copy: ${dir}. Try it, then: pyl changes save.`].filter(Boolean).join('\n');
+const clashed = (r) => !!(r && (r.still || (r.clash && r.clash.length + r.kept.length + r.back.length)));
+const directBy = (p, id) => (onProject(p).find((x) => x.id !== id && inCode(p, x)) || { name: '' }).name;
+// Before an agent's turn: its copy, up to date. → what it should know of it.
+async function copyReady(p, id) {
+  try {
+    const r = await projects().begin(p.id, id, directBy(p, id)), dir = projects().copyDir(p.id, id);
+    if (clashed(r)) return `[Pylon: ${clashText(r, dir)}]\n\n`;
+    return r.came && r.came.length ? `[Pylon: what others changed since is in your copy of Code too: ${fileList(r.came)}.]\n\n` : '';
+  } catch (e) {
+    console.error('A copy of', p.name, 'for', id, e.message);
+    return projects().copyOf(p.id, id) ? `[Pylon: your copy of Code couldn't be brought up to date (${e.message}). What you have there is as you left it.]\n\n` : `[Pylon: your copy of Code couldn't be made (${e.message}). Work in Code itself this turn: ${projects().code(p.id)}. Others may be at work in it.]\n\n`;
+  }
+}
+// After it: what it changed goes into Code. Not after one that was stopped or failed: that waits in its copy.
+// A clash goes back to it, twice at most; then the project's page says so.
+async function copySave(p, t) {
+  const id = t.id, name = taskName(t);
+  if (projects().copyOf(p.id, id) && t.status !== 'done') return projects().hold(p.id, id, `${name} was stopped before it was done. Its next turn goes on with them.`);
+  const r = await projects().save(p.id, { task: id, by: name, answer: t.answer || '', direct: directBy(p, id) });
+  if (!clashed(r)) return;
+  const c = projects().copyOf(p.id, id), now = conns.task(id);
+  c.tries = (c.tries || 0) + 1;
+  await projects().hold(p.id, id, `${name} and another agent changed the same lines, and ${name} ${c.tries > 2 ? 'hasn’t put them together. Ask it to' : 'is putting them together'}.`);
+  if (c.tries > 2 || !now || now.archived || (taskRunners.get(id) || {}).busy || (now.queue || []).length) return; // (its next turn hears of it: copyReady)
+  try { runTask(now, `[From Pylon, not the user] ${clashText(r, projects().copyDir(p.id, id))}\nThen finish with your answer as before.`, false, { text: 'Pylon: another agent changed the same lines. Putting them together.', by: 'pylon', fresh: true }); } catch (e) { /* busy: told as its next turn begins */ }
+}
+// Back to a version, for the user or an agent on it (me). Not while anyone else works in Code itself.
 function projectBack(p, to, by, me) {
-  const free = () => { const busy = onProject(p).find((x) => x.id !== me && isBusy(x)); if (busy) throw new Error(`${busy.name} is working. Go back once it’s done.`); };
+  const free = () => { const busy = onProject(p).find((x) => x.id !== me && inCode(p, x)); if (busy) throw new Error(`${busy.name} is working. Go back once it’s done.`); };
   free();
   return projects().back(p.id, to, by, free);
 }
@@ -4490,10 +4527,10 @@ function projectBack(p, to, by, me) {
 async function projectView(id, rel) {
   const p = projects().get(String(id || ''));
   if (!p || p.archived) return null;
-  const mine = onProject(p), busy = mine.find(isBusy);
+  const mine = onProject(p), busy = mine.find((x) => inCode(p, x));
   return Object.assign({ id: p.id, name: p.name, busy: busy ? busy.name : '' }, projects().list(p.id, String(rel || '')), {
     products: products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
-    versions: await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || '',
+    versions: await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
     agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
@@ -4515,13 +4552,19 @@ function projectSystem(t) {
   const p = projectOf(t);
   if (!p) return '';
   if (projects().missing(p.id)) return `You work on the project “${p.name}”, but its folder isn’t where it was (${projects().dir(p.id)}): renamed or moved, perhaps by the user. Say so to them and don’t make it anew: once it’s back there with its name, all is as before.`;
-  const at = projects().dir(p.id), mine = projects().tools(p.id), with_ = onProject(p).filter((x) => x.id !== t.id);
+  const at = projects().dir(p.id), copy = hasCopy(p, t) ? projects().copyFor(p.id, t.id, t.name) : '', mine = projects().tools(p.id), with_ = onProject(p).filter((x) => x.id !== t.id);
   return [`You work on the project “${p.name}”${with_.length ? `, with ${with_.map((x) => x.name).join(', ')}` : ''}. Its folder is ${at}, shared by everyone on it:`,
     '- Resources: what the user gave the project. Look there first, before you decide or make something: pyl files lists it, then the files the whole workspace shares. When both have one of a kind (a logo, a price list), the project\'s is the one to use.',
-    '- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder. Another agent may be at work in it: change only what your job needs, read a file again right before you edit it, and don\'t undo what others did.',
+    ...(copy ? [`- Code: what's being made. You work in a copy of it that is only yours: ${copy}. Edit, build and test there, never in Code itself; scripts or notes of yours that name the Code folder should name your copy. The others work in theirs at the same time: nobody waits for another, no file belongs to one agent, and what your job needs in any file you change yourself. When something works, and before you say it's done: pyl changes save "<what changed, a few plain words>" --about "<one sentence>". That puts it in Code for everyone and brings in what the others saved; when that touched your part, try yours again. Save each part as it works, not all at the end. What's left when your turn ends, Pylon saves by itself.`,
+      '- What isn\'t saved with the changes (node_modules, builds that .gitignore names, .env files, files over 50 MB) stays in your copy. Where Code itself needs it (a --live product, say), save first, then make it there (npm install, the build). A git repository of the project\'s own (Code/.git, to push to GitHub) is only in Code: commit and push from there, after you saved.',
+      '- Whoever leads gives out the parts at the same time, not one after another, and says how they fit together (names, shapes of data) so each can go on alone. Servers and test apps: a port and a name of your own.'] : ['- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder.']),
     `- Tools: what the work is done with, each in a folder of its own (make it when you need it; it isn't saved with the changes). Tools/Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it, one example that works, its version, licenses and traps: read the part before you use one, and write it when you add one, for the others here and for later projects.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''} Whoever leads thinks of the tools before giving out the work.`,
     `- What the user opens: the project's page lists what it makes (a website, an app, a game, a tool), each with a button. Keep that list yourself, as soon as there's something to look at: pyl products add (pyl products help). Put the best version first (--main); the one you're still working on can be there too, --live. Few words, the user's own; no more than they need.${products().of(p.id).length ? '' : ' Nothing is on it yet.'}`,
-    'After each turn of yours that changed Code, Pylon saves the change by itself, so the user can go back to it. Before such a turn ends, name it for them: pyl changes name "<what changed, a few plain words>" --about "<one sentence>". A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t saved.'].join('\n');
+    // From how the first game here was made: the look was turned down once it was built, faults reached the user as "finished", and cards asked what agents could settle.
+    '- The result first: when how it looks or feels matters (a game, a site, an app) and the user hasn\'t shown or said it, whoever leads agrees on it before anything is built: two or three pictures of the finished thing, as good as the best of its kind, on one card (pyl ask, a picture with each answer). The picked one goes in Resources and is what everything is held against. Then one small piece, finished at that level, before the rest. No rough stand-ins shown as the thing itself.',
+    '- Before the user hears that it\'s done: someone who didn\'t make it (another agent here, else a subagent that starts fresh) uses the real thing from start to end as the user would, looks at it from many places beside the picked picture, and tries to break it. What they find is fixed first, then looked at again. Tests that pass aren\'t this. Tell the user what was checked and what wasn\'t.',
+    '- Ask the user only what only they can answer: a choice of taste between real alternatives, money, an account, a change to what they approved. A fault you can see is yours to fix, without asking. They can open the newest version on the project\'s page any time, so keep it there.',
+    (copy ? 'Each save is a change on the project\'s page the user can go back to.' : 'After each turn of yours that changed Code, Pylon saves the change by itself, so the user can go back to it. Name it for them before it ends: pyl changes save "<what changed, a few plain words>" --about "<one sentence>".') + ' A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t saved.'].join('\n');
 }
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
 const agentTeam = (id) => { const out = []; const walk = (p) => { for (const t of conns.tasks) if (t.kind === 'agent' && t.parent === p && !out.includes(t)) { out.push(t); walk(t.id); } }; walk(id); return out; };
@@ -4679,8 +4722,18 @@ const PROJECT_API = {
   versions: (p) => projects().versions(p.id),
   products: { list: (p) => products().of(p.id).map((x) => Object.assign({}, x, { versions: products().sorted(x) })), failed: (vid) => products().failed.get(vid) || null,
     add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), play: productPlay, remove: (p, ...a) => products().remove(p.id, ...a), main: (p, ...a) => products().main(p.id, ...a), order: (p, l) => products().order(p.id, l) },
-  name: (task, name, about) => projects().names.set(task, { name, about }),
-  back: (p, to, ctx) => projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task),
+  async save(p, name, about, ctx) {
+    const t = conns.task(ctx.task);
+    projects().names.set(t.id, { name, about });
+    const r = await projects().save(p.id, { task: t.id, by: taskName(t), direct: directBy(p, t.id) }), dir = projects().copyDir(p.id, t.id);
+    if (clashed(r)) return { out: clashText(r, dir), code: 1 };
+    const more = [r.came && r.came.length ? `Others changed these meanwhile, and they're in your copy now: ${fileList(r.came)}. If they touch your part, try it again.` : '', r.big && r.big.length ? `Not saved, over 50 MB: ${fileList(r.big)}.` : ''].filter(Boolean);
+    return { out: [r.saved ? 'Saved: it’s in Code, for everyone.' : 'Nothing of yours to save: Code has it all.', ...more].join('\n'), code: 0 };
+  },
+  async back(p, to, ctx) {
+    const r = await projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task), b = await projects().begin(p.id, ctx.task);
+    return Object.assign(r, { more: clashed(b) ? clashText(b, projects().copyDir(p.id, ctx.task)) : '' });
+  },
   async create(name, who, ctx, ws) {
     const w = ws ? wsByName(ws) : workspaces.of(wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
@@ -6394,7 +6447,7 @@ function codeNote(p, t, whole) {
   const l = whole ? [] : (projects().seen.get(p.id) || []).filter((v) => v.at > t.filesAt && v.by !== t.name).slice(0, 8);
   const now = onProject(p).filter((x) => x.id !== t.id && isBusy(x));
   const say = (x) => String(x).replace(/[\s\u0000-\u001f]+/g, ' ').slice(0, 90);
-  const out = [l.length ? `${p.name}'s Code changed since your last turn: ${l.map((v) => `“${say(v.name)}” (${say(v.by)})`).join(', ')}. Read what you change again first.` : '', now.length ? `At work on ${p.name} now too: ${now.map((x) => x.name).join(', ')}.` : ''].filter(Boolean).join(' ');
+  const out = [l.length ? `${p.name}'s Code changed since your last turn: ${l.map((v) => `“${say(v.name)}” (${say(v.by)})`).join(', ')}. ${hasCopy(p, t) ? 'Your copy has it too.' : 'Read what you change again first.'}` : '', now.length ? `At work on ${p.name} now too: ${now.map((x) => x.name).join(', ')}.` : ''].filter(Boolean).join(' ');
   return out ? `[Pylon: ${out}]\n\n` : '';
 }
 function filesTold(id) { if (filesAt.has(id)) { conns.updateTask(id, { filesAt: filesAt.get(id) }); filesAt.delete(id); } }
@@ -6448,7 +6501,8 @@ function runTaskNow(task, text, first, shown) {
   text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + wordsNote(now) + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
-  r.run(taskPrompt(task, text, first), fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] });
+  const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && projectOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
+  r.run(taskPrompt(task, text, first), Object.assign(ready, fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] }));
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
@@ -6729,7 +6783,7 @@ function wireTask(id, r) {
       // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again (told once).
       if (now && !sendNowAt.has(id) && !now.planTold && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // On a project: what it changed in Code is a version.
-      { const p = now && now.kind === 'agent' && projectOf(now); if (p) projects().save(p.id, { task: id, by: taskName(now), answer: now.answer || '' }).catch((e) => console.error('A version of', p.name, e.message)); }
+      { const p = now && now.kind === 'agent' && projectOf(now); if (p) copySave(p, now).catch((e) => console.error('A version of', p.name, e.message)); }
       // What its memory says now, it wrote or saw this turn: not told it again as a change.
       if (now) sysSeen(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.

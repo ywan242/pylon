@@ -9,6 +9,7 @@ no conversation and nothing answers in its name. The user talks to agents, as ev
 - `Resources/`: what the user and the agents keep for it: briefs, logos, texts, prices.
 - `Code/`: what they're building. Pylon saves the change when an agent's turn changed it.
 - `Versions/`: the copies behind what the user opens (Products, below), made by Pylon.
+- `Copies/`: a copy of Code for each agent, when there are two or more (below).
 - `Tools/`: what the work is done with, made by the agents when they need it. Each tool has a folder of its own;
   `Tools.md` has a part for each ("## Anny: bodies for people", how to run it, licenses, traps). Not saved with the changes.
 
@@ -70,8 +71,7 @@ Not yet: programs without a window (a command-line tool).
 ## Changes
 
 In the code they're still called versions (src/projects.js). `pyl changes`, and the project's page. Each says who made it and what for (the first words of the
-answer). Going back saves what's there first and adds a change. It waits until nobody else is working on
-the project. Git does it (src/git.js: the Mac's, or the one in Pylon).
+answer). Going back saves what's there first and adds a change. It waits only for one that works in Code itself. Git does it (src/git.js: the Mac's, or the one in Pylon).
 
 Left out: what may hold a key (.env and the like), what .gitignore names, files over 50 MB,
 those that can't be read. Where going back would write over or remove one, it's moved to the project's
@@ -79,6 +79,23 @@ those that can't be read. Where going back would write over or remove one, it's 
 
 When a save fails, the project's page says why, and the next turn tries again. When the project's folder
 isn't where it was (renamed or moved), nothing is made or saved in its place, and the page says so.
+
+## Several agents at once
+
+With one agent on the project, it works in Code itself. With two or more, each works in a copy of its own,
+`Copies/<agent>/`, all at the same time (an agent that has one keeps it). The copy is cloned by the disk (`cp -c`):
+made at once, taking room only for what changes, with what's installed in it. Not `Code/.git`.
+
+- As a turn begins (`begin`), what others saved comes into its copy; it's told which files.
+- `pyl changes save "<what>"`, and the end of a turn that finished, join its work into Code as one change (`join`).
+  A turn that was stopped or failed leaves it in the copy (`hold`), said on the project's page.
+- Joining is git's three-way merge (`merge-tree`) of its copy, Code, and Code as the copy last had it
+  (`refs/copies/<task>`); each copy has a list of its own (`versions/<id>.git/copies/<task>.index`). Code is never half joined.
+- The same lines changed by two: nothing goes into Code. The later one's copy has both, marked, and it puts them
+  together; at the end of a turn Pylon asks it to, twice at most, then the project's page says so.
+- What no change keeps (below) isn't joined: it stays in the copy.
+
+It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code as one.
 
 ## On screen
 
@@ -89,8 +106,6 @@ isn't where it was (renamed or moved), nothing is made or saved in its place, an
 
 ## Not yet
 
-- Each agent its own copy of Code, joined by Pylon. Now two agents may change Code at once: they're
-  told who else is at work, nothing more.
 - Finding files by what they mean.
 
 An agent checks what it listed with `pyl products play "<product>" "<steps>"`: opened as the button does, in a

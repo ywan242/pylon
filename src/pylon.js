@@ -734,10 +734,12 @@ makes, for the user to open: pyl products help.
                                              An agent for it: pyl agents new "<name>" --project "<project>" …
 
 On a project, pyl files has its Resources first, then the files the workspace shares (pyl files help).
-Its changes, one after each turn that changed Code:
+With others on the project, each agent works in a copy of Code of its own, all at the same time.
+Its changes, one each time an agent saves, and when a turn that changed something ends:
   pyl changes [list] [--json]                newest first, with who made each
-  pyl changes name "<what changed>" [--about "<one sentence>"]
-                                             names the one this turn makes, in plain words
+  pyl changes save "<what changed>" [--about "<one sentence>"]
+                                             puts your work in Code for everyone, under that name in plain
+                                             words, and brings what the others saved into your copy
   pyl changes back <id>                      Code as it was then, when the user asks for it; what's there
                                              now is saved too`,
 
@@ -3714,11 +3716,10 @@ function makePylon(o) {
     const p = o.project && o.project.of(ctx), sub = argv[0] || 'list';
     if (!p) return NO_PROJECT;
     try {
-      if (sub === 'name') {
+      if (sub === 'save' || sub === 'name' || sub === 'join') {
         const about = valueOf(argv, '--about') || '', name = argv.slice(1).filter((a, i, l) => a !== '--about' && l[i - 1] !== '--about').join(' ').trim();
-        if (!name) return { out: 'pyl changes name "<what changed>" [--about "<one sentence>"]', code: 64 };
-        o.project.name(ctx.task, name, about);
-        return { out: 'When this turn ends, what it changed in Code is saved under that name.', code: 0 };
+        if (!name) return { out: 'pyl changes save "<what changed>" [--about "<one sentence>"]', code: 64 };
+        return await o.project.save(p, name, about, ctx);
       }
       const l = await o.project.versions(p);
       if (sub === 'list' || sub === 'ls') {
@@ -3729,7 +3730,7 @@ function makePylon(o) {
         const v = argv[1] && l.filter((x) => x.id.startsWith(argv[1]));
         if (!v || v.length !== 1 || argv[1].length < 4) return { out: 'Say which, by its id: pyl changes back <id> (pyl changes lists them).', code: 64 };
         const r = await o.project.back(p, v[0].id, ctx);
-        return { out: `Code is as it was in “${v[0].name}”. What was there before is saved too.${r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved was' : `${r.aside} files that weren’t saved were`} in the way: now in the project’s “Set aside” folder.` : ''}`, code: 0 };
+        return { out: `Code is as it was in “${v[0].name}”. What was there before is saved too.${r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved was' : `${r.aside} files that weren’t saved were`} in the way: now in the project’s “Set aside” folder.` : ''}${r.more ? `\n${r.more}` : ''}`, code: 0 };
       }
     } catch (e) { return { out: e.message, code: 1 }; }
     return { out: AREA_HELP.projects, code: 64 };

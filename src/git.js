@@ -27,4 +27,6 @@ const withGit = (PATH) => (onMac(PATH) || !hasOwn() ? PATH : `${OWN}:${PATH}`);
 // stand-in: that one looks it up each time and keeps what it found in a temporary file, closed to git's sandbox.
 const real = (f) => (f !== '/usr/bin/git' ? f : TOOLS.concat(linked()).find(there) || f);
 const find = (PATH) => real(onMac(PATH)) || (hasOwn() ? path.join(OWN, 'git') : '');
-module.exports = { find, withGit, onMac, OWN };
+// The one in Pylon, where there's one: new enough to join copies of a project (merge-tree, git 2.38), which the Mac's may not be.
+const own = () => (hasOwn() ? path.join(OWN, 'git') : '');
+module.exports = { find, own, withGit, onMac, OWN };

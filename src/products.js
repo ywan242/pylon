@@ -63,16 +63,21 @@ class Products {
 
   /* ---------- What the agents say ---------- */
   // A folder or file of Code, by its path: a plain one, inside.
-  place(id, said, cwd) {
-    const code = this.P.code(id), s = String(said || '').replace(/^Code(?=\/|$)/, '.');
+  // by: who says so; one with a copy of Code of its own means what's in it. live: the same place in Code itself.
+  place(id, said, cwd, by, live) {
+    const main = this.P.code(id), code = by && this.P.copyOf(id, by) ? this.P.copyDir(id, by) : main, s = String(said || '').replace(/^Code(?=\/|$)/, '.');
     const l = path.isAbsolute(s) ? [s] : [path.join(code, s)].concat(cwd ? [path.resolve(cwd, String(said))] : []);
-    const at = l.find((f) => KEEP.within(KEEP.real(f), KEEP.real(code)) && fs.existsSync(f));
+    let at = l.find((f) => [code, main].some((d) => KEEP.within(KEEP.real(f), KEEP.real(d))) && fs.existsSync(f));
+    if (at && live && code !== main && KEEP.within(KEEP.real(at), KEEP.real(code))) {
+      at = path.join(main, path.relative(KEEP.real(code), KEEP.real(at)));
+      if (!fs.existsSync(at)) throw bad(`--live opens Code itself, and ${said} isn’t there yet. Save your work (pyl changes save), then make it there: ${main}`);
+    }
     if (!at) throw bad(`There’s no ${said} in the project’s Code folder. What the user opens is there: ${code}`);
     const st = fs.lstatSync(at), dir = st.isDirectory() ? at : path.dirname(at);
     if (st.isSymbolicLink() || !this.P.plain(id, dir)) throw bad(`${said} is a link, or in one. Give the real folder in Code.`);
     return { at, dir, file: st.isDirectory() ? '' : path.basename(at) };
   }
-  how(id, a, cwd) {
+  how(id, a, cwd, by) {
     const n = [a.url, a.page, a.run].filter((x) => x !== undefined).length;
     if (!n) return null;
     if (n > 1) throw bad('One way to open it: --url, --page or --run.');
@@ -84,14 +89,14 @@ class Products {
       return { kind: 'url', url: u.href };
     }
     if (a.page !== undefined) {
-      const x = this.place(id, a.page, cwd), file = x.file || 'index.html';
+      const x = this.place(id, a.page, cwd, by, a.live), file = x.file || 'index.html';
       if (!/\.html?$/i.test(file)) throw bad('--page takes a folder with an index.html, or an .html file.');
       if (!fs.existsSync(path.join(x.dir, file))) throw bad(`There’s no index.html in ${a.page}. A site that’s built first: give the folder it’s built into.`);
       return { kind: 'page', from: x.dir, file };
     }
     const run = String(a.run).trim();
     if (!run || run.length > 1000 || /[\p{Cc}]/u.test(run)) throw bad('--run takes one line. Something longer goes in a script in Code.');
-    return { kind: 'run', run, from: this.place(id, a.in || '.', cwd).dir, web: a.web || '' };
+    return { kind: 'run', run, from: this.place(id, a.in || '.', cwd, by, a.live).dir, web: a.web || '' };
   }
   add(...a) { return this.inLine(a[0], () => this.adding(...a)); }
   async adding(id, by, a, cwd) {
@@ -99,7 +104,7 @@ class Products {
     const p = this.P.get(id), name = line(a.product, 60);
     if (!name) throw bad('Name the product: pyl products add "<product>" …');
     if (a.button !== undefined && !WORDS.includes(a.button)) throw bad(`--button is ${WORDS.join(', ')}.`);
-    const how = this.how(id, a, cwd), was = this.of(id).find((y) => same(y.name, name)), vname = line(a.version, 60);
+    const how = this.how(id, a, cwd, by), was = this.of(id).find((y) => same(y.name, name)), vname = line(a.version, 60);
     // Without --version: the only one there is, or the main one.
     const old = was && (vname ? was.versions.find((y) => same(y.name, vname)) : was.versions.find((y) => !y.name) || (how ? null : was.versions.find((y) => y.id === was.main)));
     if (!how && !(was && (old || !vname))) throw bad(`Say how ${vname || name} opens: --url, --page or --run (pyl products help).`);
