@@ -4146,7 +4146,7 @@ const TASK_SYSTEM = [
   'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
   'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
   'Tools: `pyl tools` lists what there is, here and in your projects. Rather than make by hand what a good tool does, install one: that\'s your decision, not the user\'s.',
-  'From the maker\'s own site, and free for this use, it and what it makes. Ask only when it costs money, needs an account, or limits what the user may do with the result.',
+  'From the maker\'s own site, and free for this use, it and what it makes. Ask only when it costs money (look up the price now, on the maker\'s site), needs an account, or limits what the user may do with the result.',
   'It goes in your project\'s Tools folder, or your own folder; a command for the whole Mac: `pyl tools install <command>`.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
