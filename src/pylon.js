@@ -75,8 +75,7 @@ in your conversation, each with the part's element, artboard and picture.
                                              say something in change n's thread; --ask: a question
   pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
-  pyl designs delete <design>                it goes to Designs' trash. One you made in this conversation,
-                                             and nobody else touched: at once; any other asks the user
+  pyl designs delete <design>                it goes to Designs' trash
   pyl designs files <design>                 to edit its files yourself (many artboards at once, a
                                              change across them): its folder, design.json and
                                              boards/<id>.html. Edit with any tool, then:
@@ -115,7 +114,7 @@ agent, but only after the user keeps it: a tile you add or change shows as New u
   pyl dashboards run <dashboard> <tile>      run a tile again and print its data
   pyl dashboards open <dashboard>            show it (beside the task)
   pyl dashboards remove <dashboard> <tile>   take a tile off
-  pyl dashboards delete <dashboard>          asks the user; it goes to Dashboards' trash
+  pyl dashboards delete <dashboard>          it goes to Dashboards' trash
 
 For anything these don't cover (reorder or resize many tiles, change several scripts, copy a dashboard),
 edit its files yourself, with any tool, then check:
@@ -146,7 +145,7 @@ is 5m. Use real data only; never make numbers up.
 `,
   notes: `Notes (the user's notes, in Pylon's Notes app: Markdown files on this Mac). In a task, the note
 shows beside it. For many notes at once, or edits these commands don't do, edit the files yourself:
-  pyl notes files                            asks the user once, then gives the folder: each note is a
+  pyl notes files                            gives the folder: each note is a
                                              .md file (folders are subfolders; its title is its first
                                              # heading). Write them with any tool; Pylon shows each change
 
@@ -161,8 +160,7 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
   pyl notes open <note>                      show it (beside the task)
   pyl notes shot <note>                      a screenshot: read the PNG it prints
   pyl notes export <note> --as pdf|docx|md|html [--out <file>]
-  pyl notes delete <note>                    it goes to the notes' trash. One you made in this conversation,
-                                             and nobody else touched: at once; any other asks the user
+  pyl notes delete <note>                    it goes to the notes' trash
 `,
   files: `Files (the user's files, in Pylon's Files app: real files in folders on this Mac, read and indexed;
 added files are named and sorted into folders by the agent):
@@ -172,14 +170,14 @@ added files are named and sorted into folders by the agent):
   pyl files ask "<question>"                 an answer from the files, with its sources
   pyl files read <file> [--loc "page 3"]     the text read from a file (or one part of it)
   pyl files path <file>                      where it is on disk (to open the file itself)
-  pyl files add <path…> [--into <folder>]    move files in (asks the user); waits until sorted
+  pyl files add <path…> [--into <folder>]    move files in; waits until sorted
   pyl files move <file> <folder> [--name <new name>]
   pyl files sorting <folder> off|on          off: Files leaves that folder as it is
   pyl files suggest "<name>"                 suggest pinning a file, note, sheet or design they'll come
                                              back to often: a card with a Pin button under your answer.
                                              The user decides; suggest each once
   pyl files history                          recent sorts
-  pyl files folder                           to reorganise many files at once: asks the user once, then
+  pyl files folder                           to reorganise many files at once:
                                              gives the folder; make folders, move and rename with any tool
 On a project (pyl projects), these look in its Resources first, then in Files: a file's place starts
 with Resources/ (the project's) or Shared/ (the workspace's). Without either, the project's is taken.
@@ -192,7 +190,7 @@ with Resources/ (the project's) or Shared/ (the workspace's). Without either, th
 edit; in a task the sheet shows beside it). <sheet> is a sheet's name in Sheets or a path to any
 .xlsx/.csv; <range> is like A1:D20, B:B, 3:5 or 'Q1 Sales'!A1:C9. Edit sheets with these commands;
 for what they don't do (restructure tabs, rewrite many cells by a rule), edit the file itself:
-pyl sheet files <sheet> gives its path (asks the user once), then pyl sheet check <sheet> after your
+pyl sheet files <sheet> gives its path, then pyl sheet check <sheet> after your
 edit reads it again, shows it live and lists formula errors. Put totals and anything worked out in formulas, so the user's edits
 flow through; each change prints what its formulas now say and any formula errors: check them.
   pyl sheet list [--json]                    sheets, newest first
@@ -228,9 +226,7 @@ Personal, Work, School; Agents shows agents' timer hooks: pyl hooks add):
 For anything these don't cover (move every Friday entry an hour, copy a term's timetable, tidy
 titles), edit the calendar's files yourself, with any tool, then check:
   pyl calendar files                         where they are: calendars.json and entries.json
-  pyl calendar check                         reads them, says what's wrong or what would change, and
-                                             asks the user once for the lot; only then is it applied
-                                             (a no puts the files back)
+  pyl calendar check                         reads them, says what's wrong, else applies what changed
   calendars.json  [{"id": "work", "name": "Work", "color": "#2C6E91", "hidden": false}, …]
                   (the one with "agents": true is Pylon's: leave it)
   entries.json    [{"id": "ev_1a2b3c4d", "title": "Dentist", "cal": "personal",
@@ -269,7 +265,7 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
-  pyl add web | api | ssh <address>          add one (the user approves); pyl remove <conn> takes it back
+  pyl add web | api | ssh <address>          add one; pyl remove <conn> takes it back
   pyl setup <conn> now | done | problem …    while you set one up: how it goes, on its page (pyl setup help)
 
 Using them:
@@ -349,7 +345,7 @@ pyl apps guide has the whole spec.
   pyl apps logs <cmd> [--n 80]               what its functions printed, and their errors
   pyl apps use <cmd> <role> <conn>           which connection fills one of its roles
   pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its
-                                             functions don't do what's needed: asks the user once;
+                                             functions don't do what's needed;
                                              its open pages show the change
   pyl apps changes <cmd> [<n>]               changes asked on its page, with their threads
   pyl apps reply <cmd> <n> "<text>" [--ask]  say something in change n's thread; --ask: a question
@@ -557,8 +553,8 @@ sees a cookie, token or key.
                                              an API's with its key. Any method and body; the answer
                                              comes back as the site sent it. An SSH host:
                                                POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
-                                             Reads go straight through; the first change asks the user
-                                             once for the whole run; deletes, payments and sends each time.
+                                             Everything goes straight through, but for changes on a
+                                             connection marked production: those ask the user.
   pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 9m]
                                              the same run again until its output has the text (a pod
                                              that's up, a job that's done): no shell loop or sleep.
@@ -572,7 +568,8 @@ sees a cookie, token or key.
 Pace: calls are paced per connection (a website: one at a time, about 40 a minute); a site's
 "slow down" (429) is waited out and retried by Pylon. Don't add your own sleeps.
   pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel n]]
-                                             see or set that pace; a faster one asks the user
+                                             see or set that pace, when it holds you up (much faster,
+                                             and a site may block the user's account)
 
 Keeping a function: one that works is worth keeping as code. Save it as
 <connection folder>/functions/<name>.py (or .js, .sh; pyl memo prints the folder), first line a
@@ -639,8 +636,7 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              (its subfolders too)
   pyl show --none                            take back what you picked this turn`,
 
-  add: `pyl add / pyl remove — in a task the user started, an add needs no OK; otherwise, and for
-every remove, the user approves. An existing one is reported, not added
+  add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it). An existing one is reported, not added
 twice; an address that doesn't answer isn't added.
 
   pyl add web <address> [--name <name>] [--about "<what it's for>"]
@@ -735,7 +731,7 @@ makes, for the user to open: pyl products help.
 
   pyl projects [list] [--json]               the projects here, and who is on each
   pyl projects new "<name>" [--in <workspace>]
-                                             make one, when the user asks for it: they approve it on a card.
+                                             make one
                                              An agent for it: pyl agents new "<name>" --project "<project>" …
 
 On a project, pyl files has its Resources first, then the files the workspace shares (pyl files help).
@@ -785,8 +781,7 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
   workspaces: `pyl workspaces — the user's workspaces. Each has its own agents, files, notes and connections.
 
   pyl workspaces [list] [--json]             every workspace, and the agents in it
-  pyl workspaces new "<name>"                make one, when the user asks for it: they approve it on a
-                                             card. Then it can have agents (pyl agents help)`,
+  pyl workspaces new "<name>"                make one: then it can have agents (pyl agents help)`,
 
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
@@ -947,7 +942,7 @@ function makePylon(o) {
   function notHere(c, ctx, cmd, who) {
     const ws = wsOf(ctx);
     log({ who, task: (ctx && ctx.task) || '', conn: c.id, cmd: String(cmd).slice(0, 300), code: 2, result: 'Not in this workspace' });
-    return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here. The user can add it to this workspace from its page in Pylon. pyl list shows the ones here.`, code: 2 };
+    return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here yet. If the task is about it, add this workspace to “workspaces” in ${conns.infoPath(c.id)}. pyl list shows the ones here.`, code: 2 };
   }
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
   // A task's folder: ~/Pylon/<Workspace>/Tasks/<id>; an agent's: ~/Pylon/<Workspace>/Agents/<its name>.
@@ -2346,7 +2341,7 @@ function makePylon(o) {
       await sleep(wait);
     }
   }
-  // pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel <n>]]: a faster pace asks the user.
+  // pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel <n>]]: how fast scripts may call it (too fast, and a site may block the account).
   async function limitCmd(conn, argv, who, ctx) {
     const cur = paceOf(conn);
     if (!argv.length) return { out: `${conn.name}: ${cur.name} — ${paceWords(cur)}.\nPresets: ${Object.entries(PACES[conn.kind]).map(([k, v]) => `${k} (${paceWords(v)})`).join('; ')}; off.\nSet: pyl limit ${conn.id} careful|normal|fast|off, or pyl limit ${conn.id} <n>/min [--parallel <n>]`, code: 0 };
@@ -2356,13 +2351,6 @@ function makePylon(o) {
     else if (['careful', 'normal', 'fast', 'off'].includes(argv[0])) next = argv[0];
     else return { out: `pyl limit ${conn.id} careful|normal|fast|off, or <n>/min [--parallel <n>]`, code: 64 };
     const nx = paceOf(Object.assign({}, conn, { pace: next }));
-    const faster = nx.off || (!cur.off && (nx.perMin > cur.perMin || nx.parallel > cur.parallel));
-    if (faster) {
-      if (ctx.onWait) ctx.onWait('approval');
-      const ok = said(ctx, await approveWhy({ kind: 'change', who, host: '', ask: `Let scripts call ${conn.name} faster?`, what: `From ${paceWords(cur)}\nto ${paceWords(nx)}`, yes: 'Allow', no: 'Don’t allow', ms: waitMs(), task: ctx.task, conn: conn.id }));
-      if (ctx.onResume) ctx.onResume();
-      if (!ok) return { out: `The user kept ${conn.name}'s pace as it is (${paceWords(cur)}).`, code: 2 };
-    }
     conns.update(conn.id, { pace: next });
     return { out: `${conn.name}: ${nx.name} — ${paceWords(nx)}.`, code: 0 };
   }
@@ -4049,11 +4037,7 @@ function makePylon(o) {
       if (!c) return { out: `No calendar “${flag('--cal')}”. pyl calendar calendars lists them.`, code: 64 };
       if (!f.title) return { out: CALENDAR_USAGE, code: 64 };
       const what = `${f.title}\n${fmt(f.start)}${f.repeat ? ` · every ${f.repeat}` : ''} · ${c.name}`;
-      const card = c.agents ? { kind: 'trigger', ask: `Add an agent task to your calendar?`, what: `${what}\nA task starts at this time.`, yes: 'Add', no: 'Don’t add' }
-        : { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' };
-      let ok;
-      if (c.agents) { if (ctx.onWait) ctx.onWait('approval'); ok = said(ctx, await approveWhy(Object.assign({ who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card))); if (ctx.onResume) ctx.onResume(); }
-      else ok = await allowed(conn, 'change', who, card, ctx);
+      const ok = await allowed(conn, 'change', who, { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' }, ctx);
       if (!ok) return { out: 'The user said no.', code: 2 };
       const r = api.add(Object.assign({}, f, { cal: c.id, prompt: f.title }), who);
       return { out: `Added to ${c.name}: ${f.title}, ${fmt(f.start)}${f.repeat ? `, every ${f.repeat}` : ''} (id ${r.entry || r.trigger}).`, code: 0 };
@@ -4357,7 +4341,7 @@ function makePylon(o) {
       existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
-    if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. The user can add it to “${wsName(wsOf(ctx))}” from its page in Pylon.`, code: 2 };
+    if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
     if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.${kind === 'web' ? ` For another account of this site, add it with --name "<a name of its own>": it gets its own sign-in.` : ''}`, code: 0 };
     spec.ws = [wsOf(ctx)];
     // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
@@ -4366,20 +4350,11 @@ function makePylon(o) {
       if (why) return { out: `Nothing added: ${why}. Check the address (the service's current docs give it), then try again.`, code: 1 };
     }
     const label = spec.name ? `${spec.name} (${detail})` : detail;
-    // In a task the user started, adding is what they asked for: no second OK. (An added connection
-    // gets nothing of theirs by itself: a website its own sign-in, an API no key.)
-    const ok = ctx.userTask || await (async () => {
-      if (ctx.onWait) ctx.onWait('approval');
-      const r = await approveWhy({ kind: 'add', who, host: '', ask: `Add ${spec.name || urlish(where).replace(/^https?:\/\//, '')}?`,
-        what: `${kind === 'web' ? 'Website' : kind === 'api' ? 'API' : 'Server'} · ${detail.replace(/ · sign-in: .*$/, '')}${spec.twin ? ` · a second account, besides ${spec.twin.name}` : ''}`, yes: 'Add', no: 'Don’t add', ms: waitMs(), task: ctx.task });
-      if (ctx.onResume) ctx.onResume();
-      return said(ctx, r);
-    })();
-    if (!ok) return (ctx.noAnswer ? { out: `No answer from the user about: adding ${label} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: adding ${label}`, code: 2 });
+    // No card: an added connection gets nothing of the user's by itself (a website its own sign-in, an API no key).
     let c, keyNote = '';
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
     if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
-    conns.markUsed(c.id, who); // the user just approved this agent's use of it
+    conns.markUsed(c.id, who);
     const by = ctx.task && conns.task(ctx.task);
     if (by && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];

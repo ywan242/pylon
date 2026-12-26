@@ -2637,7 +2637,7 @@ function seenTask() {
 const WHY = {
   vault: 'The vault always asks',
   trigger: 'Triggers always ask',
-  agent: 'Making a workspace, or making or archiving an agent, always asks',
+  agent: 'It reaches another workspace, or puts away an agent of yours',
   add: 'Adding a connection always asks',
   remove: 'Removing a connection always asks',
   'vault-keep': 'The vault always asks',
@@ -4180,15 +4180,15 @@ const TASK_SYSTEM = [
   'answer to a question just goes in your reply.',
   'Every Pylon app keeps its data in files you may edit yourself, with any tool, when its commands don\'t fit the job (many changes at once,',
   'something no command does): `pyl notes files`, `pyl sheet files <sheet>`, `pyl files folder`, `pyl calendar files`, `pyl dashboards files <d>`,',
-  '`pyl designs files <d>`, `pyl apps files <app>` ask the user once and say where (each app\'s help gives the format); then, where there is one, run',
-  'its check (`pyl sheet|calendar|dashboards|designs check …`): it checks your edit, shows it, and has the user approve it where needed.',
+  '`pyl designs files <d>`, `pyl apps files <app>` say where (each app\'s help gives the format); then, where there is one, run',
+  'its check (`pyl sheet|calendar|dashboards|designs check …`): it checks your edit and applies it.',
   'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, an agent',
   'adds a hook of its own: `pyl hooks add "<when>" "<what to tell you>"` (pyl hooks help); it comes as a message in that agent\'s conversation.',
   'A connection sends events (new mail) once it has a watch: `pyl watch <conn> <function>`. Asked to keep going toward a goal: `pyl hooks',
-  'keep-going "<goal>"`. Only an agent has hooks: a task that isn\'t one hands the job to an agent (pyl agents). Never cron, launchd or a loop of your own.',
+  'keep-going "<goal>"`. Only an agent has hooks: a task that isn\'t one hands the job to an agent (pyl agents). Not cron or launchd: those run on unseen, also once the agent is gone.',
   'What takes long (a build, tests, a download, a training, pyl run, pyl apps play) can run in the background while you go on with other work; you',
-  'hear when it ends. Not a pyl command that may need the user (to sign in, to approve, pyl ask): it can wait for them a long time, so give it the',
-  'longest timeout the Bash tool allows (600000 ms), in the foreground, and start no other pyl command while it waits. If one',
+  'hear when it ends. A pyl command that needs the user (to sign in, to approve, pyl ask) waits for them, maybe for hours: give it the longest',
+  'timeout the Bash tool allows (600000 ms); with other work that doesn\'t hang on it, run it in the background too. If one',
   'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. One that says its card stays open is over: the user\'s answer comes to you as a message, so go on or finish. `pyl web … screenshot` saves an image',
   'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
   'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
@@ -4629,15 +4629,12 @@ function agentUnder(id, parent) {
   pushState();
   return true;
 }
-// Workspaces, for agents (pyl workspaces): the list, and a new one when the user says yes. What's
+// Workspaces, for agents (pyl workspaces): the list, and a new one (empty, so without a card). What's
 // shown stays: the user goes there when they like.
 const WORKSPACES = {
   list: () => workspaces.list().map((w) => ({ id: w.id, name: w.name, agents: agentsLive().filter((t) => wsOfTask(t) === w.id).map((t) => t.name) })),
   async create(name, who, ctx) {
     try { name = workspaces.fresh(name); } catch (e) { return { out: e.message, code: 64 }; }
-    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the workspace “${name}”?`, what: 'It starts empty, with its own agents, files, notes and connections.', yes: 'Make it', no: 'Not now' });
-    if (ok === 'none') return { out: 'No answer from the user about the new workspace (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
-    if (ok !== 'allow') return { out: 'The user said no to the new workspace.', code: 2 };
     let w;
     try { w = workspaces.add(name); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
     bundle(w.id);
@@ -4751,9 +4748,6 @@ const PROJECT_API = {
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
     let n = '';
     try { n = projects().fresh(name, w.id); } catch (e) { return { out: e.message, code: 64 }; }
-    const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the project “${n}”?`, what: `In ${w.name}. A place for its files and versions, and the agents working on it.`, yes: 'Make it', no: 'Not now' });
-    if (ok === 'none') return { out: 'No answer from the user about the project (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
-    if (ok !== 'allow') return { out: 'The user said no to the project.', code: 2 };
     try { const p = projectNew(w.id, n); return { out: `Made the project “${p.name}” in ${w.name}. An agent for it: pyl agents new "<name>"${ws ? ` --in "${w.name}"` : ''} --project "${p.name}" --about "…" --handover "…"`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
   },
 };
