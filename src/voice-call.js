@@ -16,7 +16,7 @@ const DESK = 45000; // a turn of the desk whose end never came
 const SILENT = 'Pylon has said it to the user itself. Your work is done: write nothing at all, not a word.';
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-const YES = /^((yes|yeah|yep|yup|sure|ok|okay|please|right|correct|exactly|definitely|absolutely|mm hmm|mhm|uh huh)( |$))+(please|do it|do that|go ahead|go for it|take it|let's hear( it| them)?|tell me|i do|i would)?$|^(go ahead|go on|do it|take it|let's hear( it| them)?|tell me|i'll take it|go for it)$/;
+const YES = /^((yes|yeah|yep|yup|sure|ok|okay|please|right|correct|exactly|definitely|absolutely|mm hmm|mhm|uh huh)( |$))+(please|do it|do that|go ahead|go for it|take it|let's hear( it| them)?|tell me|i do|i would)?$|^(go ahead|go on|do it|take it|let's hear( it| them)?|tell me|i'll take it|go for it|((yes|yeah|ok|okay|sure) )?(that )?(sounds good|works for me|works|good idea)( to me)?)$/;
 const NO = /^(no|nope|nah|not now|no thanks|no thank you|not yet|later|maybe later|skip( it)?|leave it|not right now)( thanks| thank you| please| not now| later)*$/;
 const LATER = /^(no )?(later|not now|maybe later|not yet|skip( it| that| this one)?|next( one)?|leave (it|that)( for later| open| for now)?|i'll (answer|do|decide)( it| that)? later|ask me later|not right now)( please)?$/;
 const PICK = /^(yes )?(i'?ll |i |let's |just )?((go|do) )?(with )?(your (pick|choice|advice|suggestion|recommendation)|you (pick|choose|decide)|whatever you (think|suggest|recommend|say|like)( is best)?|what you (suggest|recommend|said|say)|(as|like) you (suggest|recommend|said|say)|the one you('d| would)? (picked|pick|suggested|suggest|recommended|recommend|take)|the recommended( one)?)$/;
@@ -28,10 +28,17 @@ const LITTLE = new Set('the a an one please i i\'d i\'ll would like want go with
 // Said while thinking, or to be polite: no answer to anything.
 const FILL = /^((um+|uh+|uhm|erm?|hm+|well|so|hey|hello|oh|ah|let me (think|see)( about (it|that))?|let's see|give me a (second|moment|minute|sec)|(just )?(a|one|1) (second|moment|minute|sec)|hold on|hang on|wait|i don't know( yet)?|i'm not sure( yet)?|not sure( yet)?|i'm thinking|thinking|thanks|thank you|thanks a lot|cheers|great|cool|nice|please|ok|okay)( |$))+$/;
 // Heard, more than agreed: enough for a yes-or-no question and an offer, not to pick one of several.
-const NOD = /^((ok|okay|right|mm hmm|mhm|uh huh|sure)( |$))+$/;
+const NOD = /^((ok|okay|right|mm hmm|mhm|uh huh)( |$))+$/;
+const PRAISE = /^((great|cool|nice)( |$))+$/; // (an answer all the same, to a question in their own words)
+const HUM = /^((um+|uh+|hm+|well|ok|okay|i don't know|i'm not sure|not sure)( |$))+/;
+const picks = (t) => PICK.test(t) || PICK.test(t.replace(HUM, '').trim());
 // A job for someone, not one of a question's answers.
 const JOB = /^((and|also|ok|okay|please|then|oh|hey) )*(tell|ask|message|remind|call|let) \w+/;
-const PRESS = /^(yes |yeah |ok |okay |sure |please )*(book|pay|approve|allow|send|do|buy|accept|confirm|install|run|delete|post)\b.{0,30}$/;
+// Words that would press a card's button: "approve it", "book it", or what the card itself says ("send the invoice").
+const press = (t, line) => {
+  const w = t.split(' ').filter((x) => !LITTLE.has(x)), on = new Set(norm(line).split(' '));
+  return w.length > 0 && (w.every((x) => on.has(x)) || (w.length === 1 && /^(approve|allow|accept|confirm|book|pay|buy)$/.test(w[0])));
+};
 const few = (n) => FEW[n] || String(n);
 const low = (s) => (/^(I\b|[A-Z]{2}|[A-Z][a-z]*[A-Z])/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -49,7 +56,7 @@ function match(text, opts, had = -1) {
   if (!t || !n) return null;
   let i = labels.indexOf(t);
   if (i >= 0) return { i };
-  if (PICK.test(t)) return { i: 0 };
+  if (picks(t)) return { i: 0 };
   // "One.", "number two, please", "3".
   const no = t.match(/^(?:(?:number|option|answer|i'd|i'll|go|with|take) )*(one|two|three|four|five|six|[1-9])(?: please)?$/);
   if (no) { const x = NUM.includes(no[1]) ? NUM.indexOf(no[1]) : Number(no[1]) - 1; return x < n ? { i: x } : 'unclear'; }
@@ -237,12 +244,20 @@ function setUp(o) {
   // or null: it isn't about any of that, and goes on to the agent.
   // choice: the answer the desk took them to mean, by its number or its name.
   function words(text, id, choice) {
+    const r = heed(text, id, choice);
+    if (r === null && !FILL.test(norm(text))) lapsed = null; // (they went on to something else)
+    return r;
+  }
+  function heed(text, id, choice) {
     gone();
     if (id === to) id = '';
     const t = norm(text), yes = YES.test(t), no = NO.test(t);
-    if (yes || no || PRESS.test(t)) again();
+    if (yes || no || (lapsed && lapsed.kind === 'card' && press(t, (cardOf(lapsed.id, lapsed.q) || {}).line))) again();
     if (pend) pend.through = true; // (what they said since is known now)
-    if (FILL.test(t) && !yes && (pend ? !TURN.test(t) : open)) { if (open) open.at = now(); return SILENT; }
+    // (Unless it's one of the answers: "Send it now or wait?" "Wait.")
+    const at = pend || (open && open.kind === 'q' ? open : null), asked1 = at && q(at.id, at.q), own = asked1 && (asked1.options.length ? asked1.options.findIndex((x) => norm(x.label) === t) : open && PRAISE.test(t) ? 0 : -1);
+    if (pend && own >= 0 && own !== pend.i && asked1.options.length) return choose(pend.id, asked1, [own], '', true);
+    if (FILL.test(t) && !yes && !(own >= 0) && (pend ? !TURN.test(t) : open)) { if (open) open.at = now(); return SILENT; }
     if (pend) {
       const y = q(pend.id, pend.q), rest = t.replace(TURN, '').trim(), turned = rest !== t;
       const m = rest ? match(rest, y.options, pend.i) : null, same = m && m !== 'unclear' && m.i === pend.i;
@@ -274,7 +289,7 @@ function setUp(o) {
     }
     if (open && open.kind === 'card' && (!id || id === open.id)) {
       if (LATER.test(t) || no) { const w = open.walk; shut(); say('It stays.'); if (w) walk.go = true; show(); return SILENT; }
-      if (yes || PRESS.test(t)) { say('I can’t press that one. The card is open for you.', open); return SILENT; }
+      if (yes || press(t, (cardOf(open.id, open.q) || {}).line)) { say('I can’t press that one. The card is open for you.', open); return SILENT; }
       shut();
     }
     if (open && open.kind === 'q' && (!id || id === open.id)) return answer(q(open.id, open.q), text, choice);
@@ -302,7 +317,7 @@ function setUp(o) {
     if (/\?\s*$/.test(String(text)) || WANTS.test(t)) {
       if (match(text, y.options) === null) { x.said = true; x.at = now(); return `NOT SENT: that's a question, not an answer. ${name(x.id)} asked: “${cut(y.ask, 400)}” The answers: ${y.options.map((z, i) => `${i + 1}. ${z.label}${z.desc ? ` (${z.desc})` : ''}`).join('; ')}. Answer the user from this alone, in one or two short sentences, then ask which one. If it isn't said here, say so.`; }
     }
-    if (!x.said && (YES.test(t) || PICK.test(t))) return notYet();
+    if (!x.said && (YES.test(t) || picks(t))) return notYet();
     // A yes is an answer to a yes-or-no question, or to the one the agent would take: else, which one?
     if (YES.test(t) && y.options.length > 1 && !y.options.some((z) => /^(yes|no)\b/.test(norm(z.label)) || norm(z.label) === t) && (NOD.test(t) || !suggested(x, y))) { x.plain = true; say(shortOf(y), x); return SILENT; }
     // Nor does a yes or a no answer "What should it do?".

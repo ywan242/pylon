@@ -158,6 +158,19 @@ const tests = {
     const X = world(); X.c.begin('M'); X.Q.L = HAIR; X.run(24); assert.equal(X.user('Yes'), SILENT); assert.equal(X.c.to(), 'L');
     const Y = world(); Y.c.begin('M'); Y.C.T = W.C.T; Y.run(20); Y.c.status('M', 'running', 'done', 'Shall I go on?'); Y.run(5); assert.equal(Y.user('Yes'), null);
   },
+  'an answer that sounds like nothing'() {
+    const go = (labels, said) => { const W = world(); W.c.begin('L'); W.Q.L = { id: 'q6', ask: 'Which?', options: labels.map((label) => ({ label })), live: true }; W.run(8); W.user(said); W.run(6); return W.sent.map((x) => x[1] || x[2]).join(); };
+    assert.equal(go(['Send it now', 'Wait'], 'Wait.'), 'Wait'); assert.equal(go(['Great', 'Fine', 'Bad'], 'Great.'), 'Great'); assert.equal(go(['Yes', 'No', 'Not sure yet'], 'Not sure yet'), 'Not sure yet'); assert.equal(go([], 'Great.'), 'Great.'); assert.equal(go([], 'Um.'), '');
+    for (const s of ['Sure.', 'Sounds good.', 'I don’t know, you pick.']) { const W = world(); W.c.begin('L'); W.Q.L = HAIR; W.run(10); W.user(s); W.run(6); assert.deepEqual(W.sent, [['L', 'Short', '']], s); }
+    const W = world(); W.c.begin('L'); W.Q.L = { ...HAIR, options: [{ label: 'Send it now' }, { label: 'Wait' }] }; W.run(10); W.user('Send it now'); W.run(1); W.user('Wait.'); W.run(6); assert.deepEqual(W.sent, [['L', 'Wait', '']]);
+  },
+  'what an approval let go doesn’t catch'() {
+    const go = (...said) => { const W = world(); W.c.begin('M'); W.C.T = { id: 'c1', tap: true, line: 'asks: book Friday’s flight?', mine: '' }; W.run(18); let r; for (const s of said) { r = W.user(s); W.run(1); } return r; };
+    for (const s of ['Send the report to Anna.', 'Run the tests again.', 'Delete the old draft.', 'Do the second chapter first.', 'Book a table for two.']) assert.equal(go(s), null, s);
+    for (const s of ['Yes, book it', 'Approve it.', 'Book Friday’s flight.', 'Yes.']) assert.equal(go(s), SILENT, s);
+    assert.equal(go('How far is the budget?', 'Yes.'), null);
+    const X = world(); X.c.begin('M'); X.Q.L = HAIR; X.run(24); X.user('How far is the budget?'); X.run(1); assert.equal(X.user('Yes'), null); assert.equal(X.c.to(), 'M');
+  },
   'someone they gave a job answers at a pause'() {
     const W = world(); W.c.begin('M'); W.c.given('H'); W.c.status('H', 'running', 'done', 'The boiler is booked. For Friday.'); W.run(5); W.user('Yes'); assert.deepEqual(W.take(), ['Home has answered. Want to hear?', '> Yes', 'Home says: The boiler is booked. For Friday.']);
   },
