@@ -114,7 +114,7 @@ async function view(x, part, want, o) {
     const size = fs.statSync(f).size, head = Object.assign(file, { size });
     try {
       if (ext === 'pdf') return Object.assign({ v: 'pic', label: '' }, head, await pdfPage(o, f, `${x.file}|${crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')}`, part));
-      if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) { const src = o.picture(f); if (src) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src }, head, { type: 'Picture' }); }
+      if (/^(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/.test(ext)) { const src = await o.picture(f); if (src) return Object.assign({ v: 'pic', label: '', part: 0, parts: 1, src }, head, { type: 'Picture' }); }
       if (ext === 'md') return Object.assign({ v: 'text', html: reading(fs.readFileSync(f, 'utf8')) }, head);
       if (PLAIN.has(ext) && size < 5e6) { const t = fs.readFileSync(f, 'utf8'); return Object.assign({ v: 'text', plain: t.slice(0, TEXT), cut: t.length > TEXT }, head); }
       if (['csv', 'tsv', 'xlsx', 'xlsm', 'xls'].includes(ext) && size < 10e6) return Object.assign({ v: 'sheet' }, head, table(await sheetFile(f), part, want));
