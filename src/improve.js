@@ -129,6 +129,13 @@ function makeImprove(o) {
     const more = (await sweep()).filter((pid) => pid !== was).length;
     return (was ? 'Stopped the test copy.' : more ? '' : 'The test copy isn\'t running.') + (more ? `${was ? ' ' : ''}Closed ${more} left over from before.` : '');
   }
+  // One nobody has used for a while closes by itself: its agent may have finished, and forgotten it.
+  const IDLE_MS = 20 * 60000;
+  function used() {
+    clearTimeout(T.idle);
+    T.idle = setTimeout(() => { if (T.proc) { log('[closed: not used for 20 minutes]'); stopAll().catch((e) => console.error('Test copy:', e.message)); } }, IDLE_MS);
+    if (T.idle.unref) T.idle.unref();
+  }
   function stop() {
     if (!T.proc) return 'The test copy isn\'t running.';
     const p = T.proc;
@@ -449,7 +456,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, versions, sync, afterStart, started };
 }
 

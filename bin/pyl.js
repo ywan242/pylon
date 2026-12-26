@@ -64,12 +64,13 @@ function post(body) {
 }
 
 async function launch() {
-  // Another Pylon named by a task (its test copy): only said to be missing, never started from here.
-  if (process.env.PYL_CONNECT && process.env.PYLON_DATA_DIR && !conf()) return false;
+  // Only the user's own terminal starts it. An agent's shell is closed off, so a Pylon started there
+  // crashes at once (macOS then asks the user to reopen it), and a test copy is its agent's to start.
+  if (process.env.PYLON_DATA_DIR || Object.keys(process.env).some((k) => /^PYL_/.test(k))) return false;
   // Pylon.app when it's installed (npm run app): the same code, under its own name, so the
   // Keychain knows it. Else this checkout's Electron.
   const apps = [path.join(os.homedir(), 'Applications', 'Pylon.app'), '/Applications/Pylon.app'].filter((a) => fs.existsSync(a));
-  if (apps.length && !process.env.PYLON_DATA_DIR) {
+  if (apps.length) {
     process.stderr.write('pyl: Pylon isn’t open; starting it…\n');
     spawn('/usr/bin/open', ['-g', apps[0]], { detached: true, stdio: 'ignore' }).unref();
     for (let i = 0; i < 60; i++) { await sleep(500); try { await post({ argv: ['ping'] }); return true; } catch (e) { /* not yet */ } }

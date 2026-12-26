@@ -58,6 +58,7 @@ function electronBinary() {
 }
 
 async function launch() {
+  if (process.env.PYLON_DATA_DIR || Object.keys(process.env).some((k) => /^PYL_/.test(k))) return false; // (as pyl: an agent's shell never starts it)
   if (launching) return launching;
   launching = (async () => {
     const bin = electronBinary();

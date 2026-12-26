@@ -186,6 +186,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .trow.renaming .rname { margin-left: -5px; }
 .rerr { color: var(--bad); font-size: calc(var(--fs) - 1.5px); padding: 2px 18px 4px; line-height: 1.35; }
 .rowmenu { -webkit-app-region: no-drag; position: fixed; z-index: var(--z-menu); width: 206px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; }
+.rowmenu.waits { visibility: hidden; animation: none; }
 .rowmenu .wsi { gap: 9px; }
 .rowmenu .wsi.on { background: var(--hover); }
 #rowSub { width: auto; min-width: 170px; max-width: 260px; z-index: 31; }

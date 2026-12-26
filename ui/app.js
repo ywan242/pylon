@@ -141,14 +141,20 @@ function menuItems() {
 }
 // A menu open in the sidebar may reach over the page, which is drawn above this window: while
 // it's open, this window's layer goes on top (see-through where it draws nothing).
-let menuUp = false;
+// Pylon busy: it can't put this layer on top at once, and the page would cover part of the menu. So the
+// menu waits for its word a moment, and then opens inside the panel instead, whole.
+let menuUp = false, menuAt = ''; // where it opens: '' not known yet, 'over' the page, 'in' the panel
 function menuOver(on) {
   if (on === menuUp) return;
-  menuUp = on;
+  menuUp = on; menuAt = '';
   const dialog = !$('modal').hidden || !$('agModal').hidden || !$('wsModal').hidden;
   document.body.classList.toggle('over', on || dialog);
   if (!on && dialog) return; // a dialog still wants the layer on top
-  api.invoke('overlay', { on, keep: true });
+  const done = api.invoke('overlay', { on, keep: true });
+  if (!on) return;
+  const at = (x) => { if (menuUp && !menuAt) { menuAt = x; renderRowMenu(); } };
+  done.then(() => at('over')).catch(() => at('in'));
+  setTimeout(() => at('in'), 120);
 }
 function renderRowMenu() {
   let m = $('rowMenu');
@@ -162,9 +168,11 @@ function renderRowMenu() {
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   put(m, html);
   m.classList.toggle('wide', multi && RM.step === 'confirm');
+  m.classList.toggle('waits', !menuAt);
+  const room = menuAt === 'in' ? $('side').getBoundingClientRect().right : window.innerWidth;
   if (multi) {
     const h = m.offsetHeight, w = m.offsetWidth;
-    m.style.left = Math.max(8, Math.min(RM.at.x, window.innerWidth - w - 8)) + 'px';
+    m.style.left = Math.max(8, Math.min(RM.at.x, room - w - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
     renderSub();
     return;
@@ -173,7 +181,7 @@ function renderRowMenu() {
   let r = row.getBoundingClientRect();
   if (!r.width) r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
   const h = m.offsetHeight;
-  m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, room - m.offsetWidth - 8)) + 'px';
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
   renderSub();
 }

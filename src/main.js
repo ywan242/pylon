@@ -2611,7 +2611,7 @@ function watchTasks() {
       notifyAway(t.status === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
-  if (app.dock) app.dock.setBadge(needs ? String(needs) : '');
+  if (app.dock && !TEST_COPY) app.dock.setBadge(needs ? String(needs) : '');
   if (devices) for (const s of devices.home.on()) s.out('badge', { n: needs });
 }
 // Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
@@ -5033,7 +5033,7 @@ async function pylonCmd(argv, who, ctx) {
     if (sub === 'versions') return { out: await im.versions(), code: 0 };
     if (sub === 'update') return await im.update(words([]), ctx, who);
     if (sub === 'undo') return await im.undo(rest[0] || '', ctx, who);
-    if (sub === 'test') return await testCmd(im, rest, t);
+    if (sub === 'test') { im.used(); try { return await testCmd(im, rest, t); } finally { im.used(); } }
   } catch (e) { return { out: e.message, code: 1 }; }
   return { out: IMPROVE_USAGE, code: 64 };
 }
@@ -5044,7 +5044,8 @@ async function pylonCmd(argv, who, ctx) {
 const ATT_DIR = file('attachments');
 const ATT_MAX = 50 * 1024 * 1024;
 const IMG_EXT = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
-function attachSave(a) {
+const attachSave = async (a) => attachInfo(attachPut(a));
+function attachPut(a) {
   const src = a && a.path ? String(a.path) : '';
   let name = String((a && a.name) || (src ? path.basename(src) : '') || 'file').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim() || 'file';
   if (name.length > 120) { const ext = path.extname(name).slice(0, 12); name = name.slice(0, 120 - ext.length) + ext; } // cut, but still the kind of file it is
@@ -5060,25 +5061,20 @@ function attachSave(a) {
   fs.mkdirSync(dir, { recursive: true });
   const to = path.join(dir, name);
   if (src) fs.copyFileSync(src, to); else fs.writeFileSync(to, Buffer.from(a.data));
-  return attachInfo(to);
+  return to;
 }
 const staged = (f) => { const x = path.resolve(String(f || '')); return x.startsWith(path.resolve(ATT_DIR) + path.sep) && fs.existsSync(x) ? x : ''; };
 // In a task's folder (Tasks/<id>) or an agent's (Agents/<its name>).
 const ATTACHED = new RegExp(`\\${path.sep}(?:Tasks\\${path.sep}t[0-9a-f]+|Agents\\${path.sep}[^\\${path.sep}]+)\\${path.sep}Attached\\${path.sep}[^\\${path.sep}]+$`);
 const inAtt = (f) => { const x = path.resolve(String(f || '')); return staged(x) || (ATTACHED.test(x) && fs.existsSync(x) ? x : ''); };
-function attachInfo(f) {
+async function attachInfo(f) {
   const image = IMG_EXT.test(f);
-  return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? attachThumb(f) : '' };
+  return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? await attachThumb(f) : '' };
 }
-function attachThumb(f, side) {
-  // A GIF goes as it is, so it moves (nativeImage can't read one).
-  if (/\.gif$/i.test(f)) { try { const b = fs.statSync(f).size <= 8e6 ? fs.readFileSync(f) : ''; return b.slice(0, 4).toString('latin1') === 'GIF8' ? 'data:image/gif;base64,' + b.toString('base64') : ''; } catch (e) { return ''; } }
-  const img = nativeImage.createFromPath(f);
-  if (img.isEmpty()) return '';
-  const { width, height } = img.getSize();
-  const k = (side || 240) / Math.max(width, height);
-  return (k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img).toDataURL();
-}
+// A small picture of it, '' when it can't be read (src/thumbs.js: made outside Pylon, so nothing waits for it).
+const THUMBS = new (require('./thumbs').Thumbs)(path.join(app.getPath('userData'), 'thumbs'));
+setTimeout(() => THUMBS.tidy().catch(() => {}), 60000).unref();
+const attachThumb = async (f, side, keep) => ((await THUMBS.get(f, side || 240, keep)) || {}).src || '';
 // Where a task's attached files go: <its folder>/Attached. Its agent can write in that folder, so a
 // link put there (or in its place) must not lead Pylon to write where the agent may not: below the
 // workspace's folder nothing is a link, and that folder, if the user made it one, isn't in a closed place.
@@ -5136,7 +5132,7 @@ function attachMove(task, x) {
 function attachSent(task, x) {
   const list = (Array.isArray(x) ? x : []).filter((f) => f && typeof f.data === 'string').slice(0, 10);
   if (list.length) attachedDir(task); // refused before anything is kept
-  return attachMove(task, list.map((f) => attachSave({ name: String(f.name || '').replace(/^\.+/, ''), data: Buffer.from(f.data, 'base64') }).path));
+  return attachMove(task, list.map((f) => attachPut({ name: String(f.name || '').replace(/^\.+/, ''), data: Buffer.from(f.data, 'base64') })));
 }
 // by: the agent that sent them, when it wasn't the user.
 function attachLines(files, by) {
@@ -5589,11 +5585,11 @@ async function phonePic(id, at, n, what, big) {
   if (!s) return '';
   if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
   const x = phoneFile(t, s, n);
-  return x && IMG_EXT.test(x.file) ? phoneCopy(x, (f) => attachThumb(f, big ? 2000 : 640)) : '';
+  return x && IMG_EXT.test(x.file) ? phoneCopy(x, (f) => attachThumb(f, big ? 2000 : 640, false)) : '';
 }
 // One of them, looked at (phone-view.js). what: a thing, a file, or a link to a design in the words there (to).
 const lent = new Map(); // PDFs being drawn: their address → what's in them
-const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000), copy: phoneCopy, lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
+const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000, false), copy: phoneCopy, lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()) };
 function phoneSeen(id, a) {
   const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s && !card) gone();
@@ -5649,7 +5645,7 @@ const forPhones = () => ({
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
-  save: (name, type, data) => attachSave({ name, type, data }).path, pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
+  save: (name, type, data) => attachPut({ name, type, data }), pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
   voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
   projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws })),
   project: {
@@ -9268,16 +9264,16 @@ async function pageCommand(t, cmd, arg) {
       const r = await dialog.showOpenDialog(win, { title: 'Add files or photos', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] });
       if (r.canceled) return [];
       const out = [];
-      for (const f of r.filePaths.slice(0, 20)) { try { out.push(attachSave({ path: f })); } catch (e) { out.push({ error: e.message }); } }
+      for (const f of r.filePaths.slice(0, 20)) { try { out.push(await attachSave({ path: f })); } catch (e) { out.push({ error: e.message }); } }
       return out;
     }
     // A file's card in a message: its picture and what it is; null once it's gone.
     case 'attach-card': {
       const f = inAtt(a);
       if (!f) return null;
-      const size = fs.statSync(f).size, img = IMG_EXT.test(f) ? nativeImage.createFromPath(f) : null, d = img && !img.isEmpty() ? img.getSize() : null;
+      const size = fs.statSync(f).size, d = IMG_EXT.test(f) ? await THUMBS.get(f, 560) : null;
       const own = IS_SOUND.test(f) && !staged(f) && attachedOf(f), sound = own ? await soundOf(f, own.id, own.name) : null;
-      return { ...(sound ? { sound } : {}), pic: d ? attachThumb(f, 560) : '', sub: d ? `${d.width} × ${d.height}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
+      return { ...(sound ? { sound } : {}), pic: d ? d.src : '', sub: d ? `${d.w} × ${d.h}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
     }
     case 'attach-hear': { const f = inAtt(a), own = f && !staged(f) && IS_SOUND.test(f) && attachedOf(f); return own ? rawUrl(own.id, own.name, f) : ''; }
     case 'thing-pic': return a && typeof a === 'object' ? THINGS.pic(a.id, true) : THINGS.pic(a);
@@ -9875,12 +9871,15 @@ async function noteCommand(cmd, arg) {
 // more already): what its agent needs to see the whole window and use it as a person does
 // (pyl pylon test shot window, click, key).
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
+if (TEST_COPY && process.platform === 'darwin') app.setActivationPolicy('accessory'); // no icon of its own in the user's Dock
 // What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
 const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed())
   .flatMap((v) => { const o = v.getBounds(), b = { x: x + o.x, y: y + o.y, width: o.width, height: o.height }; return [{ v, b }].concat(viewsIn(v, b.x, b.y)); });
 const shownWin = () => (devices && devices.there ? devices.there.win : win);
 const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
+  // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
+  if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
     testAuth = arg || null;
@@ -11081,6 +11080,8 @@ async function start() {
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   setInterval(() => M.time('tellStuck', tellStuck), 5000);
+  // Test copies still open from before Pylon started anew: nobody is using them, so they close.
+  setTimeout(() => { for (const im of [improve].concat(conns.tasks.filter((t) => t.agent && buildsPylon(t)).map(improverOf))) if (im) im.sweep().catch((e) => console.error('Test copies:', e.message)); }, 5000);
   // Saving tasks: how long, and how much is written (tasks.json and the steps files).
   const flush = conns.flushTasks.bind(conns);
   let savedSteps = 0; // how much of it is steps; the rest is tasks.json

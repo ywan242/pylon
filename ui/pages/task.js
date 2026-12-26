@@ -241,8 +241,8 @@ function outFiles(files, kb) {
   const pic = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
     const src = T.thumbs[k];
-    if (src === undefined) { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; drawSoon(); }).catch(() => { T.thumbs[k] = null; }); }
-    return `<button class="oimg" data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(baseOf(f.name))} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(baseOf(f.name))}</span></button>`;
+    if (src === undefined) WANTS.set(k, () => { T.thumbs[k] = ''; call('task-file', { id: T.id, name: f.name, act: 'thumb' }).then((x) => { T.thumbs[k] = x || null; drawSoon(); }).catch(() => { T.thumbs[k] = null; }); });
+    return `<button class="oimg"${want(k)} data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(baseOf(f.name))} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(baseOf(f.name))}</span></button>`;
   };
   return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}${soundBox(heard.map(sound))}`
     + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(baseOf(f.name))}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
@@ -264,6 +264,24 @@ function cardGet(k, cmd, arg) {
   if (!(k in T.cards)) { T.cards[k] = undefined; call(cmd, arg).then((x) => { T.cards[k] = x || null; drawSoon(); }).catch(() => { T.cards[k] = null; }); }
   return T.cards[k];
 }
+// A picture is asked for once it's on the screen or near it: a long conversation has hundreds. What
+// shows it carries data-want, its name here; lookWants asks for those, after a drawing and a scroll.
+const WANTS = new Map(); // name → how to ask for it
+const want = (k) => (WANTS.has(k) ? ` data-want="${esc(k)}"` : '');
+function lookWants() {
+  if (T.wantT) return;
+  T.wantT = setTimeout(() => {
+    T.wantT = 0;
+    if (!WANTS.size) return;
+    const far = window.innerHeight + 600;
+    for (const x of document.querySelectorAll('[data-want]')) {
+      const go = WANTS.get(x.dataset.want), r = go && x.getClientRects()[0];
+      if (r && r.bottom > -600 && r.top < far) { WANTS.delete(x.dataset.want); go(); }
+    }
+  }, 50);
+}
+document.addEventListener('scroll', lookWants, { capture: true, passive: true });
+window.addEventListener('resize', lookWants);
 // The cards of a message: the things it's about, then its files. { name, sub, pic, icon, attrs, cls }
 function cardsOf(m) {
   const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' }, t = T.task || {};
@@ -276,18 +294,19 @@ function cardsOf(m) {
     return { name: now.title, sub, pic, pin: m.pin && now.state !== 'gone' ? { key, on: !!now.pinned } : null, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
   });
   const files = (m.files || []).map((p) => {
-    const name = p.split('/').pop(), img = IS_IMG.test(p), c = cardGet('file:' + p, 'attach-card', p), gone = c === null;
+    const name = p.split('/').pop(), img = IS_IMG.test(p), k = 'file:' + p, c = img ? T.cards[k] : cardGet(k, 'attach-card', p), gone = c === null;
+    if (img && !(k in T.cards)) WANTS.set(k, () => cardGet(k, 'attach-card', p));
     const ext = (/\.([a-z0-9]{1,5})$/i.exec(name) || [])[1];
     const pic = c && c.pic ? `<img src="${esc(c.pic)}" alt="">` : img && !gone ? '' : `<span class="pvfile">${esc((ext || 'File').toUpperCase())}</span>`;
     if (c && c.pic) T.thumbs[p] = T.thumbs[p] || c.pic;
-    return { name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
+    return { want: img ? k : '', name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
   });
   return things.concat(files);
 }
 const PINI = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 // One the agent suggests pinning: the card opens it, its button pins it (and takes the pin back).
 const pinCard = (c) => `<div class="thing withpin${c.cls}"><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
-const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
+const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}"${want(c.want)} ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
 function thingsHtml(m, key, all) {
   // Its sounds as rows of their own, over the cards; one that's gone is a card that says so.
   const file = (p) => IS_SOUND.test(p) && cardGet('file:' + p, 'attach-card', p) !== null;
@@ -299,7 +318,7 @@ function thingsHtml(m, key, all) {
   const few = !all && l.length > 3 && !T.allCards.has(key);
   return `${heard}<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
 }
-const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini">${c.mini || c.icon}</span>` : ''; };
+const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini"${want(c.want)}>${c.mini || c.icon}</span>` : ''; };
 // Who a message is from: an agent's letter, or a hook's mark (a bolt, a clock, Keep going's loop) and name.
 const whoMark = (who) => (who && who.hook ? `<span class="hic" aria-hidden="true">${ICONS[who.kind === 'loop' ? 'loop' : who.kind === 'time' ? 'clock' : 'bolt']}</span>` : amark(who && who.name));
 const hookWho = (who) => (who.kind === 'loop' ? 'Keep going' : who.name);
@@ -366,8 +385,8 @@ function youFiles(list) {
     const name = p.split('/').pop();
     if (IS_IMG.test(p)) {
       const src = T.thumbs[p];
-      if (src === undefined) { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; drawSoon(); }).catch(() => { T.thumbs[p] = null; }); }
-      if (src !== null) return `<button class="yimg" data-attview="${esc(p)}" title="${esc(name)}" aria-label="Show ${esc(name)} large">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
+      if (src === undefined) WANTS.set('you:' + p, () => { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; drawSoon(); }).catch(() => { T.thumbs[p] = null; }); });
+      if (src !== null) return `<button class="yimg"${want('you:' + p)} data-attview="${esc(p)}" title="${esc(name)}" aria-label="Show ${esc(name)} large">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
     }
     return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
   }).join('')}</div>`;
@@ -1016,6 +1035,7 @@ function stepsHtml(t) {
   return html + cards.map(changeCard).join('');
 }
 function renderTask() {
+  lookWants(); // (a moment later, when it's drawn)
   const t = T.task;
   if (!t) { $('main').innerHTML = '<div class="ui-empty"><h2>Task not found</h2><p>It may have been removed.</p></div>'; T.built = ''; return; }
   if (FLOAT) { renderFloat(); return; }
