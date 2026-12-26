@@ -769,6 +769,7 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
                                              use it: check it so after each add. The steps are those of
                                              pyl apps play (pyl apps help); it ends with a picture and what
                                              the page printed. What it saves there isn't the user's
+                                             (no full screen, camera or microphone there)
   pyl products main "<product>" "<version>"  which one its button opens
   pyl products order "<product>" …           which come first on the page
   pyl products remove "<product>" [--version "<name>"]
