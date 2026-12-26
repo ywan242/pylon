@@ -91,20 +91,22 @@ function setUp(o) {
   let held = null; // the call's agent's answer, until it can be said: { text, team }
   let line = [], known = new Set(), lookedAt = 0; // others who need the user, not offered yet; what waited before the call (told when they ask what's waiting)
   let walk = null; // "What's waiting for me?": who is still to come
-  let card = ''; // whose card is shown under the call
+  let card = '', cardQ = ''; // whose card is shown under the call, and which
   let others = new Map(); // who finished meanwhile: id → { text, gave, offered }
   let told = new Set(), asked = new Set(), gave = new Set(); // questions said; who got something the user said; and who was given a job in this call
   let user = 0, from = 0, desk = false, newsAt = 0, shown = '', tries = new Map();
   const name = (id) => o.name(id) || 'Pylon';
-  const q = (id) => (id && o.may(id) ? o.question(id) : null);
-  const cardOf = (id) => (id && o.may(id) ? o.card(id) : null);
+  // An agent can have several open: the one it waits for now comes first, then the newest. want: just that one, if it's still there.
+  const qs = (id) => (id && o.may(id) ? o.questions(id) : []), cs = (id) => (id && o.may(id) ? o.cards(id) : []);
+  const q = (id, want) => (want ? qs(id).find((x) => x.id === want) : qs(id)[0]) || null;
+  const cardOf = (id, want) => (want ? cs(id).find((x) => x.id === want) : cs(id)[0]) || null;
   const spoke = () => Math.max(user, o.until());
 
   function show() {
     const n = [...others.keys()].filter(o.may).length;
     const sub = back ? `Then back to ${name(back)}` : open && open.kind === 'news' ? '' : n ? `${n} other${n > 1 ? 's' : ''} finished` : to && o.team(to) && !o.busy(to) ? 'Waiting for its team' : '';
-    const s = { type: 'call', to: to ? { id: to, name: name(to) } : null, sub, offer: open && open.kind === 'offer' ? { id: open.id, name: name(open.id) } : null, card: card && card !== to ? card : '', ask: open && open.kind === 'q' && !open.walk ? open.id : '' };
-    const k = JSON.stringify(s) + (card ? JSON.stringify(cardOf(card)) : '');
+    const s = { type: 'call', to: to ? { id: to, name: name(to) } : null, sub, offer: open && open.kind === 'offer' ? { id: open.id, name: name(open.id) } : null, card: card && card !== to ? card : '', cardQ: card && card !== to ? cardQ : '', ask: open && open.kind === 'q' && !open.walk ? open.id : '' };
+    const k = JSON.stringify(s) + (card ? JSON.stringify(cardOf(card, cardQ)) : '');
     if (k !== shown) { shown = k; o.show(s); }
   }
   function say(text, x, quiet) {
@@ -118,39 +120,41 @@ function setUp(o) {
   }
   const shut = () => { open = null; };
 
-  function ask(id, x, how) { // how: '' the call's own, 'here' just handed over, 'first' | 'next' | 'one' in a round
-    const y = o.question(id);
+  function ask(id, x, how, want) { // how: '' the call's own, 'here' just handed over, 'first' | 'next' | 'one' in a round
+    const y = q(id, want);
     told.add(y.id);
     open = { kind: 'q', id, q: y.id, walk: !!x };
     say(x ? `${how === 'next' ? 'Next, ' : ''}${name(id)}${how === 'first' ? ' first' : ''}: ${wordsOf(y, true)}` : `${how === 'here' ? `${name(id)} here. ` : ''}${wordsOf(y)}`, open, !x);
     o.note(`Pylon is asking the user for ${name(id)}: “${cut(y.ask, 300)}” The answers: ${y.options.map((z, i) => `${i + 1}. ${z.label}${z.desc ? ` (${z.desc})` : ''}`).join('; ') || 'in their own words'}. Hand off what they say next, whatever it is, without a word of your own.`);
     show();
   }
-  function tapFor(id, pre) {
-    const c = cardOf(id);
-    told.add(c.id); card = id;
+  function tapFor(id, pre, want) {
+    const c = cardOf(id, want);
+    told.add(c.id); card = id; cardQ = c.id;
     open = { kind: 'card', id, q: c.id, walk: !!walk };
-    say(`${pre || ''}${id === to ? cap(c.mine) : `${name(id)} ${c.line}`}${c.tap ? ` That takes ${o.tap()}.` : ''}`, open);
+    const line = id === to ? cap(c.mine) : `${name(id)} ${c.line}`;
+    say(`${pre || ''}${line}${c.tap ? ` That takes ${o.tap()}.` : ''}`, open);
+    o.note(`Pylon told the user: “${cut(line, 300)}” Its card is open for them, and only they can press it. Never name its buttons. Hand off what they say next, whatever it is, without a word of your own.`);
     show();
   }
   function turn(id) { to = id; o.turn(id); others.delete(id); line = line.filter((x) => x.id !== id); if (held && held.id !== id) held = null; }
 
   // Whether the thing that's open is still there: it may have been answered with a tap.
   function gone() {
-    if (card && !cardOf(card)) card = '';
-    if (pend && (q(pend.id) || {}).id !== pend.q) { o.picked(pend.id, pend.q, null); pend = null; shut(); after(); }
+    if (card && !cardOf(card, cardQ)) card = '';
+    if (pend && !q(pend.id, pend.q)) { o.picked(pend.id, pend.q, null); pend = null; shut(); after(); }
     if (!open) return;
-    if ((open.kind === 'q' && (q(open.id) || {}).id !== open.q) || (open.kind === 'card' && (cardOf(open.id) || {}).id !== open.q) || (open.kind === 'offer' && !q(open.id))) { const w = open.walk; shut(); if (w || back) after(); }
+    if ((['q', 'offer'].includes(open.kind) && !q(open.id, open.q)) || (open.kind === 'card' && !cardOf(open.id, open.q))) { const w = open.walk; shut(); if (w || back) after(); }
   }
   const after = () => { if (walk) walk.go = true; else if (back) goBack = true; };
   function nextWalk(n) {
     walk.go = false;
-    let id;
-    while ((id = walk.ids.shift())) if (q(id) || cardOf(id)) break;
-    if (!id) { walk = null; say('That’s all.'); show(); return; }
+    let at;
+    while ((at = walk.ids.shift())) if (q(at.id, at.q) || cardOf(at.id, at.q)) break;
+    if (!at) { walk = null; say('That’s all.'); show(); return; }
     const pre = n ? `${few(n)} thing${n > 1 ? 's' : ''}. ` : '';
-    if (cardOf(id)) { tapFor(id, pre || 'Next, '); return; }
-    const y = q(id);
+    const id = at.id, y = q(id, at.q);
+    if (!y) { tapFor(id, pre || 'Next, ', at.q); return; }
     told.add(y.id); line = line.filter((x) => x.id !== id);
     open = { kind: 'q', id, q: y.id, walk: true };
     say(`${pre || 'Next, '}${name(id)}${n > 1 ? ' first' : ''}: ${wordsOf(y, id !== to)}`, open);
@@ -158,17 +162,18 @@ function setUp(o) {
   }
 
   function commit() {
-    const p = pend, y = q(p.id);
+    const p = pend, y = q(p.id, p.q);
     pend = null; shut();
-    if (y && y.id === p.q) { last = { id: p.id, ask: y.ask, options: y.options, i: p.i, picked: p.picked, at: now() }; asked.add(p.id); gave.add(p.id); o.send(p.id, p.q, { picked: p.picked, text: p.text }); }
+    if (y) { last = { id: p.id, ask: y.ask, options: y.options, i: p.i, picked: p.picked, at: now() }; asked.add(p.id); gave.add(p.id); o.send(p.id, p.q, { picked: p.picked, text: p.text }); }
     after(); show();
   }
   function choose(id, y, picked, text, changed) {
     pend = { id, q: y.id, picked: picked.map((i) => y.options[i].label), i: picked.length === 1 ? picked[0] : -1, text: text || '', at: now(), walk: open && open.walk };
     told.add(y.id);
     if (!open || open.kind !== 'q' || open.q !== y.id) open = { kind: 'q', id, q: y.id, said: true, at: now(), walk: !!walk };
-    o.picked(id, y.id, pend.picked);
-    say(backOf(pend.text ? [] : pend.picked, pend.text, changed));
+    const back1 = backOf(pend.text ? [] : pend.picked, pend.text, changed);
+    o.picked(id, y.id, pend.picked, back1); // (its words are on the call too, for as long as it can be changed)
+    say(back1);
     show();
     return SILENT;
   }
@@ -190,10 +195,10 @@ function setUp(o) {
     if (x.kind === 'news') { if (yes) return news(); shut(); say('OK.'); show(); return SILENT; }
     shut();
     if (!yes) { say('OK, later.'); show(); return SILENT; }
-    if (!q(x.id)) { say('It was answered already.'); show(); return SILENT; }
+    if (!q(x.id, x.q)) { say('It was answered already.'); show(); return SILENT; }
     if (!back) back = to;
     turn(x.id);
-    ask(x.id, false, 'here');
+    ask(x.id, false, 'here', x.q);
     return SILENT;
   }
 
@@ -205,7 +210,7 @@ function setUp(o) {
     if (id === to) id = '';
     const t = norm(text), yes = YES.test(t), no = NO.test(t);
     if (pend) {
-      const y = q(pend.id), rest = t.replace(TURN, '').trim(), turned = rest !== t;
+      const y = q(pend.id, pend.q), rest = t.replace(TURN, '').trim(), turned = rest !== t;
       const m = rest ? match(rest, y.options, pend.i) : null, same = m && m !== 'unclear' && m.i === pend.i;
       if (same || (pend.text && norm(pend.text) === t)) return SILENT; // the desk said it twice
       if (m && m !== 'unclear' && (turned || !yes) && !PICK.test(rest)) return choose(pend.id, y, [m.i], '', true);
@@ -234,7 +239,7 @@ function setUp(o) {
       if (yes || /^(yes |ok |okay |please )*(book|pay|approve|allow|send|do|buy|accept|confirm|install|run|delete|post)\b.{0,30}$/.test(t)) { say('I can’t press that one. The card is open for you.', open); return SILENT; }
       shut();
     }
-    if (open && open.kind === 'q' && (!id || id === open.id)) return answer(q(open.id), text, choice);
+    if (open && open.kind === 'q' && (!id || id === open.id)) return answer(q(open.id, open.q), text, choice);
     const who = id || to, y = q(who);
     // Asked before it was said: it's said first, unless they name one of its answers.
     if (y && y.live) {
@@ -265,7 +270,7 @@ function setUp(o) {
     return choose(x.id, y, [], String(text).trim());
   }
 
-  const idsOf = (id) => [q(id), cardOf(id)].filter(Boolean).map((x) => x.id);
+  const idsOf = (id) => [...qs(id), ...cs(id)].map((x) => x.id);
   // Who else began to need the user since the call did.
   function look() {
     if (now() - lookedAt < 1000) return;
@@ -297,20 +302,19 @@ function setUp(o) {
     if (walk) { if (walk.go) nextWalk(0); return; }
     if (goBack) { const b = back; goBack = false; back = ''; turn(o.may(b) ? b : o.home()); if (to) say(`Back with ${name(to)}.`); show(); return; }
     if (held && held.id === to && !(held.team && o.team(to))) { const h = held; held = null; o.answer('', h.text); show(); return; }
-    const y = q(to);
-    if (y && !told.has(y.id)) {
+    const next = (x, i) => !told.has(x.id) && (!i || !known.has(x.id)), y = qs(to).find(next);
+    if (y) {
       // (One that Pylon made of the words just read whole: heard already.)
-      if (y.made && o.whole()) { told.add(y.id); open = { kind: 'q', id: to, q: y.id, said: true, at: now() }; } else ask(to, false, '');
+      if (y.made && o.whole()) { told.add(y.id); open = { kind: 'q', id: to, q: y.id, said: true, at: now() }; } else ask(to, false, '', y.id);
       return;
     }
-    const c = cardOf(to);
-    if (c && !told.has(c.id)) { tapFor(to); return; }
+    const c = cs(to).find(next);
+    if (c) { tapFor(to, '', c.id); return; }
     if (back || quiet < LULL) return;
     while (line.length) {
-      const { id } = line.shift(), z = q(id), k = cardOf(id);
-      const has = (x) => x && !told.has(x.id) && !known.has(x.id);
-      if (id === to || !(has(z) || has(k))) continue;
-      if (has(z)) { told.add(z.id); open = { kind: 'offer', id, q: z.id }; say(`${name(id)} has a question. Take it now?`, open); o.note(`Pylon asked the user whether to take a question from ${name(id)} now. Their yes or no: take.`); show(); } else tapFor(id);
+      const { id } = line.shift(), has = (x) => !told.has(x.id) && !known.has(x.id), z = qs(id).find(has), k = cs(id).find(has);
+      if (id === to || !(z || k)) continue;
+      if (z) { told.add(z.id); open = { kind: 'offer', id, q: z.id }; say(`${name(id)} has a question. Take it now?`, open); o.note(`Pylon asked the user whether to take a question from ${name(id)} now. Their yes or no: take.`); show(); } else tapFor(id, '', k.id);
       return;
     }
     const fresh = [...others].filter(([id, x]) => !x.offered && o.may(id)), mine = fresh.find(([, x]) => x.gave);
@@ -337,7 +341,7 @@ function setUp(o) {
     // The user turned to another agent themself: there's no way back by itself.
     turnTo(id) { if (pend) commit(); back = ''; goBack = false; walk = null; shut(); turn(id); show(); },
     waiting() {
-      const ids = o.waiting().filter((id) => q(id) || cardOf(id));
+      const ids = o.waiting().flatMap((id) => idsOf(id).map((x) => ({ id, q: x })));
       if (pend) commit();
       shut(); goBack = false; line = [];
       if (!ids.length) { say('Nothing is waiting for you.'); show(); return SILENT; }

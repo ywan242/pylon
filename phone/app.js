@@ -1123,7 +1123,7 @@ function drawVoice() {
   if (on) {
     // What's said shows here, but not what is in the conversation under it anyway: the agent's answer, its question.
     const C = V.call || {}, here = V.to && V.to.id === at(), who = V.to ? V.to.name : 'Pylon', live = V.state === 'live';
-    const text = !V.said ? (live && !here ? 'Say what you need.' : '') : here && V.said.quiet ? '' : V.said.me ? `“${V.said.text}”` : V.said.text;
+    const text = V.picked && V.picked.words ? V.picked.words : !V.said ? (live && !here ? 'Say what you need.' : '') : here && V.said.quiet ? '' : V.said.me ? `“${V.said.text}”` : V.said.text;
     const a = !C.offer && V.about && V.about.id !== at() && (!V.to || V.about.id !== V.to.id) ? V.about : null, row = (x, small, end) => `<div class="to">${mark(x.name)}<span class="c"><b>${esc(x.name)}</b><small>${small}</small></span>${end}</div>`;
     h = `<div class="vb on" role="status"><div class="v1">${mark(who)}<span class="s2"><b>${esc(who)}</b><small class="s"></small></span>${lv}<button class="end" data-do="voice">End</button></div>${text ? `<p>${esc(text)}</p>` : ''}`
       + (C.offer ? row(C.offer, '<span class="dot"></span>Needs you', '<button class="bt p" data-do="take">Take it</button>') : '')

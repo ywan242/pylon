@@ -206,6 +206,8 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .ptoggle.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .tp .pane { transition: none; } }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+/* the voice bar is over the conversation: its last line stops above it */
+.scroller.barover .convo { padding-bottom: 72px; }
 /* Its words and the box under them are one width (--page-read), so their edges line up. */
 .convo { --side: calc(var(--page-side) - 10px); max-width: calc(var(--page-read) + 2 * var(--side)); margin: 0 auto; padding: var(--s-6) var(--side); display: flex; flex-direction: column; gap: var(--s-3); }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the

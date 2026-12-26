@@ -27,7 +27,7 @@ function render() {
     $('sub').hidden = quiet || !C.sub; $('sub').textContent = C.sub || '';
     $('take').hidden = quiet || !C.offer;
     $('line').innerHTML = B.fade ? esc(B.fade) : B.state === 'starting' ? 'Connecting…'
-      : B.line ? (B.who === 'user' ? `<em>You:</em> ${esc(B.line)}` : esc(B.line)) : `<em>${C.sub === 'Waiting for its team' ? '' : 'Say what you need.'}</em>`;
+      : B.back ? esc(B.back) : B.line ? (B.who === 'user' ? `<em>You:</em> ${esc(B.line)}` : esc(B.line)) : `<em>${C.sub === 'Waiting for its team' ? '' : 'Say what you need.'}</em>`;
     $('line').hidden = !$('line').textContent;
     const other = B.task && !(B.to && B.task.id === B.to.id) && !C.offer && !need;
     $('chip').hidden = quiet || !other;
@@ -48,7 +48,7 @@ api.on('voice', (e) => {
     const was = B.state;
     if (e.state === 'off' || e.state === 'error') B.to = null;
     B.state = e.state;
-    if (e.state === 'starting') Object.assign(B, { call: null, line: '', who: '', task: null, open: false, fade: null });
+    if (e.state === 'starting') Object.assign(B, { call: null, back: '', line: '', who: '', task: null, open: false, fade: null });
     if (e.state === 'off' && was === 'live' && e.reason === 'idle') fade('Voice is off. ⌥Space to talk again.', 5000);
     else if (e.state === 'error') fade(e.message || 'Voice didn’t start.', 6000);
     else render();
@@ -61,8 +61,9 @@ api.on('voice', (e) => {
   else if (e.type === 'about' && e.task) { B.task = e.task; B.open = !!e.open; }
   else if (e.type === 'to') { B.to = e.task; B.task = null; B.open = false; B.line = ''; }
   else if (e.type === 'front') B.front = e.id;
+  else if (e.type === 'picked') B.back = e.picked ? e.words : '';
   else if (e.type === 'call') { B.call = e; B.to = e.to; }
-  else if (e.type === 'tell' && e.text) { B.tellAt = Date.now(); B.line = e.text; B.who = 'it'; }
+  else if (e.type === 'tell' && e.text) { B.tellAt = Date.now(); if (B.back && B.back !== e.text) B.back = ''; B.line = e.text; B.who = 'it'; }
   else return;
   render();
 });

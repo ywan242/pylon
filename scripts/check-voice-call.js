@@ -11,8 +11,8 @@ function world() {
   W.c = setUp({
     now: () => t, say: (text, x) => speak('', text, x && x.done), answer: (name, text) => speak(name ? `${name} says: ` : 'ANSWER ', text), note() {}, idle: () => t >= speaking, until: () => Math.min(t, speaking), fresh: () => !!W.fresh, whole: () => true,
     name: (id) => W.names[id], may: (id) => !!W.names[id] && !W.gone[id], home: () => 'A', busy: (id) => !!W.busy[id], team: (id) => !!W.team[id], lead: (id) => !!W.lead[id],
-    question: (id) => W.Q[id] || null, card: (id) => W.C[id] || null, waiting: () => Object.keys(W.names).filter((id) => W.Q[id] || W.C[id]),
-    send: (id, q, a) => { W.sent.push([id, a.picked.join('+'), a.text]); delete W.Q[id]; }, tell: (id, text) => W.told.push([id, text]), picked: (id, q, l) => W.ticks.push(l && l.join('+')), turn: (id) => W.log.push(`[${W.names[id] || 'Pylon'}]`), tap: () => 'a tap', show: (e) => W.shows.push(e),
+    questions: (id) => [].concat(W.Q[id] || []), cards: (id) => [].concat(W.C[id] || []), waiting: () => Object.keys(W.names).filter((id) => W.Q[id] || W.C[id]),
+    send: (id, q, a) => { W.sent.push([id, a.picked.join('+'), a.text]); const l = [].concat(W.Q[id] || []).filter((x) => x.id !== q); if (l.length) W.Q[id] = l; else delete W.Q[id]; }, tell: (id, text) => W.told.push([id, text]), picked: (id, q, l) => W.ticks.push(l && l.join('+')), turn: (id) => W.log.push(`[${W.names[id] || 'Pylon'}]`), tap: () => 'a tap', show: (e) => W.shows.push(e),
   });
   W.run = (s) => { for (let i = 0; i < s * 4; i++) { t += 250; if (done && t >= speaking) { const d = done; done = null; d('done'); } W.c.tick(); } };
   W.user = (text, id, choice) => { W.c.heard(); W.log.push(`> ${text}`); return W.c.words(text, id, choice); };
@@ -37,6 +37,16 @@ const tests = {
     for (const s of ['Short, but with a hood', 'not short', 'What’s the difference?', 'Tell Shopify to check the sales']) assert.equal(m(s), null, s);
     assert.equal(m('fix it', FIX.options), 0); assert.equal(m('leave it', FIX.options), 1); assert.equal(m('Later', FIX.options), 1);
     const yn = [{ label: 'Yes, build it' }, { label: 'No, wait' }]; assert.equal(m('yes', yn), 0); assert.equal(m('no', yn), 1);
+  },
+  'an agent with an older question and a new one'() {
+    const W = world(), OLD = { ...FIX, live: false }; W.Q.L = [OLD]; W.C.T = [{ id: 'c1', line: 'asks: book it?', mine: 'I need your OK.', tap: true }]; W.c.begin('M'); W.run(5);
+    assert.deepEqual(W.take(), []);
+    W.Q.L = [HAIR, OLD]; W.run(5); assert.deepEqual(W.take(), ['Tidelight Lead has a question. Take it now?']);
+    W.user('Yes.'); W.run(6); assert.match(W.take().at(-1), /^Tidelight Lead here\. Short or long/);
+    W.user('Short.'); W.run(9); assert.deepEqual(W.sent, [['L', 'Short', '']]); assert.deepEqual(W.take().slice(-2), ['[Moderator]', 'Back with Moderator.']);
+    W.C.T = [{ id: 'c2', line: 'asks: pay for it?', mine: 'I need your OK.', tap: true }, ...W.C.T]; W.run(8);
+    assert.deepEqual(W.take(), ['Travel asks: pay for it? That takes a tap.']); assert.equal(W.shows.at(-1).cardQ, 'c2');
+    W.c.waiting(); W.run(3); assert.match(W.take().at(-1), /^Three things\. /);
   },
   'a whole call: a team, a question from another, and back'() {
     const W = world(); W.c.begin('M');

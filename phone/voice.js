@@ -152,11 +152,11 @@ function talker(o) {
     // (Their words come written down late: not over what Pylon said to them since.)
     else if (e.type === 'said' && e.role === 'user' && Date.now() - tellAt < 5000) set({ about: null });
     else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text, quiet: !!e.quiet } }, e.role === 'user' ? { about: null } : {}));
-    else if (e.type === 'tell' && e.text) { tellAt = Date.now(); set({ said: { me: false, text: e.text, quiet: !!e.quiet } }); }
+    else if (e.type === 'tell' && e.text) { tellAt = Date.now(); if (V.picked && V.picked.words && V.picked.words !== e.text) V.picked.words = ''; set({ said: { me: false, text: e.text, quiet: !!e.quiet } }); }
     else if (e.type === 'busy') { set({ busy: !!e.on }); ticking(); }
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
     else if (e.type === 'call') set({ call: e, to: e.to });
-    else if (e.type === 'picked') set({ picked: e.picked ? { q: e.q, labels: e.picked } : null });
+    else if (e.type === 'picked') set({ picked: e.picked ? { q: e.q, labels: e.picked, words: e.words || '' } : null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }
   return { V, start, stop, event, link, take: () => ask({ take: true }), close: () => set({ why: '' }) };

@@ -1654,6 +1654,7 @@ api.on('changefocus', (m) => {
 });
 // What the agent is doing right now, and for how long: so a long step (writing a whole page)
 // doesn't look stuck. The line ticks every second.
+api.on('barover', (on) => { const sc = $('scroller'), end = T.atEnd; sc.classList.toggle('barover', !!on); if (end) sc.scrollTop = sc.scrollHeight; });
 api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.said = m.picked ? m : null; markQ(); } });
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
 setInterval(tickLive, 1000);

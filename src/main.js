@@ -2122,8 +2122,18 @@ function placeNote() {
   }
   note.setBounds({ x: Math.round((w - bw) / 2), y: h - bh - 8, width: bw, height: bh });
 }
+// The conversation under the voice bar has room at its end, so its last line stops above it.
+let barOver = null;
+function barRoom() {
+  const a = tabs && tabs.active, t = vbar && vbarBox.visible && a && isTask(a) ? a : null;
+  if (t === barOver) return;
+  if (barOver && !barOver.wc.isDestroyed()) barOver.wc.send('page:barover', false);
+  barOver = t;
+  if (t) t.wc.send('page:barover', true);
+}
 // The voice bar: at the bottom of the page in the middle, above a task's reply box.
 function placeVbar() {
+  barRoom();
   if (!vbar || !win || win.isDestroyed() || !vbarBox.visible) return;
   const a = tabs && tabs.active;
   const [w, h] = winSize();
@@ -5652,7 +5662,7 @@ const voiceMay = (id) => { const t = voicePhone ? phoneMay(id) : conns.task(id);
 const voiceTalks = () => voiceMay(voiceTo);
 // A call that isn't with an agent is with Assistant; with Pylon itself only where there is none.
 const voiceHome = () => { const t = assistant(); return t && voiceMay(t.id) ? t.id : ''; };
-const callCard = (id) => { const t = phoneMay(id); return (t && cardsWait(t).find((c) => c.k !== 'question')) || null; };
+const callCards = (id) => { const t = phoneMay(id); return t ? cardsWait(t).filter((c) => c.k !== 'question').sort((a, b) => b.at - a.at) : []; };
 let voiceOwn = false; // (they asked for the other agent themself: its conversation opens anyway)
 const call = CALL.setUp({
   say: (text, x) => voice.speak(text, x), answer: (name, text) => voice.answer(name, text), note: (text) => voice.note(text),
@@ -5660,24 +5670,22 @@ const call = CALL.setUp({
   name: (id) => { const t = conns.task(id); return t ? taskName(t) : ''; }, may: (id) => !!(voiceMay(id) && phoneMay(id)), home: voiceHome,
   busy: (id) => busyTask(id), team: (id) => agentTeam(id).some((x) => !x.archived && (busyTask(x.id) || x.status === 'running')),
   lead: (id) => { const t = conns.task(id), p = t && t.parent && conns.task(t.parent); return !!p && !p.archived; },
-  question: (id) => {
-    const t = phoneMay(id), c = t && cardsWait(t).find((x) => x.k === 'question');
-    return c ? { id: c.q, ask: voiceWords(c.title), options: c.options.map((x) => ({ label: x.label, desc: voiceWords(x.desc) })), multi: c.multi, live: asks.line(id).some((x) => x.id === c.q && !x.left), made: /^p/.test(c.q) } : null;
+  questions: (id) => {
+    const t = phoneMay(id);
+    return (t ? cardsWait(t) : []).filter((x) => x.k === 'question').sort((a, b) => b.at - a.at).map((c) => ({ id: c.q, ask: voiceWords(c.title), options: c.options.map((x) => ({ label: x.label, desc: voiceWords(x.desc) })), multi: c.multi, live: asks.line(id).some((x) => x.id === c.q && !x.left), made: /^p/.test(c.q) })).sort((a, b) => b.live - a.live);
   },
-  card: (id) => {
-    const c = callCard(id);
-    if (!c) return null;
-    const what = { approve: `need your OK: ${c.title}`, pay: `ask: ${c.title}`, key: 'need a key from you.', signin: 'need you to sign in.' }[c.k] || 'need you on the page.', w = voiceWords(what);
-    return { id: c.q, tap: c.k === 'approve' || c.k === 'pay', line: w.replace(/^(\w+)/, '$1s').replace(/([^.?!])$/, '$1.'), mine: `I ${w.replace(/([^.?!])$/, '$1.')}` };
-  },
+  cards: (id) => callCards(id).map((c) => {
+    const t1 = c.title.replace(/^[A-Z](?=[a-z]+ )/, (x) => x.toLowerCase()), what = { approve: `ask: ${t1}`, pay: `ask: ${t1}`, key: 'need a key from you.', signin: 'need you to sign in.' }[c.k] || 'need you on the page.', w = voiceWords(what);
+    return { id: c.q, tap: c.k === 'approve' || c.k === 'pay', line: w.replace(/^(\w+)/, '$1s').replace(/([^.?!])$/, '$1.'), mine: ['approve', 'pay'].includes(c.k) ? `I need your OK. ${voiceWords(c.title).replace(/([^.?!])$/, '$1.')}` : `I ${w.replace(/([^.?!])$/, '$1.')}` };
+  }),
   waiting: () => [...new Set(needsList().map((c) => c.task))].filter((id) => voiceMay(id)),
   send: (id, q, a) => { voiceSent = { id, text: a.text || a.picked.join(', '), at: Date.now() }; answerTask({ id, q, choice: 'answer', picked: a.picked, text: a.text }, voicePhone ? 'the phone' : undefined); },
   tell: (id, text) => { const t = voiceMay(id); if (t) replyTask(t, text); },
-  picked: (id, q, labels) => { const e = { id, q, picked: labels }; sendPages('picked', e); if (voicePhone) voicePhone.send({ type: 'picked', ...e }); },
+  picked: (id, q, labels, words) => { const e = { id, q, picked: labels, words: words || '' }; sendPages('picked', e); if (voicePhone) voicePhone.send({ type: 'picked', ...e }); else voiceAt.run(() => sendVbar('voice', { type: 'picked', ...e })); },
   turn: (id) => { voiceTurn(id); if (!voiceOwn && id && voicePhone && voicePhone.talk()) voicePhone.send({ type: 'go', task: { id, name: voiceToName } }); },
   tap: () => (voicePhone ? 'a tap' : 'a click'),
   show: (e) => {
-    const c = e.card && callCard(e.card);
+    const c = e.card && callCards(e.card).find((x) => x.q === e.cardQ);
     if (voicePhone) voicePhone.send({ ...e, card: c ? { id: e.card, who: taskName(conns.task(e.card)), card: PH.nearCard(c, devices ? devices.name() : 'the Mac') } : null });
     else voiceAt.run(() => sendVbar('voice', { ...e, card: c ? e.card : '' }));
   },
