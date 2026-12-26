@@ -348,10 +348,16 @@ function setupApps(M) {
   async function play(ws, cmd, steps, o, ctx) {
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
     playing.set(key, (playing.get(key) || 0) + 1);
-    if (!o.fresh) await pause(plays.get(key), false);
+    const was = plays.get(key);
+    if (was) clearTimeout(was.timer); // it closes 10 minutes after the last call, never during one
+    if (!o.fresh) await pause(was, false);
     try { return await playSteps(ws, cmd, steps, o, ctx); } finally {
       const left = playing.get(key) - 1;
-      if (left) playing.set(key, left); else { playing.delete(key); await pause(plays.get(key), true); }
+      if (left) playing.set(key, left); else { playing.delete(key);
+        const p = plays.get(key);
+        if (p) { clearTimeout(p.timer); p.timer = setTimeout(() => { if (plays.get(key) === p) plays.delete(key); gpu.close(p.w); }, 600000); }
+        await pause(p, true);
+      }
     }
   }
   // A page that's no app (what a project makes, src/products.js), used the same way. It stays at its own
@@ -364,7 +370,8 @@ function setupApps(M) {
   const playedOut = (r, name, width, height) => ({ out: `${r.started ? `Opened ${name} (${width}×${height}); it stays open between calls for 10 minutes (--new starts it again).\n` : ''}${[r.shots.length ? `${r.shots.join('\n')}\n\nLook with your Read tool${r.shots.length > 1 ? ' (the last one is now)' : ''}.` : '', (r.said || []).join('\n')].filter(Boolean).join('\n\n')}${r.logs.length ? `\n\nThe page printed:\n${r.logs.slice(-30).join('\n')}` : ''}`, code: 0 });
   const playing = new Map(); // the calls at work on each
   // (A page that hangs never answers: not waited for.)
-  const pause = (p, v) => p && !p.w.isDestroyed() && Promise.race([p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  const gone = (p) => p.w.isDestroyed() || p.w.webContents.isCrashed(); // (a crashed page answers nothing, and isn't destroyed)
+  const pause = (p, v) => p && !gone(p) && Promise.race([p.w.webContents.executeJavaScript(`window.__pylPause && window.__pylPause(${v})`).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   // The graphics process ended: the 3D of every open page is gone, and a page seldom says so.
   gpu.traceTo(M.trace);
   let saidAt = 0; // (the user is told once a minute at most)
@@ -389,15 +396,18 @@ function setupApps(M) {
     const { BrowserWindow } = require('electron');
     const key = `${ws}:${ctx.task || ''}:${cmd}`;
     let p = plays.get(key), note = '';
-    if (!p || o.fresh || p.w.isDestroyed() || p.width !== o.width) {
+    if (!p || o.fresh || gone(p) || p.width !== o.width) {
       note = await cardFree(cmd, ctx);
       p = plays.get(key); // (as another call may have left it)
     }
-    if (p && (o.fresh || p.w.isDestroyed() || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
+    if (p && (o.fresh || gone(p) || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
       const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { disableDialogs: true, partition: ownSession(ws, (ctx && ctx.task) || 'me', !!o.url), sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(o.url ? {} : { preload: path.join(__dirname, 'page-preload.js') }) } }));
       p = { w, logs: [], width: o.width };
+      // What's under way in a page that crashes or closes never answers: the call ends with this.
+      p.ended = new Promise((_, no) => { w.webContents.on('render-process-gone', () => no(new Error('The page crashed. The next call opens it again.'))); w.on('closed', () => no(new Error('The page was closed. The next call opens it again.'))); });
+      p.ended.catch(() => {});
       if (o.url) {
         const at = (u) => { try { const x = new URL(u); return x.protocol + '//' + x.host.replace(/^(127\.0\.0\.1|\[::1\])/, 'localhost'); } catch (e) { return ''; } }, own = at(o.url);
         const stay = (e) => { if (e.isMainFrame === false || at(e.url) === own) return; e.preventDefault(); p.logs.push(`note: it went to ${String(e.url).slice(0, 200)}, which isn’t part of it: not opened here`); };
@@ -415,15 +425,16 @@ function setupApps(M) {
       // Loaded again when the graphics process ended meanwhile: it may have got no WebGPU.
       for (let i = 0; i < 3; i++) {
         const at = Date.now();
-        await w.loadURL(o.url || urlOf(cmd));
+        await Promise.race([w.loadURL(o.url || urlOf(cmd)), p.ended]);
         await new Promise((r) => setTimeout(r, 900));
         if (!(await gpu.endedSince(at))) break;
         p.logs = ['note: the graphics process was started again as this page opened, so Pylon loaded the page again'];
       }
       p.open = true;
     }
-    clearTimeout(p.timer);
-    p.timer = setTimeout(() => { if (plays.get(key) === p) plays.delete(key); gpu.close(p.w); }, 600000);
+    return Promise.race([runSteps(p, cmd, steps, o, ctx, started), p.ended]);
+  }
+  async function runSteps(p, cmd, steps, o, ctx, started) {
     const wc = p.w.webContents;
     const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(30000, ms))));
     const dir = ctx.task ? path.join(M.taskDir(ctx.task), 'Shots') : path.join(M.filesRoot(), 'Screenshots');
@@ -581,14 +592,14 @@ function setupApps(M) {
         // drawn, and saves them all in one folder: a film frame by frame, however slow each is to draw.
         const n = Number(args[0]), expr = st.slice(verb.length).trim().slice(String(args[0] || '').length).trim() || '0';
         if (!Number.isInteger(n) || n < 2 || n > 900) throw new Error(`film <pictures, 2 to 900> <what to run before each>, like: film 90 game.at(n / 30). Not: ${st}`);
+        try { new (require('vm').Script)(`(async (n) => { await (${expr}); })`); } catch (e) { throw new Error(`film: ${e.message} in what to run before each: ${expr}`); } // (only read, not run)
         const to = path.join(dir, `${cmd}-film-${Date.now()}`), t0 = Date.now();
         fs.mkdirSync(to, { recursive: true });
         const take = async () => { let img = await wc.capturePage(); if (img.getSize().width > p.width) img = img.resize({ width: p.width }); return img.toJPEG(95); };
         const drawn = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))';
         let last = null, same = 0;
         for (let i = 0; i < n; i++) {
-          if (p.w.isDestroyed()) throw new Error(`The page closed after ${i} of ${n} pictures (they are in ${to}).`);
-          const bad = await js(`(async (n) => { try { await (${expr}); } catch (e) { return String((e && e.message) || e); } await ${drawn}; return ''; })(${i})`);
+          const bad = await Promise.race([sleep(30000).then(() => 'not done after 30 s'), js(`(async (n) => { try { await (${expr}); } catch (e) { return String((e && e.message) || e); } await ${drawn}; return ''; })(${i})`)]);
           if (bad) throw new Error(`film, picture ${i}: ${bad}`);
           let b = await take();
           if (last && b.equals(last)) { await sleep(80); b = await take(); if (b.equals(last)) same++; } // not drawn yet, or nothing moved

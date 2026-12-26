@@ -6469,7 +6469,7 @@ function filesNote(t, first, text) {
 function codeNote(p, t, whole) {
   const l = whole ? [] : (projects().seen.get(p.id) || []).filter((v) => v.at > t.filesAt && v.by !== t.name).slice(0, 8);
   const now = onProject(p).filter((x) => x.id !== t.id && isBusy(x));
-  const free = agentTeam(t.id).filter((x) => !isBusy(x)); // a lead hears who has nothing to do: from messages alone it only sees who works
+  const free = agentsLive().filter((x) => x.parent === t.id && !isBusy(x)); // a lead hears who has nothing to do: from messages alone it only sees who works
   const say = (x) => String(x).replace(/[\s\u0000-\u001f]+/g, ' ').slice(0, 90);
   const out = [l.length ? `${p.name}'s Code changed since your last turn: ${l.map((v) => `“${say(v.name)}” (${say(v.by)})`).join(', ')}. ${hasCopy(p, t) ? 'Your copy has it too.' : 'Read what you change again first.'}` : '', now.length ? `At work on ${p.name} now too: ${now.map((x) => x.name).join(', ')}.` : '', free.length ? `Of your team, without work now: ${free.map((x) => say(x.name)).join(', ')}.` : ''].filter(Boolean).join(' ');
   return out ? `[Pylon: ${out}]\n\n` : '';
