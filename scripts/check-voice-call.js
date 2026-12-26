@@ -9,7 +9,7 @@ function world() {
   let done = null;
   const speak = (who, text, d) => { W.log.push(`${who}${text}`); speaking = t + 1000 + text.length * 30; done = d || null; };
   W.c = setUp({
-    now: () => t, say: (text, x) => speak('', text, x && x.done), answer: (name, text) => speak(name ? `${name} says: ` : 'ANSWER ', text), note() {}, idle: () => t >= speaking, until: () => Math.min(t, speaking), fresh: () => !!W.fresh, whole: () => true,
+    now: () => t, say: (text, x) => speak('', text, x && x.done), answer: (name, text) => speak(name ? `${name} says: ` : 'ANSWER ', text), note() {}, idle: () => t >= speaking, until: () => Math.min(t, speaking), fresh: () => !!W.fresh, whole: () => W.whole !== false,
     name: (id) => W.names[id], may: (id) => !!W.names[id] && !W.gone[id], home: () => 'A', busy: (id) => !!W.busy[id], team: (id) => !!W.team[id], lead: (id) => !!W.lead[id],
     questions: (id) => [].concat(W.Q[id] || []), cards: (id) => [].concat(W.C[id] || []), waiting: () => Object.keys(W.names).filter((id) => W.Q[id] || W.C[id]),
     send: (id, q, a) => { W.sent.push([id, a.picked.join('+'), a.text]); const l = [].concat(W.Q[id] || []).filter((x) => x.id !== q); if (l.length) W.Q[id] = l; else delete W.Q[id]; }, tell: (id, text) => W.told.push([id, text]), picked: (id, q, l) => W.ticks.push(l && l.join('+')), turn: (id) => W.log.push(`[${W.names[id] || 'Pylon'}]`), tap: () => 'a tap', show: (e) => W.shows.push(e),
@@ -17,6 +17,7 @@ function world() {
   W.run = (s) => { for (let i = 0; i < s * 4; i++) { t += 250; if (done && t >= speaking) { const d = done; done = null; d('done'); } W.c.tick(); } };
   W.user = (text, id, choice) => { W.c.heard(); W.log.push(`> ${text}`); return W.c.words(text, id, choice); };
   W.over = () => { speaking = 0; const d = done; done = null; if (d) d('cut'); };
+  W.hum = (s) => { for (let i = 0; i < s * 4; i++) { W.c.heard(); W.run(0.25); } };
   W.take = () => W.log.splice(0);
   return W;
 }
@@ -111,6 +112,51 @@ const tests = {
     const X = world(); X.c.begin('L'); X.Q.L = HAIR; X.run(9); X.user('Long'); X.c.end(); assert.deepEqual(X.sent, [['L', 'Long', '']]);
     const Y = world(); Y.c.begin('M'); Y.gone.M = 1; Y.run(3); assert.deepEqual(Y.take(), ['[Assistant]', 'Moderator was archived. You’re with Assistant now.']);
     const Z = world(); Z.c.begin('M'); Z.Q.L = HAIR; Z.c.turnTo('L'); Z.run(6); assert.equal(Z.take()[1], 'Short or long hair for Wren? I’d go with short: easier to see in the dark.'); Z.user('Short'); Z.run(9); assert.equal(Z.c.to(), 'L');
+  },
+  'one made of the answer just read isn’t asked again, any other is'() {
+    const W = world(), Q = { ...FIX, id: 'p1', live: false, made: 'Two ways. Which?' }; W.c.begin('M'); W.c.status('M', 'running', 'done', 'Two ways. Which?'); W.run(5); W.Q.M = Q; W.run(4);
+    assert.deepEqual(W.take(), ['ANSWER Two ways. Which?']); W.user('Yes.'); W.run(5); assert.deepEqual(W.sent, []); assert.deepEqual(W.take().slice(-1), ['Fix the hair or leave it for later?']); W.user('Leave it'); W.run(5); assert.deepEqual(W.sent, [['M', 'Leave it for later', '']]);
+    const X = world(); X.c.begin('M'); X.c.status('M', 'running', 'done', 'Fine.'); X.run(5); X.Q.M = { ...HAIR, made: '' }; X.run(4); assert.match(X.take().at(-1), /^Short or long hair/);
+  },
+  'a correction is for the open question when it names its answer'() {
+    const RED = { id: 'q3', ask: 'Blue or red for the door?', options: [{ label: 'Blue' }, { label: 'Red' }], live: true };
+    const go = (said, after = 8) => { const W = world(); W.c.begin('L'); W.Q.L = HAIR; W.run(10); W.user('Short'); W.run(6); W.Q.L = RED; W.run(after); W.r = W.user(said); W.run(5); return W; };
+    let W = go('No, the second one'); assert.deepEqual(W.told, []); assert.deepEqual(W.sent.at(-1), ['L', 'Red', '']);
+    W = go('No, long'); assert.match(W.told[0][1], /^Long instead of Short/); assert.equal(W.sent.length, 1);
+    W = go('No, the other one'); assert.match(W.told[0][1], /^Long instead/);
+    W = go('No, the second one', 1.5); assert.match(W.r, /^NOT SENT/); assert.deepEqual(W.told, []);
+  },
+  'no answer: thinking aloud, thanks, a nod, a job'() {
+    for (const s of ['Hold on.', 'Let me think.', 'Um', 'One moment.', 'I don’t know.', 'Thanks.', 'OK.', 'Right.', 'Tell Shopify to check the sales']) {
+      const W = world(); W.c.begin('L'); W.Q.L = HAIR; W.run(10); const r = W.user(s); W.run(8); assert.deepEqual(W.sent, [], s); if (/^Tell/.test(s)) assert.match(r, /^NOT SENT/);
+      W.user('One.'); W.run(6); assert.deepEqual(W.sent, [['L', 'Short', '']], s);
+    }
+    const W = world(); W.c.begin('L'); W.Q.L = HAIR; W.run(10); W.user('Short'); W.run(1); assert.equal(W.user('Thanks.'), SILENT); W.run(8); assert.deepEqual(W.sent, [['L', 'Short', '']]);
+  },
+  'a yes to either-or asks which'() {
+    const D = { id: 'q4', ask: 'What about the old files? Delete them all or keep them?', options: [{ label: 'Delete them all' }, { label: 'Keep them' }], live: true };
+    const W = world(); W.c.begin('L'); W.Q.L = D; W.run(10); W.user('Yes.'); W.run(5); assert.deepEqual(W.sent, []); assert.deepEqual(W.take().slice(-1), ['Delete them all or keep them?']); W.user('Yes, do it'); W.run(6); assert.deepEqual(W.sent, []);
+    const X = world(); X.c.begin('L'); X.Q.L = { ...D, options: [{ label: 'Yes' }, { label: 'No' }] }; X.run(10); X.user('OK'); X.run(6); assert.deepEqual(X.sent, [['L', 'Yes', '']]);
+  },
+  'a yes to an open question'() {
+    const go = (ask) => { const W = world(); W.c.begin('L'); W.Q.L = { id: 'q5', ask, options: [], live: true }; W.run(8); W.user('Yes.'); W.run(6); return W.sent.length; };
+    assert.equal(go('The pictures are old. What should I do with them?'), 0); assert.equal(go('Shall I delete them?'), 1);
+  },
+  'an answer around a handover is told'() {
+    const W = world(); W.c.begin('M'); W.Q.L = HAIR; W.run(7); W.c.status('M', 'running', 'done', 'All agree.'); W.user('Yes'); W.run(6); W.user('Short'); W.run(12); assert.deepEqual(W.take().slice(-2), ['Back with Moderator.', 'ANSWER All agree.']);
+    const X = world(); X.c.begin('M'); X.Q.L = HAIR; X.run(7); X.user('Yes'); X.run(6); X.c.status('M', 'running', 'done', 'All agree.'); X.user('Short'); X.run(12); assert.deepEqual(X.take().slice(-2), ['Back with Moderator.', 'ANSWER All agree.']);
+    const Y = world(); Y.c.begin('M'); Y.c.status('M', 'running', 'done', 'All agree.'); Y.c.turnTo('L'); Y.run(8); assert.deepEqual(Y.take().slice(-1), ['Moderator has answered. Want to hear?']);
+  },
+  'a noisy room, and a desk that never ends'() {
+    const W = world(); W.c.begin('L'); W.Q.L = HAIR; W.run(10); W.hum(20); W.user('Short'); W.hum(17); assert.deepEqual(W.sent, [['L', 'Short', '']]);
+    W.c.status('L', 'running', 'done', 'Done.'); W.hum(4); assert.deepEqual(W.take().slice(-1), ['ANSWER Done.']);
+    const X = world(); X.c.begin('L'); X.c.busy(true); X.c.status('L', 'running', 'done', 'Done.'); X.run(30); assert.deepEqual(X.take(), []); X.run(20); assert.deepEqual(X.take(), ['ANSWER Done.']);
+  },
+  'a late yes is for what was offered'() {
+    const W = world(); W.c.begin('M'); W.C.T = { id: 'c1', tap: true, line: 'asks: book it?', mine: '' }; W.run(20); W.take();
+    assert.equal(W.user('Yes, book it'), SILENT); assert.deepEqual(W.take().slice(-1), ['I can’t press that one. The card is open for you.']);
+    const X = world(); X.c.begin('M'); X.Q.L = HAIR; X.run(24); assert.equal(X.user('Yes'), SILENT); assert.equal(X.c.to(), 'L');
+    const Y = world(); Y.c.begin('M'); Y.C.T = W.C.T; Y.run(20); Y.c.status('M', 'running', 'done', 'Shall I go on?'); Y.run(5); assert.equal(Y.user('Yes'), null);
   },
   'someone they gave a job answers at a pause'() {
     const W = world(); W.c.begin('M'); W.c.given('H'); W.c.status('H', 'running', 'done', 'The boiler is booked. For Friday.'); W.run(5); W.user('Yes'); assert.deepEqual(W.take(), ['Home has answered. Want to hear?', '> Yes', 'Home says: The boiler is booked. For Friday.']);

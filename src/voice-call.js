@@ -9,7 +9,10 @@ const HOLD = 3000; // an answer waits this long to be changed
 const PAUSE = 1500, LULL = 3000; // nobody spoke for this long: the agent's own things, and the others'
 const OFFER = 15000, ASKED = 60000; // how long an offer, and a question, is waited for
 const NEWS = 90000; // at least this long between two offers of what others finished
-const LATE = 60000; // "no, the other one" after the answer has gone
+const LATE = 60000; // "no, the other one" after the answer has gone, and a yes after an offer or an approval was let go
+const NOISE = 10000; // sound this long without a word written down is the room, not the user
+const LONGEST = 15000; // an answer goes after this long, whatever the room sounds like
+const DESK = 45000; // a turn of the desk whose end never came
 const SILENT = 'Pylon has said it to the user itself. Your work is done: write nothing at all, not a word.';
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -22,6 +25,13 @@ const TURN = /^((no|nope|wait|actually|sorry|hold on|oh|not that( one)?|i mean|i
 const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'], NUM = ['one', 'two', 'three', 'four', 'five', 'six'];
 const FEW = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const LITTLE = new Set('the a an one please i i\'d i\'ll would like want go with take let\'s let us just do for me my choose pick option answer number think it that\'s that is to and of us we should ok okay yes yeah sure um uh'.split(' '));
+// Said while thinking, or to be polite: no answer to anything.
+const FILL = /^((um+|uh+|uhm|erm?|hm+|well|so|hey|hello|oh|ah|let me (think|see)( about (it|that))?|let's see|give me a (second|moment|minute|sec)|(just )?(a|one|1) (second|moment|minute|sec)|hold on|hang on|wait|i don't know( yet)?|i'm not sure( yet)?|not sure( yet)?|i'm thinking|thinking|thanks|thank you|thanks a lot|cheers|great|cool|nice|please|ok|okay)( |$))+$/;
+// Heard, more than agreed: enough for a yes-or-no question and an offer, not to pick one of several.
+const NOD = /^((ok|okay|right|mm hmm|mhm|uh huh|sure)( |$))+$/;
+// A job for someone, not one of a question's answers.
+const JOB = /^((and|also|ok|okay|please|then|oh|hey) )*(tell|ask|message|remind|call|let) \w+/;
+const PRESS = /^(yes |yeah |ok |okay |sure |please )*(book|pay|approve|allow|send|do|buy|accept|confirm|install|run|delete|post)\b.{0,30}$/;
 const few = (n) => FEW[n] || String(n);
 const low = (s) => (/^(I\b|[A-Z]{2}|[A-Z][a-z]*[A-Z])/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -40,6 +50,9 @@ function match(text, opts, had = -1) {
   let i = labels.indexOf(t);
   if (i >= 0) return { i };
   if (PICK.test(t)) return { i: 0 };
+  // "One.", "number two, please", "3".
+  const no = t.match(/^(?:(?:number|option|answer|i'd|i'll|go|with|take) )*(one|two|three|four|five|six|[1-9])(?: please)?$/);
+  if (no) { const x = NUM.includes(no[1]) ? NUM.indexOf(no[1]) : Number(no[1]) - 1; return x < n ? { i: x } : 'unclear'; }
   if (YES.test(t)) { i = labels.findIndex((l) => /^yes\b/.test(l)); if (i >= 0) return { i }; return labels.some((l) => /^no\b/.test(l)) && n === 2 ? { i: labels.findIndex((l) => !/^no\b/.test(l)) } : { i: 0 }; }
   if (/^(no|nope|nah|no thanks|no thank you)$/.test(t)) { i = labels.findIndex((l) => /^(no|don't|not)\b/.test(l)); return i >= 0 ? { i } : 'unclear'; }
   const words = t.split(' '), core = words.filter((w) => !LITTLE.has(w));
@@ -66,10 +79,12 @@ function matches(text, q) {
 const labelsIn = (ask, opts) => { const w = new Set(norm(ask).split(' ')); return opts.every((x) => norm(x.label).split(' ').every((y) => w.has(y))); };
 // What an answer means, in a few words: up to its first stop.
 const why = (d) => cut(bare(String(d || '').split(/[.;](?=\s|$)/)[0]), 110);
+// The answer the agent would take, when it says why: only then can a yes to several answers mean it.
+const pickOf = (q) => ((q.options || []).length > 1 && q.options[0].desc ? why(q.options[0].desc) : '');
 // A question as a person asks it: what it is, the answers unless they're in it, and the one the agent would take (its
 // first, when it says why). of: another's, told by the agent on the call.
 function wordsOf(q, of) {
-  const opts = q.options || [], ask = cut(q.ask, 300), one = opts[0], pick = one && one.desc && opts.length > 1 ? why(one.desc) : '', I = of ? 'It would' : 'I’d';
+  const opts = q.options || [], ask = cut(q.ask, 300), one = opts[0], pick = pickOf(q), I = of ? 'It would' : 'I’d';
   if (!opts.length) return sent(ask);
   if (opts.length > 3) return `${sent(ask)} There are ${few(opts.length).toLowerCase()} answers. ${pick ? `${I} go with: ${bare(one.label)}. Then: ${bare(opts[1].label)}.` : `The first two: ${bare(one.label)}, or ${low(bare(opts[1].label))}.`} The rest are on the card.`;
   const which = labelsIn(ask, opts) ? '' : ` ${cap(list(opts.map((x, i) => (i ? low(bare(x.label)) : bare(x.label))), 'or'))}?`;
@@ -89,12 +104,15 @@ function setUp(o) {
   let open = null; // what waits for their word: { kind: 'offer' | 'news' | 'q' | 'card', id, q, said, at, walk }
   let pend = null, last = null; // the answer not sent yet, and the one just sent
   let held = null; // the call's agent's answer, until it can be said: { text, team }
+  let kept = null; // the same of the agent they go back to
+  let lapsed = null; // an offer or an approval nobody answered: a late yes is still for it, as long as nothing else was said
+  let readText = ''; // the call's agent's answer read last
   let line = [], known = new Set(), lookedAt = 0; // others who need the user, not offered yet; what waited before the call (told when they ask what's waiting)
   let walk = null; // "What's waiting for me?": who is still to come
   let card = '', cardQ = ''; // whose card is shown under the call, and which
   let others = new Map(); // who finished meanwhile: id → { text, gave, offered }
   let told = new Set(), asked = new Set(), gave = new Set(); // questions said; who got something the user said; and who was given a job in this call
-  let user = 0, from = 0, desk = false, newsAt = 0, shown = '', tries = new Map();
+  let user = 0, from = 0, wrote = 0, loud = 0, loudFrom = 0, desk = 0, newsAt = 0, shown = '', tries = new Map();
   const name = (id) => o.name(id) || 'Pylon';
   // An agent can have several open: the one it waits for now comes first, then the newest. want: just that one, if it's still there.
   const qs = (id) => (id && o.may(id) ? o.questions(id) : []), cs = (id) => (id && o.may(id) ? o.cards(id) : []);
@@ -110,6 +128,7 @@ function setUp(o) {
     if (k !== shown) { shown = k; o.show(s); }
   }
   function say(text, x, quiet) {
+    lapsed = null;
     if (x) { x.said = false; x.at = now(); }
     o.say(text, { quiet: !!quiet, asks: !!x, done: (how) => {
       if (!x || open !== x) return;
@@ -137,7 +156,12 @@ function setUp(o) {
     o.note(`Pylon told the user: “${cut(line, 300)}” Its card is open for them, and only they can press it. Never name its buttons. Hand off what they say next, whatever it is, without a word of your own.`);
     show();
   }
-  function turn(id) { to = id; o.turn(id); others.delete(id); line = line.filter((x) => x.id !== id); if (held && held.id !== id) held = null; }
+  function turn(id) { to = id; o.turn(id); others.delete(id); line = line.filter((x) => x.id !== id); readText = '';
+    // What the one they leave has answered isn't lost: it's said when they're back, or counted with the others'.
+    const l = [held, kept].filter(Boolean);
+    held = kept = null;
+    for (const x of l) if (x.id === id) held = x; else if (x.id === back) kept = x; else if (o.may(x.id)) others.set(x.id, { text: x.text, gave: true, offered: false });
+  }
 
   // Whether the thing that's open is still there: it may have been answered with a tap.
   function gone() {
@@ -164,7 +188,7 @@ function setUp(o) {
   function commit() {
     const p = pend, y = q(p.id, p.q);
     pend = null; shut();
-    if (y) { last = { id: p.id, ask: y.ask, options: y.options, i: p.i, picked: p.picked, at: now() }; asked.add(p.id); gave.add(p.id); o.send(p.id, p.q, { picked: p.picked, text: p.text }); }
+    if (y) { last = { id: p.id, q: p.q, ask: y.ask, options: y.options, i: p.i, picked: p.picked, at: now() }; asked.add(p.id); gave.add(p.id); o.send(p.id, p.q, { picked: p.picked, text: p.text }); }
     after(); show();
   }
   function choose(id, y, picked, text, changed) {
@@ -179,6 +203,7 @@ function setUp(o) {
   }
 
   function news() {
+    lapsed = null; readText = '';
     const l = [...others].filter(([id]) => o.may(id));
     others.clear(); if (open && open.kind === 'news') shut();
     if (!l.length) { say('Nothing new from the others.'); show(); return SILENT; }
@@ -188,7 +213,7 @@ function setUp(o) {
     return SILENT;
   }
   function take(yes, tapped) {
-    gone();
+    gone(); again();
     if (!open || !['offer', 'news'].includes(open.kind)) return open || pend ? 'Nothing is offered now: an agent asked a question. Use answer, with the user\'s words.' : 'Nothing is offered now. If the user meant something else, do that.';
     if (yes && !tapped && !open.said) return notYet();
     const x = open;
@@ -202,6 +227,12 @@ function setUp(o) {
     return SILENT;
   }
 
+  // A yes that comes after an offer or an approval was let go is for that one, not for the call's agent.
+  function again() {
+    const x = lapsed;
+    if (!x || open || pend || now() - x.at > LATE || (x.kind === 'card' ? !cardOf(x.id, x.q) : x.kind === 'offer' && !q(x.id, x.q))) return;
+    lapsed = null; open = x;
+  }
   // What the user said, before it goes to an agent: an answer, or a yes or a no, to what's open. → what the desk is told,
   // or null: it isn't about any of that, and goes on to the agent.
   // choice: the answer the desk took them to mean, by its number or its name.
@@ -209,18 +240,25 @@ function setUp(o) {
     gone();
     if (id === to) id = '';
     const t = norm(text), yes = YES.test(t), no = NO.test(t);
+    if (yes || no || PRESS.test(t)) again();
+    if (pend) pend.through = true; // (what they said since is known now)
+    if (FILL.test(t) && !yes && (pend ? !TURN.test(t) : open)) { if (open) open.at = now(); return SILENT; }
     if (pend) {
       const y = q(pend.id, pend.q), rest = t.replace(TURN, '').trim(), turned = rest !== t;
       const m = rest ? match(rest, y.options, pend.i) : null, same = m && m !== 'unclear' && m.i === pend.i;
       if (same || (pend.text && norm(pend.text) === t)) return SILENT; // the desk said it twice
       if (m && m !== 'unclear' && (turned || !yes) && !PICK.test(rest)) return choose(pend.id, y, [m.i], '', true);
-      if ((turned && (!rest || m === 'unclear')) || no) { o.picked(pend.id, pend.q, null); open = { kind: 'q', id: pend.id, q: pend.q, walk: pend.walk }; pend = null; say(`Which one, then? ${shortOf(y)}`, open); show(); return SILENT; }
+      if ((turned && (!rest || m === 'unclear')) || no) { o.picked(pend.id, pend.q, null); open = { kind: 'q', id: pend.id, q: pend.q, walk: pend.walk, plain: true }; pend = null; say(`Which one, then? ${shortOf(y)}`, open); show(); return SILENT; }
       if (yes) return SILENT;
       if (turned && rest && !WANTS.test(rest) && !id) return choose(pend.id, y, [], String(text).replace(/^\s*((no|nope|wait|actually|sorry|hold on|oh)[\s,.]+)+/i, ''), true);
       commit();
     }
     if (last && now() - last.at < LATE && TURN.test(t)) {
       const rest = t.replace(TURN, '').trim(), m = rest && match(rest, last.options, last.i);
+      // With another question open, it's for that one when it names one of its answers. "The other one" is only when one was suggested.
+      const x = open && open.kind === 'q' && open.q !== last.q ? open : null, y = x && q(x.id, x.q), z = y && !(/\bother( one)?$/.test(rest) && !suggested(x, y)) ? match(rest, y.options) : null;
+      if (z && !x.said && m && m !== 'unclear' && m.i !== last.i) return `NOT SENT. That can be for ${name(last.id)}'s question or for ${name(x.id)}'s, which was still being said. Ask in a few words which one.`;
+      if (z) return answer(y, text, choice);
       if (m && m !== 'unclear' && m.i !== last.i && !YES.test(rest) && !PICK.test(rest)) {
         const l = last.options[m.i].label, x = last;
         last = null; asked.add(x.id);
@@ -236,7 +274,7 @@ function setUp(o) {
     }
     if (open && open.kind === 'card' && (!id || id === open.id)) {
       if (LATER.test(t) || no) { const w = open.walk; shut(); say('It stays.'); if (w) walk.go = true; show(); return SILENT; }
-      if (yes || /^(yes |ok |okay |please )*(book|pay|approve|allow|send|do|buy|accept|confirm|install|run|delete|post)\b.{0,30}$/.test(t)) { say('I can’t press that one. The card is open for you.', open); return SILENT; }
+      if (yes || PRESS.test(t)) { say('I can’t press that one. The card is open for you.', open); return SILENT; }
       shut();
     }
     if (open && open.kind === 'q' && (!id || id === open.id)) return answer(q(open.id, open.q), text, choice);
@@ -253,13 +291,23 @@ function setUp(o) {
     return null;
   }
   const notYet = () => 'NOT SENT. That came before the question had been said to its end. Ask in a few words what the yes was for.';
+  // Whether the user heard which answer the agent would take.
+  const suggested = (x, y) => !x.plain && !!pickOf(y);
   function answer(y, text, choice) {
-    const t = norm(text), x = open;
+    const x = open;
+    // "No, the second one": what comes after the no.
+    if (TURN.test(norm(text)) && match(text, y.options) === null) { const rest = String(text).replace(/^\s*((no|nope|wait|actually|sorry|hold on|oh)\b[\s,.]*)+/i, ''); if (norm(rest) && match(rest, y.options)) text = rest; }
+    const t = norm(text);
     if (LATER.test(t) && match(text, y.options) === null) { const w = x.walk; shut(); say('It stays.'); if (w) walk.go = true; else if (back) goBack = true; show(); return SILENT; }
     if (/\?\s*$/.test(String(text)) || WANTS.test(t)) {
       if (match(text, y.options) === null) { x.said = true; x.at = now(); return `NOT SENT: that's a question, not an answer. ${name(x.id)} asked: “${cut(y.ask, 400)}” The answers: ${y.options.map((z, i) => `${i + 1}. ${z.label}${z.desc ? ` (${z.desc})` : ''}`).join('; ')}. Answer the user from this alone, in one or two short sentences, then ask which one. If it isn't said here, say so.`; }
     }
     if (!x.said && (YES.test(t) || PICK.test(t))) return notYet();
+    // A yes is an answer to a yes-or-no question, or to the one the agent would take: else, which one?
+    if (YES.test(t) && y.options.length > 1 && !y.options.some((z) => /^(yes|no)\b/.test(norm(z.label)) || norm(z.label) === t) && (NOD.test(t) || !suggested(x, y))) { x.plain = true; say(shortOf(y), x); return SILENT; }
+    // Nor does a yes or a no answer "What should it do?".
+    if (!y.options.length && (YES.test(t) || NO.test(t)) && /^(what|which|how|who|where|when|why)\b/.test(norm(y.ask.split(/(?<=[.?!])\s+/).filter((z) => z.includes('?')).pop() || y.ask))) { say(sent(cut(y.ask, 200)), x); return SILENT; }
+    if (JOB.test(t) && y.options.length && match(text, y.options) === null && x.job !== t) { x.job = t; return `NOT SENT. It sounds like a job, not an answer to ${name(x.id)}'s question “${cut(y.ask, 200)}”. If it's for another agent, give it to that one with its id. If it is their answer, call answer again with the same words.`; }
     const many = matches(text, y);
     if (many) return choose(x.id, y, many);
     const m = match(text, y.options);
@@ -284,6 +332,8 @@ function setUp(o) {
     gone();
     look();
     show();
+    if (desk && now() - desk > DESK) desk = 0;
+    if (pend && now() - pend.at > LONGEST) { commit(); return; }
     const quiet = now() - spoke();
     if (desk || !o.idle() || quiet < PAUSE) return;
     // They spoke since: what it was is known once the desk has had it.
@@ -292,8 +342,9 @@ function setUp(o) {
     if (open) {
       const long = now() - Math.max(open.at, spoke()), w = open.walk;
       if (open.kind === 'q' ? long < ASKED : open.kind === 'card' ? long < (w ? ASKED : LULL) : long < OFFER) return;
-      const k = open.kind;
+      const k = open.kind, x = open;
       shut();
+      if (k !== 'q') { x.at = now(); lapsed = x; }
       if (k === 'q' && w) walk = null; else if (k === 'card' && w) walk = null;
       if (k === 'q' && back) goBack = true;
       show();
@@ -301,11 +352,11 @@ function setUp(o) {
     }
     if (walk) { if (walk.go) nextWalk(0); return; }
     if (goBack) { const b = back; goBack = false; back = ''; turn(o.may(b) ? b : o.home()); if (to) say(`Back with ${name(to)}.`); show(); return; }
-    if (held && held.id === to && !(held.team && o.team(to))) { const h = held; held = null; o.answer('', h.text); show(); return; }
+    if (held && held.id === to && !(held.team && o.team(to))) { const h = held; held = null; lapsed = null; readText = h.text; o.answer('', h.text); show(); return; }
     const next = (x, i) => !told.has(x.id) && (!i || !known.has(x.id)), y = qs(to).find(next);
     if (y) {
       // (One that Pylon made of the words just read whole: heard already.)
-      if (y.made && o.whole()) { told.add(y.id); open = { kind: 'q', id: to, q: y.id, said: true, at: now() }; } else ask(to, false, '', y.id);
+      if (y.made && y.made === readText && o.whole()) { told.add(y.id); open = { kind: 'q', id: to, q: y.id, said: true, plain: true, at: now() }; } else ask(to, false, '', y.id);
       return;
     }
     const c = cs(to).find(next);
@@ -330,8 +381,8 @@ function setUp(o) {
   return {
     // The call is on, with this agent ('': Pylon itself).
     begin(id) {
-      on = true; back = ''; goBack = false; open = pend = last = held = walk = null; card = ''; line = []; others = new Map(); told = new Set(); asked = new Set(); gave = new Set(); tries = new Map();
-      user = now(); desk = false; newsAt = 0; shown = ''; to = id || ''; lookedAt = 0;
+      on = true; back = ''; goBack = false; open = pend = last = held = kept = lapsed = walk = null; readText = ''; wrote = loud = loudFrom = 0; card = ''; line = []; others = new Map(); told = new Set(); asked = new Set(); gave = new Set(); tries = new Map();
+      user = now(); desk = 0; newsAt = 0; shown = ''; to = id || ''; lookedAt = 0;
       known = new Set(o.waiting().flatMap(idsOf));
       show();
     },
@@ -355,14 +406,20 @@ function setUp(o) {
       if (!on) return;
       if (!was || !['done', 'failed'].includes(st)) return;
       const direct = asked.delete(id), t = st === 'failed' ? 'It stopped with an error.' : text || 'It’s done.';
-      if (id === to || id === back) { if (id === to) held = { id, text: t, team: !direct && o.team(id) }; else others.set(id, { text: t, gave: true, offered: true }); return; }
+      if (id === to || id === back) { if (id === to) held = { id, text: t, team: !direct && o.team(id) }; else kept = { id, text: t, team: !direct && o.team(id) }; return; }
       // One of a team works for its lead; and a lead whose team still works isn't done.
       if (!gave.has(id) && (o.lead(id) || o.team(id))) return;
       others.set(id, { text: t, gave: gave.has(id) || direct, offered: false });
     },
     // written: known only from the words written down, which can come seconds after they were said.
-    heard(written) { if (written && pend) return; if (now() - user > PAUSE) from = now(); user = now(); },
-    busy(x) { desk = x; if (!x && pend && user > pend.at + 300) pend.through = true; if (!x) user = Math.max(user, now() - PAUSE); },
+    // Sound that goes on and on without a word is a TV or a café: it holds nothing up.
+    heard(written) {
+      if (written) wrote = now();
+      else { if (now() - loud > 2500) loudFrom = now(); loud = now(); if (now() - Math.max(loudFrom, wrote) > NOISE) return; }
+      if (written && pend) return;
+      if (now() - user > PAUSE) from = now(); user = now();
+    },
+    busy(x) { desk = x ? now() : 0; if (!x && pend && user > pend.at + 300) pend.through = true; if (!x) user = Math.max(user, now() - PAUSE); },
     asking: () => (open && open.said !== undefined ? open.kind : ''),
   };
 }

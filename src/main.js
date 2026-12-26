@@ -5672,7 +5672,7 @@ const call = CALL.setUp({
   lead: (id) => { const t = conns.task(id), p = t && t.parent && conns.task(t.parent); return !!p && !p.archived; },
   questions: (id) => {
     const t = phoneMay(id);
-    return (t ? cardsWait(t) : []).filter((x) => x.k === 'question').sort((a, b) => b.at - a.at).map((c) => ({ id: c.q, ask: voiceWords(c.title), options: c.options.map((x) => ({ label: x.label, desc: voiceWords(x.desc) })), multi: c.multi, live: asks.line(id).some((x) => x.id === c.q && !x.left), made: /^p/.test(c.q) })).sort((a, b) => b.live - a.live);
+    return (t ? cardsWait(t) : []).filter((x) => x.k === 'question').sort((a, b) => b.at - a.at).map((c) => ({ id: c.q, ask: voiceWords(c.title), options: c.options.map((x) => ({ label: x.label, desc: voiceWords(x.desc) })), multi: c.multi, live: asks.line(id).some((x) => x.id === c.q && !x.left), made: asks.line(id).some((x) => x.id === c.q && x.left && x.of && x.of === answerKey(t)) ? voiceWords(t.answer) : '' })).sort((a, b) => b.live - a.live);
   },
   cards: (id) => callCards(id).map((c) => {
     const t1 = c.title.replace(/^[A-Z](?=[a-z]+ )/, (x) => x.toLowerCase()), what = { approve: `ask: ${t1}`, pay: `ask: ${t1}`, key: 'need a key from you.', signin: 'need you to sign in.' }[c.k] || 'need you on the page.', w = voiceWords(what);
@@ -6718,13 +6718,15 @@ async function suggestNext(id) {
   pushState();
 }
 
+// Which answer a question was made of: a call that has just read that one doesn't ask it again.
+const answerKey = (t) => crypto.createHash('sha1').update(String(t.answer || '')).digest('hex').slice(0, 16);
 // The question it left in words, on a card as pyl ask makes one that nobody waits for.
 function wordsAsk(id, n, r) {
   const t = conns.task(id);
   if (!t || t.archived || t.status !== 'done' || busyTask(id) || (t.steps || []).length !== n) return; // moved on since
   const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (asks.line(id).some((q) => same(q.ask))) return;
-  const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, from: `${taskName(t)} asks`, why: '' };
+  const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, of: answerKey(t), from: `${taskName(t)} asks`, why: '' };
   trace('asked in words ' + id, r.question);
   asks.set(id, q);
   keepAsk(id, q);

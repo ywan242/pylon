@@ -61,6 +61,10 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
     ticked on the card, and sent three seconds later, so "no, the other one" changes it; for a minute after that it goes
     as a message. A question back ("what's the difference?") is answered from the card's words alone.
   - An approval, a payment, a key or a sign-in: said once, its card shown under the call on the phone. Never by voice.
+  - A yes picks one of several answers only when the voice said which one the agent would take; else it asks which. "Um",
+    "hold on" and "thanks" answer nothing. A yes up to a minute late is still for the offer or approval it came after.
+  - What the call's agent finished during a handover is said once it's back. A noisy room (sound for 10 seconds without a
+    word) holds nothing up, and an answer goes after 15 seconds at the latest.
   - One thing said goes to one agent: the same words to a second one are not sent.
 - An agent's answer is read out: a short one whole; of a long one the start, then "Want the rest?", and on a yes or
   "go on" the desk's `read_on` has Pylon read all of it. Speaking over it stops it; "go on" picks up at the piece it was in.
