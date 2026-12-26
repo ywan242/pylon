@@ -32,7 +32,8 @@ function setupApps(M) {
     return p;
   }
   // (Nor does a window one opens come up on the user's screen.)
-  const shutWindows = (w) => { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
+  // Nor is it heard: the user would hear a game they aren't playing.
+  const shutWindows = (w) => { w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.

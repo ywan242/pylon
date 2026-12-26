@@ -9947,6 +9947,7 @@ async function noteCommand(cmd, arg) {
 // (pyl pylon test shot window, click, key).
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
 if (TEST_COPY && process.platform === 'darwin') app.setActivationPolicy('accessory'); // no icon of its own in the user's Dock
+if (TEST_COPY) app.commandLine.appendSwitch('mute-audio'); // and never heard
 // What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
 const viewsIn = (of, x, y) => of.children.filter((v) => (typeof v.getVisible !== 'function' || v.getVisible()) && v.webContents && !v.webContents.isDestroyed())
   .flatMap((v) => { const o = v.getBounds(), b = { x: x + o.x, y: y + o.y, width: o.width, height: o.height }; return [{ v, b }].concat(viewsIn(v, b.x, b.y)); });
