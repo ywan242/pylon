@@ -4329,8 +4329,9 @@ const projects = () => PROJECTS || (PROJECTS = new Projects({
   },
   changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
   // Closed to Pylon's own git and copies in a project; shut: to the agent that asked for a copy, instead of every workspace.
-  closed: (shut) => [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()),
+  closed: closedAll,
 }));
+function closedAll(shut) { return [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()); }
 // Read once as Pylon opens, so an agent's first turn is told what others changed.
 const versionsRead = () => { for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
 function projectOf(t) {
@@ -10438,11 +10439,11 @@ async function imageEdit(rest, flag, ctx) {
 // What the projects' agents wrote of their tools: its own project's, and the other projects' in its workspace.
 function toolParts(id) {
   const t = conns.task(id), p = t && projectOf(t), own = p ? projects().tools(p.id) : [], had = new Set(own.map((x) => x.name.toLowerCase()));
-  const others = t ? projects().live(wsOfTask(t)).filter((x) => !p || x.id !== p.id).flatMap((x) => projects().tools(x.id)).filter((x) => !had.has(x.name.toLowerCase()) && had.add(x.name.toLowerCase())) : [];
+  const others = t ? projects().live(wsOfTask(t)).filter((x) => !p || x.id !== p.id).flatMap((x) => projects().tools(x.id).map((y) => Object.assign(y, { from: x.name }))).filter((x) => !had.has(x.name.toLowerCase())) : []; // (its own notes go before another's)
   return { own, others };
 }
 function toolsOf(id) {
-  const { own, others } = toolParts(id), l = (x) => `  ${x.head}`;
+  const { own, others } = toolParts(id), l = (x) => `  ${x.head}${x.from ? `  (${x.from})` : ''}`;
   return [...(own.length ? ['\nIn your project (its Tools folder):', ...own.map(l)] : []), ...(others.length ? ['\nWorked in other projects here (pyl tools show <name>: how to get and run it):', ...others.map(l)] : [])];
 }
 // pyl tools: the list in Settings › Tools, for agents (src/setup.js).
@@ -10454,16 +10455,16 @@ async function toolsCmd(argv, who, ctx) {
   const name = String(rest[0] || '').trim();
   if (!name) return { out: `Which tool? pyl tools ${sub} <command>`, code: 64 };
   if (sub === 'show') {
-    const { own, others } = toolParts(ctx.task), k = rest.join(' ').trim().toLowerCase(), x = own.concat(others).find((y) => y.name.toLowerCase() === k);
-    return x ? { out: x.text + (own.includes(x) ? '' : '\n\n(From another project: install it into yours, and write its part in your Tools/Tools.md.)'), code: 0 } : { out: `No notes on “${rest.join(' ')}”. pyl tools lists those there are.`, code: 1 };
+    const { own, others } = toolParts(ctx.task), k = rest.join(' ').trim().toLowerCase(), l = own.concat(others).filter((y) => y.name.toLowerCase() === k);
+    return l.length ? { out: l.map((x) => (x.from ? `From the project ${x.from}:\n${x.text}` : x.text)).join('\n\n') + (l[0].from ? '\n\n(Install it into your own project, and write its part in your Tools/Tools.md.)' : ''), code: 0 } : { out: `No notes on “${rest.join(' ')}”. pyl tools lists those there are.`, code: 1 };
   }
   if (sub === 'install') {
     const t = setup.list().find((x) => x.cmd === name || x.id === name);
     if (!t) return { out: `“${name}” isn’t on the list (pyl tools). Put it there first: pyl tools add ${name} --install "<how>".`, code: 64 };
     if (t.ok) return { out: `${t.name} is installed (${t.version || 'yes'}).`, code: 0 };
-    const yes = t.free || await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.name} on this Mac`, detail: t.needs.length ? `Installs ${t.needs.join(', ')} first.` : t.about || '', yes: 'Install' });
+    const yes = t.free || await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.cmd} on this Mac`, detail: `${t.runs || t.name}${t.needs.length ? `\n(${t.needs.join(', ')} first)` : ''}`, mono: true, yes: 'Install' });
     if (!yes) return { out: 'The user didn’t allow it.', code: 1 };
-    await setup.install(t.id);
+    await setup.install(t.id, t.runs);
     // Waits for it (and what it needs): up to 20 minutes.
     const until = Date.now() + 20 * 60 * 1000;
     while (Date.now() < until) {
@@ -10471,7 +10472,7 @@ async function toolsCmd(argv, who, ctx) {
       const now = setup.list().find((x) => x.id === t.id);
       if (now.ok) return { out: `${now.name} is installed (${now.version}).`, code: 0 };
       const busy = setup.list().some((x) => x.state === 'installing' || x.state === 'waiting');
-      if (!busy) return { out: `${now.name} didn’t install: ${now.message || 'something it needs is missing'}. It’s in Settings › Tools.`, code: 1 };
+      if (!busy) return { out: `${now.name} didn’t install: ${(now.message || 'something it needs is missing').replace(/[.]+$/, '')}. It’s in Settings › Tools.`, code: 1 };
     }
     return { out: `${t.name} is still installing; check with pyl tools.`, code: 1 };
   }
@@ -11130,7 +11131,7 @@ async function start() {
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
   sounds = SOUNDS.setUp({ findCodex, codexAuth, liveModel: codexLiveModel });
   images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });
-  setup = SETUP.setUp({ dataDir: app.getPath('userData'), env: async () => cleanEnv(await loginEnv()), changed: () => {
+  setup = SETUP.setUp({ dataDir: app.getPath('userData'), closed: () => closedAll(), env: async () => cleanEnv(await loginEnv()), changed: () => {
     const l = setup.list();
     sendPages('setup', l);
     checkSetup();

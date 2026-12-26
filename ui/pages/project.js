@@ -52,7 +52,7 @@ function draw() {
 let turn = 0, shown = 0, down = false, late = false;
 function show() { if (down) late = true; else { late = false; draw(); } }
 document.addEventListener('pointerdown', () => { down = true; }, true);
-for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, () => setTimeout(() => { down = false; if (late) show(); }), true);
+for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, (e) => (ev !== 'blur' || e.target === window) && setTimeout(() => { down = false; if (late) show(); }), true);
 async function load() {
   const n = ++turn, rel = P.rel, d = await call('project-get', { id: ID, rel: P.rel }).catch(() => null);
   if (n < shown || rel !== P.rel) return; // (an older answer; a newer question doesn't make this one wrong)

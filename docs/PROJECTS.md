@@ -43,7 +43,7 @@ projectSystem in src/main.js). The user is asked only about money, an account, o
 Agents on the project are told the headings in Tools.md. `pyl tools` also shows other projects of the same workspace what
 worked there, and `pyl tools show <name>` that part: the one thing a project's agents see of another project.
 `pyl tools install` runs outside an agent's limits, so without a card it takes only Pylon's own list and Homebrew's
-formulas (`free` in src/setup.js).
+formulas (`free` in src/setup.js). Any other command is shown on the card, and only that one is run.
 
 ## Versions
 

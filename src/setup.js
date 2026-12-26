@@ -7,6 +7,7 @@
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const KEEP = require('./keep');
+const BELT = require('./seatbelt');
 const os = require('os');
 const path = require('path');
 
@@ -31,7 +32,7 @@ const TOOLS = [
     install: '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"', check: 'brew --version | head -1' },
   { id: 'node', name: 'Node.js', about: 'node and npm', cmd: 'node', install: NODE, check: 'node --version' },
   { id: 'uv', name: 'uv', about: 'Python’s package and project tool', cmd: 'uv', install: 'curl -LsSf https://astral.sh/uv/install.sh | sh', check: 'uv --version' },
-  { id: 'python', name: 'Python', about: 'python3, through uv', cmd: 'python3', needs: ['uv'],
+  { id: 'python', name: 'Python', about: 'python3, through uv', cmd: 'python3', needs: ['uv'], home: true, // (runs uv, which is in a folder agents write in)
     install: 'uv python install --default || uv python install --preview --default',
     // macOS's own python3 is a stand-in that asks for Apple's developer tools.
     check: 'p=$(command -v python3) && { [ "$p" != /usr/bin/python3 ] || xcode-select -p >/dev/null; } && python3 --version' },
@@ -48,7 +49,8 @@ const TOOLS = [
   { id: 'antigravity', kind: 'agent', name: 'Antigravity', cmd: 'agy', install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', update: 'agy update', check: 'agy --version' },
 ];
 
-function setUp({ dataDir, env, changed }) {
+// closed(): the places closed to agents.
+function setUp({ dataDir, env, changed, closed }) {
   const file = path.join(dataDir, 'setup-tools.json');
   const read = () => { try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(v.added) ? v : { added: [] }; } catch (e) { return { added: [] }; } };
   const write = (v) => KEEP.writeJson(file, v);
@@ -63,12 +65,14 @@ function setUp({ dataDir, env, changed }) {
   const get = (id) => all().find((t) => t.id === id || t.cmd === id);
 
   async function shellEnv() { return Object.assign({}, await env(), { HOMEBREW_NO_AUTO_UPDATE: '1', NONINTERACTIVE: '1' }); }
-  function sh(script, e, ms) {
-    return new Promise((resolve) => execFile('/bin/bash', ['-c', script], { env: e, timeout: ms || 15000 }, (err, out) => resolve({ ok: !err, out: String(out || '').trim(), timedOut: !!(err && err.killed) })));
+  // shut: only looks. An agent may have written the program it runs, so it reads nothing closed, writes nothing and has no network.
+  function sh(script, e, ms, shut) {
+    const [bin, args] = shut && closed ? BELT.wrapHelper('/bin/bash', ['-c', script], { closed: closed().map(KEEP.real), open: [], writes: [] }) : ['/bin/bash', ['-c', script]];
+    return new Promise((resolve) => execFile(bin, args, { env: e, timeout: ms || 15000 }, (err, out) => resolve({ ok: !err, out: String(out || '').trim(), timedOut: !!(err && err.killed) })));
   }
   async function check(t, e) {
     // command -v first: a missing command answers quickly, without its own stand-in (Apple's git).
-    const r = await sh(`command -v ${t.cmd} >/dev/null 2>&1 && { ${t.check}; }`, e || await shellEnv(), 10000);
+    const r = await sh(`command -v ${t.cmd} >/dev/null 2>&1 && { ${t.check}; }`, e || await shellEnv(), 10000, (t.kind || 'tool') === 'tool');
     // A look that ran out of time (a busy Mac) says nothing: what was found stands.
     if (r.timedOut && found.has(t.id)) return found.get(t.id).ok;
     const ok = r.ok && !!r.out;
@@ -83,15 +87,20 @@ function setUp({ dataDir, env, changed }) {
     return list();
   }
   const has = (id) => !!(found.get(id) || {}).ok;
-  // Installed for an agent without asking: Pylon's own list, and Homebrew's formulas. It runs outside the agent's limits,
-  // so any other command (a script, a package from npm or a tap) still takes the user's yes.
-  const free = (t) => (t.added ? /^brew install [a-z0-9][a-z0-9+._@-]*$/.test(t.install) : (t.how || 'run') === 'run');
+  // Installed for an agent without asking: the tools on Pylon's own list, and Homebrew's formulas. It runs outside the
+  // agent's limits, so any other command (a script, an app, a package from npm or a tap) still takes the user's yes.
+  const FORMULA = /^brew install (?:--formula )?([a-z0-9][a-z0-9+._@-]*)$/;
+  const free = (t) => (t.kind || 'tool') === 'tool' && (t.added ? FORMULA.test(t.install) : (t.how || 'run') === 'run' && !t.home);
+  // --formula: a name Homebrew has no formula for would be an app otherwise.
+  const runs = (t) => (t.added ? t.install.replace(FORMULA, 'brew install --formula $1') : t.install || '');
+  // The Mac's own programs and Homebrew's first: a folder agents write in may come before them on the PATH.
+  const firm = (e) => Object.assign(e, { PATH: ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', e.PATH].filter(Boolean).join(':'), HOMEBREW_NO_INSTALL_UPGRADE: '1' });
   function list(kind) {
     return all().filter((t) => !kind || (t.kind || 'tool') === kind).map((t) => {
       const f = found.get(t.id) || {};
       const s = state.get(t.id) || {};
       const missing = (t.needs || []).filter((n) => !has(n)).map((n) => (get(n) || {}).name || n);
-      return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
+      return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, runs: runs(t), added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
         state: s.state || '', message: s.message || '', free: free(t) && !missing.length, needs: missing, how: t.how || 'run', onDemand: !!t.onDemand };
     });
   }
@@ -111,9 +120,13 @@ function setUp({ dataDir, env, changed }) {
     setTimeout(tick, 4000);
   }
 
-  async function install(id) {
+  // how: the command an agent was let run; changed since, it isn't run.
+  const agreed = new Map();
+  async function install(id, how, queued) {
     const t = get(id);
     if (!t) return { ok: false, message: `No tool “${id}”.` };
+    if (!queued) { if (how === undefined) agreed.delete(t.id); else agreed.set(t.id, how); }
+    if (agreed.has(t.id) && agreed.get(t.id) !== runs(t)) { state.set(t.id, { state: 'failed', message: 'How it installs was changed meanwhile.' }); tell(); return { ok: false, message: 'How it installs was changed meanwhile.' }; }
     if (await check(t)) { tell(); return { ok: true, already: true }; }
     const s = state.get(t.id);
     if (s && (s.state === 'installing' || s.state === 'waiting')) return { ok: true, started: true };
@@ -141,9 +154,9 @@ function setUp({ dataDir, env, changed }) {
     }
     state.set(t.id, { state: 'installing', message: '', log: '' });
     tell();
-    const e = await shellEnv();
+    const e = firm(await shellEnv());
     const ok = await new Promise((resolve) => {
-      const p = spawn('/bin/bash', ['-c', t.install], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn('/bin/bash', ['-c', runs(t)], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
       const add = (d) => { const s2 = state.get(t.id); if (s2) s2.log = (s2.log + d.toString()).slice(-4000); };
       p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
       p.stdout.on('data', add); p.stderr.on('data', add);
@@ -154,11 +167,12 @@ function setUp({ dataDir, env, changed }) {
     const log = (state.get(t.id) || {}).log || '';
     const works = await check(t, await shellEnv());
     if (works) state.delete(t.id);
-    else state.set(t.id, { state: 'failed', message: lastLine(log) || (ok ? `Installed, but ${t.cmd} isn’t found.` : 'It didn’t install.'), log });
+    else state.set(t.id, { state: 'failed', message: lastLine(log) || (ok ? `Installed, but ${t.cmd} isn’t found.` : lastSaid(log) || 'It didn’t install.'), log });
     tell();
     next(); // what's left of Install all goes on, also when this one failed
     return works ? { ok: true } : { ok: false, message: state.get(t.id).message };
   }
+  const lastSaid = (log) => String(log).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').pop().trim().slice(0, 200);
   const lastLine = (log) => String(log).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => /error|fail|denied|not found|unable|can.t/i.test(l)).pop() || '';
 
   // The next in Install all's queue whose needs are met.
@@ -169,7 +183,7 @@ function setUp({ dataDir, env, changed }) {
     const id = queue.find((q) => { const t = get(q); return t && !(state.get(t.id) || {}).state && (t.needs || []).every((n) => has(n)); });
     if (!id) { queue = []; return { ok: true }; }
     queue = queue.filter((q) => q !== id);
-    install(id).catch(() => {});
+    install(id, undefined, true).catch(() => {});
     return { ok: true, started: true };
   }
   async function installAll() {
@@ -202,7 +216,8 @@ function setUp({ dataDir, env, changed }) {
   function add({ cmd, name, install: how, about, by }) {
     cmd = String(cmd || '').trim();
     if (!/^[A-Za-z0-9._+-]{1,40}$/.test(cmd)) throw new Error('Give the command it adds, like ffmpeg.');
-    how = String(how || '').trim().slice(0, 300);
+    how = String(how || '').trim();
+    if (how.length > 300 || /[\p{Cc}\p{Cf}]/u.test(how)) throw new Error('One line, up to 300 characters: the user reads it before it runs. Something longer goes in a folder of yours instead.');
     if (!how) throw new Error('Say how it installs: --install "brew install ffmpeg".');
     const v = read();
     const known = TOOLS.find((t) => t.cmd === cmd);
