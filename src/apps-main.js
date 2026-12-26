@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Notification, nativeImage } = require('electron');
 const { makeAppRunner } = require('./app-run');
-const { serveFile } = require('./serve-file');
+const { serveFile, TYPES } = require('./serve-file');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
@@ -217,10 +217,6 @@ function setupApps(M) {
       "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
     ].join('; ');
   }
-  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
-    '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon',
-    '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
-    '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
   async function serve(req, ses) {
     const u = new URL(req.url);
     const { cmd, sp } = pageOf(req.url, wsOfPage(ses));

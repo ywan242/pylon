@@ -271,8 +271,8 @@ function drawHome() {
   if (homeTop) { $('.scroll').scrollTop = homeTop; homeTop = 0; }
 }
 
-/* ---------- A project: its files, its versions, its agents (docs/PROJECTS.md) ---------- */
-const PI = { box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
+/* ---------- A project: what it makes, its files, its agents, its changes (docs/PROJECTS.md) ---------- */
+const PI = { made: 'M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.500 3z M2 6h12', box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
 const plainIcon = (d) => `<span class="fpl"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
 const pjRel = () => (history.state && history.state.rel) || '';
 const pjCall = (does, o) => call('project', Object.assign({ does, id: inPj() }, o));
@@ -292,6 +292,25 @@ function lookPj() {
     if (pressed && S.page === 'project') pjLate = d; else { pjLate = null; S.pj = d; drawPj(); }
   }).catch(() => {}); // (asked again once the Mac is back)
 }
+// What it makes: online, it opens here; the rest only on the Mac.
+const madeOpen = (v) => (v.url ? `<a class="bt soft poopen" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.word)}</a>` : '');
+const macOnly = (v, first) => `${first ? v.word : v.word.toLowerCase()} it on ${mac()}`;
+function madeRows(l) {
+  const row = (tag, attr, b, small, end) => `<${tag} class="r" ${attr}>${plainIcon(PI.made)}<span class="c"><b>${esc(b)}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>${end}</${tag}>`;
+  if (l.length < 2) {
+    const v = l.length ? l[0].versions : [], none = v.length && !v.some((x) => x.url);
+    return `<h2 class="g fpg"><span>${l.length ? 'Versions' : 'Products'}</span>${none ? `<span class="ponly">${esc(v[0].word)} on ${esc(mac())}</span>` : ''}</h2>`
+      + (v.map((x) => row('div', '', x.name, [x.about || (v.length === 1 ? l[0].what : ''), dayWord(x.at).replace('Today', 'today'), none || x.url ? '' : macOnly(x)].filter(Boolean).join(', '), madeOpen(x))).join('') || '<p class="empty">Nothing to open yet.</p>');
+  }
+  return '<h2 class="g fpg"><span>Products</span></h2>' + l.map((x) => {
+    const v = x.versions[0], n = x.versions.length - 1, more = n ? `${n} more version${n === 1 ? '' : 's'}` : '';
+    return row('div', n ? `data-pjm="${esc(x.name)}" role="button" tabindex="0"` : '', x.name, v.url ? ['Online', more].filter(Boolean).join(', ') : [macOnly(v, true), more].filter(Boolean).join(', '), madeOpen(v));
+  }).join('');
+}
+function openMade(name) {
+  const x = ((S.pj || {}).products || []).find((y) => y.name === name);
+  if (x) upSheet(`<h3>${esc(x.name)}</h3>${x.what ? `<p>${esc(x.what)}</p>` : ''}<div class="list shl">${x.versions.map((v) => `<div class="r"><span class="c"><b>${esc(v.name)}</b><small>${esc([v.about, v.url ? '' : macOnly(v, !v.about)].filter(Boolean).join(', '))}</small></span>${madeOpen(v)}</div>`).join('')}</div>`);
+}
 function drawPj() {
   const d = S.pj, inside = !!pjRel();
   if (S.page !== 'project') { page('project', '<div class="tb"></div><div class="scroll home"><div class="list"></div></div><input type="file" id="pfile" multiple hidden><div class="dock"><div id="vb"></div></div>'); if (!S.up) lost(); }
@@ -300,16 +319,15 @@ function drawPj() {
   const row = (attr, icon, b, small, end) => `<button class="r" ${attr}>${icon}<span class="c"><b>${esc(b)}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>${end || ''}</button>`;
   const none = (t) => `<p class="empty">${t}</p>`;
   const files = d.rel === pjRel() ? d.items : [];
-  $('.list').innerHTML = head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
+  $('.list').innerHTML = (inside || !d.products ? '' : madeRows(d.products)) + head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
     + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f) => row(`${f.folder ? 'data-pjd' : 'data-pjf'}="${esc(f.rel)}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at), f.folder ? I.right : '')).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
-    + (inside ? '' : head('Versions') + (d.trouble ? none(`The last changes aren’t in a version yet: ${esc(d.trouble)}`) : '') + (d.versions.map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No versions yet.'))
-      + head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')));
+    + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
 }
-// A version, tapped: what it was for, and going back to it.
+// A change, tapped: what it was for, and going back to it.
 function openVersion(id) {
   const d = S.pj, i = d.versions.findIndex((x) => x.id === id), v = d.versions[i];
   if (!v) return;
-  upSheet(`<h3>${esc(v.name)}</h3><p>${esc(v.by)}, ${esc(timeWord(v.at))}${v.about ? `<br><br>${esc(v.about)}` : ''}</p>${i ? `<div class="bs"><button class="bt soft" data-pjback="${esc(v.id)}"${d.busy ? ' disabled' : ''}>${d.busy ? `When ${esc(d.busy)} is done` : 'Go back to this version'}</button></div>` : ''}`);
+  upSheet(`<h3>${esc(v.name)}</h3><p>${esc(v.by)}, ${esc(timeWord(v.at))}${v.about ? `<br><br>${esc(v.about)}` : ''}</p>${i ? `<div class="bs"><button class="bt soft" data-pjback="${esc(v.id)}"${d.busy ? ' disabled' : ''}>${d.busy ? `When ${esc(d.busy)} is done` : 'Go back to this'}</button></div>` : ''}`);
 }
 // A file, tapped: brought here first, then Open hands it to the phone.
 async function openPjFile(f) {
@@ -1212,8 +1230,11 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-pj]'))) { goPj(b.dataset.pj); return; }
   if ((b = q('[data-pjf]'))) { const f = S.pj.items.find((x) => x.rel === b.dataset.pjf); if (f) openPjFile(f); return; }
   if ((b = q('[data-pjd]'))) { goPj(inPj(), b.dataset.pjd); return; }
+  if (q('a.poopen')) return; // (its link opens it)
+  if ((b = q('[data-pjm]'))) { openMade(b.dataset.pjm); return; }
+  if (q('[data-pjall]')) { S.pjAll = inPj(); drawPj(); return; }
   if ((b = q('[data-pjv]'))) { openVersion(b.dataset.pjv); return; }
-  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then((r) => { closeSheet(); drop(`Went back. The newer versions are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file no version has is' : `${r.aside} files no version has are`} in the project’s “Set aside” folder on ${mac()}.` : ''}`); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
+  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then((r) => { closeSheet(); drop(`Went back. The newer changes are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved is' : `${r.aside} files that weren’t saved are`} in the project’s “Set aside” folder on ${mac()}.` : ''}`); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
   if ((b = q('[data-rgo]'))) { runDo(b.dataset.rgo, 'start'); return; }
   if ((b = q('[data-rstop]'))) { const { r } = cardAt(b.dataset.rstop); if (r) { b.disabled = true; runDo(b.dataset.rstop, r.force ? 'force' : 'stop').finally(() => { b.disabled = false; }); } return; }
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }

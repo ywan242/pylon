@@ -121,7 +121,7 @@ function menuItems() {
   if (RM.kind === 'project') {
     const p = projectBy(RM.id);
     if (!p) return '';
-    if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and versions are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
+    if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
   if (RM.kind === 'file') {

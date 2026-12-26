@@ -6,6 +6,12 @@ const fs = require('fs');
 const MEDIA = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogv: 'video/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' };
 const mediaType = (f) => MEDIA[(/\.([a-z0-9]+)$/i.exec(f) || ['', ''])[1].toLowerCase()] || '';
 
+// What a page's own files are, by their ending.
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+
 // "bytes=0-99", "bytes=100-", "bytes=-50" → [start, end]; null: all of it; false: not in the file.
 function partOf(range, size) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(range || '').trim());
@@ -43,4 +49,4 @@ async function serveFile(file, type, req, headers) {
   } catch (e) { close(); throw e; }
 }
 
-module.exports = { serveFile, partOf, mediaType };
+module.exports = { TYPES, serveFile, partOf, mediaType };

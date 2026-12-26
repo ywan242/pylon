@@ -269,7 +269,6 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
-                                             (add tip | where | function | pitfall "<text>")
   pyl add web | api | ssh <address>          add one (the user approves); pyl remove <conn> takes it back
   pyl setup <conn> now | done | problem …    while you set one up: how it goes, on its page (pyl setup help)
 
@@ -292,7 +291,8 @@ More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl agents [list | new | message …]        the user's agents: write to one, or suggest a new one
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
-  pyl projects [new | versions …]            what's being made here: its files, versions and agents
+  pyl projects [new]                         what's being made here: its files, changes and agents
+  pyl products [add …]                       what the user can open or play on your project's page
   pyl hooks add "<when>" "<what to tell you>" an agent's own: messages by schedule or event (pyl hooks help)
   pyl vault …                                keys and secrets (you see names, never values)
   pyl apps …                                 apps made for Pylon: make, check and open them (pyl apps help)
@@ -724,8 +724,9 @@ command with --ws "<workspace>" to say where (any pyl command; without it, its o
 by another agent, it works only in that agent's workspace.`,
 
   projects: `pyl projects — what's being made in this workspace (a site, an app, a book). A project is a place:
-its Resources (what the user gave it), its Code (what's being made, each change kept as a version)
-and the agents on it. Nobody writes to a project: you write to an agent on it.
+its Resources (what the user gave it), its Code (what's being made, each change saved)
+and the agents on it. Nobody writes to a project: you write to an agent on it. Its page has what it
+makes, for the user to open: pyl products help.
 
   pyl projects [list] [--json]               the projects here, and who is on each
   pyl projects new "<name>" [--in <workspace>]
@@ -733,12 +734,40 @@ and the agents on it. Nobody writes to a project: you write to an agent on it.
                                              An agent for it: pyl agents new "<name>" --project "<project>" …
 
 On a project, pyl files has its Resources first, then the files the workspace shares (pyl files help).
-Its versions, one after each turn that changed Code:
-  pyl versions [list] [--json]               newest first, with who made each
-  pyl versions name "<what changed>" [--about "<one sentence>"]
+Its changes, one after each turn that changed Code:
+  pyl changes [list] [--json]                newest first, with who made each
+  pyl changes name "<what changed>" [--about "<one sentence>"]
                                              names the one this turn makes, in plain words
-  pyl versions back <id>                     Code as it was then, when the user asks for it; what's there
-                                             now is kept as a version too`,
+  pyl changes back <id>                      Code as it was then, when the user asks for it; what's there
+                                             now is saved too`,
+
+  products: `pyl products — what your project makes, for the user to open from its page: a website, an app, a game, a
+management tool. Each has one version or more: the best one first, the one you're working on, one worth
+keeping. Yours to keep true, without asking. With one product, the page lists its versions.
+
+  pyl products [list] [--json]               what's on the page now
+  pyl products add "<product>" [--version "<name>"] <how it opens> [--what "<few words>"]
+      [--about "<few words>"] [--button Open|Play|Run] [--main]
+                                             put it on the page, or renew what's there under that name.
+                                             --what is the product ("What guests see"), --about this
+                                             version ("The one to play, from start to end"). --main: the
+                                             one its button opens. How it opens, one of:
+      --url <https://…>                      it's online
+      --page <folder | file.html>            a website or web game that needs no program: a folder of
+                                             Code with an index.html (for one that's built, the built
+                                             folder)
+      --run "<command>" [--in <folder>] [--web [/<path>]]
+                                             a program with a window; or with --web, one that serves
+                                             pages: it has to use the port in $PORT, and Pylon tries it
+                                             now. It runs with your own limits, and can't open other
+                                             apps: start a Mac app by the program inside it
+                                             (My.app/Contents/MacOS/My)
+      --live                                 (with --page or --run) Code as it is at any moment. Without
+                                             it a copy is kept, so it opens as it is now while you go on
+  pyl products main "<product>" "<version>"  which one its button opens
+  pyl products order "<product>" …           which come first on the page
+  pyl products remove "<product>" [--version "<name>"]
+                                             off the page; its copy goes to the project's Set aside`,
 
   workspaces: `pyl workspaces — the user's workspaces. Each has its own agents, files, notes and connections.
 
@@ -793,7 +822,7 @@ each item with an "id" that stays the same (and a "title"; its other keys come w
   pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
 // Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
-const AREA_OF = { workspace: 'workspaces', project: 'projects', versions: 'projects', version: 'projects', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+const AREA_OF = { workspace: 'workspaces', project: 'projects', versions: 'projects', version: 'projects', changes: 'projects', product: 'products', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -3625,12 +3654,12 @@ function makePylon(o) {
   }
 
   const FILES_USAGE = 'pyl files [list [<folder>]] | tree | search "<words>" | ask "<question>" | read <file> [--loc "page 3"] | path <file> | add <path…> [--into <folder>] | move <file> <folder> [--name <new name>] | sorting <folder> on|off | suggest "<name>" | history';
-  /* ---------- Projects: pyl projects, pyl versions, and their part of pyl files ---------- */
+  /* ---------- Projects: pyl projects, pyl products, pyl changes, and their part of pyl files ---------- */
   const NO_PROJECT = { out: 'You’re not on a project (pyl projects lists those here).', code: 64 };
   async function projectsCmd(argv, who, ctx) {
     const sub = argv[0] || 'list';
     if (!o.project) return { out: 'Projects aren’t available here.', code: 3 };
-    if (sub === 'versions') return versionsCmd(argv.slice(1), who, ctx);
+    if (sub === 'versions' || sub === 'changes') return versionsCmd(argv.slice(1), who, ctx);
     if (sub === 'list' || sub === 'ls') {
       const l = o.project.list(ctx), mine = o.project.of(ctx);
       if (argv.includes('--json')) return { out: JSON.stringify(l.map((p) => ({ name: p.name, agents: p.agents, yours: (mine && mine.id === p.id) || undefined }))), code: 0 };
@@ -3642,26 +3671,55 @@ function makePylon(o) {
     }
     return { out: AREA_HELP.projects, code: 64 };
   }
+  const openedBy = (v) => (v.kind === 'url' ? v.url : v.kind === 'page' ? `the page ${v.live ? `${v.dir}/${v.file}, as it is now` : v.file}` : `${v.run}${v.web ? ` (serves pages, opened at ${v.web})` : ''}${v.live ? `, in ${v.dir} as it is now` : ''}`);
+  async function productsCmd(argv, who, ctx) {
+    const p = o.project && o.project.of(ctx), sub = argv[0] || 'list', M = o.project && o.project.products;
+    if (!p) return NO_PROJECT;
+    const a = {}, said = [], takes = ['--version', '--what', '--about', '--url', '--page', '--run', '--in', '--button'];
+    for (let i = 1; i < argv.length; i++) {
+      const w = argv[i];
+      if (takes.includes(w)) { if (argv[i + 1] === undefined) return { out: `${w} needs a value.`, code: 64 }; a[w.slice(2)] = argv[++i]; } else if (w === '--web') a.web = (argv[i + 1] || '').startsWith('/') ? argv[++i] : '/';
+      else if (w === '--live' || w === '--main') a[w.slice(2)] = true;
+      else if (w.startsWith('--') && w !== '--json') return { out: `No option ${w}: pyl products help.`, code: 64 };
+      else if (w !== '--json') said.push(w);
+    }
+    try {
+      if (sub === 'list' || sub === 'ls') {
+        const l = M.list(p);
+        if (argv.includes('--json')) return { out: JSON.stringify(l.map((x) => ({ name: x.name, what: x.what || undefined, versions: x.versions.map((v) => ({ name: v.name || undefined, about: v.about || undefined, main: v.id === x.main || undefined, button: v.word, opens: openedBy(v), didntStart: (M.failed(v.id) || {}).why })) }))), code: 0 };
+        return { out: l.length ? l.map((x) => `${x.name}${x.what ? `: ${x.what}` : ''}\n${x.versions.map((v) => `  ${v.id === x.main ? '●' : '○'} ${v.name || x.name}${v.about ? `: ${v.about}` : ''} (${v.word}, ${day(v.at)})\n      ${openedBy(v)}${M.failed(v.id) ? `\n      Didn’t start: ${M.failed(v.id).why}` : ''}`).join('\n')}`).join('\n') : 'Nothing to open yet. Put what your project makes on its page: pyl products help.', code: 0 };
+      }
+      if (sub === 'add' || sub === 'set') {
+        if (said.length !== 1) return { out: 'pyl products add "<product>" [--version "<name>"] --url … | --page … | --run "…" (pyl products help)', code: 64 };
+        const { x, v, fresh } = await M.add(p, Object.assign({ product: said[0] }, a), ctx);
+        return { out: `${v.name || x.name} is ${fresh ? 'on the project’s page' : 'renewed on the project’s page'}: ${v.word} ${v.kind === 'url' ? 'goes to' : 'opens'} ${openedBy(v)}.${v.dir && !v.live ? ` Its copy: ${v.dir}.` : ''}${x.versions.length > 1 && x.main === v.id ? ' It’s the main one.' : ''}`, code: 0 };
+      }
+      if (sub === 'main') { if (said.length !== 2) return { out: 'pyl products main "<product>" "<version>"', code: 64 }; const { x, v } = M.main(p, said[0], said[1]); return { out: `${x.name} opens ${v.name || 'its only version'} now.`, code: 0 }; }
+      if (sub === 'order') { if (!said.length) return { out: 'pyl products order "<product>" "<product>" …', code: 64 }; return { out: M.order(p, said).map((x) => x.name).join(', '), code: 0 }; }
+      if (sub === 'remove' || sub === 'rm') { if (said.length !== 1) return { out: 'pyl products remove "<product>" [--version "<name>"]', code: 64 }; const { x, v } = await M.remove(p, said[0], a.version); return { out: `${v ? `${v.name} of ${x.name}` : x.name} is off the page.`, code: 0 }; }
+    } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }
+    return { out: AREA_HELP.products, code: 64 };
+  }
   async function versionsCmd(argv, who, ctx) {
     const p = o.project && o.project.of(ctx), sub = argv[0] || 'list';
     if (!p) return NO_PROJECT;
     try {
       if (sub === 'name') {
         const about = valueOf(argv, '--about') || '', name = argv.slice(1).filter((a, i, l) => a !== '--about' && l[i - 1] !== '--about').join(' ').trim();
-        if (!name) return { out: 'pyl versions name "<what changed>" [--about "<one sentence>"]', code: 64 };
+        if (!name) return { out: 'pyl changes name "<what changed>" [--about "<one sentence>"]', code: 64 };
         o.project.name(ctx.task, name, about);
-        return { out: 'When this turn ends, what it changed in Code is kept under that name.', code: 0 };
+        return { out: 'When this turn ends, what it changed in Code is saved under that name.', code: 0 };
       }
       const l = await o.project.versions(p);
       if (sub === 'list' || sub === 'ls') {
         if (argv.includes('--json')) return { out: JSON.stringify(l.map((v, i) => ({ id: v.id.slice(0, 10), name: v.name, about: v.about || undefined, by: v.by, at: new Date(v.at).toISOString(), current: i === 0 || undefined }))), code: 0 };
-        return { out: l.length ? l.map((v, i) => `${v.id.slice(0, 10)}  ${v.name}  (${v.by}, ${day(v.at)})${i ? '' : '  current'}${v.about && v.about !== v.name ? `\n            ${v.about}` : ''}`).join('\n') : 'No versions yet: each turn that changes Code makes one.', code: 0 };
+        return { out: l.length ? l.map((v, i) => `${v.id.slice(0, 10)}  ${v.name}  (${v.by}, ${day(v.at)})${i ? '' : '  current'}${v.about && v.about !== v.name ? `\n            ${v.about}` : ''}`).join('\n') : 'No changes yet: each turn that changes Code makes one.', code: 0 };
       }
       if (sub === 'back') {
         const v = argv[1] && l.filter((x) => x.id.startsWith(argv[1]));
-        if (!v || v.length !== 1 || argv[1].length < 4) return { out: 'Say which, by its id: pyl versions back <id> (pyl versions lists them).', code: 64 };
+        if (!v || v.length !== 1 || argv[1].length < 4) return { out: 'Say which, by its id: pyl changes back <id> (pyl changes lists them).', code: 64 };
         const r = await o.project.back(p, v[0].id, ctx);
-        return { out: `Code is as it was in “${v[0].name}”. What was there before is kept as a version too.${r.aside ? ` ${r.aside === 1 ? 'One file no version has was' : `${r.aside} files no version has were`} in the way: now in the project’s “Set aside” folder.` : ''}`, code: 0 };
+        return { out: `Code is as it was in “${v[0].name}”. What was there before is saved too.${r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved was' : `${r.aside} files that weren’t saved were`} in the way: now in the project’s “Set aside” folder.` : ''}`, code: 0 };
       }
     } catch (e) { return { out: e.message, code: 1 }; }
     return { out: AREA_HELP.projects, code: 64 };
@@ -4549,7 +4607,8 @@ function makePylon(o) {
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
     if (verb === 'projects' || verb === 'project') return logged(() => projectsCmd(argv.slice(1), who, ctx));
-    if (verb === 'versions' || verb === 'version') return logged(() => versionsCmd(argv.slice(1), who, ctx));
+    if (verb === 'changes' || verb === 'versions' || verb === 'version') return logged(() => versionsCmd(argv.slice(1), who, ctx));
+    if (verb === 'products' || verb === 'product') return logged(() => productsCmd(argv.slice(1), who, ctx));
     if (verb === 'agents') return logged(() => agentsCmd(argv.slice(1), who, ctx));
     if (verb === 'tasks') return logged(() => tasksCmd(argv.slice(1), who, ctx));
     if (verb === 'browse') return logged(() => browseCmd(argv.slice(1), who, ctx));

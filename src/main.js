@@ -135,7 +135,8 @@ app.disableDomainBlockingFor3DAPIs(); // (else no page gets the card for some mi
 // Pylon's own pages: browser://connection, task, term, settings, home.
 // Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
+  { scheme: 'made', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true, corsEnabled: true, allowServiceWorkers: true } }]); // (what a project makes: src/products.js)
 
 let cards;
 let voice = null; // src/voice.js: talking to Pylon (GPT-Live through Codex)
@@ -564,6 +565,10 @@ function srcOf(t) {
   // A page opened from an app (a result's link) stays beside it, in the app's tabs.
   const by = t.openedBy && tabs.get(t.openedBy);
   if (by && kindOf(by) === 'app') return srcOf(by);
+  // What a project makes, opened from its page.
+  const made = /^made:\/\/([^/]+)/.exec(t.wc.isDestroyed() ? '' : t.wc.getURL() || t.wanted || ''), of = made && products().find(made[1]);
+  if (of) return 'project:' + of.p.id;
+  if (/^project:/.test(t.src || '')) return t.src;
   return 'loose';
 }
 function srcTabs(src) {
@@ -4331,6 +4336,39 @@ const projects = () => PROJECTS || (PROJECTS = new Projects({
   // Closed to Pylon's own git and copies in a project; shut: to the agent that asked for a copy, instead of every workspace.
   closed: closedAll,
 }));
+// What the projects make, and opening it. A program runs with what an agent on that project may do.
+const { Products } = require('./products');
+let PRODUCTS = null;
+const products = () => PRODUCTS || (PRODUCTS = new Products({
+  projects, env: async () => cleanEnv(await loginEnv()),
+  rules: (id) => {
+    const p = projects().get(id), home = os.homedir(), base = path.join(workspaces.dir(p.ws), 'Projects'), own = projects().dir(id);
+    let there = [];
+    try { there = fs.readdirSync(base).map((n) => path.join(base, n)); } catch (e) { /* none */ }
+    const closed = [app.getPath('userData'), pylon.sshDir].concat(workspaces.folders().filter((d) => d !== workspaces.dir(p.ws)), there.filter((d) => d !== own)).map(KEEP.real);
+    return { closed, noWrite: [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut()).map(KEEP.real) };
+  },
+  shown: (port) => tabs.all().some((t) => { try { const u = new URL(t.wc.getURL() || t.wanted); return u.hostname === 'localhost' && Number(u.port) === port; } catch (e) { return false; } }),
+  changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
+}));
+// Who mends one that doesn't start: who made it, or the first on the project.
+const fixerOf = (p, v) => { const l = onProject(p); return l.find((t) => t.id === v.by) || l.filter((t) => !t.parent)[0] || l[0] || null; };
+async function productOpen(id, vid) {
+  const r = await products().open(id, vid);
+  if (!r.url) return true;
+  const was = tabs.all().find((t) => (t.wc.getURL() || t.wanted) === r.url), t = openPage(r.url, { src: `project:${id}` });
+  if (was && r.fresh) t.wc.reload();
+  return true;
+}
+function productFix(id, vid) {
+  const it = products().find(vid), f = it && products().failed.get(vid), t = it && it.p.id === id && f && fixerOf(it.p, it.v);
+  if (!t) return '';
+  const name = it.v.name && it.x.versions.length > 1 ? `“${it.v.name}” of ${it.x.name}` : `“${it.x.name}”`;
+  replyTask(t, `${name} didn’t start from the project’s page. Please fix it, and put it on the page again (pyl products add).\n\n${f.why}${f.log ? `\n\n\`\`\`\n${f.log.replace(/`{3,}/g, "'''")}\n\`\`\`` : ''}`);
+  f.asked = true;
+  sendPages('project', id);
+  return t.name;
+}
 function closedAll(shut) { return [app.getPath('userData'), pylon.sshDir, path.join(os.homedir(), '.ssh'), path.join(os.homedir(), 'Library', 'Keychains')].concat(shut || workspaces.folders()); }
 // Read once as Pylon opens, so an agent's first turn is told what others changed.
 const versionsRead = () => { for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
@@ -4386,6 +4424,7 @@ function projectArchive(id) {
   const mine = onProject(p), busy = mine.find(isBusy), at = Date.now();
   if (busy) throw new Error(`${busy.name} is working. Archive the project once it’s done.`);
   for (const t of mine) { conns.updateTask(t.id, { archived: at, archivedWith: p.id }); taskRunners.delete(t.id); }
+  products().stopAll(p.id);
   projects().archive(p.id, at);
   SCR.each(() => {
     const gone = (x) => srcOf(x) === 'project:' + p.id || (isTask(x) && mine.some((t) => t.id === param(x, 'id'))), was = tabs.active && gone(tabs.active);
@@ -4411,13 +4450,14 @@ function projectBack(p, to, by, me) {
   free();
   return projects().back(p.id, to, by, free);
 }
-// All its page shows: Resources (rel: a folder in it), Versions, Agents.
+// All its page shows: Products, Resources (rel: a folder in it), Agents, Changes (d.versions).
 async function projectView(id, rel) {
   const p = projects().get(String(id || ''));
   if (!p || p.archived) return null;
   const mine = onProject(p), busy = mine.find(isBusy);
   return Object.assign({ id: p.id, name: p.name, busy: busy ? busy.name : '' }, projects().list(p.id, String(rel || '')), {
-    versions: await projects().versions(p.id).catch((e) => { console.error('Versions of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || '',
+    products: products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
+    versions: await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: projects().inner.get(p.id) || [], trouble: projects().trouble.get(p.id) || '',
     agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
@@ -4443,8 +4483,9 @@ function projectSystem(t) {
   return [`You work on the project “${p.name}”${with_.length ? `, with ${with_.map((x) => x.name).join(', ')}` : ''}. Its folder is ${at}, shared by everyone on it:`,
     '- Resources: what the user gave the project. Look there first, before you decide or make something: pyl files lists it, then the files the whole workspace shares. When both have one of a kind (a logo, a price list), the project\'s is the one to use.',
     '- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder. Another agent may be at work in it: change only what your job needs, read a file again right before you edit it, and don\'t undo what others did.',
-    `- Tools: what the work is done with, each in a folder of its own (make it when you need it; it isn't kept in versions). Tools/Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it, one example that works, its version, licenses and traps: read the part before you use one, and write it when you add one, for the others here and for later projects.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''} Whoever leads thinks of the tools before giving out the work.`,
-    'After each turn of yours that changed Code, Pylon keeps a version by itself, so the user can go back to it. Before such a turn ends, name it for them: pyl versions name "<what changed, a few plain words>" --about "<one sentence>". A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t kept in versions.'].join('\n');
+    `- Tools: what the work is done with, each in a folder of its own (make it when you need it; it isn't saved with the changes). Tools/Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it, one example that works, its version, licenses and traps: read the part before you use one, and write it when you add one, for the others here and for later projects.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''} Whoever leads thinks of the tools before giving out the work.`,
+    `- What the user opens: the project's page lists what it makes (a website, an app, a game, a tool), each with a button. Keep that list yourself, as soon as there's something to look at: pyl products add (pyl products help). Put the best version first (--main); the one you're still working on can be there too, --live. Few words, the user's own; no more than they need.${products().of(p.id).length ? '' : ' Nothing is on it yet.'}`,
+    'After each turn of yours that changed Code, Pylon saves the change by itself, so the user can go back to it. Before such a turn ends, name it for them: pyl changes name "<what changed, a few plain words>" --about "<one sentence>". A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t saved.'].join('\n');
 }
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
 const agentTeam = (id) => { const out = []; const walk = (p) => { for (const t of conns.tasks) if (t.kind === 'agent' && t.parent === p && !out.includes(t)) { out.push(t); walk(t.id); } }; walk(id); return out; };
@@ -4591,7 +4632,7 @@ const AGENTS = {
     return { out: `${t.name} is back${all.length > 1 ? `, with ${all.length - 1} under it` : ''}.`, code: 0 };
   },
 };
-// pyl projects, pyl versions, and a project's own part of pyl files (pylon.js).
+// pyl projects, pyl products, pyl changes, and a project's own part of pyl files (pylon.js).
 const PROJECT_API = {
   of: (ctx) => (ctx.task && conns.task(ctx.task) ? projectOf(conns.task(ctx.task)) : null),
   list: (ctx) => projects().live(wsFor(ctx)).map((p) => ({ id: p.id, name: p.name, agents: onProject(p).map((t) => t.name) })),
@@ -4600,6 +4641,8 @@ const PROJECT_API = {
   add: (p, paths, by, into, ctx) => projects().put(p.id, paths, by, into, ctx.task ? shutTo(ctx) : null),
   same: (me, t) => sameProject(me, t),
   versions: (p) => projects().versions(p.id),
+  products: { list: (p) => products().of(p.id).map((x) => Object.assign({}, x, { versions: products().sorted(x) })), failed: (vid) => products().failed.get(vid) || null,
+    add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), remove: (p, ...a) => products().remove(p.id, ...a), main: (p, ...a) => products().main(p.id, ...a), order: (p, l) => products().order(p.id, l) },
   name: (task, name, about) => projects().names.set(task, { name, about }),
   back: (p, to, ctx) => projectBack(p, to, taskName(conns.task(ctx.task)), ctx.task),
   async create(name, who, ctx, ws) {
@@ -9170,6 +9213,8 @@ async function pageCommand(t, cmd, arg) {
       openPage(`browser://file/?pj=${p.id}&f=${encodeURIComponent(String(a.rel))}`);
       return true;
     }
+    case 'project-play': return a.stop ? products().stop(String(a.v || '')) : productOpen(String(a.id || ''), String(a.v || ''));
+    case 'project-fix': return productFix(String(a.id || ''), String(a.v || ''));
     case 'project-back': { const p = projects().get(String(a.id || '')); return p && !p.archived ? projectBack(p, String(a.to || ''), 'You') : false; }
     case 'project-agent': { const p = projects().get(String(a || '')); if (p) send('agent-window', { ws: p.ws, project: p.id }); return !!p; }
     case 'project-restore': return projectRestore(String(a || ''));
@@ -10543,6 +10588,7 @@ function watchDesign() {
 function serveInternal() {
   eachSession((ses) => ses.protocol.handle('app', (req) => (apps ? apps.serve(req, ses) : new Response('Not found', { status: 404 }))));
   eachSession((ses) => ses.protocol.handle('browser', internal));
+  eachSession((ses) => ses.protocol.handle('made', (req) => products().serve(req)));
 }
 function internal(req) {
     const u = new URL(req.url);
@@ -11276,6 +11322,7 @@ app.on('before-quit', (e) => {
   for (const r of taskRunners.values()) r.stop();
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
+  if (PRODUCTS) PRODUCTS.stopAll();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
 });
 // Pages see plain Chrome: Google's sign-in refuses a browser that says it's Electron (or an

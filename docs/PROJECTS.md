@@ -1,19 +1,19 @@
 # Projects
 
-A project is a place, not someone: its Resources, its versions and the agents working on it. It has
+A project is a place, not someone: what it makes, its Resources, the agents working on it and its changes. It has
 no conversation and nothing answers in its name. The user talks to agents, as everywhere.
 
 ## Where it is
 
 `~/Pylon/<workspace>/Projects/<Name>/`
 - `Resources/`: what the user and the agents keep for it: briefs, logos, texts, prices.
-- `Code/`: what they're building. Pylon saves it as a version when an agent's turn changed it.
-
+- `Code/`: what they're building. Pylon saves the change when an agent's turn changed it.
+- `Versions/`: the copies behind what the user opens (Products, below), made by Pylon.
 - `Tools/`: what the work is done with, made by the agents when they need it. Each tool has a folder of its own;
-  `Tools.md` has a part for each ("## Anny: bodies for people", how to run it, licenses, traps). Not kept in versions.
+  `Tools.md` has a part for each ("## Anny: bodies for people", how to run it, licenses, traps). Not saved with the changes.
 
-`projects.json` in Pylon's data folder lists them ({ id, ws, name, dir, created, archived }), and the
-versions' own data is there too, out of the agents' reach (src/projects.js). An agent is on a project
+`projects.json` in Pylon's data folder lists them ({ id, ws, name, dir, created, archived }), its products too, and the
+changes' own data is there as well, out of the agents' reach (src/projects.js). An agent is on a project
 through its task's `project`; the agents under it are on it with it (projectOf in src/main.js).
 
 ## Who can read it
@@ -45,13 +45,35 @@ worked there, and `pyl tools show <name>` that part: the one thing a project's a
 `pyl tools install` runs outside an agent's limits, so without a card it takes only Pylon's own list and Homebrew's
 formulas (`free` in src/setup.js). Any other command is shown on the card, and only that one is run.
 
-## Versions
+## Products
 
-`pyl versions`, and the project's page. Each says who made it and what for (the first words of the
-answer). Going back saves what's there first and adds a version. It waits until nobody else is working on
+What the project makes, for the user to open from its page: a website, an app, a game, a tool. The agents
+keep the list (`pyl products`, src/products.js); the user only opens. Each product has a version or more,
+one of them main: the one its button opens. A version opens in one of three ways:
+
+- `url`: online. The only kind a phone opens too.
+- `page`: files Pylon shows itself, at `made://<version id>/`. The id can't be guessed, so a page reaches no
+  other's files; hidden files and links out of the folder aren't given.
+- `run`: a command, run when the user presses the button, in the sandbox an agent on the project has
+  (src/seatbelt.js), and with `noOpen`: macOS opens nothing for it, as that would run outside. With `--web`
+  it serves pages at `$PORT`, the same one each time; it's tried when it's added, and stopped when no tab
+  shows it any more. Without, it's a program with a window: Stop while it runs. All stop when Pylon quits.
+
+A version keeps a copy of its files in `Versions/`, so it opens as it was while the agents go on; `--live`
+is Code as it is now. A renewed version's old copy is removed; one taken off the page goes to `Set aside/`.
+One that doesn't start says so, with a button that sends its agent what went wrong.
+
+On the page: one product shows its versions, under “Versions”; two or more, a row each, under “Products”.
+
+Not yet: programs without a window (a command-line tool).
+
+## Changes
+
+In the code they're still called versions (src/projects.js). `pyl changes`, and the project's page. Each says who made it and what for (the first words of the
+answer). Going back saves what's there first and adds a change. It waits until nobody else is working on
 the project. Git does it (src/git.js: the Mac's, or the one in Pylon).
 
-Left out of versions: what may hold a key (.env and the like), what .gitignore names, files over 50 MB,
+Left out: what may hold a key (.env and the like), what .gitignore names, files over 50 MB,
 those that can't be read. Where going back would write over or remove one, it's moved to the project's
 `Set aside/<when>/` first, so nothing is lost.
 
@@ -62,7 +84,7 @@ isn't where it was (renamed or moved), nothing is made or saved in its place, an
 
 - Left panel: a box icon and a name, its agents under it. Drag an agent onto it to put it on the
   project, files onto it to add them.
-- The page (ui/pages/project.html): Resources, Versions, Agents.
+- The page (ui/pages/project.html): Products, Resources, Agents, Changes.
 - Archiving takes its agents with it; Settings › Archived brings both back.
 
 ## Not yet

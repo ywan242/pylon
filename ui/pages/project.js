@@ -1,14 +1,15 @@
 'use strict';
-// A project (docs/PROJECTS.md): its Resources, its versions and the agents on it. A place, not
+// A project (docs/PROJECTS.md): what it makes, to open; its Resources, the agents on it, and its changes. A place, not
 // someone to talk to: a click on an agent opens its conversation.
 const ID = params.get('id') || '';
-const P = { d: null, rel: '', open: '', going: false };
+const P = { d: null, rel: '', open: '', going: false, more: new Set(), all: false };
 const svg = (d, n) => `<svg width="${n || 16}" height="${n || 16}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
   file: 'M4 2.500h5l3 3v8H4z M9 2.500v3h3',
   right: 'M6 3.500l4.500 4.500L6 12.500',
   folder: 'M2 4.700c0-.7.5-1.200 1.200-1.200h2.900l1.500 1.700h5.200c.7 0 1.200.5 1.200 1.200v5.100c0 .7-.5 1.200-1.200 1.200H3.200c-.7 0-1.200-.5-1.200-1.200z',
   version: 'M2.800 8a5.200 5.200 0 1 0 1.700-3.850M2.800 2.800v2.400h2.400M8 5.200V8l2 1.300',
+  made: 'M3.500 3h9A1.500 1.500 0 0 1 14 4.500v7a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500v-7A1.500 1.500 0 0 1 3.500 3z M2 6h12',
   plus: 'M8 3v10M3 8h10',
 };
 const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
@@ -22,11 +23,29 @@ const section = (cls, title, n, btn, body) => `<section class="ui-section ${cls}
 const button = (act, label) => `<button class="ui-button sm" data-act="${act}">${svg(I.plus, 12)}${label}</button>`;
 const rowsOr = (rows, none) => (rows.length ? `<div class="ui-rows">${rows.join('')}</div>` : `<p class="pjnone">${none}</p>`);
 
+// What it makes. One product: its versions, the first one's button dark. More: a row each, whose button opens
+// its main version, with its others under it.
+function openRow(v, o) {
+  const b = v.stop ? `<button class="ui-button sm vb" data-stop="${esc(v.id)}">Stop</button>`
+    : `<button class="ui-button sm vb${o.dark ? ' primary' : ''}" data-play="${esc(v.id)}" aria-label="${esc(`${v.word} ${o.name}`)}"${v.state === 'opening' ? ' disabled' : ''}>${v.state === 'opening' ? 'Opening…' : esc(v.word)}</button>`;
+  return `<div class="pjrow still">${o.icon ? ico(I.made) : ''}<span class="nm">${esc(o.name)}</span><span class="ab" title="${esc(o.about)}">${v.state === 'failed' ? 'Didn’t start' : esc(o.about)}</span><span class="wh">${o.more || esc(o.day || '')}</span>${v.fix ? `<button class="ui-button sm" data-fix="${esc(v.id)}">Ask ${esc(v.fix)} to fix it</button>` : ''}${b}</div>`;
+}
+function madeSection(l) {
+  if (l.length < 2) {
+    const v = l.length ? l[0].versions : [];
+    return section('', l.length ? 'Versions' : 'Products', v.length, '', rowsOr(v.map((x, i) => openRow(x, { icon: true, dark: !i, name: x.name, about: x.about || (v.length === 1 ? l[0].what : ''), day: dayOf(x.at) })), 'Nothing to open yet.'));
+  }
+  return section('', 'Products', l.length, '', rowsOr(l.map((x) => {
+    const [v, ...rest] = x.versions, on = P.more.has(x.name), n = rest.length;
+    return `<div>${openRow(v, { icon: true, name: x.name, about: x.what || v.about, more: n ? `<button class="more" data-more="${esc(x.name)}" aria-expanded="${on}">${n} more version${n === 1 ? '' : 's'}${svg(I.right, 12)}</button>` : '' })}${on && n ? `<div class="pjvers">${rest.map((y) => openRow(y, { name: y.name, about: y.about, day: dayOf(y.at) })).join('')}</div>` : ''}</div>`;
+  }), ''));
+}
+const FIRST = 2; // changes shown before Show all
 function versionRow(v, i, d) {
   const open = P.open === v.id;
   const wait = d.busy ? `When ${d.busy} is done` : '';
-  const back = i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>${P.going ? 'Going back…' : 'Go back to this version'}</button>` : '';
-  return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, `${v.by}, ${timeOf(v.at)}`)}${open ? `<div class="pjopen"><p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'The version you have now.'))}</p>${back}</div>` : ''}</div>`;
+  const back = i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>${P.going ? 'Going back…' : 'Go back to this'}</button>` : '';
+  return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, `${v.by}, ${timeOf(v.at)}`)}${open ? `<div class="pjopen"><p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'What you have now.'))}</p>${back}</div>` : ''}</div>`;
 }
 // What an agent is doing, or that it waits for the user.
 const doing = (a) => (a.status === 'needs' ? 'Needs you' : a.line || '');
@@ -40,9 +59,11 @@ function draw() {
   const lost = d.missing ? `<p class="pjnone">Its folder isn’t where it was: ${esc(d.missing)}. It may have been renamed or moved. Put it back, with its name, and everything is here again.</p>` : '';
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
   $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
+    + madeSection(d.products || [])
     + section('pjres', 'Resources', d.items.length, d.missing ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
-    + section('', 'Versions', d.versions.length, '', (d.trouble ? `<p class="pjnone">The last changes aren’t in a version yet: ${esc(d.trouble)}</p>` : '') + rowsOr(d.versions.map((v, i) => versionRow(v, i, d)), 'No versions yet.'))
     + section('', 'Agents', d.agents.length, button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"`, `<span class="ui-mark">${esc((a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
+    + section('', 'Changes', d.versions.length, '', (d.trouble ? `<p class="pjnone">The last changes aren’t saved yet: ${esc(d.trouble)}</p>` : '') + rowsOr(d.versions.slice(0, P.all || d.versions.length === FIRST + 1 ? undefined : FIRST).map((v, i) => versionRow(v, i, d))
+      .concat(!P.all && d.versions.length > FIRST + 1 ? [`<button class="pjrow" data-all="1"><span class="pjall">Show all ${d.versions.length}</span><span class="wh"></span><span class="lico">${svg(I.right, 12)}</span></button>`] : []), 'No changes yet.'))
     + '</div>';
   document.scrollingElement.scrollTop = at;
   const k = Object.keys(focus)[0], was = k && [...document.querySelectorAll(`[data-${k}]`)].find((x) => x.dataset[k] === focus[k]);
@@ -63,7 +84,7 @@ async function load() {
   P.was = s; P.d = d;
   show();
 }
-const wentBack = (r) => `Went back. The newer versions are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file no version has is' : `${r.aside} files no version has are`} in the project’s “Set aside” folder.` : ''}`;
+const wentBack = (r) => `Went back. The newer changes are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved is' : `${r.aside} files that weren’t saved are`} in the project’s “Set aside” folder.` : ''}`;
 const added = (n) => toast(n ? `Added ${n === 1 ? '1 item' : `${n} items`}` : 'Those can’t be added.');
 
 document.addEventListener('click', async (e) => {
@@ -77,6 +98,11 @@ document.addEventListener('click', async (e) => {
       finally { P.going = false; P.was = ''; await load(); }
       return;
     }
+    if ((b = q('[data-play]'))) { b.disabled = true; try { await call('project-play', { id: ID, v: b.dataset.play }); } finally { b.disabled = false; load(); } return; }
+    if ((b = q('[data-stop]'))) { await call('project-play', { id: ID, v: b.dataset.stop, stop: true }); return; }
+    if ((b = q('[data-fix]'))) { const n = await call('project-fix', { id: ID, v: b.dataset.fix }); if (n) toast(`Asked ${n}.`); return; }
+    if ((b = q('[data-more]'))) { const k = b.dataset.more; if (!P.more.delete(k)) P.more.add(k); draw(); return; }
+    if (q('[data-all]')) { P.all = true; draw(); return; }
     if ((b = q('[data-version]'))) { P.open = P.open === b.dataset.version ? '' : b.dataset.version; draw(); return; }
     if ((b = q('[data-folder]'))) { P.rel = b.dataset.folder; await load(); return; }
     if ((b = q('[data-file]'))) { await call('project-open', { id: ID, rel: b.dataset.file }); return; }

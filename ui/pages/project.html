@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="system.css">
 <link rel="stylesheet" href="page.css">
 <style>
-  /* A project (docs/PROJECTS.md): a place with its files, its versions and the agents working on it. */
+  /* A project (docs/PROJECTS.md): a place with what it makes, its files, the agents working on it and its changes. */
   html, body { height: 100%; }
   body { background: var(--bg); }
   .pjbody { padding: 8px var(--page-pad) var(--s-10); flex: 1; }
@@ -20,6 +20,19 @@
   .pjrow .lico { width: 18px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
   .pjrow .nm { font-weight: var(--w-label); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pjrow .wh { margin-left: auto; color: var(--text-dim); flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjrow.still:hover { background: none; }
+  .pjrow .ab { color: var(--text-dim); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjrow.still .nm { flex: none; max-width: 45%; }
+  .pjrow.still .ui-button { flex: none; }
+  .pjrow .vb { min-width: 52px; justify-content: center; }
+  .pjrow .pjall { color: var(--text-dim); }
+  .pjrow .more { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; cursor: default; }
+  .pjrow .more:hover { background: var(--hover); }
+  .pjrow .more svg { color: var(--text-faint); }
+  .pjrow .more[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .pjvers { padding: 0 0 6px 30px; }
+  .pjvers .pjrow { min-height: 38px; }
+  .pjvers .pjrow .nm { font-weight: 400; }
   .pjopen { padding: 0 12px 12px 42px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .pjopen p { margin: 0; max-width: var(--page-read); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
   .pjnone { margin: 0; color: var(--text-dim); }

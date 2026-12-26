@@ -216,7 +216,7 @@ class Projects {
   }
   async ready(id) {
     this.must(id);
-    if (!this.plain(id, this.code(id))) throw new Error('Code isn’t a plain folder any more, so its versions stopped.');
+    if (!this.plain(id, this.code(id))) throw new Error('Code isn’t a plain folder any more, so its changes aren’t saved any more.');
     const d = this.gitDir(id);
     if (!fs.existsSync(path.join(d, 'HEAD'))) {
       fs.mkdirSync(d, { recursive: true });
@@ -310,7 +310,7 @@ class Projects {
       await this.run('/bin/sh', ['-c', 'to=$1; shift; for f; do mkdir -p "$to/${f%/*}" && mv -n "$f" "$to/$f" || exit 1; done', 'aside', to, ...l.slice(i, i + 200).map((f) => './' + f)], this.shutIn(id), { cwd: code });
     }
     const left = l.find((f) => at(f));
-    if (left) throw new Error(`${left} isn’t in any version and couldn’t be set aside, so nothing was gone back to.`);
+    if (left) throw new Error(`${left} isn’t saved in any change and couldn’t be set aside, so nothing was gone back to.`);
     return l.length;
   }
   // Back to a version: what's in Code now is kept first, then Code is as it was, as a version on top.
@@ -321,12 +321,12 @@ class Projects {
       this.must(id);
       if (!fs.existsSync(this.code(id))) fs.mkdirSync(this.code(id));
       const l = await this.versions(id), v = l.find((x) => x.id === to);
-      if (!v) throw new Error('That version isn’t there.');
+      if (!v) throw new Error('That one isn’t there.');
       await this.ready(id);
       if (await this.stage(id)) await this.commit(id, by, 'Changes before going back', '');
-      else if ((await this.versions(id))[0].id === v.id) throw new Error('That’s the version you have.');
+      else if ((await this.versions(id))[0].id === v.id) throw new Error('That’s what you have now.');
       // The same files under another name (gone back to already): nothing to do.
-      if (await this.git(id, ['diff', '--quiet', '--ignore-submodules=all', v.id, 'HEAD']).then(() => true, (e) => { if (e.code === 1) return false; throw e; })) throw new Error('What you have now is the same as that version.');
+      if (await this.git(id, ['diff', '--quiet', '--ignore-submodules=all', v.id, 'HEAD']).then(() => true, (e) => { if (e.code === 1) return false; throw e; })) throw new Error('What you have now is the same.');
       const aside = await this.aside(id, v.id);
       if (free) free();
       await this.git(id, ['read-tree', '--reset', '-u', v.id]);
