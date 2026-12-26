@@ -179,7 +179,7 @@ class Runner extends Base {
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
     const args = this.pyl
-      ? ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
         // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
         // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
@@ -199,7 +199,12 @@ class Runner extends Base {
     this.began(proc);
     this.bg = []; this.bgOf = new Map(); this.cmds = new Map(); this.ended = this.said = null; this.spent = 0;
     let buf = '', err = '', gotResult = false;
-    proc.stdin.end(prompt);
+    this.fg = new Map();
+    proc.stdin.on('error', () => { /* it ended first: its close says why */ });
+    // For a task it stays open until the turn is over and nothing of its own runs in the background, so
+    // it can be asked to step aside, and told more (aside, tell, below).
+    if (this.pyl) this.write(prompt);
+    else proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
       buf += d;
       let i;
@@ -211,6 +216,9 @@ class Runner extends Base {
         try { ev = JSON.parse(lineText); } catch (e) { continue; }
         if (ev.type === 'result') gotResult = true;
         this.onEvent(ev);
+        if (this.pyl && ev.type === 'result' && !this.bg.length) proc.stdin.end();
+        // The last of them ended: it goes on by itself with that. If it doesn't, it's over.
+        else if (this.pyl && this.ended && !this.bg.length) { clearTimeout(this.overT); this.overT = setTimeout(() => { if (this.ended && !this.bg.length) proc.stdin.end(); }, 5000); }
         this.bgSay();
       }
     });
@@ -272,6 +280,20 @@ class Runner extends Base {
     if (!this.liveT) this.liveT = setTimeout(send, Math.max(0, 400 - (Date.now() - (this.liveAt || 0))));
   }
 
+  write(text) { this.proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n'); }
+  // Its turn is over and it only waits for a command of its own: a message goes straight in, and the command goes on.
+  get hears() { return !!(this.pyl && this.idle && !this.stopped && this.proc.stdin.writable); }
+  tell(text) { this.ended = null; this.write(text); }
+  // A message came while a command runs: Claude Code moves what its turn waits for to the background
+  // (as Ctrl+B does there), so the agent reads the message now. The command goes on, and it hears
+  // when it ends. Only one that has run a few seconds: a short one is over before it matters.
+  aside() {
+    if (!this.pyl || !this.proc || this.stopped || !this.proc.stdin.writable || ![...this.fg.values()].some((at) => Date.now() - at > 3000)) return false;
+    this.fg.clear();
+    this.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: `aside-${Date.now()}`, request: { subtype: 'background_tasks' } }) + '\n');
+    return true;
+  }
+
   onEvent(ev) {
     if (ev.session_id) this.sessionId = ev.session_id;
     if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) this.ended = null; this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
@@ -287,11 +309,12 @@ class Runner extends Base {
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
-        else if (c.type === 'tool_use') { if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
+        else if (c.type === 'tool_use') { if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, Date.now()); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
         if (c.type !== 'tool_result') continue;
+        this.fg.delete(c.tool_use_id);
         // A command left running in the background: where Claude Code writes what it prints.
         const to = ev.tool_use_result;
         if (to && to.backgroundTaskId) this.bgAdd(to.backgroundTaskId, { tool: c.tool_use_id, file: String(to.backgroundOutputPath || '') });
@@ -335,7 +358,7 @@ class Runner extends Base {
   // list: [{ id, tool: the call that started it, helper, cmd, desc, since, file: what it prints }] }, or null.
   get left() {
     if (!this.proc || !this.bg.length) return null;
-    return { over: !!this.ended, stops: this.idle, list: this.bg.map((x) => {
+    return { over: !!this.ended, stops: this.idle && !this.hears, list: this.bg.map((x) => {
       const b = this.bgOf.get(x.task_id) || {}, c = this.cmds.get(b.tool) || {};
       return { id: String(x.task_id), tool: b.tool || '', helper: x.task_type !== 'local_bash', cmd: c.cmd || '', desc: c.desc || String(x.description || '').slice(0, 140), since: x.start_time || 0, file: b.file || '' };
     }) };

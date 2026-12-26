@@ -117,4 +117,15 @@ function moveOld(dataDir, files) {
   try { fs.renameSync(o.file, o.file + '.moved'); } catch (e) { /* kept */ }
 }
 
-module.exports = { Memory, hostOf, moveOld, HEAD };
+// What an agent is given of a memory: all of it, or, once it's long, its top (what always holds) and its
+// newest lines, saying what's left out and how to make it fit again.
+const TOP = 6000, NEW = 14000;
+function given(text, file) {
+  const s = String(text || '').trim();
+  if (s.length <= TOP + NEW) return s;
+  const a = s.slice(0, s.lastIndexOf('\n', TOP) > TOP / 2 ? s.lastIndexOf('\n', TOP) : TOP);
+  const from = s.length - NEW, nl = s.indexOf('\n', from), b = s.slice(nl > 0 && nl < from + NEW / 2 ? nl + 1 : from);
+  return `${a}\n\n[… ${s.length - a.length - b.length} characters in between are left out here: they're in the file. It has grown too long to be given whole. When your current job allows, tidy it: what still holds at the top, in short; the rest moved to “Memory archive.md” beside it, not deleted.]\n\n${b}`;
+}
+
+module.exports = { given, Memory, hostOf, moveOld, HEAD };

@@ -4231,7 +4231,7 @@ function taskSystem(task) {
   try {
     const m = memOf(wsOfTask(task));
     m.ensure();
-    const body = m.read().trim().slice(0, 12000);
+    const body = MEM.given(m.read(), m.file);
     mem = `This workspace's memory is the file ${m.file}: what the user wants remembered here (preferences, how they like results, facts that help later tasks). Follow it. `
       + 'When the user tells you something to remember, or you learn a durable fact or preference that isn\'t about one connection (that goes in its memo), edit the file directly: '
       + 'add it in a line, fix or delete lines that are wrong or out of date, keep it short. Notes for one site go under a heading with its host. Never put a secret in it.\n'
@@ -4312,7 +4312,7 @@ function agentSystem(task) {
   const f = agentMemPath(t);
   // Made only where nothing is ('wx' won't follow a link the agent put there); read only if it's a plain file.
   try { if (!fs.existsSync(f)) fs.writeFileSync(f, AGENT_HEAD(t.name), { flag: 'wx' }); } catch (e) { /* there already, or a link */ }
-  try { body = memRead(f).trim().slice(0, 12000); } catch (e) { /* without */ }
+  try { body = MEM.given(memRead(f), f); } catch (e) { /* without */ }
   const up = t.parent && conns.task(t.parent), im = improverOf(t);
   const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
@@ -5326,12 +5326,23 @@ function toQueue(id, m) {
   conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
   pushState();
   queueNow(id);
+  if (!m.from) stepAside(id);
+}
+// The user's message doesn't wait for a command that's running: that goes to the background, and the
+// agent reads the message now (takeInbox). A command that waits for the user (a card) stays as it is.
+const asideT = new Map();
+function stepAside(id) {
+  const r = taskRunners.get(id), t = conns.task(id);
+  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from)) return;
+  if (t.status !== 'needs' && r.aside()) trace('aside ' + id, 'a command went to the background for a message');
+  clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
 // Its agent only waits for a command of its own in the background, which may take hours: what's queued
-// goes now. The agent hears that its command was stopped, and can start it again.
+// goes now: straight in, or (an agent that can't be told) by stopping it, which it hears.
 function queueNow(id) {
   const r = taskRunners.get(id), q = (conns.task(id) || {}).queue || [];
   if (!r || !r.idle || r.stopped || !q.length) return;
+  if (r.hears) { const text = takeInbox(id); if (text) { r.tell(text); return; } }
   sendNowAt.set(id, q[q.length - 1].id);
   r.stop(true);
 }
