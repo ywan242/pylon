@@ -196,6 +196,7 @@ function setUp({ dataDir, env, changed, closed }) {
     for (const id of queue) if ((state.get(id) || {}).state === 'failed') state.delete(id); // try it again
     queue.forEach(put);
     queue = order;
+    for (const id of order) agreed.set(id, runs(get(id))); // (what they are now: one changed while the others install isn't run)
     return next();
   }
 
