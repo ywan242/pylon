@@ -223,7 +223,7 @@ function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href);
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   heard.stop();
-  S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); look();
+  S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
 function visit(id) {
@@ -279,13 +279,17 @@ const pjCall = (does, o) => call('project', Object.assign({ does, id: inPj() }, 
 const dayWord = (t) => (!t ? '' : new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
 const timeWord = (t) => (dayWord(t) === 'Today' ? 'today ' + new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayWord(t));
 function goPj(id, rel) { saveTop(); history.pushState({ pj: id, rel: rel || '' }, '', location.href); moved(); }
-let pjN = 0;
+let pjN = 0, pjShown = 0, pressed = false, pjLate = false;
+// Drawn anew under a finger, the tap would be lost: it waits until the finger is up.
+addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => setTimeout(() => { pressed = false; if (pjLate) { pjLate = false; if (inPj() && S.page === 'project' && S.pj) drawPj(); } }), true);
 function lookPj() {
   const id = inPj(), rel = pjRel(), n = ++pjN;
   pjCall('look', { rel }).then((d) => {
-    if (n !== pjN || id !== inPj() || rel !== pjRel()) return;
+    if (n < pjShown || id !== inPj() || rel !== pjRel()) return;
+    pjShown = n;
     if (!d) { drop('That project isn’t there any more.'); leave(); return; }
-    S.pj = d; drawPj();
+    S.pj = d; if (pressed && S.page === 'project') pjLate = true; else drawPj();
   }).catch(() => {}); // (asked again once the Mac is back)
 }
 function drawPj() {
@@ -297,7 +301,7 @@ function drawPj() {
   const none = (t) => `<p class="empty">${t}</p>`;
   const files = d.rel === pjRel() ? d.items : [];
   $('.list').innerHTML = head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
-    + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f, i) => row(`data-pjf="${i}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at))).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
+    + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f, i) => row(`data-pjf="${i}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at), f.folder ? I.right : '')).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
     + (inside ? '' : head('Versions') + (d.trouble ? none(`The last changes aren’t in a version yet: ${esc(d.trouble)}`) : '') + (d.versions.map((v, i) => row(`data-pjv="${i}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No versions yet.'))
       + head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')));
 }

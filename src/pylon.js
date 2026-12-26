@@ -385,11 +385,21 @@ Each takes about a minute and counts against their plan: make what the task need
                                              user so, and pyl show it
   pyl sound status                           whether it's ready`,
 
-  tools: `pyl tools — the developer tools on this Mac that Pylon keeps a list of (Settings › Tools).
+  tools: `pyl tools — what there is to work with: this Mac's commands, your project's tools, and those that
+worked in other projects here. Which tool to use, and installing it, is your decision; the user is asked
+only about money, an account of theirs, or a result they may not freely use.
 
   pyl tools                                  each tool, its version, or that it's missing
-  pyl tools install <command>                install one on the list (git, brew, node, uv, python3, gh,
-                                             rg, jq…); the user approves, and it waits until done
+  pyl tools show <name>                      a project's notes on one: how to get it, run it, its traps
+  pyl tools install <command>                install one on the list (node, uv, python3, gh, rg, jq,
+                                             ffmpeg…), without asking; it waits until done. Another of
+                                             Homebrew's: first pyl tools add <command> --install "brew
+                                             install <formula>". Anything else for the whole Mac asks
+                                             the user, so put it in a folder instead:
+  a library, a program, a model              in your project's Tools folder, in a folder of its own (uv
+                                             venv, npm install --prefix, a download), or in your own
+                                             folder. Then its part in Tools/Tools.md: "## <name>: <what
+                                             it's for>", how to run it, an example, licenses, traps
   pyl tools add <command> --install "<how>" [--about "<what it's for>"]
                                              you installed a tool the task needed: put it on the list,
                                              so the next Mac gets it too (--install "brew install ffmpeg")

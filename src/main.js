@@ -4120,8 +4120,13 @@ const TASK_SYSTEM = [
   'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
   'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
   'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
-  'A tool the task needs is missing (ffmpeg, rg, a Python version)? `pyl tools` lists what this Mac has, and `pyl tools install <command>` installs one',
-  'the user approves. When you install a tool some other way, record it with `pyl tools add <command> --install "<how>"`.',
+  'Tools: before a big job, or one of a kind new to you, think first what someone who does it for a living would use, and what of it is missing here:',
+  'a program, a library, a model, ready-made parts. Don\'t make by hand, or do without, what a good tool does. `pyl tools` lists what there is (this Mac\'s,',
+  'your project\'s, and what worked in other projects here). For what\'s missing, look online: from the maker\'s own site, working without a window, and',
+  'free to use for this, it and what it makes (check both licenses before you download). Install it, try it on one real piece, keep what works and',
+  'remove what you tried and don\'t use. Which tool, and installing it, is your decision: never ask the user, only say in a line what you use. Ask (pyl ask)',
+  'only when it costs money, needs an account of theirs, or limits what they may do with the result. Where: your project\'s Tools folder, or your own',
+  'folder when you\'re on no project (npm, uv, a download). A command for the whole Mac: `pyl tools install <command>` (pyl tools help). A small job needs none of this.',
   'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
   'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
   'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
@@ -4433,10 +4438,11 @@ function projectSystem(t) {
   const p = projectOf(t);
   if (!p) return '';
   if (projects().missing(p.id)) return `You work on the project “${p.name}”, but its folder isn’t where it was (${projects().dir(p.id)}): renamed or moved, perhaps by the user. Say so to them and don’t make it anew: once it’s back there with its name, all is as before.`;
-  const at = projects().dir(p.id), with_ = onProject(p).filter((x) => x.id !== t.id);
+  const at = projects().dir(p.id), mine = projects().tools(p.id), with_ = onProject(p).filter((x) => x.id !== t.id);
   return [`You work on the project “${p.name}”${with_.length ? `, with ${with_.map((x) => x.name).join(', ')}` : ''}. Its folder is ${at}, shared by everyone on it:`,
     '- Resources: what the user gave the project. Look there first, before you decide or make something: pyl files lists it, then the files the whole workspace shares. When both have one of a kind (a logo, a price list), the project\'s is the one to use.',
     '- Code: what\'s being made. Finished work goes there; drafts and notes stay in your own folder. Another agent may be at work in it: change only what your job needs, read a file again right before you edit it, and don\'t undo what others did.',
+    `- Tools: what the work is done with, each in a folder of its own (make it when you need it; it isn't kept in versions). Tools/Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it, one example that works, its version, licenses and traps: read the part before you use one, and write it when you add one, for the others here and for later projects.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''} Whoever leads thinks of the tools before giving out the work.`,
     'After each turn of yours that changed Code, Pylon keeps a version by itself, so the user can go back to it. Before such a turn ends, name it for them: pyl versions name "<what changed, a few plain words>" --about "<one sentence>". A git repository of your own, if one is needed (to push to GitHub), goes at the top of Code, not in a folder of it: files in one deeper aren\'t kept in versions.'].join('\n');
 }
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
@@ -10429,19 +10435,33 @@ async function imageEdit(rest, flag, ctx) {
     return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; }
 }
+// What the projects' agents wrote of their tools: its own project's, and the other projects' in its workspace.
+function toolParts(id) {
+  const t = conns.task(id), p = t && projectOf(t), own = p ? projects().tools(p.id) : [], had = new Set(own.map((x) => x.name.toLowerCase()));
+  const others = t ? projects().live(wsOfTask(t)).filter((x) => !p || x.id !== p.id).flatMap((x) => projects().tools(x.id)).filter((x) => !had.has(x.name.toLowerCase()) && had.add(x.name.toLowerCase())) : [];
+  return { own, others };
+}
+function toolsOf(id) {
+  const { own, others } = toolParts(id), l = (x) => `  ${x.head}`;
+  return [...(own.length ? ['\nIn your project (its Tools folder):', ...own.map(l)] : []), ...(others.length ? ['\nWorked in other projects here (pyl tools show <name>: how to get and run it):', ...others.map(l)] : [])];
+}
 // pyl tools: the list in Settings › Tools, for agents (src/setup.js).
 async function toolsCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
-  if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: setup.memo() + '\n\nMissing one? pyl tools install <command>. Installed one yourself? pyl tools add <command> --install "<how>".', code: 0 }; }
+  if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: ['On this Mac:', setup.memo(), ...toolsOf(ctx.task), '\nMissing one? Install it: pyl tools help says how and where.'].join('\n'), code: 0 }; }
   if (sub === 'help' || sub === '--help') return { out: AREA_HELP.tools, code: 0 };
   const name = String(rest[0] || '').trim();
   if (!name) return { out: `Which tool? pyl tools ${sub} <command>`, code: 64 };
+  if (sub === 'show') {
+    const { own, others } = toolParts(ctx.task), k = rest.join(' ').trim().toLowerCase(), x = own.concat(others).find((y) => y.name.toLowerCase() === k);
+    return x ? { out: x.text + (own.includes(x) ? '' : '\n\n(From another project: install it into yours, and write its part in your Tools/Tools.md.)'), code: 0 } : { out: `No notes on “${rest.join(' ')}”. pyl tools lists those there are.`, code: 1 };
+  }
   if (sub === 'install') {
     const t = setup.list().find((x) => x.cmd === name || x.id === name);
     if (!t) return { out: `“${name}” isn’t on the list (pyl tools). Put it there first: pyl tools add ${name} --install "<how>".`, code: 64 };
     if (t.ok) return { out: `${t.name} is installed (${t.version || 'yes'}).`, code: 0 };
-    const yes = await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.name} on this Mac`, detail: t.needs.length ? `Installs ${t.needs.join(', ')} first.` : t.about || '', yes: 'Install' });
+    const yes = t.free || await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.name} on this Mac`, detail: t.needs.length ? `Installs ${t.needs.join(', ')} first.` : t.about || '', yes: 'Install' });
     if (!yes) return { out: 'The user didn’t allow it.', code: 1 };
     await setup.install(t.id);
     // Waits for it (and what it needs): up to 20 minutes.

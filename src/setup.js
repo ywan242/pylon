@@ -83,13 +83,16 @@ function setUp({ dataDir, env, changed }) {
     return list();
   }
   const has = (id) => !!(found.get(id) || {}).ok;
+  // Installed for an agent without asking: Pylon's own list, and Homebrew's formulas. It runs outside the agent's limits,
+  // so any other command (a script, a package from npm or a tap) still takes the user's yes.
+  const free = (t) => (t.added ? /^brew install [a-z0-9][a-z0-9+._@-]*$/.test(t.install) : (t.how || 'run') === 'run');
   function list(kind) {
     return all().filter((t) => !kind || (t.kind || 'tool') === kind).map((t) => {
       const f = found.get(t.id) || {};
       const s = state.get(t.id) || {};
       const missing = (t.needs || []).filter((n) => !has(n)).map((n) => (get(n) || {}).name || n);
       return { id: t.id, kind: t.kind || 'tool', name: t.name, about: t.about || '', cmd: t.cmd, added: !!t.added, by: t.by || '', ok: !!f.ok, version: f.version || '',
-        state: s.state || '', message: s.message || '', needs: missing, how: t.how || 'run', onDemand: !!t.onDemand };
+        state: s.state || '', message: s.message || '', free: free(t) && !missing.length, needs: missing, how: t.how || 'run', onDemand: !!t.onDemand };
     });
   }
 

@@ -9,6 +9,9 @@ no conversation and nothing answers in its name. The user talks to agents, as ev
 - `Resources/`: what the user and the agents keep for it: briefs, logos, texts, prices.
 - `Code/`: what they're building. Pylon saves it as a version when an agent's turn changed it.
 
+- `Tools/`: what the work is done with, made by the agents when they need it. Each tool has a folder of its own;
+  `Tools.md` has a part for each ("## Anny: bodies for people", how to run it, licenses, traps). Not kept in versions.
+
 `projects.json` in Pylon's data folder lists them ({ id, ws, name, dir, created, archived }), and the
 versions' own data is there too, out of the agents' reach (src/projects.js). An agent is on a project
 through its task's `project`; the agents under it are on it with it (projectOf in src/main.js).
@@ -32,6 +35,15 @@ Agents reach their peers, their lead and those under them (near in src/pylon.js)
 `pyl files` shows the project's `Resources/` first, then the workspace's `Shared/`; when both have an
 answer, the project's holds. Agents are told each turn what's new in either, what others changed in
 Code, and who is at work now. Drafts stay in the agent's own folder. Secrets are never files.
+
+## Tools
+
+The agents think of the tools before a big or new kind of job, choose and install them themselves (TASK_SYSTEM and
+projectSystem in src/main.js). The user is asked only about money, an account, or a result they may not freely use.
+Agents on the project are told the headings in Tools.md. `pyl tools` also shows other projects of the same workspace what
+worked there, and `pyl tools show <name>` that part: the one thing a project's agents see of another project.
+`pyl tools install` runs outside an agent's limits, so without a card it takes only Pylon's own list and Homebrew's
+formulas (`free` in src/setup.js).
 
 ## Versions
 

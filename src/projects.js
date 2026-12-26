@@ -90,6 +90,17 @@ class Projects {
   must(id) { if (this.missing(id)) throw new Error(`The project’s folder isn’t where it was: ${this.dir(id)}. Put it back there, or give it its name back.`); }
   code(id) { return path.join(this.dir(id), 'Code'); }
   res(id) { return path.join(this.dir(id), 'Resources'); }
+  // What its agents wrote of its tools, in Tools/Tools.md: a part for each, "## Anny: bodies for people".
+  tools(id) {
+    try {
+      const dir = path.join(this.dir(id), 'Tools');
+      if (!this.plain(id, dir)) return [];
+      const fd = fs.openSync(path.join(dir, 'Tools.md'), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      let s = '';
+      try { if (!fs.fstatSync(fd).isFile()) return []; const b = Buffer.alloc(100000); s = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)); } finally { fs.closeSync(fd); }
+      return s.split(/^(?=## )/m).filter((x) => x.startsWith('## ')).slice(0, 40).map((x) => { const head = line(x.slice(3, (x.indexOf('\n') + 1 || x.length + 1) - 1), 120); return { head, name: head.split(/:\s/)[0].trim(), text: x.trim().slice(0, 6000) }; }).filter((x) => x.name);
+    } catch (e) { return []; }
+  }
   // Plain folders from the workspace down: an agent could have put a link in one's place.
   plain(id, p) {
     const root = this.o.wsDir(this.get(id).ws);

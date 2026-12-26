@@ -6,6 +6,7 @@ const P = { d: null, rel: '', open: '', going: false };
 const svg = (d, n) => `<svg width="${n || 16}" height="${n || 16}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
   file: 'M4 2.500h5l3 3v8H4z M9 2.500v3h3',
+  right: 'M6 3.500l4.500 4.500L6 12.500',
   folder: 'M2 4.700c0-.7.5-1.200 1.200-1.200h2.900l1.500 1.700h5.200c.7 0 1.200.5 1.200 1.200v5.100c0 .7-.5 1.200-1.200 1.200H3.200c-.7 0-1.200-.5-1.200-1.200z',
   version: 'M2.800 8a5.200 5.200 0 1 0 1.700-3.850M2.800 2.800v2.400h2.400M8 5.200V8l2 1.300',
   plus: 'M8 3v10M3 8h10',
@@ -34,7 +35,7 @@ function draw() {
   const d = P.d;
   if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived brings it back.</p></div>'; return; }
   document.title = d.name;
-  const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at)));
+  const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at), f.folder ? `<span class="lico">${svg(I.right, 12)}</span>` : ''));
   const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';
   const lost = d.missing ? `<p class="pjnone">Its folder isn’t where it was: ${esc(d.missing)}. It may have been renamed or moved. Put it back, with its name, and everything is here again.</p>` : '';
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
@@ -47,15 +48,20 @@ function draw() {
   const k = Object.keys(focus)[0], was = k && [...document.querySelectorAll(`[data-${k}]`)].find((x) => x.dataset[k] === focus[k]);
   if (was) was.focus({ preventScroll: true });
 }
-let turn = 0;
+// Drawn anew while the mouse is down, the row under it would be another one, and the click lost: it waits for the button to go up.
+let turn = 0, shown = 0, down = false, late = false;
+function show() { if (down) late = true; else { late = false; draw(); } }
+document.addEventListener('pointerdown', () => { down = true; }, true);
+for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, () => setTimeout(() => { down = false; if (late) show(); }), true);
 async function load() {
-  const n = ++turn, d = await call('project-get', { id: ID, rel: P.rel }).catch(() => null);
-  if (n !== turn) return;
+  const n = ++turn, rel = P.rel, d = await call('project-get', { id: ID, rel: P.rel }).catch(() => null);
+  if (n < shown || rel !== P.rel) return; // (an older answer; a newer question doesn't make this one wrong)
+  shown = n;
   if (d) P.rel = d.rel;
   const s = JSON.stringify(d);
   if (s === P.was) return;
   P.was = s; P.d = d;
-  draw();
+  show();
 }
 const wentBack = (r) => `Went back. The newer versions are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file no version has is' : `${r.aside} files no version has are`} in the project’s “Set aside” folder.` : ''}`;
 const added = (n) => toast(n ? `Added ${n === 1 ? '1 item' : `${n} items`}` : 'Those can’t be added.');
