@@ -47,19 +47,29 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   request in their words, without guesses about Pylon's parts. What they name to open may be an
   earlier task ("the Google Maps session"): the desk looks in tasks and connections, and asks when
   it can't tell.
-- Who it's for: Pylon, or one agent (`voiceTo` in src/main.js). Started at an agent's conversation, or after
-  "let me talk to Chief" (the desk's `talk_to`, an id or a name), what's said goes to that agent with `reply_task`,
-  also what the voice could answer itself; "back to Pylon" ends that. The bar says who. Something new goes to
-  Assistant, or is a task of its own without one. An agent told something in the call has its answer read out
-  (`voiceWords`), wherever it is: a short one whole; of a long one the start, then "Want the rest?", and on a yes or
+- Who it's with: one agent at a time (`voiceTo` in src/main.js), and only that one speaks. Started at an agent's
+  conversation it's that agent; anywhere else Assistant, and Pylon itself only where there is none. "Let me talk to
+  Chief" (`talk_to`) switches; opening another page doesn't. `src/voice-call.js` decides all of this and what is said
+  when; `scripts/check-voice-call.js` plays whole calls against it with a clock of its own (npm run check).
+  - The others are quiet. What they finish is a count under the name, offered once at a pause ("Two others finished.
+    Want to hear?", at most every 90 seconds) or told when asked (`others`). An agent under a lead isn't counted: it
+    works for its lead. A lead is heard when its team is through, but for its answer to what the user just said.
+  - Another's question: "Tidelight Lead has a question. Take it now?" A yes (`take`, or the button) hands the call over,
+    and once it's answered the call goes back by itself. "What's waiting for me?" (`waiting`) goes through them all.
+  - One thing is open at a time, and a yes counts only for what was said to its end.
+  - An answer (`answer`): its name, "the first one", "the short one", "your pick", or their own words. It's said back and
+    ticked on the card, and sent three seconds later, so "no, the other one" changes it; for a minute after that it goes
+    as a message. A question back ("what's the difference?") is answered from the card's words alone.
+  - An approval, a payment, a key or a sign-in: said once, its card shown under the call on the phone. Never by voice.
+  - One thing said goes to one agent: the same words to a second one are not sent.
+- An agent's answer is read out: a short one whole; of a long one the start, then "Want the rest?", and on a yes or
   "go on" the desk's `read_on` has Pylon read all of it. Speaking over it stops it; "go on" picks up at the piece it was in.
   (`src/readout.js`: the voice sums up anything over about 500 letters and drops its end, seen 23 Dec, so Pylon gives it
   pieces of 415 bytes at most, the next once the last was said, each asked for as "Speak now, without waiting for the
   user. Say this, word for word": without that line it puts them in its own words, or stays silent when nobody has spoken
-  yet. A piece no word was heard of in 8 seconds is sent once more.) An answer that comes while another is read waits its
-  turn; a question comes after the piece being said, and the reading waits for "go on". "Want the rest?" holds a minute.
-  Everything goes through `voiceSay`: words answer an agent's question, never an approval, sign-in, key or
-  payment, and go to nobody else when the agent was archived.
+  yet. A piece no word was heard of in 8 seconds is sent once more.) "Want the rest?" holds a minute.
+  When Pylon says something itself after a tool, the desk's turn is ended at once: the voice is silent while it works.
+  The user's own words come written down seconds late, sometimes after the answer to them.
 - What the user would do with the mouse, the desk does itself (not as tasks): `stop_task`,
   `continue_task`, `beside` (a task's page in the panel beside it; `on_screen` lists them),
   `panel` (hide or show the side panel, or the one beside a task), `workspace`, `close_tab`.
@@ -93,7 +103,8 @@ the one speaking isn't confirmed.)
 ## Tested (14 Dec 2026, codex-cli 0.177.4, ChatGPT Plus)
 
 In the test copy, with a recorded question played in as the microphone
-(`Voice.start({ wav: <base64> })`):
+(`Voice.start({ wav: <base64> })`; a microphone without the faint noise of a room is dead silent, and then the voice
+never speaks first, seen 25 Dec):
 - "What tasks are running right now": desk called `tasks_status`, voice answered.
 - "Start a new task: reply with just the word PONG": desk called `new_task`, the task ran,
   Pylon said it was done, the voice said its answer.

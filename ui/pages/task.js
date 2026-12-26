@@ -471,6 +471,8 @@ function buildTask() {
   sc.addEventListener('scroll', () => { T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; });
   sc.addEventListener('load', () => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }, true);
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
+  // (For the voice bar, which keeps clear of a card.)
+  new ResizeObserver(() => { const h = Math.round([...$('dock').querySelectorAll('.ask')].reduce((n, x) => n + x.offsetHeight + 10, 0)); if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
   T.built = 'task';
 }
 // A step, said in a few plain words with an icon, from its pyl command and what it printed:
@@ -1289,7 +1291,10 @@ function markQ() {
     const i = Number(b.dataset.qi);
     b.classList.toggle('sel', i === T.q.sel && (b.classList.contains('qi') || !!T.q.moved)); // (under pictures: once the arrows are used)
     b.classList.toggle('on', T.q.on.has(i));
-    if (T.q.q.multi) b.querySelector('.k').textContent = T.q.on.has(i) ? '✓' : '';
+    // (Answered by voice: ticked for the moment it can still be changed.)
+    const said = T.said && T.said.q === T.q.q.id && T.said.picked.includes((T.q.q.options[i] || {}).label), k = b.querySelector('.k');
+    b.classList.toggle('said', !!said);
+    if (k && (T.q.q.multi || said || k.textContent === '✓')) k.textContent = said || T.q.on.has(i) ? '✓' : T.q.q.multi ? '' : i + 1;
   }
 }
 // A question that answers itself (Update Pylon): its row fills as the time runs out. Main keeps
@@ -1649,6 +1654,7 @@ api.on('changefocus', (m) => {
 });
 // What the agent is doing right now, and for how long: so a long step (writing a whole page)
 // doesn't look stuck. The line ticks every second.
+api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.said = m.picked ? m : null; markQ(); } });
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
 setInterval(tickLive, 1000);
 // "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.

@@ -3,8 +3,9 @@
 // call's offer, the Mac starts it (src/voice.js) and hands back the answer; the sound itself goes straight
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
-  const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null };
-  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0, cued = ''; // cued: how long the sound took to be steady, for pyl pylon log; there: the Mac is connected; owed: it hasn't heard yet that the call ended
+  // V.call: whom it's with and what the others do, as the Mac says it (src/voice-call.js): { to, sub, offer, card }; V.picked: an answer given, ticked before it goes.
+  const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null, call: null, picked: null };
+  let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0, toldMe = 0, tellAt = 0, cued = ''; // cued: how long the sound took to be steady, for pyl pylon log; there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
   async function stayOn(mine) {
@@ -87,7 +88,7 @@ function talker(o) {
     if (V.state === 'starting' || V.state === 'live') return;
     quiet(); owed = false;
     const mine = turn, still = () => mine === turn;
-    set({ state: 'starting', why: '', said: null, about: null, to: to || null });
+    set({ state: 'starting', why: '', said: null, about: null, to: to || null, call: null, picked: null });
     stayOn(mine);
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume().catch(() => {});
@@ -122,6 +123,8 @@ function talker(o) {
         if (V.it > 0.04) quietAt = Date.now() + 1100;
         if (V.me > 0.06) mumAt = Date.now() + 600;
         if (V.me > 0.03) meAt = Date.now();
+        // Told at once that they speak: Pylon doesn't begin something then, nor send an answer they may be changing.
+        if (V.me > 0.1 && Date.now() - toldMe > 1500) { toldMe = Date.now(); o.call('heard', { me: true }).catch(() => {}); }
         V.speaking = Date.now() < quietAt; V.talking = !V.speaking && Date.now() < mumAt;
         o.changed(V, true);
       }, 150);
@@ -133,7 +136,7 @@ function talker(o) {
   function over() { const mine = turn; owed = false; o.call('stop', {}).catch(() => { if (mine === turn) owed = true; }); }
   // Told that someone speaks, the Mac says whether the call is still its own. After Pylon reopened there it isn't: the
   // voice would go on, with nobody behind it.
-  function ask() { const mine = turn; heard = Date.now(); setTimeout(() => { cued = ''; }, 0); o.call('heard', cued ? { cue: cued } : {}).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
+  function ask(more) { const mine = turn; heard = Date.now(); setTimeout(() => { cued = ''; }, 0); o.call('heard', Object.assign(cued ? { cue: cued } : {}, more)).then((on) => { if (on === false && mine === turn && V.state === 'live') stop('quit'); }, () => {}); }
   // The connection to the Mac: lost for a while, the call ends too; there again, asked at once.
   function link(up) {
     there = up;
@@ -146,12 +149,16 @@ function talker(o) {
   function event(e) {
     if (V.state === 'off') return;
     if (e.type === 'state' && (e.state === 'off' || e.state === 'error') && made) { quiet(); set({ state: 'off', why: e.message || { idle: 'idle', taken: 'taken', quit: 'quit' }[e.reason] || '' }); }
-    else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text } }, e.role === 'user' ? { about: null } : {}));
-    else if (e.type === 'tell' && e.text) set({ said: { me: false, text: e.text } });
+    // (Their words come written down late: not over what Pylon said to them since.)
+    else if (e.type === 'said' && e.role === 'user' && Date.now() - tellAt < 5000) set({ about: null });
+    else if (e.type === 'said' && e.text) set(Object.assign({ said: { me: e.role === 'user', text: e.text, quiet: !!e.quiet } }, e.role === 'user' ? { about: null } : {}));
+    else if (e.type === 'tell' && e.text) { tellAt = Date.now(); set({ said: { me: false, text: e.text, quiet: !!e.quiet } }); }
     else if (e.type === 'busy') { set({ busy: !!e.on }); ticking(); }
     else if (e.type === 'to') set({ to: e.task, said: null, about: null });
+    else if (e.type === 'call') set({ call: e, to: e.to });
+    else if (e.type === 'picked') set({ picked: e.picked ? { q: e.q, labels: e.picked } : null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }
-  return { V, start, stop, event, link, close: () => set({ why: '' }) };
+  return { V, start, stop, event, link, take: () => ask({ take: true }), close: () => set({ why: '' }) };
 }
 module.exports = { talker };

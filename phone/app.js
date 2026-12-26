@@ -453,7 +453,7 @@ const cardPic = (id, q, n, what) => `${esc([id, q, n, what].join('|'))}`;
 const seenPick = (c) => c.options.length > 1 && c.options.every((o) => o.pic);
 const aboutHtml = (c, id) => (c.about || []).map((x, n) => { const k = cardPic(id, c.q, n, 'about'), v = `<span class="pv"${x.pic ? ` data-cpic="${k}"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>`; return x.still ? `<div class="thing fth">${v}</div>` : `<button class="thing fth" data-csee="${k}" data-name="${esc(x.name)}">${v}${I.right}</button>`; }).join('');
 const opsHtml = (c, id, on, attr, wait) => `<div class="ops">${c.options.map((o, i) => {
-  const sel = on.has(i), t = `<span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : ''}`, press = `${attr}="${i}" ${c.multi ? `aria-pressed="${sel}"` : ''} ${wait || ''}`;
+  const sel = on.has(i), t = `<span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : `<span class="sd">${I.tick(18)}</span>`}`, press = `${attr}="${i}" ${c.multi ? `aria-pressed="${sel}"` : ''} ${wait || ''}`;
   if (!seenPick(c)) return `<button class="op${sel ? ' on' : ''}" ${press}>${t}</button>`;
   const k = cardPic(id, c.q, i, 'answer');
   return `<div class="op fop${sel ? ' on' : ''}"><button class="fpc" data-csee="${k}" data-name="${esc(o.label)}" data-cpic="${k}" aria-label="Show ${esc(o.label)} large"></button><button class="fw" ${press}>${t}</button></div>`;
@@ -473,7 +473,7 @@ function needHtml(x) {
 }
 const nearHeld = steady('.near', (x) => x.dataset.q);
 async function nearDo(b) {
-  const k = b.closest('.list-in').dataset.k, x = S.talk.items.find((y) => y.k === k), c = x && x.card, v = b.dataset.near;
+  const li = b.closest('.list-in'), x = li ? S.talk.items.find((y) => y.k === li.dataset.k) : (voice.V.call || {}).card, c = x && x.card, v = b.dataset.near;
   if (!c || nearHeld(b.closest('.near'))) return;
   const on = NEAR.get(c.q) || new Set(), i = Number(v);
   let a = { choice: v };
@@ -658,7 +658,7 @@ function drawCard() {
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     const had = c.k === 'code' && $('#otp'), v = had ? had.value : '', here = had && document.activeElement === had;
     box.innerHTML = h + '</div>';
-    fillPics();
+    fillPics(); voiceTick();
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
   }
   drawSend();
@@ -1108,13 +1108,11 @@ const canCall = (V) => ({
   taken: ['Voice is off', 'You’re talking somewhere else now.', 'Talk here'], lost: ['Voice is off', 'The connection was lost.', 'Talk again'],
   quit: ['Voice is off', `Pylon closed or reopened on ${mac()}.`, 'Talk again'],
 }[V.why] || (/Plus/.test(V.why) ? ['Talking needs ChatGPT Plus', `Sign in to Codex with a Plus account on ${mac()}.`] : /Codex, signed|with ChatGPT/.test(V.why) ? ['Talking needs Codex', `Sign in to Codex with ChatGPT on ${mac()}.`] : ['Couldn’t start talking', V.why, 'Try again']));
+// Under the name of who the call is with: what the others do, or how it goes; whose turn it is, the bars say.
 function voiceWho(V) {
-  const to = V.to ? V.to.name : '';
   if (V.state === 'starting') return 'Connecting…';
   if (V.busy && !V.speaking && !V.talking) return 'Looking…';
-  if (S.page === 'talk') return `Talking to ${to || 'Pylon'}`;
-  const who = V.speaking ? 'Pylon' : V.talking ? 'You' : V.said ? (V.said.me ? 'You' : 'Pylon') : '';
-  return who ? `${who}${to ? ` · talking to ${to}` : ''}` : to ? `Talking to ${to}` : 'Listening';
+  return (V.call && V.call.sub) || (V.speaking ? 'Speaking' : 'Listening');
 }
 function drawVoice() {
   drawNew();
@@ -1123,17 +1121,32 @@ function drawVoice() {
   const home = S.page === 'home', on = V.state !== 'off';
   let h = '';
   if (on) {
-    const a = V.about && V.about.id !== at() ? V.about : null, said = V.said ? V.said.text : V.state === 'live' ? 'Say what you need.' : '';
-    h = `<div class="vb" role="status"><div class="v1">${lv}${home ? '<span class="s"></span>' : `<span class="s2"><small class="s"></small>${said ? `<span>${esc(said)}</span>` : ''}</span>`}<button class="end" data-do="voice">End</button></div>${home && said ? `<p>${esc(said)}</p>` : ''}`
-      + (a ? (a.needs ? `<div class="to">${mark(a.name)}<span class="c"><b>${esc(a.name)}</b><small><span class="dot"></span>Needs you</small></span><button class="bt p" data-visit="${esc(a.id)}">Open</button></div>` : `<button class="to" data-visit="${esc(a.id)}">${mark(a.name)}<span class="c"><b>${esc(a.name)}</b><small>${a.sent ? 'Got your message' : 'Answered'}</small></span>${I.right}</button>`) : '') + '</div>';
+    // What's said shows here, but not what is in the conversation under it anyway: the agent's answer, its question.
+    const C = V.call || {}, here = V.to && V.to.id === at(), who = V.to ? V.to.name : 'Pylon', live = V.state === 'live';
+    const text = !V.said ? (live && !here ? 'Say what you need.' : '') : here && V.said.quiet ? '' : V.said.me ? `“${V.said.text}”` : V.said.text;
+    const a = !C.offer && V.about && V.about.id !== at() && (!V.to || V.about.id !== V.to.id) ? V.about : null, row = (x, small, end) => `<div class="to">${mark(x.name)}<span class="c"><b>${esc(x.name)}</b><small>${small}</small></span>${end}</div>`;
+    h = `<div class="vb on" role="status"><div class="v1">${mark(who)}<span class="s2"><b>${esc(who)}</b><small class="s"></small></span>${lv}<button class="end" data-do="voice">End</button></div>${text ? `<p>${esc(text)}</p>` : ''}`
+      + (C.offer ? row(C.offer, '<span class="dot"></span>Needs you', '<button class="bt p" data-do="take">Take it</button>') : '')
+      + (a ? (a.needs ? row(a, '<span class="dot"></span>Needs you', `<button class="bt p" data-visit="${esc(a.id)}">Open</button>`) : `<button class="to" data-visit="${esc(a.id)}">${mark(a.name)}<span class="c"><b>${esc(a.name)}</b><small>Got your message</small></span>${I.right}</button>`) : '') + '</div>'
+      // Another agent's approval: its card, right here, for the tap it takes.
+      + (C.card && C.card.id !== at() ? `<div class="vcard" data-vcard>${needHtml(C.card)}</div>` : '');
   } else if (V.why) {
     const [t, d, b] = canCall(V);
     h = `<div class="vb" role="alert"><div class="v1"><span class="h">${esc(t)}</span><button class="x" data-do="voicex" aria-label="Close">${I.x(16)}</button></div><p class="d">${esc(d)}</p>${b ? `<div class="bs"><button class="bt${V.why === 'mic' ? '' : ' p'}" data-do="voice">${V.why === 'mic' ? '' : I.mic(18)}${b}</button></div>` : ''}</div>`;
   } else if (home) h = `<button class="talk" data-do="voice" aria-label="Talk to Pylon">${I.mic(20)}Talk</button>`;
-  box.innerHTML = h;
-  if (home) $('.scroll').style.paddingBottom = h.startsWith('<div') ? `${box.offsetHeight + 44}px` : '';
+  if (box._h !== h) { box._h = h; box.innerHTML = h; fillPics(); }
+  voiceTick();
+  if (home) $('.scroll').style.paddingBottom = on || h.startsWith('<div') ? `${box.offsetHeight + 44}px` : '';
   else drawSend();
   voiceLevel();
+}
+// The answer given by voice, ticked on its card for the moment it can still be changed.
+function voiceTick() {
+  const p = voice.V.picked, l = p && p.labels;
+  for (const [box, c] of [[$('#card .ask'), S.talk && S.talk.card]]) {
+    if (!box || !c || c.k !== 'question') continue;
+    box.querySelectorAll('[data-op]').forEach((b) => (b.closest('.fop') || b).classList.toggle('said', !!l && p.q === c.q && l.includes((c.options[Number(b.dataset.op)] || {}).label)));
+  }
 }
 // How loud it is, a few times a second: only the level and whose it is.
 const LV = [0.55, 1, 0.7, 0.9, 0.5];
@@ -1143,7 +1156,7 @@ function voiceLevel() {
   const it = V.speaking, idle = !it && !V.talking, v = it ? V.it : V.me, who = voiceWho(V);
   l.className = `lv${it ? ' it' : idle ? ' idle' : ''}`;
   [...l.children].forEach((b, i) => { b.style.height = `${idle ? 3 : Math.round(5 + 17 * Math.min(1, v * 1.6) * LV[i])}px`; });
-  if (s.textContent !== who) s.textContent = who;
+  if (s && s.textContent !== who) s.textContent = who;
 }
 
 /* ---------- The Mac's name, tapped ---------- */
@@ -1181,7 +1194,7 @@ const DO = {
     if (document.activeElement) document.activeElement.blur();
     heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
-  }, voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
+  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
 app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);

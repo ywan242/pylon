@@ -218,7 +218,7 @@ class Phones extends EventEmitter {
     }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
-    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
+    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
     p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
@@ -362,4 +362,4 @@ class Phones extends EventEmitter {
     return true;
   }
 }
-module.exports = { Phones, doingOf, homeOf, talkOf, itemsOf, cardOf, lineOf };
+module.exports = { nearCard, Phones, doingOf, homeOf, talkOf, itemsOf, cardOf, lineOf };

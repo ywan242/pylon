@@ -87,7 +87,7 @@ speaks for two minutes. Started in the tap itself: an iPhone lets sound begin on
 meanwhile (wake lock: iOS 18.4 or later from the home screen). Once the sound is through, the phone
 plays a short sound (two rising notes, made in `phone/voice.js`) when it listens, once the phone's sound runs evenly (an
 iPhone sets its speaker up anew as the call's sound comes on, and chops what plays then); `pyl pylon log --grep voice` has how
-long that took. The voice never approves or signs in.
+long that took. The voice never approves or signs in. The card of a call says whom it's with; another agent's question or approval shows under it.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
