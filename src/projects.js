@@ -418,6 +418,7 @@ class Projects {
   async turn(id, at, from, to) {
     if (from === to) return '';
     const a = await this.aside(id, to, at, from);
+    await this.git(id, ['update-index', '-q', '--refresh'], undefined, at).catch(() => {}); // (one written again as it was isn't a change, but read-tree would refuse it)
     await this.git(id, ['read-tree', '-m', '-u', from, to], undefined, at);
     return a.files.length ? `${at ? 'In your copy' : 'In Code'}, ${a.files.slice(0, 12).join(', ')}${a.files.length > 12 ? ` and ${a.files.length - 12} more` : ''} had something no change has, in the way of what another agent or you saved: moved to the project's “${a.to}”. Look whether it's still needed.` : '';
   }
@@ -479,6 +480,8 @@ class Projects {
     });
   }
   // tasks: those on it now. One that left (off the project, archived) is still said: its work is only in its copy.
+  // Its work couldn't be joined: said on the page, and to its agent.
+  failed(id, task, held, news) { const c = this.copyOf(id, task); if (!c) return; c.held = held; this.tell(c, [news]); this.save_(); this.o.changed(id, 'versions'); }
   held(id, tasks) {
     return Object.entries(this.copies(id)).flatMap(([t, c]) => [c.held && (tasks.includes(t) ? c.held : `One that left had more, in the project’s folder Copies/${c.dir}.`),
       c.inner && `${c.inner.slice(0, 3).join(', ')} in Copies/${c.dir} ${c.inner.length === 1 ? 'is a git repository of its own' : 'are git repositories of their own'}.`]).filter(Boolean).join(' ');

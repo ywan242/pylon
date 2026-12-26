@@ -703,13 +703,11 @@ any other, in any workspace.
                                              for what: tell them
   pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
       [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>]
-                                             suggest a new agent: the user sees it on a card and
-                                             decides. Suggest one only for a topic that will go on.
-                                             Who leads a project starts those it needs under itself
-                                             (--under "<its own name>") without a card: --handover is
-                                             then the first job, and its answer comes back.
-                                             --handover is its first message, from you, and it says
-                                             hello to the user from it. A first line that says what
+                                             make one, without asking (in another workspace, the
+                                             user is asked). Under yourself (--under "<your name>"):
+                                             --handover is its first job, and its answer comes back.
+                                             Else it's for a topic that will go on, and says hello to
+                                             the user from it. A first line that says what
                                              it's about, then: what the user asked for, in their own
                                              words; what you found (connections and what each can do,
                                              files, limits); what's decided; what's still open. Only
@@ -718,8 +716,8 @@ any other, in any workspace.
                                              shell (a command with it in can be refused), and
                                              give --handover-file <path> instead
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
-                                             approves (not for one you started
-                                             on your project). Nothing is deleted: its conversation, memory and
+                                             approves (not for one you made
+                                             under yourself). Nothing is deleted: its conversation, memory and
                                              files are kept
   pyl agents restore <agent>                 bring an archived agent back
 
@@ -3182,7 +3180,7 @@ function makePylon(o) {
     if (!sub || sub === 'list' || sub === 'ls') {
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
       if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && (!me || (t.ws || '') === (me.ws || '')) && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
-      if (!live.length) return { out: 'No agents yet. Suggest one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
+      if (!live.length) return { out: 'No agents yet. Make one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
@@ -3214,6 +3212,7 @@ function makePylon(o) {
     }
     if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
     if (sub === 'new' || sub === 'add' || sub === 'create') {
+      if (ctx.crew) return { out: CREW_NO, code: 3 };
       const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), project = valueOf(argv, '--project'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
       const opt = /^--(about|in|under|project|handover)$/;
       if (project && under) return { out: 'Under an agent, it’s on that agent’s project: give --under or --project, not both.', code: 64 };
@@ -3230,6 +3229,7 @@ function makePylon(o) {
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
     }
     if (sub === 'archive' || sub === 'restore') {
+      if (ctx.crew) return { out: CREW_NO, code: 3 };
       const t = agentBy(argv[1], sub === 'restore');
       if (!t) return { out: argv[1] ? `No ${sub === 'restore' ? 'archived ' : ''}agent “${argv[1]}”.` : `Say which agent: pyl agents ${sub} <agent>`, code: 64 };
       if (!near(me, t)) return { out: `${t.name} works for ${(conns.task(t.parent) || t).name}: that’s for ${(conns.task(t.parent) || t).name}, or the user, to do.`, code: 77 };
@@ -4476,6 +4476,7 @@ function makePylon(o) {
   // One command from the CLI: argv after `pyl`, who is asking, and the task it belongs to.
   // A crew member has the task agent's own rights (connections, keys, questions to the user), all
   // but running a crew of its own: the moderator runs the table.
+  const CREW_NO = 'Only the agent itself makes, archives or restores agents.';
   const CREW_OFF = new Set(['crew', 'screen']);
   const CONN_VERBS = new Set(['memo', 'setup', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
