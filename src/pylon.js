@@ -337,7 +337,10 @@ pyl apps guide has the whole spec.
                                                  game's state on window, like window.game);
                                                  perf [<ms>] (fps, slowest frame, stutters);
                                                  clip [<ms>] [<frames>] (frames in one picture,
-                                                 to judge motion); shot; wait <ms>
+                                                 to judge motion); shot; wait <ms>;
+                                                 film <pictures> <expr with n> (a film frame by
+                                                 frame: "film 90 game.at(n / 30)" runs it before
+                                                 each picture and saves them in one folder)
                                              It stays open between calls, standing still (no new
                                              frames) until the next; each ends with a picture
                                              (none when it only reads or measures)

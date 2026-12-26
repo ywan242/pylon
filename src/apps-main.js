@@ -431,7 +431,8 @@ function setupApps(M) {
     const shots = [];
     const snap = async () => { const f = path.join(dir, `${cmd}-play-${Date.now()}.png`); let img = await wc.capturePage(); if (img.getSize().width > p.width) img = img.resize({ width: p.width }); fs.writeFileSync(f, img.toPNG()); shots.push(f); }; // page pixels, as click takes them
     p.w.focusOnWebView && p.w.focusOnWebView();
-    const list = String(steps || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 80);
+    const list = String(steps || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean);
+    if (list.length > 400) throw new Error(`${list.length} steps: 400 at most in one call. For many pictures of something that moves: film <pictures> <what to run before each, n is its number>.`);
     const keyOf = (a, st) => { const k = KEYS[String(a || '').toLowerCase()] || a; if (!k) throw new Error(`Which key? ${st}`); return k; };
     const held = new Set(); // keys held down (down <Key>) until up <Key>, or the end of this call
     let mouse = p.mouse || { x: Math.round(o.width / 2), y: Math.round(o.height / 2) };
@@ -575,13 +576,33 @@ function setupApps(M) {
         fs.writeFileSync(f, nativeImage.createFromBitmap(out, { width: W, height: H }).toPNG());
         shots.push(f);
         said.push(`clip: ${n} frames over ${ms} ms in ${path.basename(f)}, left to right, top to bottom`);
+      } else if (v === 'film') {
+        // film <pictures> [<expression>]: runs it before each picture (n counts from 0), waits until it's
+        // drawn, and saves them all in one folder: a film frame by frame, however slow each is to draw.
+        const n = Number(args[0]), expr = st.slice(verb.length).trim().slice(String(args[0] || '').length).trim() || '0';
+        if (!Number.isInteger(n) || n < 2 || n > 900) throw new Error(`film <pictures, 2 to 900> <what to run before each>, like: film 90 game.at(n / 30). Not: ${st}`);
+        const to = path.join(dir, `${cmd}-film-${Date.now()}`), t0 = Date.now();
+        fs.mkdirSync(to, { recursive: true });
+        const take = async () => { let img = await wc.capturePage(); if (img.getSize().width > p.width) img = img.resize({ width: p.width }); return img.toJPEG(95); };
+        const drawn = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))';
+        let last = null, same = 0;
+        for (let i = 0; i < n; i++) {
+          if (p.w.isDestroyed()) throw new Error(`The page closed after ${i} of ${n} pictures (they are in ${to}).`);
+          const bad = await js(`(async (n) => { try { await (${expr}); } catch (e) { return String((e && e.message) || e); } await ${drawn}; return ''; })(${i})`);
+          if (bad) throw new Error(`film, picture ${i}: ${bad}`);
+          let b = await take();
+          if (last && b.equals(last)) { await sleep(80); b = await take(); if (b.equals(last)) same++; } // not drawn yet, or nothing moved
+          await fs.promises.writeFile(path.join(to, `${String(i).padStart(4, '0')}.jpg`), b);
+          last = b;
+        }
+        said.push(`film: ${n} pictures in ${Math.round((Date.now() - t0) / 100) / 10} s, 0000.jpg on, in ${to}${same ? ` (${same} the same as the one before)` : ''}. As a film: ffmpeg -framerate 30 -i "${to}/%04d.jpg" -pix_fmt yuv420p out.mp4`);
       } else if (v === 'wait') await sleep(Number(args[0]) || 500);
       else if (v === 'shot' || v === 'screenshot') await snap();
-      else throw new Error(`No step "${verb}". Steps: key <Key> [<ms>] [x<times>], down <Key>, up <Key>, type <text>, click|rclick|dclick <x> <y>, move <x> <y> [<ms>], drag <x1> <y1> <x2> <y2> [<ms>], look <dx> <dy> [<ms>], wheel <dy>, pad <button> [<ms>], stick left|right <x> <y> [<ms>], read <expr, …>, perf [<ms>], clip [<ms>] [<frames>], wait <ms>, shot.`);
+      else throw new Error(`No step "${verb}". Steps: key <Key> [<ms>] [x<times>], down <Key>, up <Key>, type <text>, click|rclick|dclick <x> <y>, move <x> <y> [<ms>], drag <x1> <y1> <x2> <y2> [<ms>], look <dx> <dy> [<ms>], wheel <dy>, pad <button> [<ms>], stick left|right <x> <y> [<ms>], read <expr, …>, perf [<ms>], clip [<ms>] [<frames>], film <pictures> <expr with n>, wait <ms>, shot.`);
     }
     for (const k of held) wc.sendInputEvent({ type: 'keyUp', keyCode: k }); // nothing stays held after the call
-    // Only values read: no picture.
-    if (!list.length || !list.every((st) => /^(read|perf)\b/i.test(st))) { await sleep(150); await snap(); }
+    // Only values read, or a film made: no picture.
+    if (!list.length || !list.every((st) => /^(read|perf|film)\b/i.test(st))) { await sleep(150); await snap(); }
     const logs = p.logs.splice(0);
     return { shots, logs, started, said };
   }
