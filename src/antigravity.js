@@ -78,6 +78,20 @@ function allowPyl() {
   return true;
 }
 
+// The user's messages reach it between its steps, as they do the others: a hook of agy's, before each
+// time it thinks, in the task's folder (beside any hooks there already; not in a folder that's code).
+function hookIn(cwd) {
+  try {
+    if (fs.existsSync(path.join(cwd, '.git'))) return;
+    const dir = path.join(cwd, '.agents'), f = path.join(dir, 'hooks.json');
+    const have = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+    const ours = { PreInvocation: [{ type: 'command', command: 'pyl tasks inbox --hook PreInvocation', timeout: 10 }] };
+    if (JSON.stringify(have.pylon) === JSON.stringify(ours)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(Object.assign({}, have, { pylon: ours }), null, 2) + '\n');
+  } catch (e) { /* without: messages wait for the end of its turn */ }
+}
+
 class AntigravityRunner extends Base {
   constructor({ cwd, pyl }) {
     super();
@@ -93,6 +107,7 @@ class AntigravityRunner extends Base {
     fs.mkdirSync(this.cwd, { recursive: true });
     // Pylon's instructions, where agy looks for them.
     if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
+    if (this.pyl) hookIn(this.cwd);
     // On a Mac, agy runs in Pylon's own sandbox (src/seatbelt.js), the boundary every agent has:
     // so its own prompts are off for this run only (--settings, never saved), and it may read,
     // write and run anything there. Without it: only the usual commands, added to its settings.

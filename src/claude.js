@@ -281,15 +281,14 @@ class Runner extends Base {
   }
 
   write(text) { this.proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n'); }
-  // Its turn is over and it only waits for a command of its own: a message goes straight in, and the command goes on.
-  get hears() { return !!(this.pyl && this.idle && !this.stopped && this.proc.stdin.writable); }
+  // Its turn is over and it only waits for commands or subagents of its own: a message goes straight in, and they go on.
+  get hears() { return !!(this.pyl && this.proc && this.ended && this.bg.length && !this.stopped && this.proc.stdin.writable); }
   tell(text) { this.ended = null; this.write(text); }
   // A message came while a command runs: Claude Code moves what its turn waits for to the background
   // (as Ctrl+B does there), so the agent reads the message now. The command goes on, and it hears
-  // when it ends. Only one that has run a few seconds: a short one is over before it matters.
+  // when it ends. Only one Claude Code says has started (a few seconds in): asked sooner, it does nothing.
   aside() {
-    if (!this.pyl || !this.proc || this.stopped || !this.proc.stdin.writable || ![...this.fg.values()].some((at) => Date.now() - at > 3000)) return false;
-    this.fg.clear();
+    if (!this.pyl || !this.proc || this.stopped || !this.proc.stdin.writable || ![...this.fg.values()].some(Boolean)) return false;
     this.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: `aside-${Date.now()}`, request: { subtype: 'background_tasks' } }) + '\n');
     return true;
   }
@@ -309,7 +308,7 @@ class Runner extends Base {
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
-        else if (c.type === 'tool_use') { if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, Date.now()); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
+        else if (c.type === 'tool_use') { if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
@@ -340,7 +339,7 @@ class Runner extends Base {
     } else if (ev.type === 'system' && ev.subtype === 'background_tasks_changed') {
       this.bg = Array.isArray(ev.tasks) ? ev.tasks : [];
     } else if (ev.type === 'system' && ev.subtype === 'task_started' && ev.task_id) {
-      if (ev.tool_use_id) this.bgAdd(ev.task_id, { tool: ev.tool_use_id });
+      if (ev.tool_use_id) { this.bgAdd(ev.task_id, { tool: ev.tool_use_id }); if (this.fg.has(ev.tool_use_id)) this.fg.set(ev.tool_use_id, true); }
     } else if (ev.type === 'result') {
       // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
       // turn error_during_execution. It isn't a failure; the close says Stopped.
@@ -350,7 +349,7 @@ class Runner extends Base {
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.spent += ev.duration_ms || 0;
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
-      if (this.idle) this.emit('idle');
+      if (this.idle || this.hears) this.emit('idle');
     }
   }
   bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }

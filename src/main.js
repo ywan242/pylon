@@ -4265,7 +4265,9 @@ function sysChanges(task, r, first) {
   if (was === now) return '';
   write();
   const old = new Set(sysUnits(was)), fresh = new Set(sysUnits(now));
-  const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u));
+  // A line of a long memory that's only no longer shown (MEM.given) still holds.
+  const kept = new Set(); for (const p of [memPath(wsOfTask(t)), agentMemPath(t)]) try { for (const u of sysUnits(memRead(p))) kept.add(u); } catch (e) { /* none */ }
+  const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u) && !kept.has(u));
   if (!added.length && !gone.length) return '';
   const head = '[Pylon: your instructions changed since this conversation began (Pylon was updated, or a memory or your team changed). From now on they hold, over what you were told before.]';
   if (added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
@@ -5326,14 +5328,14 @@ function toQueue(id, m) {
   conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
   pushState();
   queueNow(id);
-  if (!m.from) stepAside(id);
+  if (!m.from && !m.by) stepAside(id);
 }
 // The user's message doesn't wait for a command that's running: that goes to the background, and the
 // agent reads the message now (takeInbox). A command that waits for the user (a card) stays as it is.
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
-  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from)) return;
+  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by)) return;
   if (t.status !== 'needs' && r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
@@ -5341,8 +5343,9 @@ function stepAside(id) {
 // goes now: straight in, or (an agent that can't be told) by stopping it, which it hears.
 function queueNow(id) {
   const r = taskRunners.get(id), q = (conns.task(id) || {}).queue || [];
-  if (!r || !r.idle || r.stopped || !q.length) return;
-  if (r.hears) { const text = takeInbox(id); if (text) { r.tell(text); return; } }
+  if (!r || !(r.idle || r.hears) || r.stopped || !q.length) return;
+  // (One that isn't for this turn, an Assistant's from another workspace, waits for its end.)
+  if (r.hears) { const text = takeInbox(id); if (text) r.tell(text); return; }
   sendNowAt.set(id, q[q.length - 1].id);
   r.stop(true);
 }

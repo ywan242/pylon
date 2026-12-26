@@ -3312,7 +3312,8 @@ function makePylon(o) {
       // A crew member's steps never take the moderator's messages.
       const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task) : '';
       if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0 };
-      return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
+      if (argv.includes('PreInvocation')) return { out: text ? JSON.stringify({ injectSteps: [{ userMessage: inboxWords(text) }] }) : '', code: 0 }; // Antigravity's
+      return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
     }
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl agents message). reply: the old name.

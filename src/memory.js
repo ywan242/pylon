@@ -125,7 +125,7 @@ function given(text, file) {
   if (s.length <= TOP + NEW) return s;
   const a = s.slice(0, s.lastIndexOf('\n', TOP) > TOP / 2 ? s.lastIndexOf('\n', TOP) : TOP);
   const from = s.length - NEW, nl = s.indexOf('\n', from), b = s.slice(nl > 0 && nl < from + NEW / 2 ? nl + 1 : from);
-  return `${a}\n\n[… ${s.length - a.length - b.length} characters in between are left out here: they're in the file. It has grown too long to be given whole. When your current job allows, tidy it: what still holds at the top, in short; the rest moved to “Memory archive.md” beside it, not deleted.]\n\n${b}`;
+  return `${a}\n\n[… Part of it, in between, is left out here: it's in the file. It has grown too long to be given whole. When your current job allows, tidy it: what still holds at the top, in short; the rest moved to “Memory archive.md” beside it, not deleted.]\n\n${b}`;
 }
 
 module.exports = { given, Memory, hostOf, moveOld, HEAD };
