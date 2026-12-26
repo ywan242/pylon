@@ -1009,6 +1009,7 @@ function renderBar() {
   if (!editing) {
     let host = '', rest = '';
     if (t.url === 'about:blank') host = '';
+    else if (t.made) host = t.made;
     else { try { const u = new URL(t.url); host = u.host; rest = (u.pathname === '/' ? '' : u.pathname) + u.search; } catch (e) { host = t.url; } }
     $('addrHost').textContent = host;
     $('addrPath').textContent = rest;
@@ -1028,7 +1029,7 @@ function renderBar() {
   $('handBack').hidden = !(onSite && t.handBack);
   $('handBack').dataset.tab = t.id;
   const b = $('addrConn');
-  b.hidden = t.url === 'about:blank';
+  b.hidden = t.url === 'about:blank' || !!t.made;
   if (t.conn) { b.className = 'addr-conn'; b.textContent = t.connName; b.dataset.conn = t.conn; delete b.dataset.connect; b.title = 'Open connection'; }
   else { b.className = 'addr-conn connect'; b.textContent = 'Connect this site'; b.dataset.connect = t.id; delete b.dataset.conn; b.title = ''; }
 }

@@ -26,7 +26,7 @@ const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').
 const bad = (m) => Object.assign(new Error(m), { code: 64 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// o: { projects: () => Projects, env(), rules(project id): { closed, noWrite }, shown(port): a tab shows it, changed(id) }
+// o: { projects: () => Projects, env(), rules(project id): { closed, noWrite }, shown(it): a tab shows it, changed(id) }
 class Products {
   constructor(o) {
     this.o = o;
@@ -34,6 +34,14 @@ class Products {
     this.failed = new Map(); // version id → { why, log, asked }
     this.seen = new Map(); // version id → when it was last opened
     this.timer = null;
+    this.going = new Set(); // told to end, and maybe not gone yet
+    this.lines = new Map(); // project id → its last change to the list: one at a time, or two would copy into one folder
+  }
+  inLine(id, fn) {
+    const p = (this.lines.get(id) || Promise.resolve()).then(fn), end = p.catch(() => {});
+    this.lines.set(id, end);
+    end.then(() => { if (this.lines.get(id) === end) this.lines.delete(id); });
+    return p;
   }
   get P() { return this.o.projects(); }
   of(id) { const p = this.P.get(id); return (p && !p.archived && p.products) || []; }
@@ -49,7 +57,7 @@ class Products {
     return this.of(id).map((x) => ({ name: x.name, what: x.what || '', versions: this.sorted(x).map((v) => {
       const l = this.live.get(v.id), f = this.failed.get(v.id);
       return { id: v.id, name: v.name || x.name, about: v.about || '', at: v.at, word: v.word, url: v.kind === 'url' ? v.url : '',
-        state: l ? l.state : f ? 'failed' : '', stop: !!(l && !l.web && l.state === 'running'), fix: f && !f.asked && fixer ? fixer(v) : '' };
+        state: l ? l.state : f ? 'failed' : '', stop: !!(l && (!l.web || l.state === 'opening')), fix: f && !f.asked && fixer ? fixer(v) : '' };
     }) }));
   }
 
@@ -85,7 +93,8 @@ class Products {
     if (!run || run.length > 1000 || /[\p{Cc}]/u.test(run)) throw bad('--run takes one line. Something longer goes in a script in Code.');
     return { kind: 'run', run, from: this.place(id, a.in || '.', cwd).dir, web: a.web || '' };
   }
-  async add(id, by, a, cwd) {
+  add(...a) { return this.inLine(a[0], () => this.adding(...a)); }
+  async adding(id, by, a, cwd) {
     this.P.must(id);
     const p = this.P.get(id), name = line(a.product, 60);
     if (!name) throw bad('Name the product: pyl products add "<product>" …');
@@ -132,14 +141,15 @@ class Products {
   }
   usual(v) { return v.kind === 'run' && !v.web ? 'Run' : 'Open'; }
   which(id, product, version) {
-    const x = this.of(id).find((y) => same(y.name, product));
+    const x = this.of(id).find((y) => same(y.name, line(product, 60))); // (cut as add cuts it)
     if (!x) throw bad(`No product “${product}”. pyl products lists them.`);
-    const v = version === undefined ? null : x.versions.find((y) => same(y.name, version));
+    const v = version === undefined ? null : x.versions.find((y) => same(y.name, line(version, 60)));
     if (version !== undefined && !v) throw bad(`${x.name} has no version “${version}”.`);
     return { x, v };
   }
   // Off the list; its copy goes to the project's Set aside folder.
-  async remove(id, product, version) {
+  remove(...a) { return this.inLine(a[0], () => this.removing(...a)); }
+  async removing(id, product, version) {
     const p = this.P.get(id), { x, v } = this.which(id, product, version), gone = v ? [v] : x.versions.slice();
     if (v) x.versions = x.versions.filter((y) => y !== v);
     if (!v || !x.versions.length) p.products = p.products.filter((y) => y !== x);
@@ -188,7 +198,7 @@ class Products {
       const rel = decodeURIComponent(u.pathname), steps = rel.split('/').filter(Boolean);
       if (/[\0\\]/.test(rel) || steps.some((s) => s.startsWith('.') && s !== '.well-known')) return no();
       const inside = KEEP.real(root);
-      const get = async (f) => { try { const r = await fs.promises.realpath(f); return KEEP.within(r, inside) ? { f: r, st: await fs.promises.stat(r) } : null; } catch (e) { return null; } };
+      const get = async (f) => { try { const r = await fs.promises.realpath(f); const real = path.relative(inside, r).split(path.sep); return KEEP.within(r, inside) && !real.some((s) => s.startsWith('.') && s !== '.well-known') ? { f: r, st: await fs.promises.stat(r) } : null; } catch (e) { return null; } };
       let x = steps.length ? await get(path.join(root, ...steps)) : await get(path.join(root, it.v.file));
       if (x && x.st.isDirectory()) {
         if (!u.pathname.endsWith('/')) return new Response(null, { status: 302, headers: { location: `${u.pathname}/${u.search}` } });
@@ -241,7 +251,7 @@ class Products {
     const err = (why) => Object.assign(new Error(why), { log: l.log.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().slice(-1500), stopped: !!l.stopped });
     try {
       if (l.web) l.port = await this.port(v.id.replace(/-try$/, ''));
-      const env = Object.assign({}, await this.o.env(), l.web ? { PORT: String(l.port), HOST: '127.0.0.1', BROWSER: 'none' } : {});
+      const env = Object.assign({}, await this.o.env(), { PYL_PRODUCT: '1' }, l.web ? { PORT: String(l.port), HOST: '127.0.0.1', BROWSER: 'none' } : {});
       if (l.stopped) throw err('Stopped.');
       const [bin, args] = BELT.wrap('/bin/bash', ['-c', v.run], Object.assign({ noOpen: true }, this.o.rules(id)));
       l.proc = spawn(bin, args, { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -250,7 +260,7 @@ class Products {
     for (const s of [l.proc.stdout, l.proc.stderr]) { s.setEncoding('utf8'); s.on('data', add); }
     let over = null;
     const ended = new Promise((ok) => { l.proc.on('error', (e) => { add(e.message); ok(over = { code: 1 }); }); l.proc.on('exit', (code, signal) => ok(over = { code, signal })); });
-    ended.then(() => { this.end(l); gone(); });
+    ended.then(() => { this.finish(l); gone(); });
     if (l.web) {
       const until = Date.now() + START_MS;
       while (!over && Date.now() < until && !(await this.answers(l.port))) await Promise.race([wait(200), ended]);
@@ -277,21 +287,29 @@ class Products {
     this.timer = setInterval(() => {
       const l = [...this.live].filter(([, x]) => x.web && x.state === 'running');
       if (!l.length) { clearInterval(this.timer); this.timer = null; return; }
-      for (const [vid, x] of l) { x.unseen = this.o.shown(x.port) ? 0 : (x.unseen || 0) + 1; if (x.unseen > 3) this.stop(vid); }
+      for (const [vid, x] of l) { x.unseen = this.o.shown(x) ? 0 : (x.unseen || 0) + 1; if (x.unseen > 3) this.stop(vid); }
     }, 10000);
   }
-  // It and all it started.
+  // It and all it started: asked to end, then made to. Kept in mind until then, so quitting leaves none.
+  finish(l) {
+    this.end(l);
+    if (this.going.has(l)) return;
+    this.going.add(l);
+    setTimeout(() => { this.end(l, 'SIGKILL'); this.going.delete(l); }, 3000);
+  }
   end(l, how) { if (l.proc && l.proc.pid) try { process.kill(-l.proc.pid, how || 'SIGTERM'); } catch (e) { /* gone */ } }
   stop(vid) {
     const l = this.live.get(vid);
     if (!l) return false;
     l.stopped = true;
     this.live.delete(vid);
-    this.end(l);
-    setTimeout(() => this.end(l, 'SIGKILL'), 3000);
+    this.finish(l);
     this.o.changed(l.id);
     return true;
   }
-  stopAll(id) { for (const [vid, l] of [...this.live]) if (!id || l.id === id) { l.stopped = true; this.live.delete(vid); this.end(l, id ? 'SIGTERM' : 'SIGKILL'); } }
+  stopAll(id) {
+    for (const [vid, l] of [...this.live]) if (!id || l.id === id) this.stop(vid);
+    if (!id) for (const l of this.going) this.end(l, 'SIGKILL'); // Pylon quits: no time to ask
+  }
 }
 module.exports = { Products, WORDS };

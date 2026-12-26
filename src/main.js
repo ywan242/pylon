@@ -1707,7 +1707,10 @@ function tabView(t) {
   const v = { id: t.id, kind: k, conn: c ? c.id : '', connName: c ? c.name : '', loading: t.wc.isLoading(), favicon: t.favicon, url: t.url,
     back: h.canGoBack(), fwd: h.canGoForward(), busy: Date.now() - t.touched < 2500 || !!(t.agentNote && Date.now() - t.agentNote.at < 2500), error: !!t.error, ask: cardsWaiting().tabsOn.has(t.id) };
   Object.assign(v, look(c));
-  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
+  // What a project makes: its name, never the address only Pylon knows.
+  const mine = /^made:\/\/([^/]+)/.exec(t.url || ''), it = mine && products().find(mine[1]);
+  if (mine) v.made = it ? [it.x.name, it.v.name].filter(Boolean).join(', ') : 'Gone from its project';
+  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || v.made || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
   else if (k === 'away') v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website';
   else if (k === 'term') v.title = 'Terminal';
@@ -3531,15 +3534,26 @@ function setUpPasskeys() {
 function setUpSiteAsks() {
   const said = new Map(); // site + what → true | false
   eachSession((ses) => ses.setPermissionRequestHandler((wc, permission, callback, d) => {
-    let site = '';
-    try { const u = new URL((d && (d.securityOrigin || d.requestingUrl)) || wc.getURL()); site = /^https?:$/.test(u.protocol) ? u.host : ''; } catch (e) { /* no address */ }
+    // Only Pylon's own pages use them unasked. What a project makes, and an app made here, say their name.
+    let site = '', key0 = '', own = false;
+    for (const at of [d && d.securityOrigin, d && d.requestingUrl, wc.getURL()]) {
+      let u;
+      try { u = new URL(at); } catch (e) { continue; }
+      if (/^https?:$/.test(u.protocol)) site = u.host;
+      else if (u.protocol === 'made:') { const it = products().find(u.host); site = it ? it.x.name : 'This page'; key0 = it ? it.p.id + '/' + it.x.id : u.host; }
+      else if (u.protocol === 'app:') { const x = apps && apps.sidebar().find((y) => y.id === 'app:' + u.host); site = (x && x.name) || u.host; key0 = 'app/' + u.host; }
+      else if (/^(browser|file|devtools):$/.test(u.protocol)) own = true;
+      else continue;
+      break;
+    }
     const media = (d && d.mediaTypes) || [];
     const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? ''
       : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
     // “Open in Pylon” on a connect link's page opened here: not by way of macOS, which would let any page ask.
     if (permission === 'openExternal' && parseConnect(d && d.externalURL)) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
-    if (!site || !what) { callback(true); return; }
-    const key = site + '\n' + what;
+    if (own || !what) { callback(true); return; }
+    if (!site) { callback(false); return; }
+    const key = (key0 || site) + '\n' + what;
     if (said.has(key)) { callback(said.get(key)); return; }
     const t = tabs.all().find((x) => x.wc === wc);
     if (!t) { callback(false); return; }
@@ -4348,7 +4362,8 @@ const products = () => PRODUCTS || (PRODUCTS = new Products({
     const closed = [app.getPath('userData'), pylon.sshDir].concat(workspaces.folders().filter((d) => d !== workspaces.dir(p.ws)), there.filter((d) => d !== own)).map(KEEP.real);
     return { closed, noWrite: [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut()).map(KEEP.real) };
   },
-  shown: (port) => tabs.all().some((t) => { try { const u = new URL(t.wc.getURL() || t.wanted); return u.hostname === 'localhost' && Number(u.port) === port; } catch (e) { return false; } }),
+  // The tab it was opened in counts wherever it went meanwhile (a sign-in on another site).
+  shown: (it) => SCR.all().some((S) => S.tabs && S.tabs.all().some((t) => { if (it.tab === t.id) return true; try { const u = new URL(t.wc.getURL() || t.wanted); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && Number(u.port) === it.port; } catch (e) { return false; } })),
   changed: (id) => { sendPages('project', id); if (devices) devices.phones.project(id); },
 }));
 // Who mends one that doesn't start: who made it, or the first on the project.
@@ -4356,7 +4371,8 @@ const fixerOf = (p, v) => { const l = onProject(p); return l.find((t) => t.id ==
 async function productOpen(id, vid) {
   const r = await products().open(id, vid);
   if (!r.url) return true;
-  const was = tabs.all().find((t) => (t.wc.getURL() || t.wanted) === r.url), t = openPage(r.url, { src: `project:${id}` });
+  const was = tabs.all().find((t) => (t.wc.getURL() || t.wanted) === r.url), t = openPage(r.url, { src: `project:${id}` }), l = products().live.get(vid);
+  if (l && t) l.tab = t.id;
   if (was && r.fresh) t.wc.reload();
   return true;
 }

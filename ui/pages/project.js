@@ -26,9 +26,10 @@ const rowsOr = (rows, none) => (rows.length ? `<div class="ui-rows">${rows.join(
 // What it makes. One product: its versions, the first one's button dark. More: a row each, whose button opens
 // its main version, with its others under it.
 function openRow(v, o) {
+  const wait = v.state === 'opening', about = v.state === 'failed' ? 'Didn’t start' : wait ? 'Opening…' : o.about;
   const b = v.stop ? `<button class="ui-button sm vb" data-stop="${esc(v.id)}">Stop</button>`
-    : `<button class="ui-button sm vb${o.dark ? ' primary' : ''}" data-play="${esc(v.id)}" aria-label="${esc(`${v.word} ${o.name}`)}"${v.state === 'opening' ? ' disabled' : ''}>${v.state === 'opening' ? 'Opening…' : esc(v.word)}</button>`;
-  return `<div class="pjrow still">${o.icon ? ico(I.made) : ''}<span class="nm">${esc(o.name)}</span><span class="ab" title="${esc(o.about)}">${v.state === 'failed' ? 'Didn’t start' : esc(o.about)}</span><span class="wh">${o.more || esc(o.day || '')}</span>${v.fix ? `<button class="ui-button sm" data-fix="${esc(v.id)}">Ask ${esc(v.fix)} to fix it</button>` : ''}${b}</div>`;
+    : `<button class="ui-button sm vb${o.dark ? ' primary' : ''}" data-play="${esc(v.id)}" aria-label="${esc(`${v.word} ${o.name}`)}"${wait ? ' disabled' : ''}>${esc(v.word)}</button>`;
+  return `<div class="pjrow still">${o.icon ? ico(I.made) : ''}<span class="nm">${esc(o.name)}</span><span class="ab" title="${esc(o.about)}">${esc(about)}</span><span class="wh">${o.more || esc(o.day || '')}</span>${v.fix ? `<button class="ui-button sm" data-fix="${esc(v.id)}">Ask ${esc(v.fix)} to fix it</button>` : ''}${b}</div>`;
 }
 function madeSection(l) {
   if (l.length < 2) {
@@ -37,7 +38,7 @@ function madeSection(l) {
   }
   return section('', 'Products', l.length, '', rowsOr(l.map((x) => {
     const [v, ...rest] = x.versions, on = P.more.has(x.name), n = rest.length;
-    return `<div>${openRow(v, { icon: true, name: x.name, about: x.what || v.about, more: n ? `<button class="more" data-more="${esc(x.name)}" aria-expanded="${on}">${n} more version${n === 1 ? '' : 's'}${svg(I.right, 12)}</button>` : '' })}${on && n ? `<div class="pjvers">${rest.map((y) => openRow(y, { name: y.name, about: y.about, day: dayOf(y.at) })).join('')}</div>` : ''}</div>`;
+    return `<div>${openRow(v, { icon: true, name: x.name, about: x.what || v.about, more: n ? `<button class="more" data-more="${esc(x.name)}" aria-expanded="${on}">${v.name !== x.name ? `${esc(v.name)}, ` : ''}${n} more version${n === 1 ? '' : 's'}${svg(I.right, 12)}</button>` : '' })}${on && n ? `<div class="pjvers">${rest.map((y) => openRow(y, { name: y.name, about: y.about, day: dayOf(y.at) })).join('')}</div>` : ''}</div>`;
   }), ''));
 }
 const FIRST = 2; // changes shown before Show all

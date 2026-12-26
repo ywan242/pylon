@@ -303,7 +303,7 @@ function madeRows(l) {
       + (v.map((x) => row('div', '', x.name, [x.about || (v.length === 1 ? l[0].what : ''), dayWord(x.at).replace('Today', 'today'), none || x.url ? '' : macOnly(x)].filter(Boolean).join(', '), madeOpen(x))).join('') || '<p class="empty">Nothing to open yet.</p>');
   }
   return '<h2 class="g fpg"><span>Products</span></h2>' + l.map((x) => {
-    const v = x.versions[0], n = x.versions.length - 1, more = n ? `${n} more version${n === 1 ? '' : 's'}` : '';
+    const v = x.versions[0], n = x.versions.length - 1, more = n ? `${v.name !== x.name ? `${v.name}, ` : ''}${n} more version${n === 1 ? '' : 's'}` : '';
     return row('div', n ? `data-pjm="${esc(x.name)}" role="button" tabindex="0"` : '', x.name, v.url ? ['Online', more].filter(Boolean).join(', ') : [macOnly(v, true), more].filter(Boolean).join(', '), madeOpen(v));
   }).join('');
 }
