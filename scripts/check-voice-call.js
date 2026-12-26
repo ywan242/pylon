@@ -171,6 +171,16 @@ const tests = {
     assert.equal(go('How far is the budget?', 'Yes.'), null);
     const X = world(); X.c.begin('M'); X.Q.L = HAIR; X.run(24); X.user('How far is the budget?'); X.run(1); assert.equal(X.user('Yes'), null); assert.equal(X.c.to(), 'M');
   },
+  'thinking aloud leaves an offer, an approval and the news open'() {
+    for (const s of ['Um.', 'Hold on.', 'Let me think.']) {
+      const W = world(); W.c.begin('M'); W.Q.L = HAIR; W.run(7); assert.equal(W.user(s), SILENT, s); W.run(2); W.user('Yes.'); assert.equal(W.c.to(), 'L', s);
+      const X = world(); X.c.begin('M'); X.C.T = { id: 'c1', tap: true, line: 'asks: book it?', mine: '' }; X.run(6); assert.equal(X.user(s), SILENT, s); X.run(1); X.user('Yes.'); assert.match(X.take().at(-1), /^I can’t press/, s);
+      const Y = world(); Y.c.begin('M'); Y.c.status('H', 'running', 'done', 'Booked.'); Y.run(7); assert.equal(Y.user(s), SILENT, s); Y.run(2); Y.user('Yes.'); assert.deepEqual(Y.take().slice(-1), ['Home says: Booked.'], s);
+    }
+  },
+  'you pick, when none was named'() {
+    const W = world(); W.c.begin('L'); W.Q.L = { id: 'q7', ask: 'Delete them all or keep them?', options: [{ label: 'Delete them all' }, { label: 'Keep them' }], live: true }; W.run(8); W.user('You pick.'); W.run(6); assert.deepEqual(W.sent, [['L', '', 'You pick.']]);
+  },
   'someone they gave a job answers at a pause'() {
     const W = world(); W.c.begin('M'); W.c.given('H'); W.c.status('H', 'running', 'done', 'The boiler is booked. For Friday.'); W.run(5); W.user('Yes'); assert.deepEqual(W.take(), ['Home has answered. Want to hear?', '> Yes', 'Home says: The boiler is booked. For Friday.']);
   },

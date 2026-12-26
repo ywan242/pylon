@@ -255,9 +255,9 @@ function setUp(o) {
     if (yes || no || (lapsed && lapsed.kind === 'card' && press(t, (cardOf(lapsed.id, lapsed.q) || {}).line))) again();
     if (pend) pend.through = true; // (what they said since is known now)
     // (Unless it's one of the answers: "Send it now or wait?" "Wait.")
-    const at = pend || (open && open.kind === 'q' ? open : null), asked1 = at && q(at.id, at.q), own = asked1 && (asked1.options.length ? asked1.options.findIndex((x) => norm(x.label) === t) : open && PRAISE.test(t) ? 0 : -1);
+    const at = pend || (open && open.kind === 'q' ? open : null), asked1 = at && q(at.id, at.q), own = !asked1 ? -1 : asked1.options.length ? asked1.options.findIndex((x) => norm(x.label) === t) : open && PRAISE.test(t) ? 0 : -1;
     if (pend && own >= 0 && own !== pend.i && asked1.options.length) return choose(pend.id, asked1, [own], '', true);
-    if (FILL.test(t) && !yes && !(own >= 0) && (pend ? !TURN.test(t) : open)) { if (open) open.at = now(); return SILENT; }
+    if (FILL.test(t) && !yes && own < 0 && (pend ? !TURN.test(t) : open)) { if (open) open.at = now(); return SILENT; }
     if (pend) {
       const y = q(pend.id, pend.q), rest = t.replace(TURN, '').trim(), turned = rest !== t;
       const m = rest ? match(rest, y.options, pend.i) : null, same = m && m !== 'unclear' && m.i === pend.i;
@@ -323,6 +323,8 @@ function setUp(o) {
     // Nor does a yes or a no answer "What should it do?".
     if (!y.options.length && (YES.test(t) || NO.test(t)) && /^(what|which|how|who|where|when|why)\b/.test(norm(y.ask.split(/(?<=[.?!])\s+/).filter((z) => z.includes('?')).pop() || y.ask))) { say(sent(cut(y.ask, 200)), x); return SILENT; }
     if (JOB.test(t) && y.options.length && match(text, y.options) === null && x.job !== t) { x.job = t; return `NOT SENT. It sounds like a job, not an answer to ${name(x.id)}'s question “${cut(y.ask, 200)}”. If it's for another agent, give it to that one with its id. If it is their answer, call answer again with the same words.`; }
+    // "You pick", when the agent named none: the agent gets those words, and picks.
+    if (picks(t) && y.options.length > 1 && !pickOf(y)) return choose(x.id, y, [], String(text).trim());
     const many = matches(text, y);
     if (many) return choose(x.id, y, many);
     const m = match(text, y.options);
