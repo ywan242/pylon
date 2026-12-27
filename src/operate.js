@@ -11,25 +11,25 @@ const list = (s) => new Set(s.trim().split(/\s+/));
 // Looking, going somewhere, and what an agent may do with its own commands anyway.
 const FREE = list(`
   prefs state side-hidden dock-card settings settings-open email home svc-open svc-rename app-pin apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
-  ws-list ws-here archived-list new-ws choose-conns new-agent ws-home ws-switch conns-filter conns-ws-check conn-rename conn-about conn-check conn-open
-  memo-set memo-get memo-open conn-setup-more conn-setup-open task-how task-get pane pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get
-  project-open project-play project-rename mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
+  ws-list ws-here archived-list new-ws choose-conns new-agent ws-home ws-switch conns-filter conns-ws-check conn-check conn-open
+  memo-set memo-get memo-open conn-setup-open task-how task-get pane pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get
+  project-open project-play mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
   attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-parse cal-add cal-change cal-show
-  cal-new-calendar cal-pause files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
-  files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comments comment-show
-  comment-point design-open dashboards-list dash-get dash-open dash-keep dash-discard dash-tile-set dash-refresh dash-stop hooks-list conn-hooks look-show look-open file-info
+  cal-new-calendar files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
+  files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
+  comment-point design-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list agents-ready settings-get status cli-info setup-state memos open-conn open-list open-task vault-list privacy-info
   update-check images-ready setup-list about welcome-icon copy row-copy
-  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-rename row-conn-go row-task-rename row-task-files devices-menu voice-times site-suggest
-  agent-new project-new ws-memory agent-memory test-log`);
+  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-go row-task-files devices-menu voice-times site-suggest
+  ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
 const WORDS = 'What’s sent there counts as the user’s own words. Write to an agent with pyl agents message, or say it in your answer.';
 const SECRET = 'Passwords, keys and cards stay between the user and Pylon’s vault.';
 const DOOR = 'Who gets into this Pylon is the user’s to say: pyl devices connect puts the code and the question on a card.';
 const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands in your shell; for a server, pyl ssh.';
 const NEVER = new Map([
-  [YES, 'prompt-answer task-answer task-signin task-pay task-key login-code login-tab'],
-  [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup project-fix voice-start voice-stop voice-take voice-level'],
+  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab'],
+  [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix voice-start voice-stop voice-take voice-level'],
   [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password copy-token token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],
   [TERM, 'term-open term-start term-input term-resize term-close task-run-cmd'],
@@ -37,8 +37,16 @@ const NEVER = new Map([
 // Settings that only change how Pylon looks and works; the others say what agents may do.
 const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName unpinnedApps imageWith');
 
-// → { ok }, { no: why } or { ask }
-function may(cmd, arg) {
+// Free where the agent works, asked elsewhere: what each is about is in `here` (main.js, uiHere), as for pyl's own commands.
+const HERE = list('agent-new project-new project-rename conn-rename conn-about row-conn-rename row-task-rename cal-pause');
+
+// → { ok }, { skip } (nothing done, nothing said), { no: why } or { ask }
+function may(cmd, arg, here) {
+  if (cmd === 'comments') { // (a draft goes along when the user sends theirs)
+    const op = String((arg || {}).op || '');
+    return ['get', 'open', 'pic', 'new-agent'].includes(op) ? { ok: true } : op === 'seen' ? { skip: true } : { no: WORDS };
+  }
+  if (HERE.has(cmd)) return here && here(cmd, arg || {}) ? { ok: true } : { ask: true };
   if (NEVER.has(cmd)) return { no: NEVER.get(cmd) };
   if (cmd === 'settings-set') return LOOKS.has(String((arg || {}).key).split('.')[0]) ? { ok: true } : { ask: true };
   if (cmd === 'email-do' && ['cancel', 'again'].includes(String((arg || {}).what))) return { ok: true };
@@ -70,10 +78,29 @@ function inPage(what, a, b, c) {
   const keys = (at, k) => {
     const p = k.split('+'), key = p.pop(), m = (x) => p.some((y) => x.test(y)), o = { key: { esc: 'Escape', return: 'Enter', space: ' ' }[key.toLowerCase()] || key, bubbles: true, cancelable: true, composed: true, metaKey: m(/^(cmd|command|meta)$/i), ctrlKey: m(/^(ctrl|control)$/i), shiftKey: m(/^shift$/i), altKey: m(/^(alt|option)$/i) };
     const go = at.dispatchEvent(new KeyboardEvent('keydown', o));
-    if (go && o.key === 'Enter' && /^(BUTTON|A|SUMMARY)$/.test(at.tagName)) at.click();
+    if (go && o.key === 'Enter' && /^(BUTTON|A|SUMMARY)$/.test(at.tagName)) at.click(); // (a made-up key presses nothing by itself)
     at.dispatchEvent(new KeyboardEvent('keyup', o));
   };
-  if (what === 'key') { const at = document.activeElement || document.body; setTimeout(() => a.split(/\s+/).forEach((k) => keys(at, k)), 0); return { label: a, row: '' }; }
+  // A dialog's words: its fields with what's in them, not a choice's every option, nor its buttons.
+  const says = (o) => {
+    const out = [], walk = (n) => {
+      if (n.nodeType === 3) { out.push(n.nodeValue); return; }
+      if (n.nodeType !== 1 || !seen(n) && getComputedStyle(n).display !== 'contents' || /^(BUTTON|SVG|svg|STYLE|SCRIPT)$/.test(n.tagName)) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) { const v = n.type === 'password' ? '' : n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : 'off') : n.tagName === 'SELECT' ? (n.selectedOptions[0] || {}).text : n.value; out.push(v ? `“${flat(v).slice(0, 120)}”` : '(empty)'); return; }
+      for (const c of n.childNodes) walk(c);
+      if (!/^inline/.test(getComputedStyle(n).display)) out.push('\n');
+    };
+    walk(o);
+    return out.join('').split('\n').map(flat).filter(Boolean).join(' · ');
+  };
+  // What a press is about, for the user's card: what its menu or dialog says, or its row.
+  const about = (e) => { const o = e.closest('[role=menu], [role=dialog], dialog, #rowMenu, .sheet'); return o && !o.matches('[role=menu], #rowMenu') ? says(o).slice(0, 400) : o ? W.opener || '' : row(e); }; // (a menu: what it was opened on)
+  if (what === 'key') {
+    const at = document.activeElement || document.body, none = at === document.body || at === document.documentElement;
+    const box = none && [...document.querySelectorAll('dialog[open], [role=dialog], [role=menu]')].filter(seen).pop();
+    setTimeout(() => keys(at, a), 0);
+    return { label: none || !name(at) ? a : `${a}, on ${name(at)}`, row: box ? about(box) : none ? '' : about(at) };
+  }
   if (what === 'scroll') {
     const box = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY) && seen(e)).sort((x, y) => y.clientHeight * y.clientWidth - x.clientHeight * x.clientWidth)[0] || document.scrollingElement;
     box.scrollBy(0, (a === 'up' ? -0.8 : 0.8) * box.clientHeight); return { label: a, row: '' };
@@ -141,9 +168,9 @@ function inPage(what, a, b, c) {
   if (!seen(e)) return { none: 'That isn’t on the page now: read it again.' };
   if (e.disabled) return { none: `“${name(e)}” can’t be pressed now.` };
   e.scrollIntoView({ block: 'center' });
-  // What it's about, for the user's card: what its menu or dialog says, or its row.
-  const over = e.closest('[role=menu], [role=dialog], dialog, #rowMenu, .sheet'), said = over ? flat(over.innerText).slice(0, 240) : row(e), label = name(e);
+  const said = about(e), label = c && c.submit ? `Enter, on ${name(e)}` : name(e);
   if (what === 'click') {
+    if (!e.closest('[role=menu], #rowMenu')) W.opener = name(e);
     const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, detail: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
     setTimeout(() => {
       for (const [T, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) e.dispatchEvent(new T(t, Object.assign({ buttons: /down/.test(t) ? 1 : 0 }, o)));
@@ -179,15 +206,15 @@ class Place {
   constructor(id, task, name) {
     Object.assign(this, { id, task, name, agent: true, screen: null, on: true, size: [1280, 900], focused: false, used: Date.now(), link: { isOpen: false }, slept: new Set() });
     this.menu = null; this.box = null; // { items | buttons, done }
-    this.waits = 0; this.no = ''; this.last = ''; this.yes = 0; // questions to the user under way; why something was refused; what was pressed; when they said yes
+    this.waits = 0; this.no = ''; this.last = ''; this.yes = 0; this.from = ''; // questions to the user under way; why something was refused; what was pressed; when they said yes to a menu's line; what the page asked for last
   }
   inUse() { return false; }
   out() {}
   draft() { return ''; }
   drafts() {}
   ask(fn, d) {
-    if (fn === 'popup') return new Promise((r) => { if (this.menu) this.menu.done(null); this.menu = { items: d.items, done: (p) => { this.menu = null; r(p); } }; });
-    if (fn === 'box') return new Promise((r) => { if (this.box) this.box.done(-1); this.box = { d, done: (i) => { this.box = null; r({ response: i < 0 ? d.cancelId || 0 : i, checkboxChecked: false }); } }; });
+    if (fn === 'popup') return new Promise((r) => { if (this.menu) this.menu.done(null); this.menu = { items: d.items, from: this.from, done: (p) => { this.menu = null; r(p); } }; });
+    if (fn === 'box') return new Promise((r) => { if (this.box) this.box.done(-1); const yes = Date.now() - this.yes < 3000; this.yes = 0; this.box = { d, yes, done: (i) => { this.box = null; r({ response: i < 0 ? d.cancelId || 0 : i, checkboxChecked: false }); } }; });
     if (fn === 'open-files' || fn === 'save-file') this.no = 'That chooses a file on the user’s Mac. Bring files in with pyl files add.';
     return Promise.reject(new Error('Not in an agent’s window.'));
   }

@@ -11179,27 +11179,43 @@ function uiPlace(ctx, who) {
     outside(() => { P.screen = new SCR.Screen(P.id, P); P.screen.ws = ws; SCR.others.set(P.id, P.screen); uiPlaces.set(P.task, P); openScreen(P.screen); });
   }
   P.who = who; P.ctx = ctx;
-  clearTimeout(P.timer); P.timer = setTimeout(() => uiShut(P), UI_IDLE);
+  uiRest(P);
   return P;
+}
+// (Not while a command goes on or a card waits: the yes is for a button in this window.)
+function uiRest(P) { clearTimeout(P.timer); P.timer = setTimeout(() => (P.busy || P.waits ? uiRest(P) : uiShut(P)), UI_IDLE); }
+// Is it the agent's own workspace's (a new agent, a name), or its own hook? As pyl agents new judges it.
+function uiHere(P, cmd, a) {
+  const t = conns.task(P.task), c = (id) => { const x = conns.get(String(id)); return !!x && usable(x, P.ctx); };
+  if (cmd === 'agent-new') return !!workspaces.get(String(a.ws || '')) && String(a.ws) === P.ws && !(pylonWsIds().has(P.ws) && !(t && buildsPylon(t)));
+  if (cmd === 'project-new') return String(a.ws || '') === P.ws;
+  if (cmd === 'project-rename') { const p = projects().get(String(a.id)); return !!p && p.ws === P.ws; }
+  if (cmd === 'row-task-rename') { const x = conns.task(String(a.id)); return !!x && wsOfTask(x) === P.ws; }
+  if (cmd === 'cal-pause') return [...WS.values()].some((B) => { const h = B.hooks.get(String(a.id)); return !!h && h.owner === 'agent:' + P.task; });
+  return c(a.id);
 }
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.
 async function uiAsked(P, ch, e, cmd, arg) {
   if (ch === 'app') { P.no = 'An app’s own page is used with pyl apps play.'; return null; }
-  const m = OP.may(cmd, arg);
+  const m = OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
+  P.from = cmd;
+  if (m.skip) return true;
   if (m.ok) return askedHere(ch, e, cmd, arg, true);
   // (What a page asks by itself, with nothing pressed, is only refused: no card for the user.)
   const press = P.press && Date.now() - P.press.at < 4000 ? P.press : null;
   trace('ui ' + P.task, m.no ? 'refused' : 'asks', cmd);
   if (m.no) { if (press) P.no = m.no; throw new Error('Not for an agent.'); }
   if (!press) throw new Error('Not for an agent.');
-  if (!await uiYes(P, press)) throw new Error('The user said no.');
+  if (!await uiYes(P, press) || uiPlaces.get(P.task) !== P) throw new Error('Not without the user’s yes.');
   return askedHere(ch, e, cmd, arg, true);
 }
 // One card for each press, however much it sets off.
 function uiYes(P, press) {
   if (press.yes) return press.yes;
   P.waits++;
-  return (press.yes = outside(() => approve({ kind: 'change', who: P.who, task: P.task, ask: `Press “${press.label || 'this'}” in Pylon?`, what: [press.row && press.row !== press.label ? press.row : '', `In ${press.page}`].filter(Boolean).join('\n'), yes: 'Press it', no: 'Don’t' })).then((ok) => { if (!ok) P.no = 'The user said no to that. Don’t press it again.'; return ok; }, () => false).finally(() => { P.waits--; }));
+  // (In the command that pressed it, as any card of one: it goes when the user stops the agent, and a yes after the
+  // command has gone counts for the next try. SCR.outside: asked on the user's screen, not in this window.)
+  return (press.yes = SCR.outside(() => cmdScope.run(P.scope, () => approveWhy({ kind: 'change', who: P.who, task: P.task, ask: `Press “${press.label || 'this'}” in Pylon?`, what: [press.row && press.row !== press.label ? press.row : '', `In ${press.page}`].filter(Boolean).join('\n'), yes: 'Press it', no: 'Don’t' }))).then((r) => { if (r !== 'allow') P.no = r === 'deny' ? 'The user said no to that. Don’t press it again.' : 'No answer from the user yet. That isn’t a no: press it again later.'; return r === 'allow'; }, () => false).finally(() => { P.waits--; }));
 }
 // The pages in it: the one in front, the one beside a conversation (s), and the left panel (p).
 function uiPages(P, ctx) {
@@ -11218,19 +11234,21 @@ async function uiCmd(argv, who, ctx) {
   if (steps[0][0] === 'close') { const P = uiPlaces.get(ctx.task); if (P) uiShut(P); return { out: 'Closed.', code: 0 }; }
   const P = uiPlace(ctx, who);
   if (P.busy) return { out: 'Your last pyl web pylon is still going on: one at a time.', code: 4 };
-  P.busy = true;
+  P.busy = true; P.scope = cmdScope.getStore() || {};
+  const gone = () => !!(ctx.signal && ctx.signal.aborted);
   try {
     return await outside(() => P.screen.run(async () => {
       if (steps.length === 1) return uiDo(P, steps[0], ctx);
       const said = [];
       for (const [i, x] of steps.entries()) {
+        if (gone()) break;
         const r = await uiDo(P, x, ctx);
         said.push(`${i + 1}. ${r.out}`);
         if (r.code) { if (i + 1 < steps.length) said.push(`Stopped there: ${steps.length - i - 1} not done.`); return { out: said.join('\n'), code: r.code }; }
       }
       return { out: said.join('\n'), code: 0 };
     }));
-  } finally { P.busy = false; P.press = null; }
+  } finally { P.busy = false; P.press = null; uiRest(P); }
 }
 async function uiDo(P, argv, ctx) {
   const verb = argv[0] === 'shot' ? 'screenshot' : argv[0], flags = argv.filter((x) => /^--/.test(x)), a = argv.slice(1).filter((x) => !/^--/.test(x)), has = (f) => flags.includes(f);
@@ -11238,8 +11256,9 @@ async function uiDo(P, argv, ctx) {
   if (odd) return { out: `pyl web pylon ${verb} has no ${odd}.`, code: 64 };
   const settle = async () => { // what was pressed has gone through: nothing loads, no question waits
     await sleep(350);
-    for (let i = 0; P.waits || (i < 40 && tabs.active && tabs.active.wc.isLoading()); i++) { if (P.waits && ctx.onWait) ctx.onWait('approval'); await sleep(150); if (P.waits) i = 0; }
-    if (ctx.onResume) ctx.onResume();
+    let told = false;
+    for (let i = 0; P.waits || (i < 40 && tabs.active && tabs.active.wc.isLoading()); i++) { if (P.waits && !told) { told = true; if (ctx.onWait) ctx.onWait('approval'); } await sleep(150); if (P.waits) i = 0; }
+    if (told && ctx.onResume) ctx.onResume();
     await sleep(150);
   };
   const bare = (s) => s.replace(/ \[ref_\w+\]/, ''); // (a page drawn again numbers its buttons anew)
@@ -11272,6 +11291,9 @@ async function uiDo(P, argv, ctx) {
     if (k === 'settings' && name) return { out: `Settings › ${cap1(name)}:\n${await uiRead(uiPages(P, ctx)[0], name.toLowerCase())}`, code: 0 };
     return { out: await shown(), code: 0 };
   }
+  // Keys one after the other: each is a press of its own, on what has the keyboard by then.
+  const keys = verb === 'key' ? a.join(' ').split(/\s+/).filter(Boolean) : [];
+  if (keys.length > 1) { let r; for (const k of keys) { r = await uiDo(P, ['key', k], ctx); if (r.code) break; } return r; }
   await settle();
   const main = uiPages(P, ctx)[0], panel = uiPages(P, ctx).find((x) => x.pre === 'p');
   if (verb === 'read' || verb === 'text') {
@@ -11288,7 +11310,7 @@ async function uiDo(P, argv, ctx) {
   if (verb === 'wait') {
     const q = a.join(' ').toLowerCase();
     if (!q) return { out: 'pyl web pylon wait "<text>"', code: 64 };
-    for (const end = Date.now() + 30000; Date.now() < end; await sleep(400)) for (const p of uiPages(P, ctx)) if ((await uiRead(p)).toLowerCase().includes(q)) return { out: `“${a.join(' ')}” is there.`, code: 0 };
+    for (const end = Date.now() + 30000; Date.now() < end && !(ctx.signal && ctx.signal.aborted); await sleep(400)) for (const p of uiPages(P, ctx)) if ((await uiRead(p)).toLowerCase().includes(q)) return { out: `“${a.join(' ')}” is there.`, code: 0 };
     return { out: `“${a.join(' ')}” didn’t come in 30 seconds.`, code: 6 };
   }
   if (verb === 'screenshot') {
@@ -11311,7 +11333,7 @@ async function uiDo(P, argv, ctx) {
     const b = P.box.d.buttons || ['OK'], no = P.box.d.cancelId || 0, i = verb === 'dialog' ? (dialogNo ? no : b.findIndex((x, n) => n !== no || b.length === 1)) : b.findIndex((x) => x.toLowerCase() === low);
     if (i < 0) return { out: `Answer it first: ${b.join(' | ')}.`, code: 64 };
     P.press = { at: Date.now(), label: b[i], row: P.box.d.message || '', page };
-    if (i !== no && !(P.yes && Date.now() - P.yes < 60000) && !await uiYes(P, P.press)) return { out: await shown(was), code: 3 };
+    if (i !== no && !P.box.yes && !await uiYes(P, P.press)) return { out: await shown(was), code: 3 };
     P.press.at = Date.now();
     if (P.box) P.box.done(i);
   } else if (verb === 'dialog') return { out: 'Nothing is asked now.', code: 1 };
@@ -11320,7 +11342,8 @@ async function uiDo(P, argv, ctx) {
     const x = OP.lines(P.menu.items).find((y) => y.say.toLowerCase() === low || y.l.toLowerCase() === low);
     if (!x || x.e === false || x.s) return { out: x ? `“${x.say}” can’t be picked.` : `The menu has no “${first}”.\n${await shown(was)}`, code: 64 };
     P.press = { at: Date.now(), label: x.l, row: P.last, page };
-    if (!OP.mayPick(x.l)) { if (!await uiYes(P, P.press)) { if (P.menu) P.menu.done(null); return { out: await shown(was), code: 3 }; } P.yes = Date.now(); }
+    // (A page's own ⋯ only tells the page which line it was: what the page does with it is judged then.)
+    if (P.menu.from !== 'frame-act' && !OP.mayPick(x.l)) { if (!await uiYes(P, P.press)) { if (P.menu) P.menu.done(null); return { out: await shown(was), code: 3 }; } P.yes = Date.now(); }
     P.press.at = Date.now();
     if (P.menu) P.menu.done(x.path);
   } else {
