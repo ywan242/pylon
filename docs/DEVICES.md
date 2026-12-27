@@ -48,6 +48,7 @@ Worth knowing when you change something:
 `pyl pylon report "<Mac>"` (an agent of a workspace that changes Pylon) asks a Pylon this Mac can open what's
 the matter there: `src/report.js` gathers it on that Mac (its version, macOS, the agents' programs and whether
 they're signed in, missing tools, what failed in its tasks, crash reports, its log) and it comes over the sealed
-link, `report`, whether or not its window is open here. That Pylon shows who read it. What people wrote isn't in
-it; keys, passwords and what addresses carry after ? are taken out (`clean`). Pylon must be open there, 0.1.19 or
+link, `report`, whether or not its window is open here. That Pylon shows who read it. Of a command that
+failed there's only its shape and the lines that say what went wrong (`shape`, `wrong`); keys, passwords and
+addresses beyond the host are taken out (`clean`). A name in an error's own words can still be there. Pylon must be open there, 0.1.19 or
 later. The log is `pylon.log` in Pylon's data, over restarts, 2 MB at most.

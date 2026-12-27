@@ -5349,9 +5349,9 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a
 // What a connected Mac asks for (pyl pylon report): never without it showing here.
 async function pylonReport(who) {
   if (who) { trace('report', `read by ${who}`); toast(`${who} read this Pylon’s log`); }
-  return REPORT.report({ log: LOG, version: `${app.getVersion()}${improve && improve.available() ? ' (from its source)' : ''}`, started: STARTED, state: () => pylonState(null, true), tasks: () => conns.tasks,
+  return tools.redact(await REPORT.report({ log: LOG, version: `${app.getVersion()}${improve && improve.available() ? ' (from its source)' : ''}`, started: STARTED, state: () => pylonState(null, true), tasks: () => conns.tasks,
     env: async () => (await findClaude().catch(() => null) || {}).env || process.env,
-    agents: async () => { const s = await agentStatus(), o = {}; for (const k of ['claude', 'codex', 'antigravity']) { const a = s[k] || {}; o[k] = { found: a.found, version: a.version, path: a.path, signedIn: !!(a.auth && a.auth.signedIn) }; } return o; } });
+    agents: async () => { const s = await agentStatus(), o = {}; for (const k of ['claude', 'codex', 'antigravity']) { const a = s[k] || {}; o[k] = { found: a.found, version: a.version, path: a.path, signedIn: !!(a.auth && a.auth.signedIn) }; } return o; } }));
 }
 // bare: for another Mac, without what tasks are called (it comes from what the user wrote).
 function pylonState(im, bare) {
@@ -5371,7 +5371,7 @@ function pylonState(im, bare) {
   for (const t of conns.tasks) by[t.status] = (by[t.status] || 0) + 1;
   out.push('  ' + Object.entries(by).map(([k, v]) => `${v} ${k}`).join(', '));
   for (const t of conns.tasks.filter((x) => ['running', 'needs', 'failed'].includes(x.status)).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20))
-    out.push(`  ${t.id}  ${t.status.padEnd(8)} ${bare ? t.agent : (t.name || String(t.prompt || '').split('\n')[0]).slice(0, 70)}${t.error ? '  — ' + String(t.error).split('\n')[0].slice(0, 120) : ''}`);
+    out.push(`  ${t.id}  ${t.status.padEnd(8)} ${bare ? t.agent : (t.name || String(t.prompt || '').split('\n')[0]).slice(0, 70)}${t.error && !bare ? '  — ' + String(t.error).split('\n')[0].slice(0, 120) : ''}`);
   const w = conns.list().filter((c) => c.state === 'needs');
   if (w.length) { head('Needs the user:'); for (const c of w) out.push(`  ${c.name}: ${c.stateNote || 'needs you'}`); }
   head(`Errors lately: ${RECENT_ERRORS.length} (pyl pylon errors)`);
@@ -7174,7 +7174,7 @@ function wordsAsk(id, n, r) {
   const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (asks.line(id).some((q) => same(q.ask))) return;
   const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, of: answerKey(t), from: `${taskName(t)} asks`, why: '' };
-  trace('asked in words ' + id, r.question);
+  trace('asked in words ' + id, { letters: String(r.question).length });
   asks.set(id, q);
   keepAsk(id, q);
   conns.updateTask(id, { wordsNote: r.question });
