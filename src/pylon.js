@@ -281,11 +281,11 @@ The user:
   pyl ask "<question>" [--option …]          ask, and wait for the answer
   pyl screen [selection | --shot]            what they have open and selected: when they say “this”, “these rows”
   pyl show <file> …                          files for them to see, under your answer (pyl show help)
-  pyl web <conn> guide …                     show them a step to do on the page
+  pyl email signup <conn>                    sign up for a service with their name and email (pyl email help)
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
-  pyl agents [list | new | message …]        the user's agents: write to one, or suggest a new one
+  pyl agents [list | new | message …]        the user's agents: write to one, or make a new one
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl projects [new]                         what's being made here: its files, changes and agents
   pyl products [add …]                       what the user can open or play on your project's page
@@ -309,6 +309,22 @@ something first · 4 the page changed · 5 added, not working · 6 no answer yet
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  email: `pyl email — sign up for services as the user, with their own name and email address.
+
+  pyl email                                  who that is, and what's on
+  pyl email signup <conn>                    before you fill in a sign-up on the connection's site
+                                             (pyl add web <address> first): the name and address to
+                                             use. With no email yet, the user signs in on a card
+  pyl web <conn> new-password                the form's password: Pylon makes one, types it and
+                                             keeps it in the vault, unseen
+  pyl email confirm <conn>                   the code or link the service emails: Pylon waits for the
+                                             message and enters or opens it in the connection's tab
+  pyl email done <conn>                      once the account works: tells the user, in one line
+
+The user is signed in to Google, so a site's "Continue with Google" works too, with no password or
+email to confirm. They accepted, once, that agents accept services' terms. Anything that costs money
+still asks them (pyl web <conn> pay). An "I'm not a robot" check or a code sent to their phone:
+pyl web <conn> guide, titled with what the service asks ("Parcelane checks that you're a person").`,
   crew: require('./crew').HELP,
   apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
 pyl apps guide has the whole spec.
@@ -477,8 +493,8 @@ The page's own API calls:
 
 The user's steps:
   pyl web <conn> guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "…"]
-                                             a step only the user should take (agree to terms, type
-                                             their own details): shows them where on the page,
+                                             a step only the user can take (a robot check, details
+                                             only they know): shows them where on the page,
                                              numbered, and waits until they've done it. Use it instead
                                              of telling them in words; one page's steps at a time
 
@@ -503,6 +519,8 @@ Files and secrets:
                                              An SSH key or AWS access key .csv goes into the vault;
                                              anything else is saved in your task folder, its path
                                              printed; --for files puts it in the user's Files
+  pyl web <conn> new-password                a sign-up form's password: Pylon makes one, types it in
+                                             the form and keeps it in the vault, unseen
   pyl web <conn> save-secret <ref|"label"> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
                                              a secret the page shows (a new password, a token, an
                                              AWS secret access key with --user <key id>): into the
@@ -865,6 +883,12 @@ function signInUrl(url) {
   if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(auth|sso)(\/|$)/i.test(u.pathname) || /\/(auth|sso)\/?$/i.test(u.pathname)) return true;
   return u.hostname.toLowerCase().split('.').slice(0, -2).some((l) => SIGNIN_HOSTS.has(l));
 }
+// Twenty letters and digits, with both cases, a digit and a dash: what nearly every form takes.
+function madePassword() {
+  const { randomInt } = require('crypto'), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ', B = 'abcdefghijkmnpqrstuvwxyz', D = '23456789';
+  const one = (s) => s[randomInt(s.length)], part = () => one(A) + one(B) + one(D) + one(A + B + D) + one(B) + one(A + B + D);
+  return [part(), part(), part()].join('-');
+}
 function classifySsh(cmd, production) {
   if (/(^|\s|;|&&|\|)sudo(\s|$)/.test(cmd)) return 'sudo';
   if (DANGER_CMDS.test(cmd)) return 'danger';
@@ -1112,7 +1136,7 @@ function makePylon(o) {
     if (tab.wc.isLoading()) await tab.waitLoad(8000);
     if (signInUrl(tab.wc.getURL())) return false;
     if (tab.wc.isLoadingMainFrame()) return true; // the next page hasn't answered yet: nothing to ask it
-    if (conn && Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000) return true;
+    if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000 || (o.email && o.email.signingUp(conn.id)))) return true;
     try {
       return !(await Promise.race([tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
     } catch (e) { return true; }
@@ -1706,6 +1730,7 @@ function makePylon(o) {
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'pay') return payHere(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
+    if (action === 'new-password') return newPassword(conn, who, ctx);
     if (action === 'save-secret' || action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
     if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
     // A window the page opened a while after your last click (once a file was ready, say): reading
@@ -4637,6 +4662,7 @@ function makePylon(o) {
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
+    if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
     if (verb === 'projects' || verb === 'project') return logged(() => projectsCmd(argv.slice(1), who, ctx));
     if (verb === 'changes' || verb === 'versions' || verb === 'version') return logged(() => versionsCmd(argv.slice(1), who, ctx));
@@ -4752,6 +4778,69 @@ function makePylon(o) {
     const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
     return { out: `${kept.out}\n${added.out}`, code: added.code };
   }
+  // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
+  async function emailCmd(argv, who, ctx) {
+    const E = o.email, [what, name] = argv, me = () => E.me();
+    const as = () => `Name: ${me().name || '(none on the Google account: ask with pyl ask)'}\nEmail: ${me().address}`;
+    if (!what) {
+      if (!me()) return { out: 'The user has no email here yet. pyl email signup <conn> asks them to sign in, once.', code: 0 };
+      const v = E.view(), g = E.gmail();
+      return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : 'not for agents'}`, code: 0 };
+    }
+    if (!['signup', 'confirm', 'done'].includes(what) || argv.length > 2) return { out: AREA_HELP.email, code: 64 };
+    const conn = name && conns.find(name);
+    if (!conn || conn.kind !== 'web') return { out: noConn(name, ctx, 'web', `pyl email ${what} <conn>`), code: 64 };
+    if (!usable(conn, ctx)) return notHere(conn, ctx, `pyl email ${what} ${name}`, who);
+    if (!me() && what !== 'signup') return { out: `Begin with pyl email signup ${conn.id}.`, code: 3 };
+    // Signed in, or signed in again: true, or what to tell the agent.
+    const signIn = async (again) => {
+      if (!ctx.task) return { out: 'The user signs in to their email in Settings › Email.', code: 3 };
+      if (ctx.onWait) ctx.onWait('sign-in');
+      const r = await E.ask(conn.name, ctx.task, again, ctx.signal);
+      if (ctx.onResume) ctx.onResume();
+      return r === 'in' ? null : r === 'self' ? { out: `The user signs up to ${conn.name} themselves. Say what you need the account for and where to sign up, and stop there.`, code: 2 }
+        : r === 'no' ? { out: 'The user doesn’t want to sign in to their email now. Don’t ask again: go on without the account, or say what you can’t do.', code: 2 } : { out: 'The user hasn’t signed in to their email yet. Try again later.', code: 6 };
+    };
+    if (what === 'signup') {
+      if (!me()) { const no = await signIn(false); if (no) return no; }
+      E.begin(conn);
+      return { out: `${as()}\nSign up to ${conn.name} with these, or with its “Continue with Google”. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
+    }
+    if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name); return { out: `Signed up to ${conn.name} as ${me().address}. The user sees that line in the conversation.`, code: 0 }; }
+    if (!E.view().confirm) return { out: `The user confirms sign-ups themselves. Show them the box for the code: pyl web ${conn.id} guide <ref> "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
+    let got;
+    try { got = await E.find(conn, 90000); } catch (e) {
+      if (!e.out) throw e;
+      const no = await E.renew() ? null : await signIn(true); if (no) return no;
+      got = await E.find(conn, 90000);
+    }
+    const g = E.gmail();
+    if (!got) return { out: `No new message from ${conn.name} to confirm with, after 90 seconds. Check on the page that it was sent (and to ${me().address}), then run this again.${g && E.view().mail && usable(g, ctx) ? ` Or look in the mail yourself, spam too: pyl web ${g.id}.` : ''}`, code: 1 };
+    if (got.odd) return { out: `${conn.name} wrote (“${got.odd}”), but Pylon found no code or link in it.${g && E.view().mail && usable(g, ctx) ? ` Read it yourself: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
+    const tab = await ensureWebTab(conn);
+    if (got.code && await asksCode(tab)) {
+      const r = await E.code(tab, conn.name, got.code);
+      return r && r.why ? { out: `The code from ${conn.name}'s email didn't go through: ${r.why}`, code: 1 } : { out: `Confirmed: the code from ${conn.name}'s email is in, and the page went on. Read it to see where it is.`, code: 0 };
+    }
+    if (!got.link) { E.unuse(got.id); return { out: `${conn.name}'s email has a code, but the page has no box for one. Go to the page that asks for it, then run this again.`, code: 4 }; }
+    await tab.wc.loadURL(got.link).catch(() => {});
+    await tab.waitLoad(15000).catch(() => {});
+    return { out: `Opened the link in ${conn.name}'s email. The tab is now at ${bare(tab.wc.getURL())}: read it to see that it's confirmed.`, code: 0 };
+  }
+  // A sign-up form's password: made here, typed into its boxes and kept, never shown. The same one when
+  // the form is filled in again.
+  async function newPassword(conn, who, ctx) {
+    if (!vault.available()) return { out: 'The vault needs the macOS Keychain, which isn’t available.', code: 1 };
+    const tab = await ensureWebTab(conn), site = hostOf(tab.url), user = o.email.me() ? o.email.me().address : '';
+    if (!site) return { out: `Open the sign-up page first: pyl web ${conn.id} open <address>.`, code: 3 };
+    let it = vault.load().find((i) => i.kind === 'login' && i.site === site && i.fields.username === user && i.fields.password && Date.now() - (i.created || 0) < 60 * 60000);
+    const fresh = !it;
+    if (fresh) it = vault.add('login', { username: user, password: madePassword() }, { site, title: conn.name });
+    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true }, { who, user: true, task: ctx.task });
+    const said = (r.content || []).map((x) => x.text || '').join('\n');
+    if (r.isError || !/password →/.test(said)) { if (fresh) vault.remove(it.id); return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
+    return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. Go on with the form.`, code: 0 };
+  }
   // A secret the page shows (a new password, a token, a key's secret): into the vault, unseen.
   async function keepOnPage(conn, argv, who, ctx) {
     const { pos, f } = opts(argv, ['as', 'user', 'for', 'name']);
@@ -4778,7 +4867,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
+const AREA_TITLE = { look: 'Look', email: 'Signing up', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

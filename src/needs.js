@@ -17,7 +17,7 @@ const aboutOf = (a) => ({ ...(a.things && a.things.length ? { things: a.things }
 // Ones only its page can settle (steps marked on a site, a command in its terminal) are k 'open'.
 function cardsOf(w) {
   const out = [];
-  for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
+  for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', ...(s.card.plain ? { plain: true } : {}), watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
   for (const a of w.asks) out.push(a.type === 'question'
     ? { q: a.id, k: 'question', what: 'an answer to a question', ...(a.told ? { told: a.told } : {}), title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '', ...(o.pic ? { pic: o.pic } : {}) })), multi: !!a.multi, ...aboutOf(a), ...(a.auto ? { auto: a.auto } : {}), at: a.at }
     : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), ...aboutOf(a), at: a.at });
@@ -41,7 +41,7 @@ function wordsOf(p, choice, values) {
     return [l.length ? `You chose ${cut(l.join(', '), 160)}` : '', own ? `${l.length ? 'and wrote' : 'You wrote'} “${cut(own, 160)}”` : ''].filter(Boolean).join(' ') || (v.files ? 'You sent files' : '');
   }
   if (v.wrote) return 'You wrote to it instead';
-  if (p.type === 'signin') return choice === 'done' ? 'You signed in' : choice === 'stop' ? 'You didn’t sign in' : '';
+  if (p.type === 'signin') return choice === 'done' ? 'You signed in' : choice === 'stop' ? 'You didn’t sign in' : choice === 'self' ? 'You sign up yourself' : '';
   if (choice === 'save') return 'You saved the key';
   if (choice === 'create') return 'It makes one for you';
   if (choice === 'pay') return 'You said yes to paying';

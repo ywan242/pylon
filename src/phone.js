@@ -89,6 +89,7 @@ function itemsOf(t, want, mac) {
     else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
     else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run' });
     else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
+    else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [] });
     else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [] });
     else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
     else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
@@ -129,6 +130,7 @@ function cardOf(t, mac) {
   if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, ...(t.pay.left ? { left: true } : {}), detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.signin && t.signin.went) return { q: t.signin.id, k: 'mac', title: `Signing in to ${t.signin.name}…`, detail: 'The code went in. The agent carries on by itself.' };
   if (t.signin && t.signin.code) return { q: t.signin.id, k: 'code', title: `What’s the code from ${t.signin.name}?`, detail: 'It goes straight into the page. The agent doesn’t see it.', n: t.signin.code.n, letters: t.signin.code.letters, no: 'Not now' };
+  if (t.signin && t.signin.mac) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: t.signin.mac.replace('{mac}', mac), no: 'Not now' };
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
   // A step on a page, for the user: done there, or from here.
   if (t.guide) { const g = t.guide, l = g.steps.map((x, i) => (g.done[i] ? '' : g.steps.length > 1 ? `${i + 1}. ${x}` : x)).filter(Boolean); return { q: g.id, k: 'page', title: g.title || (g.steps.length > 1 ? `Your turn on ${g.name}` : g.steps[0]), detail: cut(g.steps.length > 1 || g.title ? l.join('\n') : `On ${g.name}.`, 1200), no: 'Not now' }; }

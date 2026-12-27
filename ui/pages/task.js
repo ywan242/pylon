@@ -548,6 +548,7 @@ function changedHtml(s, t) {
 function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
   if (s.kind === 'changed') return changedHtml(s, t);
+  if (s.kind === 'signup') return `<div class="did"><span class="ok">${TICK}</span><span class="dw">Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
@@ -775,7 +776,9 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
     const si = t.signin;
     const say = (si.title || `Sign in${w ? ` to ${w.name}` : ''}`) + (si.watching ? `. ${si.watching}.` : '');
-    draw(`<div class="ask" role="dialog" aria-label="Sign in">`
+    if (si.plain) draw(`<div class="ask" role="dialog" aria-label="${esc(si.title)}"><div class="askq">${esc(si.title)}</div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
+      + `<div class="opts">${si.buttons.map((b) => `<button class="ui-button opt${b.primary ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
+    else draw(`<div class="ask" role="dialog" aria-label="Sign in">`
       + `<div class="askq wait"><span class="ui-spinner sm"></span><span>${esc(say)}</span></div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
       + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
   } else if (q) {

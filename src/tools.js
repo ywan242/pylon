@@ -844,7 +844,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     } else {
       const splitPhone = inputs.some((x) => guess(x) === 'tel-cc');
       for (const inp of inputs) {
-        const g = guess(inp);
+        let g = guess(inp);
+        if (g === 'new-password' && a.made && ctx && ctx.user) g = 'password'; // a sign-up's own new password (pyl web new-password), both boxes
         if (!g || g === 'new-password' || g === 'otp') continue;
         const value = valueFor(item, g, Object.assign({}, inp, { splitPhone }));
         if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value[0])) continue;

@@ -162,9 +162,36 @@ function renderWelcome() {
   const st = S.status, ready = !!st && ['claude', 'codex', 'antigravity'].some((id) => aiState(id).ok);
   $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
     + head('Connect your AI') + `<div class="group">${st ? welcomeRow('claude') + welcomeRow('codex') + welcomeRow('antigravity') : '<div class="empty">Checking…</div>'}</div>`
+    + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
     + (ready ? `<div class="go">${btn('Start', 'welcome-start', {}, 'primary')}</div>` : '') + '</div>';
 }
+
+/* ---------- Email ----------
+   Signed in to once (src/email.js): agents sign up for services with it. The same row on the first
+   page; while you sign in, it says where that is. */
+const GOOGLE = '<svg class="goog" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.150-3.090-.380-4.550H24v9.020h12.940c-.580 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590c-.480-1.450-.760-2.990-.760-4.590s.270-3.140.760-4.590l-7.980-6.190C.920 16.460 0 20.120 0 24c0 3.880.920 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>';
+const AGENTS_DO = 'Agents sign up for services with it, accept their terms, and can read and write your mail.';
+function emailRow() {
+  const E = S.email, s = E && E.state, b = E ? E.browser : '', does = (label, what, arg, cls) => btn(label, 'email-do', { what, ...(arg ? { arg } : {}) }, 'small' + (cls || ''));
+  const line = (t, d, r) => `<div class="row"><span class="gmark">${GOOGLE}</span><div class="l"><div class="t">${esc(t)}</div>${d ? `<div class="d">${esc(d)}</div>` : ''}</div><div class="r">${r}</div></div>`;
+  if (!E) return line('Your email', '', '');
+  if (s && s.at === 'looking') return line('Your email', '', '<span class="st">Checking…</span>' + does('Stop', 'cancel'));
+  if (s && s.at === 'waiting') return line(`Finish signing in in ${b}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
+  if (s && s.at === 'pick') return line('Which email should agents use?', '', does('Another account', 'other')) + s.accounts.map((a) => row(esc(a.address), esc(a.name), does('Use', 'choose', a.address))).join('');
+  if (s && s.at === 'blocked') return line(`macOS doesn’t let Pylon read ${b}’s sign-ins`, `In Full Disk Access, turn on ${E.privacy} (or add it with +), then Try again.`, does('Open Settings', 'privacy') + does('Try again', 'start'));
+  if (s && s.at === 'failed') return line('Couldn’t sign in to Google', s.message, does('Try again', 'start'));
+  if (!E.me) return line('Your email', '', does('Sign in with Google', 'start'));
+  return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does('Sign out', 'signout'));
+}
+function renderEmail() {
+  if (WELCOME) return renderWelcome();
+  const me = S.email && S.email.me;
+  $('email').innerHTML = head('Email') + `<div class="group">${emailRow()}${me ? row('Confirm sign-ups by email', 'Pylon opens only the service’s message, for its code or link.', toggle('emailConfirm', S.s.emailConfirm))
+    + row('Agents can work with your mail', 'They read, sort and write it. Adds Gmail to Connections.', toggle('emailMail', S.s.emailMail)) : ''}</div>`
+    + note(me ? 'Agents sign up for the services they need and accept their terms. They ask before anything that costs money.' : AGENTS_DO);
+}
+async function loadEmail() { S.email = await call('email'); renderEmail(); }
 
 /* ---------- This Mac ---------- */
 function renderMac() {
@@ -467,7 +494,7 @@ function renderAbout() {
 
 function renderAll() {
   if (!S.s) return;
-  renderAgents(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
+  renderAgents(); renderEmail(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
 }
 
 /* ---------- Loading ---------- */
@@ -607,6 +634,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
+    case 'email-do': await call('email-do', { what: d.what, arg: d.arg }); break;
     case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
@@ -725,6 +753,7 @@ function prefs(p) {
 }
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
 api.on('gate', () => {});
+api.on('email', () => loadEmail());
 // A newer Pylon ready (or gone): About, and the row on top.
 api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); loadImages(); } });
@@ -751,7 +780,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   const g = await call('settings-get');
   S.s = g.settings; S.search = g.search; S.kinds = g.kinds;
   prefs(await call('prefs'));
-  renderAll();
+  renderAll(); loadEmail();
   S.about = await call('about'); renderAbout();
   loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true); loadImages();
   await loadStatus();

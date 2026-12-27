@@ -3350,6 +3350,78 @@ async function pressGoogle(tab) {
 }
 // Sites that refuse to sign in inside an app's browser, whatever it says it is: sent to Chrome.
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
+/* The user's email (src/email.js): signed in to in Settings, on the first page, or from the card an
+   agent's sign-up raises when there's none yet. */
+let EMAIL = null;
+function makeMail() {
+  const { makeEmail } = require('./email');
+  // A test copy's own Google: pages on this Mac, and a browser that's only a file.
+  let fake = null;
+  if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
+  EMAIL = makeEmail({
+    settings, conns, session: () => session.fromPartition(PARTITION), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
+    changed: () => { sendPages('email', null); pushState(); for (const c of mailCards.values()) c.show(); },
+    window: () => {
+      const { BrowserWindow } = require('electron');
+      const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+      w.webContents.setAudioMuted(true);
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      return w;
+    },
+    ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async () => ({ copied: 1 }), open: async () => {} } } : {}),
+  });
+}
+const emailView = () => Object.assign(EMAIL.view(), { privacy: privacyName() });
+// What the sign-in's buttons do, in Settings and on the card.
+function emailDo(what, arg) {
+  if (what === 'start') EMAIL.start(); else if (what === 'other') EMAIL.start(true); else if (what === 'choose') EMAIL.choose(String(arg || ''));
+  else if (what === 'again') EMAIL.again(); else if (what === 'cancel') EMAIL.cancel(); else if (what === 'privacy') openPrivacy(); else if (what === 'signout') return EMAIL.signOut();
+  return true;
+}
+// "Parcelane needs an account": the one card before a sign-up, while there's no email. The sign-in goes
+// on in it. → 'in', 'self' (they sign up themselves), 'no' (Stop), 'later' (no answer in time).
+const mailCards = new Map(); // task id → its card
+function emailCard(name, taskId, again, signal) {
+  const had = mailCards.get(taskId);
+  if (had) return had.wait;
+  const key = { name }, before = EMAIL.me() && EMAIL.me().at;
+  let id = '', done;
+  const wait = new Promise((r) => { done = r; });
+  const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r); };
+  const show = () => {
+    const v = emailView(), s = v.state, b = v.browser;
+    if (v.me && v.me.at !== before) return end('in');
+    const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
+    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
+      : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
+      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
+      : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
+      : s.at === 'blocked' ? [`macOS doesn’t let Pylon read ${b}’s sign-ins`, `In Full Disk Access, turn on ${v.privacy} (or add it with +), then Try again.`, [btn('privacy', 'Open Settings', true), btn('start', 'Try again'), btn('self', 'I’ll sign up myself')]]
+      : ['Couldn’t sign in to Google', s.message, [btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]];
+    const old = id, card = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title, detail, buttons, plain: true, mac: 'Sign in to your email on {mac}, in Settings. The agent carries on once you’re in.' };
+    id = prompt(card, (c) => {
+      if (c === 'refresh' || !id) return;
+      if (c === 'self') return end('self');
+      if (c === 'stop' || c === null || c === undefined) return end('no');
+      if (c === 'start' || c === 'cancel') return emailDo(c); // (shown afresh as it changes)
+      if (c === 'other') return emailDo(c);
+      if (String(c).startsWith('use:')) return emailDo('choose', c.slice(4));
+      emailDo(c); show();
+    });
+    signWaits.set(taskId, { id, card, key });
+    if (old) answer(old, 'refresh');
+    sendPages('tasks', null);
+  };
+  const timer = setTimeout(() => end('later'), approvalWait());
+  const me = { show, wait };
+  mailCards.set(taskId, me);
+  if (signal) signal.addEventListener('abort', () => { if (calledOff(taskId)) end('no'); });
+  show();
+  return wait;
+}
+// A code from the service's message, into its page's own box: the way a phone's goes in, unseen.
+const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), marks: () => null, said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
+const signedUp = (taskId, name) => { const t = taskId && conns.task(taskId); if (t) conns.updateTask(taskId, { steps: t.steps.concat([{ kind: 'signup', name, as: EMAIL.me() ? EMAIL.me().address : '', at: Date.now() }]) }); };
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 // macOS's Full Disk Access list, where the user lets Pylon read another browser's sign-ins; the
 // name Pylon has there (its .app, or Electron when it runs from its source).
@@ -4218,7 +4290,8 @@ const TASK_SYSTEM = [
   '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
   'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
   'when it is in the vault; else the user adds it on the server\'s page.',
-  'A step on a page that only the user should take (tick an agreement, type their own details, pay, press the final Submit) you hand them with',
+  'To sign up for a service, `pyl email signup <conn>`: with the user\'s name and email, accepting its terms for them (pyl email help).',
+  'A step on a page that only the user can take (an "I\'m not a robot" check, details only they know) you hand them with',
   '`pyl web <conn> guide <ref|"words"> "<what to do>" …`, not in a message: it marks each control on the page, numbered, and waits until they have',
   'done them all, then you carry on. Read the page first for refs; one page\'s steps per guide.',
   'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
@@ -4639,7 +4712,7 @@ const WORKSPACES = {
   async create(name, who, ctx) {
     try { name = workspaces.fresh(name); } catch (e) { return { out: e.message, code: 64 }; }
     let w;
-    try { w = workspaces.add(name); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
+    try { w = workspaces.add(name); EMAIL.mail(w.id); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
     bundle(w.id);
     pushState(); sendPages('ws', null);
     return { out: `Made the workspace “${w.name}”. Put an agent in it: pyl agents new "<name>" --in "${w.name}" --about "<what it's for>" --handover "<what it should know>"`, code: 0 };
@@ -5689,7 +5762,7 @@ const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
-    signin: w(signWaits) && { id: w(signWaits).id, title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
+    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
@@ -8956,6 +9029,7 @@ function removeConn(id, keep, by) {
   // The task that was setting it up has nothing left to do: it stops, and goes to the archive (when
   // it removed the connection itself, once it has said so: the end of its turn).
   const t = c.setup && conns.task(c.setup.task);
+  if (EMAIL) EMAIL.gone(c);
   conns.remove(id);
   if (t && t.setup && t.connId === id && !t.archived && t.id !== by) deleteTask(t.id);
   dropSecret(c.secretId);
@@ -9047,6 +9121,8 @@ async function pageCommand(t, cmd, arg) {
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'welcome-start': return welcomeStart();
+    case 'email': return emailView();
+    case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
     // The AI's line: Try now, or Start again after a crash.
     case 'ai-try': return aiTry(String(a || 'claude'));
@@ -9269,7 +9345,7 @@ async function pageCommand(t, cmd, arg) {
         pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons }) => ({ title, detail, watching, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
+        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain }) => ({ title, detail, watching, plain: !!plain, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
         ai: aiView().find((v) => v.agent === aiKey(task)) || null });
@@ -9893,7 +9969,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (String(a.key).split('.')[0] === 'pylonWs') throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonWs', 'email', 'emailWas', 'emailHad'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
@@ -10323,7 +10399,7 @@ async function command(cmd, arg) {
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
     case 'ws-new': {
       const w = workspaces.add(String((arg || {}).name || ''));
-      bundle(w.id);
+      bundle(w.id); EMAIL.mail(w.id);
       connsWs({ ids: (arg || {}).conns, add: [w.id] });
       switchWs(w.id); sendPages('ws', null); return wsView();
     }
@@ -11127,7 +11203,9 @@ async function start() {
       ...workspaces.folders().flatMap((dir) => [{ dir }, { dir: path.join(dir, 'Projects') }]), // (a project: only for those on it)
       ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
   });
+  makeMail();
   pylon = makePylon({
+    email: Object.assign(EMAIL, { ask: emailCard, code: mailCode, signedUp }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     conns, vault, settings, approve, approveWhy, askUser, askShow, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),

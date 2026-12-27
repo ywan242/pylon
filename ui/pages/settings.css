@@ -27,6 +27,7 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .needs .group { box-shadow: var(--e-1), inset 0 0 0 1px var(--line-strong); }
 .needs .row > .ui-dot { margin: 0 3px; flex: none; }
 .ui-dot.new { background: var(--accent); }
+.gmark { display: grid; flex: none; } .gmark svg { width: 18px; height: 18px; display: block; }
 /* An AI: its mark, its name, its state in two words. */
 .aimark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; color: #fff; font: 600 10px/1 var(--font); }
 .row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
@@ -125,6 +126,6 @@ body.welcome { display: block; } body.welcome main { margin: 0 auto; padding: 0 
 .ob .ic { display: block; width: 44px; height: 44px; margin-bottom: 20px; }
 .ob h1 { margin: 0; font-size: var(--t-xl, 20px); line-height: 28px; font-weight: 600; }
 .ob .lead { margin: 2px 0 32px; color: var(--text-dim); }
-.ob .group + .ui-section-head { margin-top: 24px; }
+.ob .group + .note { margin-top: 8px; } .ob .group + .ui-section-head, .ob .note + .ui-section-head { margin-top: 24px; }
 .ob .go { margin-top: 32px; }
 .ob .go .ui-button { width: 100%; height: 36px; justify-content: center; }

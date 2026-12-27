@@ -38,6 +38,11 @@ const DEFAULTS = {
   searchSince1118: true,  // marks settings that already have Google as the default
   awakeSince1220: true,   // marks settings that already have Keep awake on by default
   keepAwake: true,        // this Mac stays awake while plugged in, so agents keep working (the screen still sleeps)
+  email: null,             // the user's email, signed in to once (src/email.js): { name, address, at }
+  emailConfirm: true,      // Pylon opens the emails that confirm a sign-up
+  emailMail: true,         // agents work with the mail (its Gmail connection)
+  emailWas: '',            // the one last signed out of: signing in again asks which
+  emailHad: null,          // its Gmail connection while the switch is off: { id, name, usedFor, address }
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
   unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)

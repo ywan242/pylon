@@ -344,6 +344,12 @@ class Connections extends EventEmitter {
     try { fs.renameSync(this.memoPath(id), this.memoPath(id).replace(/\.md$/, '.removed.md')); } catch (e) { /* none */ }
   }
 
+  // One removed earlier comes back: its memo, set aside then, is there again.
+  unearth(id) {
+    const p = this.memoPath(id);
+    if (!fs.existsSync(p)) try { fs.renameSync(p.replace(/\.md$/, '.removed.md'), p); } catch (e) { /* none */ }
+  }
+
   // State Pylon learns as it works: signed in or not, when last used, by which agents.
   setState(id, state) {
     const c = this.get(id);
