@@ -913,7 +913,7 @@ function optionSlip(argv) {
 }
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
+  const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
@@ -1126,6 +1126,22 @@ function makePylon(o) {
   const notSignedIn = (conn) => (userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
     : `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`);
+  // Who still wants what several commands wait for together. One the agent took back (or the user stopped) no longer does,
+  // nor do that task's earlier ones; one that only ran out of time still does: the user may be signing in.
+  function wanting() {
+    const on = new Set();
+    return {
+      join(ctx) {
+        const me = { task: ctx.task || '', cut: false };
+        on.add(me);
+        if (ctx.signal) ctx.signal.addEventListener('abort', () => {
+          me.cut = true;
+          if (calledOff && calledOff(me.task)) for (const x of [...on]) if (x === me || (x.cut && x.task === me.task)) on.delete(x);
+        });
+      },
+      none: () => !on.size,
+    };
+  }
   async function waitForSignIn(conn, tab, who, ctx, opened) {
     // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
     if (conn.manual) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
@@ -1133,7 +1149,10 @@ function makePylon(o) {
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
-    if (!w) {
+    if (w) w.want.join(ctx);
+    else {
+      const want = wanting();
+      want.join(ctx);
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
         showTab(tab, ctx.task || '');
@@ -1155,6 +1174,7 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
+          if (want.none()) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)
@@ -1174,6 +1194,7 @@ function makePylon(o) {
         } catch (e) { /* the memo is a help, not a must */ }
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
+      w.want = want;
       signInWaits.set(conn.id, w);
     }
     const ok = await w;
@@ -1201,7 +1222,10 @@ function makePylon(o) {
   async function waitManual(conn, tab, who, ctx) {
     if (ctx.onWait) ctx.onWait('manual');
     let w = manualWaits.get(conn.id);
-    if (!w) {
+    if (w) w.want.join(ctx);
+    else {
+      const want = wanting();
+      want.join(ctx);
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'You’re driving its tab' });
         showTab(tab, (ctx && ctx.task) || '');
@@ -1209,6 +1233,7 @@ function makePylon(o) {
         let ok = false, out = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(1500);
+          if (want.none()) break;
           if (!tab.manual) { ok = true; break; } // handed back
           const inNow = await signedIn(tab).catch(() => false);
           if (!inNow) { out = true; yes = 0; } else if (out && ++yes >= 2) { ok = true; freshSignIn.set(conn.id, Date.now()); tab.setManual(false); break; }
@@ -1216,6 +1241,7 @@ function makePylon(o) {
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         return ok;
       })().finally(() => manualWaits.delete(conn.id));
+      w.want = want;
       manualWaits.set(conn.id, w);
     }
     const ok = await w;
@@ -2076,7 +2102,9 @@ function makePylon(o) {
       if (ctx.onWait) ctx.onWait('sign-in');
       const until = Date.now() + waitMs();
       let ok = false;
-      while (Date.now() < until) { await sleep(2000); if (!card.open()) break; if (await sessionOpen(conn)) { ok = true; break; } }
+      const want = wanting();
+      want.join(ctx);
+      while (Date.now() < until) { await sleep(2000); if (want.none() || !card.open()) break; if (await sessionOpen(conn)) { ok = true; break; } }
       card.close(ok);
       if (ctx.onResume) ctx.onResume();
       if (!ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
