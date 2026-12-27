@@ -28,14 +28,20 @@ function feedOf(xml) {
     return { id: (/[?&]message_id=([0-9a-f]+)/i.exec(link) || [])[1] || '', at: Date.parse(of('issued')) || 0, title: of('title'), summary: of('summary'), name: by ? of('name', by) : '', from: by ? of('email', by).toLowerCase() : '' };
   }).filter((x) => x.id);
 }
-// Is it the service's? Sent from its own site; or, sent for it by another (a sign-in service), under
-// its name. Such a message's code may be used, but a link only when it goes to the service itself.
+// Companies that send mail for others: sign-in services and mail services. A name alone proves nothing
+// (a lookalike of a site would get the real one's code), so a message from any other site is 'other'.
+const SENDERS = new Set(('auth0.com clerk.dev clerk.com clerk.accounts.dev okta.com workos.com stytch.com descope.com frontegg.com kinde.com supabase.io supabase.co supabase.com firebaseapp.com cognito.com amazoncognito.com '
+  + 'verificationemail.com amazonses.com sendgrid.net sendgrid.com mailgun.org mailgun.net mandrillapp.com mailchimp.com mailchimpapp.net postmarkapp.com mtasv.net mailjet.com sparkpostmail.com resend.dev resend.com sendinblue.com brevo.com customeriomail.com intercom-mail.com hubspotemail.net').split(' ').map((d) => C.siteOf(d)));
+// Where a mail service counts clicks: a button's link goes there first, then on to the service.
+const TRACKERS = new Set(['sendgrid.net', 'awstrack.me', 'mandrillapp.com', 'list-manage.com', 'mailgun.org', 'mailgun.net', 'pstmrk.it', 'mjt.lu', 'sparkpostmail.com', 'sendibm1.com', 'sendibt2.com', 'customeriomail.com', 'intercom-clicks.com', 'hubspotlinks.com', 'resend-clicks.com', 'exct.net']);
+// Is it the service's? 'site': sent from its own site. 'name': under its name by a company that sends
+// for others. 'other': under its name, from anywhere else (not opened). '': not the service's.
 const wordsOf = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 function isFrom(msg, service) {
   const site = C.siteOf(msg.from.split('@')[1] || '');
   if (site && service.sites.includes(site)) return 'site';
   const said = ` ${wordsOf(msg.name)} `;
-  return service.names.some((n) => said.includes(` ${n} `)) ? 'name' : '';
+  return !service.names.some((n) => said.includes(` ${n} `)) ? '' : SENDERS.has(site) ? 'name' : 'other';
 }
 // The service a connection is for: its sites, and what it calls itself (parcelane.com: "parcelane").
 function serviceOf(conn) {
@@ -44,19 +50,31 @@ function serviceOf(conn) {
   return { sites, names };
 }
 const YES = /\b(confirm|verif|activat|validat|complete|finish|sign ?in|log ?in|get started|set ?up|continue|accept|magic|yes)/i;
-const NO = /unsubscribe|privacy|terms|help|support|preferences|settings|twitter|facebook|linkedin|instagram|view (it )?in (your )?browser|wasn.t (you|me)|not (you|me)|didn.t/i;
+const NO = /unsubscribe|privacy|terms|help|support|preferences|settings|twitter|facebook|linkedin|instagram|view (it )?in (your )?browser|wasn.t (you|me)|not (you|me)|didn.t|delete|cancel|deactivat|reset|remove|revoke|report|change (your )?password|secure (your|my) account/i;
+const UNDO = /unsubscribe|delete|cancel|deactivat|reset|remove|revoke/i; // the same, in a link's path
 // What confirms the sign-up in a message: { code } and { link }, whichever it has.
 function confirmOf(msg, service) {
   const text = `${msg.title || ''}\n${msg.text || ''}`, out = {};
   // The code: beside the word for one, else alone on its line. Not a year, a price or a phone number.
   const CODE = String.raw`(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]*\d)[A-Z0-9]{3,5}-?[A-Z0-9]{3,5})`;
-  for (const re of [new RegExp(String.raw`\b(?:code|pin|otp|passcode)\b[^\n\dA-Z]{0,40}\n{0,3}\s*${CODE}(?![\w-]|\.\w)`), new RegExp(String.raw`(?<![\w$€£#.+-])${CODE}\s+(?:is|as)\b[^\n]{0,40}\b(?:code|pin|otp|passcode)`, 'i'), /\bcode\b/i.test(text) ? new RegExp(String.raw`^\s*${CODE}\s*$`, 'm') : null]) {
-    const m = re && re.exec(text.replace(/\bCODE\b/g, 'code').replace(/\bCode\b/g, 'code'));
+  // ("G-482913": the letters in front are the sender's, the box wants the digits.)
+  const AT = String.raw`(?:[A-Z]{1,2}-)?${CODE}`, body = text.replace(/\bCODE\b/g, 'code').replace(/\bCode\b/g, 'code');
+  // A shop's code ("SAVE20 for 20% off") isn't one: said in its sentence, or near one with letters.
+  const DEAL = /promo|coupon|discount|voucher|referral|gift|% ?off|\$ ?\d+ off|checkout|first order/i;
+  const deal = (m) => {
+    const a = m.index, z = a + m[0].length, near = /[A-Z]/.test(m[1]) ? body.slice(Math.max(0, a - 120), z + 120)
+      : body.slice(0, a).split(/[.!?]\s|\n/).pop() + m[0] + body.slice(z).split(/[.!?](?:\s|$)|\n/)[0];
+    return DEAL.test(near);
+  };
+  for (const re of [new RegExp(String.raw`\b(?:code|pin|otp|passcode)\b[^\n\dA-Z]{0,40}\n{0,3}\s*${AT}(?![\w-]|\.\w)`, 'g'), new RegExp(String.raw`(?<![\w$€£#.+-])${AT}\s+(?:is|as)\b[^\n]{0,40}\b(?:code|pin|otp|passcode)`, 'gi'), /\bcode\b/i.test(text) ? new RegExp(String.raw`^\s*${AT}\s*$`, 'gm') : null]) {
+    const m = re && [...body.matchAll(re)].find((x) => !deal(x));
     if (m) { out.code = m[1].replace(/[\s-]/g, ''); break; }
   }
   const from = C.siteOf((msg.from || '').split('@')[1] || '');
-  const ours = (u) => { const s = C.siteOf(hostOf(u)); return !!s && (service.sites.includes(s) || (msg.is === 'site' && s === from)); };
-  const l = (msg.links || []).filter((x) => /^https?:/i.test(x.href) && !NO.test(x.text) && ours(x.href));
+  // To the service, to who sent it for the service, or there by way of a mail service's click counter.
+  const ours = (u) => { const s = C.siteOf(hostOf(u)); return !!s && (service.sites.includes(s) || (msg.is === 'site' && s === from) || TRACKERS.has(s) || (msg.is === 'name' && SENDERS.has(s))); };
+  const path = (u) => { try { return new URL(u).pathname; } catch (e) { return ''; } };
+  const l = (msg.is === 'site' || msg.is === 'name' ? msg.links || [] : []).filter((x) => /^https?:/i.test(x.href) && !NO.test(x.text) && !UNDO.test(path(x.href)) && ours(x.href));
   const at = l.find((x) => YES.test(x.text)) || l.find((x) => /verif|confirm|activat|validat|magic|token=/i.test(x.href));
   if (at) out.link = at.href;
   return out.code || out.link ? out : null;
@@ -69,6 +87,27 @@ function makeEmail(o) {
   const { settings, conns } = o, CHROME = o.chrome || C;
   let state = null; // the sign-in under way: { at: 'looking' | 'waiting' | 'pick' | 'failed' | 'blocked', … }
   let turn = 0, browser = null;
+  /* Google's sign-in here, as cookies: brought over only for the time of asking, until an account is
+     chosen. Stopped before that, what there was goes back. One change at a time, in order. */
+  const isGoogle = (d) => { const s = C.siteOf(String(d || '').replace(/^\./, '')); return /^(google|youtube|gmail|googleusercontent|blogger)\.com$/.test(s) || /^google\.[a-z.]+$/.test(s); };
+  let line = Promise.resolve(), before = null; // before: Google's cookies as they were
+  const alone = (fn) => { const p = line.then(fn); line = p.catch(() => {}); return p; };
+  const cookies = async () => (await o.session().cookies.get({})).filter((c) => isGoogle(c.domain));
+  const addr = (c) => `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path || '/'}`;
+  async function clear() { for (const c of await cookies()) await o.session().cookies.remove(addr(c), c.name).catch(() => {}); }
+  const bring = (on) => alone(async () => {
+    if (!on()) return { copied: 0 };
+    if (!before) before = await cookies();
+    return CHROME.copy(browser, 'google.com', o.session());
+  });
+  const putBack = () => { for (const w of pages) if (!w.isDestroyed()) w.destroy(); return alone(async () => {
+    const was = before;
+    before = null;
+    if (!was) return;
+    await clear();
+    for (const c of was) await o.session().cookies.set(Object.assign({ url: addr(c), name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite }, c.hostOnly ? {} : { domain: c.domain }, c.expirationDate ? { expirationDate: c.expirationDate } : {})).catch(() => {});
+  }); };
+  const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
   const put = (s) => { state = s; o.changed(); };
   const view = () => ({ me: me(), state, browser: browser ? browser.name : '', confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
@@ -76,16 +115,18 @@ function makeEmail(o) {
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
     const w = o.window();
+    pages.add(w);
     try {
       w.webContents.loadURL(url).catch(() => {});
       for (const until = Date.now() + ms; Date.now() < until && !w.isDestroyed();) {
         await sleep(400);
+        if (w.isDestroyed()) return null;
         const r = await Promise.race([w.webContents.executeJavaScriptInIsolatedWorld(1717, [{ code: js }]).catch(() => null), sleep(4000).then(() => null)]);
         if (r) return r;
         if (stop && !w.webContents.isLoading() && stop(w.webContents.getURL())) return null;
       }
       return null;
-    } finally { if (!w.isDestroyed()) w.destroy(); }
+    } finally { pages.delete(w); if (!w.isDestroyed()) w.destroy(); }
   }
   // Who is signed in to Google here: every account, the first first.
   async function accounts() {
@@ -101,6 +142,7 @@ function makeEmail(o) {
   }
   function finish(a) {
     turn++;
+    alone(() => { before = null; }); // chosen: this sign-in stays
     settings.set('email', { name: a.name, address: a.address, at: Date.now() });
     settings.set('emailWas', '');
     mail();
@@ -124,7 +166,7 @@ function makeEmail(o) {
       if (!on()) return;
       browser = await CHROME.pick(true);
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
-      const over = async () => { const st = await CHROME.copy(browser, 'google.com', o.session()); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
+      const over = async () => { const st = await bring(on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
       let last = await CHROME.mark(browser, 'google.com');
       if (!other && last && await over()) return;
       if (!on()) return;
@@ -140,21 +182,27 @@ function makeEmail(o) {
         await sleep(1500);
         if (on() && await over()) return;
       }
-      if (on()) put(null);
-    } catch (e) { if (on()) put(e.blocked ? { at: 'blocked' } : { at: 'failed', message: e.message }); }
+      if (on()) { putBack(); put(null); }
+    } catch (e) { if (on()) putBack(); if (on()) put(e.blocked ? { at: 'blocked' } : { at: 'failed', message: e.message }); }
   }
   const openIn = (other) => CHROME.open(browser, `${G.signin}/${other ? 'AddSession' : 'ServiceLogin'}?continue=${encodeURIComponent(G.account + '/')}`);
   // Google ended the sign-in here: brought over again from the browser, with nothing for the user to do. → worked or not.
-  async function renew() {
-    const has = async () => !!me() && (await accounts()).some((x) => x.address === me().address);
+  let renewing = null;
+  const renew = () => renewing || (renewing = bringAgain().finally(() => { renewing = null; }));
+  async function bringAgain() {
+    const mine = turn, on = () => mine === turn && !!me();
+    const has = async () => on() && (await accounts()).some((x) => me() && x.address === me().address) && on();
     try {
       if (await has()) return true;
-      const b = await CHROME.pick(true);
-      return !!b && !!(await CHROME.copy(b, 'google.com', o.session())).copied && await has();
-    } catch (e) { return false; }
+      browser = await CHROME.pick(true);
+      if (!browser || !on() || !(await bring(on)).copied) return false;
+      if (await has()) { await alone(() => { if (on()) before = null; }); return true; }
+    } catch (e) { /* as not signed in */ }
+    if (on()) await putBack();
+    return false;
   }
   function choose(address) { const a = state && state.at === 'pick' && state.accounts.find((x) => x.address === address); if (a) finish(a); }
-  function cancel() { turn++; if (state) put(null); }
+  function cancel() { turn++; putBack(); if (state) put(null); }
   // Signed out: Pylon forgets who it was, and Google's sign-in here goes (the browser's own stays).
   async function signOut() {
     turn++;
@@ -163,44 +211,53 @@ function makeEmail(o) {
     unmail(was);
     settings.set('email', null);
     put(null);
-    const ses = o.session();
-    for (const c of await ses.cookies.get({})) {
-      const d = c.domain.replace(/^\./, '');
-      if (CHROME.siteOf(d) !== 'google.com') continue;
-      await ses.cookies.remove(`http${c.secure ? 's' : ''}://${d}${c.path || '/'}`, c.name).catch(() => {});
-    }
+    for (const w of pages) if (!w.isDestroyed()) w.destroy();
+    await alone(async () => { before = null; await clear(); });
   }
 
   // Agents can work with the mail: its Gmail connection, in every workspace. Off, it goes from
   // Connections; what was learned about it (its memo) is kept for when it's on again.
-  const gmail = () => conns.list().find((c) => c.kind === 'web' && !c.partition && (c.hosts || []).includes(hostOf(G.mail)));
-  // ws: only that workspace, a new one.
+  // It's the one Pylon made (emailConn); a Gmail connection of the user's own is never touched, and a
+  // workspace that has one of those, in the same sign-ins, gets no second.
+  const isMail = (u) => { const h = hostOf(u); return (!!h && new URL(u).host === new URL(G.mail).host) || /^(www\.)?gmail\.com$|^(inbox|mail)\.google\.com$/.test(h); };
+  const gmail = () => conns.get(settings.get('emailConn')) || null;
+  const own = () => conns.list().filter((c) => c.kind === 'web' && !c.partition && c.id !== settings.get('emailConn') && isMail(c.url));
+  // ws: only that workspace, a new one. (One the user took it out of stays without.)
   function mail(ws) {
     const a = me();
     if (!a) return;
     if (!settings.get('emailMail')) return unmail(a);
+    const has = new Set(own().flatMap((x) => (x.ws && x.ws.length ? x.ws : ['personal']))), free = o.wsIds().filter((w) => !has.has(w));
     let c = gmail();
-    if (ws) { if (c && !(c.ws || []).includes(ws)) { c.ws = (c.ws || []).concat(ws); conns.save(); } return; }
+    if (!c && !free.length) return;
+    const url = `${G.mail}/mail/u/${encodeURIComponent(a.address)}/`;
     if (!c) {
       const had = settings.get('emailHad'), same = had && had.address === a.address && !conns.get(had.id);
       if (same) conns.unearth(had.id);
-      c = conns.add({ kind: 'web', id: same ? had.id : 'gmail', name: same ? had.name : 'Gmail', url: `${G.mail}/mail/u/${encodeURIComponent(a.address)}/`, usedFor: same && had.usedFor ? had.usedFor : `The user's mail (${a.address})` });
+      c = conns.add({ kind: 'web', shared: true, id: same ? had.id : 'gmail', name: same ? had.name : 'Gmail', url, usedFor: same && had.usedFor ? had.usedFor : `The user's mail (${a.address})` });
+      settings.set('emailConn', c.id);
       if (o.icon) o.icon(c);
-    }
-    c.ws = o.wsIds();
+      c.ws = free;
+    } else if (ws && free.includes(ws) && !(c.ws || []).includes(ws)) c.ws = (c.ws || []).concat(ws);
+    if (c.url !== url) conns.update(c.id, { url, home: '', usedFor: `The user's mail (${a.address})` }); // another account chosen
     conns.setState(c.id, { state: 'ok', note: 'Signed in' });
     conns.save();
   }
+  // Agents kept out of the mail here: the switch is off, or no account is chosen yet. A Gmail
+  // connection of the user's own stays theirs to use.
+  const barred = () => (me() ? !settings.get('emailMail') : !!state);
+  const shut = (conn, url) => isMail(url) && barred() && !(conn && conn.id !== settings.get('emailConn') && isMail(conn.url));
   function unmail(a) {
     const c = gmail();
     if (!c) return;
     settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: a ? a.address : '' });
     taking = true;
     try { o.remove(c.id); } finally { taking = false; }
+    settings.set('emailConn', '');
   }
   let taking = false;
   // The user removed it in Connections: the same as switching it off.
-  function gone(c) { const g = gmail(); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailMail', false); } }
+  function gone(c) { const g = gmail(); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailConn', ''); settings.set('emailMail', false); } }
 
   /* Confirming a sign-up: only the service's own new message is opened. */
   const began = new Map(), used = new Set(); // connection id → when its sign-up began; messages already used
@@ -221,20 +278,23 @@ function makeEmail(o) {
   // The newest message from the service since its sign-up began, and what's in it to confirm with.
   async function find(conn, ms) {
     const since = (began.get(conn.id) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
-    let odd = ''; // a message that had nothing to confirm with
+    let odd = '', other = ''; // a message with nothing to confirm with; one under its name from another site
     for (const until = Date.now() + ms; ;) {
-      const l = (await feed()).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used.has(x.id)).sort((a, b) => b.at - a.at);
+      const all = (await feed()).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used.has(x.id)).sort((a, b) => b.at - a.at);
+      const l = all.filter((x) => x.is !== 'other'), o1 = all.find((x) => x.is === 'other');
+      if (o1) other = C.siteOf(o1.from.split('@')[1] || '');
       for (const x of l) {
         const c = confirmOf(Object.assign({}, x, await openMessage(x.id) || { text: x.summary }), service);
         used.add(x.id);
         if (c) return Object.assign(c, { id: x.id });
         odd = x.title;
       }
-      if (Date.now() >= until) return odd ? { odd } : null;
+      if (Date.now() >= until) return odd ? { odd } : other ? { other } : null;
       await sleep(4000);
     }
   }
-  return { view, me, start, renew, choose, cancel, signOut, mail, gone, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => browser && openIn(!!settings.get('emailWas')), gmail };
+  const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
+  return { shut, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, mail, gone, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => browser && openIn(!!settings.get('emailWas')), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

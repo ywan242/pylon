@@ -3286,9 +3286,12 @@ function onSignInDone(id, r) {
 // (A website's tab is always this Mac's, whichever screen needs it.)
 const ensureWebTab = (conn) => SCR.here.run(() => webTabOf(conn));
 async function webTabOf(conn) {
+  // A tab showing the user's mail, while that's closed to agents, isn't one to work in.
+  const shut = (x) => !!EMAIL && EMAIL.shut(conn, x.url || '');
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
-  if (t) return t;
-  t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
+  if (t && !shut(t)) return t;
+  if (t) letGo(t);
+  t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && !shut(x) && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
   if (!t) {
     t = tabs.open(conn.home || conn.url, { activate: !tabs.active, src: conn.id });
     await new Promise((r) => setTimeout(r, 200));
@@ -3296,14 +3299,17 @@ async function webTabOf(conn) {
   }
   t.conn = conn.id;
   t.agentTab = true;
+  t.letGo = false;
   pushState();
   return t;
 }
+// The user's from now on: agents work in another.
+function letGo(t) { t.conn = ''; t.src = ''; t.agentTab = false; t.letGo = true; pushState(); }
 // A click in a connection's tab opened another (a link to a new tab, a window.open): the agent's
 // commands go on in that one, or it would carry on in the old page not knowing (Shopify's Create
 // store ran a whole sign-up in a tab no one was watching). When it closes, back to the first.
 function followTab(conn, tab, since) {
-  const n = tabs.all().find((x) => x.opener === tab && !x.wc.isDestroyed() && (x.born || 0) >= since);
+  const n = tabs.all().find((x) => x.opener === tab && !x.letGo && !x.wc.isDestroyed() && (x.born || 0) >= since);
   if (!n) return null;
   tab.agentTab = false;
   n.conn = conn.id;
@@ -3368,7 +3374,17 @@ function makeMail() {
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       return w;
     },
-    ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async () => ({ copied: 1 }), open: async () => {} } } : {}),
+    ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async (b, site, ses) => { await ses.cookies.set({ url: 'https://accounts.google.com', domain: '.google.com', name: 'SID', value: 'pretend', secure: true }); return { copied: 1 }; }, open: async () => {} } } : {}),
+  });
+  // The mail closed to agents (the switch is off): what their tabs ask of it goes nowhere, whichever
+  // way they came (an address, a link, a script). The user going there in such a tab takes it over;
+  // their own tabs, and Pylon's windows for confirming, go on as ever.
+  session.fromPartition(PARTITION).webRequest.onBeforeRequest({ urls: [...new Set(['https://mail.google.com/*', 'https://inbox.google.com/*', 'https://gmail.com/*', 'https://www.gmail.com/*', new URL(EMAIL.mailUrl).origin + '/*'])] }, (d, cb) => {
+    const t = d.webContentsId && allTabs().find((x) => !x.wc.isDestroyed() && x.wc.id === d.webContentsId);
+    const by = t && !t.letGo && (t.agentTab ? t : t.opener && t.opener.agentTab ? t.opener : null);
+    if (!by || !EMAIL.shut(conns.get(by.conn), d.url)) return cb({});
+    if (d.resourceType === 'mainFrame' && (t.mgr.active === t || paneNow() === t) && Date.now() - Math.max(t.touched || 0, by.touched || 0) > 10000) { letGo(t); return cb({}); }
+    cb({ cancel: true });
   });
 }
 const emailView = () => Object.assign(EMAIL.view(), { privacy: privacyName() });
@@ -3385,14 +3401,15 @@ function emailCard(name, taskId, again, signal) {
   const had = mailCards.get(taskId);
   if (had) return had.wait;
   const key = { name }, before = EMAIL.me() && EMAIL.me().at;
-  let id = '', done;
+  let id = '', done, left = false; // left: its command has gone (a time limit), so what the user did is told to the agent
   const wait = new Promise((r) => { done = r; });
-  const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r); };
+  const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r);
+    if (left && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? 'Signed in to my email' : `I’ll sign up to ${name} myself`, `[${r === 'in' ? 'The user signed in to their email' : `The user signs up to ${name} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : 'say what you need the account for and where to sign up, and go on with what doesn’t need it'}.]`); };
   const show = () => {
     const v = emailView(), s = v.state, b = v.browser;
     if (v.me && v.me.at !== before) return end('in');
     const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
-    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
+    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. This brings over every Google account in that browser, and agents can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
       : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
       : s.at === 'waiting' ? [`Finish signing in to Google in ${b}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
       : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
@@ -3415,7 +3432,7 @@ function emailCard(name, taskId, again, signal) {
   const timer = setTimeout(() => end('later'), approvalWait());
   const me = { show, wait };
   mailCards.set(taskId, me);
-  if (signal) signal.addEventListener('abort', () => { if (calledOff(taskId)) end('no'); });
+  if (signal) signal.addEventListener('abort', () => { left = true; if (calledOff(taskId)) end('no'); });
   show();
   return wait;
 }
@@ -9969,7 +9986,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (['pylonWs', 'email', 'emailWas', 'emailHad'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonWs', 'email', 'emailWas', 'emailHad', 'emailConn'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
@@ -11256,7 +11273,8 @@ async function start() {
     seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
-      const c = conns.add(spec);
+      // Gmail added by an agent has a sign-in of its own: the one in Settings › Email has its switch there.
+      const c = conns.add(spec.kind === 'web' && EMAIL.isMail(spec.url) ? Object.assign({}, spec, { own: true }) : spec);
       pushState();
       if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
       if (c.kind !== 'ssh') connCheck(c).catch(() => {});

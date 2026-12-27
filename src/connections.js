@@ -296,7 +296,8 @@ class Connections extends EventEmitter {
       if (!hostOf(url)) throw new Error('Give the website’s address, like admin.example.com.');
       // A site that has a connection already: this one is another account, with a cookie store of
       // its own, so signing in here leaves the other signed in as it was.
-      const twin = this.forUrl(url);
+      // (shared: Pylon's own, in the shared store all the same; own: always in a store of its own.)
+      const twin = !spec.shared && (spec.own || this.forUrl(url));
       c.url = url;
       c.hosts = [hostOf(url)];
       if (twin) c.partition = 'persist:conn-' + id;

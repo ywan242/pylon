@@ -42,6 +42,7 @@ const DEFAULTS = {
   emailConfirm: true,      // Pylon opens the emails that confirm a sign-up
   emailMail: true,         // agents work with the mail (its Gmail connection)
   emailWas: '',            // the one last signed out of: signing in again asks which
+  emailConn: '',           // the Gmail connection Pylon made for it (its id)
   emailHad: null,          // its Gmail connection while the switch is off: { id, name, usedFor, address }
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)

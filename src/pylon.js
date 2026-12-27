@@ -1765,6 +1765,7 @@ function makePylon(o) {
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       detail = args.url;
+      if (mailShut(conn, args.url)) return { out: MAIL_SHUT, code: 2 };
       if (flags.includes('--leave')) args.leave = true;
     } else if (['back', 'forward', 'reload'].includes(action)) { args.url = action; if (flags.includes('--leave')) args.leave = true; }
     else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
@@ -2424,6 +2425,7 @@ function makePylon(o) {
     let url;
     try { url = /^\/https?:\/\//.test(p) ? new URL(p.slice(1)).toString() : new URL(p, new URL(conn.url).origin).toString(); } catch (e) { return ans(400, { error: `Not an address: ${p}` }); }
     if (!sameSite(url, conn.url)) return ans(403, { error: `${url} isn't on ${conn.name}'s site.` });
+    if (mailShut(conn, url)) return ans(403, { error: MAIL_SHUT });
     // Once a run: the tab on the site (calls go out from its page), and signed in.
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
@@ -4778,14 +4780,16 @@ function makePylon(o) {
     const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
     return { out: `${kept.out}\n${added.out}`, code: added.code };
   }
+  const mailShut = (conn, url) => !conn.partition && !!o.email && o.email.shut(conn, url);
+  const MAIL_SHUT = 'The user keeps their mail closed to agents (Settings › Email). Codes and links that confirm a sign-up: pyl email confirm <conn>.';
   // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
   async function emailCmd(argv, who, ctx) {
     const E = o.email, [what, name] = argv, me = () => E.me();
     const as = () => `Name: ${me().name || '(none on the Google account: ask with pyl ask)'}\nEmail: ${me().address}`;
     if (!what) {
       if (!me()) return { out: 'The user has no email here yet. pyl email signup <conn> asks them to sign in, once.', code: 0 };
-      const v = E.view(), g = E.gmail();
-      return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : 'not for agents'}`, code: 0 };
+      const v = E.view(), g = [E.gmail()].find((c) => c && usable(c, ctx)), mine = E.own().filter((c) => usable(c, ctx));
+      return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : mine.length ? `through the user's own connection ${mine.map((c) => c.id).join(', ')}, which may show another address` : v.mail ? 'no connection in this workspace' : 'not for agents'}`, code: 0 };
     }
     if (!['signup', 'confirm', 'done'].includes(what) || argv.length > 2) return { out: AREA_HELP.email, code: 64 };
     const conn = name && conns.find(name);
@@ -4814,7 +4818,8 @@ function makePylon(o) {
       const no = await E.renew() ? null : await signIn(true); if (no) return no;
       got = await E.find(conn, 90000);
     }
-    const g = E.gmail();
+    const g = [E.gmail(), ...E.own()].find((c) => c && usable(c, ctx));
+    if (got && got.other) return { out: `A message under ${conn.name}'s name came from ${got.other}, not from ${conn.name}'s site or a mail service Pylon knows, so it wasn't opened: it may be meant for another site.${g && (E.view().mail || g !== E.gmail()) ? ` See for yourself whether it belongs to this sign-up: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
     if (!got) return { out: `No new message from ${conn.name} to confirm with, after 90 seconds. Check on the page that it was sent (and to ${me().address}), then run this again.${g && E.view().mail && usable(g, ctx) ? ` Or look in the mail yourself, spam too: pyl web ${g.id}.` : ''}`, code: 1 };
     if (got.odd) return { out: `${conn.name} wrote (“${got.odd}”), but Pylon found no code or link in it.${g && E.view().mail && usable(g, ctx) ? ` Read it yourself: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
     const tab = await ensureWebTab(conn);
@@ -4825,7 +4830,8 @@ function makePylon(o) {
     if (!got.link) { E.unuse(got.id); return { out: `${conn.name}'s email has a code, but the page has no box for one. Go to the page that asks for it, then run this again.`, code: 4 }; }
     await tab.wc.loadURL(got.link).catch(() => {});
     await tab.waitLoad(15000).catch(() => {});
-    return { out: `Opened the link in ${conn.name}'s email. The tab is now at ${bare(tab.wc.getURL())}: read it to see that it's confirmed.`, code: 0 };
+    const at = tab.wc.getURL();
+    return { out: `Opened the link in ${conn.name}'s email. The tab is now at ${bare(at)}${E.theirs(conn, at) ? '' : `, which isn't ${conn.name}'s own site: see that it's the right place before you type anything there`}: read it to see that it's confirmed.`, code: 0 };
   }
   // A sign-up form's password: made here, typed into its boxes and kept, never shown. The same one when
   // the form is filled in again.
