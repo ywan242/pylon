@@ -38,7 +38,7 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
       req.setTimeout(0); res.setTimeout(0);
       const chunks = [];
       let n = 0;
-      for await (const c of req) { n += c.length; if (n > 50e6) return reply(413, { error: 'Too large' }); chunks.push(c); }
+      for await (const c of req) { n += c.length; if (n > 1e9) return reply(413, { error: 'Over 1 GB: too large for one call through Pylon' }); chunks.push(c); } // (a release's package, a video)
       const gone = new AbortController();
       res.on('close', () => { if (!res.writableEnded) gone.abort(); }); // its script was stopped
       let r;
