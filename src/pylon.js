@@ -4528,7 +4528,8 @@ function makePylon(o) {
       if (!list.includes(c)) list.push(c);
     }
     const where = (c) => `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`}`;
-    const ask = list.filter((c) => !ownSlip(c, ctx.task)), one = ask.length === 1;
+    const slips = new Set(list.filter((c) => ownSlip(c, ctx.task)).map((c) => c.id)); // (told now: removing one can change the next)
+    const ask = list.filter((c) => !slips.has(c.id)), one = ask.length === 1;
     if (ask.length) {
       if (ctx.onWait) ctx.onWait('approval');
       const r = await approveWhy({ kind: 'remove', who, host: '', conn: ask[0].id, ask: one ? `Remove ${ask[0].name}?` : `Remove these ${ask.length} connections?`, what: one ? where(ask[0]) : ask.map((c) => `${c.name} · ${where(c)}`).join('\n'), yes: 'Remove', no: one ? 'Keep it' : 'Keep them', ms: waitMs(), task: ctx.task });
@@ -4539,7 +4540,7 @@ function makePylon(o) {
     const out = [];
     let code = 0;
     for (const c of list) {
-      if (removeConn && removeConn(c.id, ctx.task || '')) { addedIn.delete(c.id); out.push(`Removed ${c.id} (${c.name}). Its memo was set aside.`); } else { code = 1; out.push(`Couldn't remove ${c.id}.`); }
+      if (removeConn && removeConn(c.id, ctx.task || '', slips.has(c.id))) { addedIn.delete(c.id); out.push(`Removed ${c.id} (${c.name}). Its memo was set aside.`); } else { code = 1; out.push(`Couldn't remove ${c.id}.`); }
     }
     return { out: out.join('\n'), code };
   }
@@ -4950,7 +4951,9 @@ function makePylon(o) {
     return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
   }
 
-  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  // A connection that's gone: one added again by its name starts afresh.
+  const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
+  return { forget, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

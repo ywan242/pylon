@@ -63,4 +63,7 @@ function run(a) { const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListC
   return JSON.stringify({ front: f.isNil() ? 0 : f.processIdentifier, seen: l.length > 0, windows: l.filter((w) => w.kCGWindowOwnerPID === Number(a[0]) && w.kCGWindowLayer === 0 && w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 200 && w.kCGWindowBounds.Height > 200).length }); }`;
 const look = (pid) => new Promise((resolve) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', ASK, String(pid)], { timeout: 5000 }, (err, out) => { try { resolve(JSON.parse(out)); } catch (e) { resolve({ front: 0, seen: false, windows: 0 }); } }));
 
-module.exports = { card, look };
+// That app in front, as it is: nothing in it loads again. → whether it came.
+const toFront = (pid) => new Promise((resolve) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); function run(a) { const p = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(a[0])); return !p.isNil() && p.activateWithOptions(3) ? 'yes' : 'no'; }`, String(pid)], { timeout: 5000 }, (err, out) => resolve(!err && /yes/.test(out))));
+
+module.exports = { card, look, toFront };

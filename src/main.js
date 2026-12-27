@@ -3605,15 +3605,27 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     const mine = chrome = { state: 'checking' }; clicked = true; again();
     try {
       const closed = await CHROME.settle(browser);
-      let ok = false;
+      let ok = false, code = false;
       // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
       for (let i = 0; !ok && open && chrome === mine && i < (browser.fresh ? 1 : 12); i++) {
         if (i) await sleep(2500);
         await bringOver('the user said signed in');
-        ok = !tab.wc.isDestroyed() && await pylon.signedIn(tab);
+        // In as the wait sees it (pylon.js): twice, and not at a page that asks for a one-time code.
+        for (let k = 0, yes = 0; k < 4 && open && !ok && !tab.wc.isDestroyed(); k++) {
+          if (k) await sleep(700);
+          if (await PP.asksCode(tab).catch(() => null)) { code = true; break; }
+          yes = await pylon.signedIn(tab) ? yes + 1 : 0;
+          ok = yes >= 2;
+          if (!yes && k >= 1) break;
+        }
+        if (code) break;
       }
-      T('said in', { how: how || 'click', closed, ok });
-      if (!open || ok || chrome !== mine) return; // the wait sees it, and ends this
+      T('said in', { how: how || 'click', closed, ok, code });
+      // The page that wants the code came over too: finished in Pylon, where it's open.
+      if (code && open) { chrome = { state: 'code' }; again(); back(); showTab(tab, taskId); return; }
+      // The wait sees it too, and ends this. If it doesn't (in for a moment only), they aren't in.
+      for (let i = 0; ok && open && chrome === mine && i < 20; i++) await sleep(500);
+      if (!open || chrome !== mine) return;
       clicked = false;
       if (how === 'closed') { chrome = { state: 'closed' }; again(); back(); return; }
       const had = await CHROME.mark(browser, site());
@@ -3661,12 +3673,12 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       const s = chrome.state, b = browser.name, stop = { id: 'stop', label: 'Stop' };
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
-        detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
+        title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'code' ? `One more step to sign in to ${called}` : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
+        detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'code' ? 'Enter the code on the page open here. Pylon goes on once you’re in.' : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
           : browser.fresh ? 'Pylon goes on once you’re in.' : `Pylon goes on once you’re in. If macOS asks about ${b}’s sign-ins, choose Always Allow.`,
         watching: '',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, stop] : s === 'checking' ? [] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
+        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, stop] : s === 'checking' ? [] : s === 'code' ? [Object.assign({ primary: true }, stop)] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: `Show ${b}` }, stop],
       }, onChoice);
       float();
@@ -3693,7 +3705,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice === 'refresh') return; // replaced by a newer card
       const item = saved();
       if (choice === 'chrome' && open) { withChrome(); return; }
-      if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
+      if (choice === 'chrome-open' && open) { const pid = CHROME.pidOf(browser); (pid ? CHROMECARD.toFront(pid) : Promise.resolve(false)).then((ok) => ok || CHROME.open(browser, startUrl())).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { saidIn('click'); return; }
       if (taskId) signWaits.drop(taskId, mine);
@@ -9161,22 +9173,26 @@ async function connGo(id) {
 // starts from nothing. Not while another connection is on the same site; nor Google's, which is the sign-in
 // to other sites (and the user's email) too.
 function signOutOf(c) {
-  const site = SV.siteOf(c.url), ses = session.fromPartition(PARTITION);
-  if (!site || site === 'google.com' || conns.list().some((x) => x.id !== c.id && x.kind === 'web' && !x.partition && SV.siteOf(x.url) === site)) return;
+  const at = (u) => SV.siteOf(u) || hostOf(u); // (an address by number has no site: itself)
+  const site = at(c.url), ses = session.fromPartition(PARTITION);
+  if (!site || site === 'google.com' || conns.list().some((x) => x.id !== c.id && x.kind === 'web' && !x.partition && at(x.url) === site)) return;
   ses.cookies.get({}).then(async (all) => {
-    const hosts = new Set([hostOf(c.url), site, 'www.' + site].concat((c.hosts || []).filter((h) => SV.siteOf('https://' + h) === site)));
+    const hosts = new Set([hostOf(c.url), site, 'www.' + site].concat((c.hosts || []).filter((h) => at('https://' + h) === site)));
     for (const k of all) {
       const h = String(k.domain || '').replace(/^\./, '');
-      if (SV.siteOf('https://' + h) !== site) continue;
+      if (at('https://' + h) !== site) continue;
       hosts.add(h);
       await ses.cookies.remove(`http${k.secure ? 's' : ''}://${h}${k.path || '/'}`, k.name).catch(() => {});
     }
-    for (const h of hosts) if (h) await ses.clearStorageData({ origin: 'https://' + h }).catch(() => {});
+    const origins = new Set([...hosts].filter(Boolean).map((h) => 'https://' + h));
+    try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
+    for (const o of origins) await ses.clearStorageData({ origin: o }).catch(() => {});
   }).catch((e) => console.error('Signing out of', site, e.message));
 }
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
 // or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
-function removeConn(id, keep, by) {
+// slip: an agent takes back what it only just added: the user's own sign-in to the site stays.
+function removeConn(id, keep, by, slip) {
   const c = conns.get(id);
   if (!c || isEssential(c)) return false;
   if (c.kind === 'ssh') { endSsh(c); terms.delete(id); }
@@ -9188,7 +9204,8 @@ function removeConn(id, keep, by) {
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
-  else if (c.kind === 'web') signOutOf(c);
+  else if (c.kind === 'web' && !slip) signOutOf(c);
+  pylon.forget(id);
   // The task that was setting it up has nothing left to do: it stops, and goes to the archive (when
   // it removed the connection itself, once it has said so: the end of its turn).
   const t = c.setup && conns.task(c.setup.task);
@@ -11650,7 +11667,7 @@ async function start() {
     sshConnect,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
-    removeConn: (id, by) => removeConn(id, undefined, by),
+    removeConn: (id, by, slip) => removeConn(id, undefined, by, slip),
     keyWait: (o) => keyCard(o),
     pay: (o) => payOnPage(o),
     cardsList: () => cards.forUser(),
