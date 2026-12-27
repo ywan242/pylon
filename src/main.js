@@ -5016,7 +5016,7 @@ function setupPrompt(c) {
     `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
     '4. Work out the functions those uses need and test each one with reads. Changes (create, edit, cancel, delete, send, pay) work later, when a task needs them: don\'t try one now and don\'t ask to; write in the memo how it\'s done, and report it as untested.',
     `5. Write what you learn into the memo as you go, not at the end: it is a file (pyl memo ${id} prints its path), so edit it directly: tips, where things are, functions (how, and whether tested) and pitfalls.`,
-    '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
+    '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn>; don\'t leave it for the user.',
     `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
     ...(c.kind === 'web' ? [
       '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, add it, without asking: it\'s faster and more reliable than the website.',
@@ -9090,7 +9090,24 @@ async function connGo(id) {
   return true;
 }
 
-// Removing a connection (from its page, or an agent's pyl remove the user approved): its token
+// A website's sign-in goes with its connection: its cookies and what its pages kept, so adding it again
+// starts from nothing. Not while another connection is on the same site; nor Google's, which is the sign-in
+// to other sites (and the user's email) too.
+function signOutOf(c) {
+  const site = SV.siteOf(c.url), ses = session.fromPartition(PARTITION);
+  if (!site || site === 'google.com' || conns.list().some((x) => x.id !== c.id && x.kind === 'web' && !x.partition && SV.siteOf(x.url) === site)) return;
+  ses.cookies.get({}).then(async (all) => {
+    const hosts = new Set([hostOf(c.url), site, 'www.' + site].concat((c.hosts || []).filter((h) => SV.siteOf('https://' + h) === site)));
+    for (const k of all) {
+      const h = String(k.domain || '').replace(/^\./, '');
+      if (SV.siteOf('https://' + h) !== site) continue;
+      hosts.add(h);
+      await ses.cookies.remove(`http${k.secure ? 's' : ''}://${h}${k.path || '/'}`, k.name).catch(() => {});
+    }
+    for (const h of hosts) if (h) await ses.clearStorageData({ origin: 'https://' + h }).catch(() => {});
+  }).catch((e) => console.error('Signing out of', site, e.message));
+}
+// Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
 // or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
 function removeConn(id, keep, by) {
   const c = conns.get(id);
@@ -9104,6 +9121,7 @@ function removeConn(id, keep, by) {
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
   }
+  else if (c.kind === 'web') signOutOf(c);
   // The task that was setting it up has nothing left to do: it stops, and goes to the archive (when
   // it removed the connection itself, once it has said so: the end of its turn).
   const t = c.setup && conns.task(c.setup.task);

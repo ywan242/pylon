@@ -671,7 +671,8 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              (its subfolders too)
   pyl show --none                            take back what you picked this turn`,
 
-  add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it). An existing one is reported, not added
+  add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it), but not for one you
+added in this task that has no sign-in or key of its own yet. An existing one is reported, not added
 twice; an address that doesn't answer isn't added.
 
   pyl add web <address> [--name <name>] [--about "<what it's for>"]
@@ -704,8 +705,8 @@ twice; an address that doesn't answer isn't added.
                                              --production: every change there asks the user first.
                                              A host with a password: the user adds it on its page
                                              (or pyl vault use <id> --for <conn>); Pylon types it.
-  pyl remove <conn>                          one added by mistake, or a wrong address; its memo is
-                                             set aside`,
+  pyl remove <conn> [<conn> …]               ones added by mistake, or a wrong address; memos are
+                                             set aside. Several at once: one card for all`,
 
   vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values. Each
 save and each use for a connection asks the user, except, in a task the user started, a
@@ -4470,6 +4471,7 @@ function makePylon(o) {
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
     if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
     conns.markUsed(c.id, who);
+    if (ctx.task) addedIn.set(c.id, ctx.task);
     const by = ctx.task && conns.task(ctx.task);
     if (by && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];
@@ -4508,20 +4510,38 @@ function makePylon(o) {
     return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nSet it up here, in this conversation: look around with reads only, test what it's for, write what you learn into its memo (pyl memo ${c.id} add tip "…"), and say how it goes: pyl setup ${c.id} now "<what you're doing>", and last pyl setup ${c.id} done --works "…" --untested "…" (pyl setup help). Only saved for later? Then this is all.`, code: works ? 0 : 5 };
   }
 
-  // A connection that shouldn't be there (added by mistake, a wrong or retired address): removed
-  // once the user says yes on a card. Its memo is set aside, not deleted.
-  async function removeCmd(name, rest, who, ctx) {
-    if (!name) return { out: 'Say which: pyl remove <conn>', code: 64 };
-    const c = conns.find(name);
-    if (!c) return { out: noConn(name, ctx), code: 64 };
-    if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
-    const where = c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`;
-    if (ctx.onWait) ctx.onWait('approval');
-    const r = await approveWhy({ kind: 'remove', who, host: '', conn: c.id, ask: `Remove ${c.name}?`, what: `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${where}`, yes: 'Remove', no: 'Keep it', ms: waitMs(), task: ctx.task });
-    if (ctx.onResume) ctx.onResume();
-    if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${c.id} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${c.id} stays.`, code: 2 };
-    if (!removeConn || !removeConn(c.id, ctx.task || '')) return { out: `Couldn't remove ${c.id}.`, code: 1 };
-    return { out: `Removed ${c.id} (${c.name}). Its memo was set aside.`, code: 0 };
+  // Connections that shouldn't be there (added by mistake, a wrong or retired address): removed once the
+  // user says yes, on one card for all of them. Memos are set aside, not deleted.
+  // One the same task added a moment ago goes without a card, while it holds nothing that would be lost:
+  // no sign-in, and no key but one another connection has too.
+  const addedIn = new Map(); // connection id → the task that added it, until Pylon restarts
+  const ownSlip = (c, task) => !!task && addedIn.get(c.id) === task && !c.home && !c.keyId && !c.passwordId
+    && !/signed in$/i.test((c.stateNote || '').replace(/^not signed in.*/i, '')) && c.stateNote !== 'Session open'
+    && (!c.secretId || conns.list().some((x) => x.id !== c.id && x.secretId === c.secretId));
+  async function removeCmd(names, who, ctx) {
+    if (!names.length) return { out: 'Say which: pyl remove <conn> [<conn> …]', code: 64 };
+    const list = [];
+    for (const name of names) {
+      const c = conns.find(name);
+      if (!c) return { out: noConn(name, ctx), code: 64 };
+      if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
+      if (!list.includes(c)) list.push(c);
+    }
+    const where = (c) => `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`}`;
+    const ask = list.filter((c) => !ownSlip(c, ctx.task)), one = ask.length === 1;
+    if (ask.length) {
+      if (ctx.onWait) ctx.onWait('approval');
+      const r = await approveWhy({ kind: 'remove', who, host: '', conn: ask[0].id, ask: one ? `Remove ${ask[0].name}?` : `Remove these ${ask.length} connections?`, what: one ? where(ask[0]) : ask.map((c) => `${c.name} · ${where(c)}`).join('\n'), yes: 'Remove', no: one ? 'Keep it' : 'Keep them', ms: waitMs(), task: ctx.task });
+      if (ctx.onResume) ctx.onResume();
+      const ids = ask.map((c) => c.id).join(', ');
+      if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${ids} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${ids} ${one ? 'stays' : 'stay'}.`, code: 2 };
+    }
+    const out = [];
+    let code = 0;
+    for (const c of list) {
+      if (removeConn && removeConn(c.id, ctx.task || '')) { addedIn.delete(c.id); out.push(`Removed ${c.id} (${c.name}). Its memo was set aside.`); } else { code = 1; out.push(`Couldn't remove ${c.id}.`); }
+    }
+    return { out: out.join('\n'), code };
   }
 
   // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
@@ -4712,7 +4732,7 @@ function makePylon(o) {
     if (verb === 'call' || verb === 'call-start') { try { return await callCmd(name, rest[0], who, ctx, verb === 'call-start'); } catch (e) { return { out: e.message, code: 1 }; } }
     if (verb === 'run') return { out: 'pyl run starts the script from the pyl command itself: pyl run <conn> <script>', code: 64 };
     if (verb === 'add') return logged(() => add(argv.slice(1), who, ctx));
-    if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd(name, rest, who, ctx));
+    if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd([name, ...rest].filter(Boolean), who, ctx));
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };

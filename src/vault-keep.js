@@ -38,7 +38,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (c.kind === 'ssh') return item.kind === 'sshkey' ? 'keyId' : item.kind === 'login' ? 'passwordId' : null;
     if (c.kind === 'api') {
       const t = (c.auth || {}).type;
-      if (item.kind === 'token' && (t === 'bearer' || t === 'header')) return 'secretId';
+      if (item.kind === 'token' && (t === 'bearer' || t === 'header' || (t === 'basic' && !c.secretId))) return 'secretId'; // (basic: see tie)
       if (item.kind === 'login' && (t === 'basic' || t === 'aws' || t === 'client')) return 'secretId';
     }
     return null;
@@ -67,6 +67,8 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   async function tie(item, c) {
     const slot = slotFor(item, c);
     const patch = { [slot]: item.id };
+    // A token for one added as a username and password (git over https): a token's, sent as the password where it's asked for.
+    if (c.kind === 'api' && item.kind === 'token' && c.auth.type === 'basic') patch.authType = 'bearer';
     if (slot === 'passwordId' && !c.user && item.fields.username) patch.user = item.fields.username;
     conns.update(c.id, patch);
     if (c.kind === 'ssh' && checkSsh) {
