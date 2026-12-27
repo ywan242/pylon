@@ -56,6 +56,8 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
       const r = await checkSsh(conns.get(c.id));
       return `${c.name} uses it now. Checked: ${r.note}.${['refused', 'unreachable', 'error'].includes(r.result) ? ` It does NOT work yet: say so, don't report ${c.name} as set up.` : ''}`;
     }
+    // Until a call has gone through with it: not “No token yet”, nor the old one's refusal.
+    if (c.kind === 'api') conns.setState(c.id, { state: 'ok', note: 'Token saved' });
     return `${c.name} uses it now.`;
   }
   const describe = (item) => `${KIND_NAME[item.kind] || item.kind} “${item.title}” (vault id ${item.id}${item.kind === 'sshkey' ? `, ${item.fields.fingerprint}` : item.kind === 'login' && item.fields.username ? `, for ${item.fields.username}` : ''})`;

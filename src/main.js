@@ -2638,7 +2638,7 @@ function seenTask() {
   if (!t || awayNow()) return;
   // A connection just set up: its page or the conversation is here, so its row in the left panel goes.
   const on = kindOf(t) === 'connection' ? param(t, 'id') : '', talk = kindOf(t) === 'task' ? param(t, 'id') : '';
-  if ((on || talk) && settingUp && settingUp.seen((c) => c.id === on || c.setup.task === talk)) pushState();
+  if ((on || talk) && settingUp && settingUp.seen((c) => c.id === on || c.setup.task === (talk || ((conns.get(on) || {}).setup || {}).task))) pushState();
   if (kindOf(t) !== 'task') return;
   const task = conns.task(param(t, 'id'));
   if (task && task.unseen) conns.updateTask(task.id, { unseen: false });

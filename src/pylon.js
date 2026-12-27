@@ -686,6 +686,9 @@ twice; an address that doesn't answer isn't added.
                                              (a project's own address): they're listed together.
                                              --key-later: you'll give it its key yourself (a download
                                              --for it), so the user isn't asked for one.
+                                             One it shares with another connection: pyl vault use
+                                             (git over https takes the same token: Pylon sends it as
+                                             the password).
                                              --auth client --token-url <address> [--scope …]: a client
                                              ID and secret (OAuth client credentials, like a Shopify
                                              Dev Dashboard app); Pylon gets the tokens and renews them.
@@ -1937,9 +1940,10 @@ function makePylon(o) {
   }
   // The user's answer about a key: null once it's saved, else what to tell the agent.
   async function askKey(conn, who, ctx, refused) {
-    // In a task the user started, making the key is the agent's job: no card. The user can still
-    // paste one of their own on the connection's page.
-    const r = ctx.userTask && !refused ? 'create' : await (async () => {
+    // In a task the user started, the key is the agent's job, the first and one in place of a key that's
+    // refused: no card. The user can still paste one of their own on the connection's page. (A username
+    // and password of theirs can't be made, so a refused one is asked for.)
+    const r = ctx.userTask && !(refused && (conn.auth || {}).type === 'basic') ? 'create' : await (async () => {
       if (ctx.onWait) ctx.onWait('key');
       const x = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
       if (ctx.onResume) ctx.onResume();
@@ -1954,11 +1958,11 @@ function makePylon(o) {
       const site = SV.serviceOf(conn, all) || (() => { try { return new URL(conn.baseUrl).hostname.split('.').slice(-2).join('.'); } catch (e) { return ''; } })();
       const web = (conn.of && conns.get(conn.of)) || all.find((c) => c.kind === 'web' && SV.serviceOf(c) === site);
       const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
-      if (t === 'client') return { out: `${conn.name} has no client ID and secret yet: get them yourself, don't ask the user. Do it ${on}: they're on the settings or credentials page of an app or API client made for Pylon. If there's none, make one named "Pylon" (for Shopify: an app in the Dev Dashboard, released and installed on the store). Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. The client ID isn't secret: read it. Never copy, print or type the secret yourself: save both with pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${conn.id}. Then run your call again. If you can't get to them, say so plainly: the user can paste them on ${conn.name}'s page in Pylon.`, code: 7 };
+      if (t === 'client') return { out: `${conn.name} ${refused ? 'refused its client ID and secret' : 'has no client ID and secret yet'}: get them yourself, don't ask the user. Do it ${on}: they're on the settings or credentials page of an app or API client made for Pylon. If there's none, make one named "Pylon" (for Shopify: an app in the Dev Dashboard, released and installed on the store). Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. The client ID isn't secret: read it. Never copy, print or type the secret yourself: save both with pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${conn.id}. Then run your call again. If you can't get to them, say so plainly: the user can paste them on ${conn.name}'s page in Pylon.`, code: 7, make: true };
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
         : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id}.`;
-      return { out: `${conn.name} has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet: make one yourself, don't ask the user for it. Do it ${on}: find the API keys page and create a key named "Pylon". Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7 };
+      return { out: `${conn.name} ${refused ? `refused its ${t === 'aws' ? 'AWS access key' : 'API key'} (first check that this address takes it this way, or in a header of its own: --auth header). If it's wrong, revoked or expired` : `has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet`}: make one yourself, don't ask the user for it. Do it ${on}: find the API keys page and create a key named "Pylon". Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7, make: true };
     }
     return r === 'none'
       ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
@@ -1971,6 +1975,14 @@ function makePylon(o) {
   // connection id → the saved key a call has gone through with. A refusal after that is about the
   // one call (a token not allowed that endpoint, like GoDaddy's 401 for /v1/orders), not the key.
   const keyWorked = new Map();
+  // Another connection with the same key, which wasn't refused there: then it's this address, not the key.
+  const sameKey = (conn) => (conn.secretId ? conns.list().find((c) => c.id !== conn.id && c.secretId === conn.secretId && !/refused/i.test(c.stateNote || '')) : null) || null;
+  const otherWay = (conn, c) => `${c.name} uses the same key${keyWorked.get(c.id) === c.secretId ? ', and it works there, so the key is fine' : `: make a call there to see whether the key still works. If it does, the key is fine`}: don't make another, and don't ask the user for one. This address doesn't take it: it may need access the key doesn't have, or another address.`;
+  // A token sent as Bearer to an address that answers "Basic" (git over https: GitHub's, GitLab's):
+  // it wants the token as a password. Tried that way once, and kept for the connection when it's let in.
+  const asPassword = (conn, res, secret) => (res.status === 401 && (conn.auth || {}).type === 'bearer' && !conn.auth.pw && secret
+    && /\bbasic\b/i.test(res.headers.get('www-authenticate') || '') && !/\bbearer\b/i.test(res.headers.get('www-authenticate') || '')
+    ? Object.assign({}, conn, { auth: Object.assign({}, conn.auth, { pw: true }) }) : null);
   async function clientToken(conn, secret, fresh) {
     const a = conn.auth || {};
     const had = clientTokens.get(conn.id);
@@ -2018,7 +2030,9 @@ function makePylon(o) {
     const a = conn.auth || {};
     let secret = null;
     if (a.type !== 'none' && conn.secretId) { try { secret = vault.get(conn.secretId); } catch (e) { throw new Error(`${conn.name}'s token isn't in the vault any more. The user can set it on the connection's page.`); } }
-    if (a.type === 'bearer' && secret) headers.Authorization = 'Bearer ' + secret.fields.value;
+    // (pw: this address takes the token as a password: git over https. x-access-token is GitHub's name
+    // for its user; GitLab and others take any.)
+    if (a.type === 'bearer' && secret) headers.Authorization = a.pw ? 'Basic ' + Buffer.from('x-access-token:' + secret.fields.value).toString('base64') : 'Bearer ' + secret.fields.value;
     else if (a.type === 'header' && secret) headers[a.header || 'X-API-Key'] = secret.fields.value;
     else if (a.type === 'basic' && secret) headers.Authorization = 'Basic ' + Buffer.from(`${secret.fields.username}:${secret.fields.password}`).toString('base64');
     else if (a.type === 'client' && secret) {
@@ -2049,12 +2063,12 @@ function makePylon(o) {
     const a = conn.auth || {};
     let secret = null;
     const t0 = Date.now();
-    let res, buf, waited = 0;
+    let res, buf, waited = 0, as = conn;
     // A "slow down" (429, a 503 with Retry-After, or AWS's throttling, which comes as a 400) is
     // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
     for (let i = 0; ; i++) {
       const h = Object.assign({}, req.headers);
-      try { secret = await signApi(conn, method, url, h, body); } catch (e) {
+      try { secret = await signApi(as, method, url, h, body); } catch (e) {
         if (e.refused && again && keyWait) { const k = await askKey(conn, who, ctx, true); if (!k) return send(conns.get(conn.id), req, who, ctx, false); return k; }
         return { out: e.message, code: e.refused ? 3 : 1 };
       }
@@ -2062,6 +2076,8 @@ function makePylon(o) {
         res = await fetch(url, { method, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
         buf = Buffer.from(await res.arrayBuffer());
       } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
+      const pw = asPassword(as, res, secret);
+      if (pw) { as = pw; continue; }
       if (i >= 4 || !throttled(res, buf)) break;
       const ra = Number(res.headers.get('retry-after'));
       const wait = ra > 0 ? Math.min(ra * 1000, 60000) : 2000 * 2 ** i;
@@ -2069,6 +2085,7 @@ function makePylon(o) {
       await sleep(wait);
     }
     const ms = Date.now() - t0;
+    if (as !== conn && res.status !== 401) { conns.update(conn.id, { authPw: true }); conn = conns.get(conn.id); }
     // A token got from a client ID that's refused: it may have just run out, so a fresh one, once.
     if (res.status === 401 && a.type === 'client' && !req.renewed) {
       clientTokens.delete(conn.id);
@@ -2081,9 +2098,10 @@ function makePylon(o) {
       // Only when the key itself is wrong: a 401, or AWS saying the key is unknown or doesn't sign
       // (a 403 can mean only that this key may not do this one thing).
       const wrongKey = res.status === 401 || (a.type === 'aws' && /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidClientTokenId|UnrecognizedClient/.test(buf.toString('utf8')));
-      if (again && secret && keyWait && wrongKey) {
+      if (again && secret && keyWait && wrongKey && !sameKey(conn)) {
         const k = await askKey(conn, who, ctx, true);
         if (!k) return send(conns.get(conn.id), req, who, ctx, false);
+        if (k.make) return k;
       }
     } else if (res.ok || !(res.status === 401 || res.status === 403)) {
       if (res.ok && conn.secretId) keyWorked.set(conn.id, conn.secretId);
@@ -2098,6 +2116,7 @@ function makePylon(o) {
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
     if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.`;
+    else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
@@ -2513,11 +2532,11 @@ function makePylon(o) {
     if (body && handover.has(body.toString('utf8'))) {
       try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { if (e.code === 6 && run.ctx.task) { run.late = `${method} ${url}`; return refused(method, url, run); } return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
     }
-    let secret = null;
+    let secret = null, as = conn;
     const send = async () => {
       const headers = {};
       for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
-      try { secret = await signApi(conn, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
+      try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
       try {
         const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
@@ -2526,6 +2545,8 @@ function makePylon(o) {
     let r = await politely(conn, run, send);
     // A token got from a client ID: a 401 may mean it just ran out, so a fresh one, once.
     if (r.status === 401 && (conn.auth || {}).type === 'client') { clientTokens.delete(conn.id); r = await politely(conn, run, send); }
+    const pw = r.res && asPassword(conn, r.res, secret);
+    if (pw) { as = pw; r = await politely(conn, run, send); if (!r.error && r.status !== 401) { conns.update(conn.id, { authPw: true }); conn = conns.get(conn.id); } }
     if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
     let buf = r.buf;
     if (r.status === 401) { conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` }); clientTokens.delete(conn.id); }
