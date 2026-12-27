@@ -485,10 +485,10 @@ function renderPrivacy() {
 let aboutTimer = null;
 function followUpdate() {
   clearTimeout(aboutTimer);
-  aboutTimer = setTimeout(async () => { try { S.about = await call('about'); } catch (e) { return; } renderAbout(); }, 400);
+  aboutTimer = setTimeout(async () => { try { S.about = await call('about'); } catch (e) { return; } renderAbout(true); }, 400);
 }
 
-function renderAbout() {
+function renderAbout(following) { // following: only its own row is drawn again, while the download goes on
   const A = S.about;
   if (!A) return;
   const u = A.update || {};
@@ -498,7 +498,7 @@ function renderAbout() {
   $('about').innerHTML = head('About') + '<div class="group">'
     + `<div class="row"><div class="l"><div class="t" title="Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}">Pylon</div></div><div class="r"><span class="st">${st}</span>${b}</div></div>`
     + '</div>';
-  if (u.checking || u.downloading) followUpdate();
+  if (u.checking || u.downloading) { followUpdate(); if (following) return; }
   renderNeeds();
   // For developers: the design system and the data folder.
   $('devmore').innerHTML = head('More') + '<div class="group">'
