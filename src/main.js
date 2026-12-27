@@ -4567,7 +4567,7 @@ function projectSystem(t) {
     '- A git repository, if one is needed (GitHub), goes at the top of Code itself, not in a folder of it' + (copy ? ' and not in your copy.' : '.'),
     `- Tools/: tools the project's agents share, not saved with Code. Tools.md has a part for each, “## <name>: <what it's for>”, with how to run it.${mine.length ? ` There now: ${mine.map((x) => x.head).join('; ')}.` : ''}`,
     `- The project's page has what the user opens (a site, an app, a game): keep it current with pyl products add. pyl products play uses it and takes pictures.${products().of(p.id).length ? '' : ' Nothing is on it yet.'}`,
-    ...(!t.parent ? [`- You lead. Agents under you: pyl agents new "<name>" --under "${t.name}" --about "<its part>" --handover "<its job>". They work at the same time and answer you. Split the work among them where it splits, choose the tools, and have one that didn't make it check the result before the user hears it's done.`] : []),
+    ...(!t.parent ? [`- You lead. Agents under you: pyl agents new "<name>" --under "${t.name}" --about "<its part>" --handover "<its job>". They work at the same time and answer you. Split the work among them where it splits, choose the tools, and have one that didn't make it use it, as the user will: once while it's still rough, before anyone works on details, and again before the user hears it's done.`] : []),
   ].join('\n');
 }
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
